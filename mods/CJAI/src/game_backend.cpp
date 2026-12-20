@@ -1603,6 +1603,8 @@ namespace
             if (currentTaskIsOurGangGroup && taskManager && gSetTask)
                 gSetTask(taskManager, nullptr, 3, true);
             ClearOurWanderTask(ped, true);
+            gWanderStarted = false;
+            gWanderSuppressed = false;
         }
 
         taskManager = TaskManager(PedIntelligence(ped));
