@@ -1,5 +1,10 @@
 # Mods
 
+Current projects:
+
+- [FightBlock](FightBlock/README.md) - defensive combat behavior prototype.
+- [CJ AI](CJAI/README.md) - in-game CJ AI controls and future autonomous free-roam controller.
+
 Each immediate subdirectory in this folder represents one independent AML mod.
 
 ## Adding a mod
