@@ -48,9 +48,9 @@ namespace
     using HoldEntityPlayAnimFn = void (*)(void* task, int animId, int animGroup);
     using DropHeldEntityFn = void (*)(void* ped, uint8_t deleteEntity);
     using IsPlayingHandSignalFn = bool (*)(void* ped);
-    using PedSayFn = void (*)(void* ped, uint16_t phrase, uint32_t startDelay,
-                              float probability, uint8_t overrideSilence,
-                              uint8_t forceAudible, uint8_t frontEnd);
+    using PedSayFn = int16_t (*)(void* ped, uint16_t phrase, uint32_t startDelay,
+                                 float probability, uint8_t overrideSilence,
+                                 uint8_t forceAudible, uint8_t frontEnd);
     using AnimBlockIndexFn = int (*)(const char* blockName);
     using AnimBlockGetFn = void* (*)(const char* blockName);
     using AnimBlockRefFn = void (*)(int blockIndex);
@@ -298,6 +298,7 @@ namespace
     uint32_t gGangGroupPropSeedFrames = 0;
     uint32_t gGangGroupPassRetryFrames = 0;
     uint32_t gGangGroupSpeechRetryFrames = 0;
+    int8_t gGangGroupOriginalCreatedBy = -1;
     void* gGangPassGiver = nullptr;
     void* gGangPassReceiver = nullptr;
     uint16_t gGangPassModelId = 0xFFFFU;
@@ -428,6 +429,7 @@ namespace
                                  reinterpret_cast<void**>(&gGangGroupLeader));
         gGangGroup = nullptr;
         gGangGroupLeader = nullptr;
+        gGangGroupOriginalCreatedBy = -1;
         gGangGroupExitPending = false;
         gGangGroupPropSeedFrames = 0;
         gGangGroupPassRetryFrames = 0;
@@ -481,6 +483,12 @@ namespace
         CancelGangPropPass();
         void* group = gGangGroup;
         void* groupTask = gGangGroupTask;
+        if (group && gGangGroupOriginalCreatedBy >= 0)
+        {
+            *reinterpret_cast<int8_t*>(static_cast<uint8_t*>(group) + kGroupCreatedByOffset) =
+                gGangGroupOriginalCreatedBy;
+            cjai::LogRuntime("FAM2 restored the Grove Street group's original random-group behavior during cleanup.");
+        }
         if (group && removeMembership && playerPed)
         {
             RemovePlayerFromTrackedGroup(playerPed);
@@ -1912,19 +1920,35 @@ namespace
         if (!partner)
             return;
 
-        const uint16_t context = (NextGangAmbientRandom() % 100U) < 60U
-            ? kSpeechContextChat : kSpeechContextPconvGreetMale;
+        const auto chooseContext = []() -> uint16_t
+        {
+            const uint32_t roll = NextGangAmbientRandom() % 11U;
+            if (roll <= 2U)
+                return kSpeechContextChat;
+            if (roll <= 7U)
+                return kSpeechContextPconvGreetMale;
+            if (roll == 8U)
+                return kSpeechContextBoozeRequest;
+            if (roll == 9U)
+                return kSpeechContextSpliffRequest;
+            return 0U;
+        };
+        const uint16_t playerContext = chooseContext();
+        const uint16_t partnerContext = chooseContext();
         const int playerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         const int partnerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         StartNativeGangTalkAnimation(playerPed, playerAnimation);
         StartNativeGangTalkAnimation(partner, partnerAnimation);
-        gPedSay(playerPed, context, 0U, 1.0f, 0U, 1U, 0U);
-        gPedSay(partner, context, 1800U, 1.0f, 0U, 1U, 0U);
+        const int16_t playerResult = playerContext
+            ? gPedSay(playerPed, playerContext, 0U, 1.0f, 1U, 1U, 0U) : -1;
+        const int16_t partnerResult = partnerContext
+            ? gPedSay(partner, partnerContext, 1800U, 1.0f, 1U, 1U, 0U) : -1;
         cjai::LogRuntimef(
-            "FAM2 native voice playback requested for CJ and a Grove Street member. Context=%u force_audible=1.",
-            static_cast<unsigned>(context));
+            "FAM2 voice dispatch: CJ context=%u result=%d, member context=%u result=%d. -1 means GTA rejected the voice event.",
+            static_cast<unsigned>(playerContext), static_cast<int>(playerResult),
+            static_cast<unsigned>(partnerContext), static_cast<int>(partnerResult));
     }
 
     void UpdateNativeGangGroupAmbient(void* ped)
@@ -2310,6 +2334,7 @@ namespace
 
         gGangGroup = group;
         gGangGroupLeader = leader;
+        gGangGroupOriginalCreatedBy = ReadField<int8_t>(group, kGroupCreatedByOffset);
         gGangGroupExitPending = false;
         gRegisterReference(leader,
             reinterpret_cast<void**>(&gGangGroupLeader));
@@ -2318,6 +2343,11 @@ namespace
         // update the group allocator first, then attach a non-leader BeInGroup
         // task to the new member. CJ never occupies the leader slot.
         gOriginalGroupProcess(group);
+        if (gGangGroupOriginalCreatedBy == kRandomGroup)
+        {
+            *reinterpret_cast<int8_t*>(static_cast<uint8_t*>(group) + kGroupCreatedByOffset) = 1;
+            cjai::LogRuntime("FAM2 group persistence: disabled GTA's random-group auto-leave rule for CJ's joined group.");
+        }
         void* groupTask = gTaskNew(kBeInGroupTaskSize);
         if (!groupTask)
         {
@@ -2567,16 +2597,62 @@ namespace
         if (gReady.load(std::memory_order_acquire) && group && group == gGangGroup)
         {
             void* currentLeader = ReadField<void*>(group, kGroupLeaderOffset);
-            if (!gGangGroupLeader || currentLeader != gGangGroupLeader || !IsValidGroveStreetLeader(currentLeader))
+            if (IsValidGroveStreetLeader(currentLeader))
             {
-                // Remove CJ before the native group process can appoint a replacement leader.
+                if (currentLeader != gGangGroupLeader)
+                {
+                    if (gGangGroupLeader && gCleanUpOldReference)
+                        gCleanUpOldReference(gGangGroupLeader,
+                            reinterpret_cast<void**>(&gGangGroupLeader));
+                    gGangGroupLeader = currentLeader;
+                    if (gRegisterReference)
+                        gRegisterReference(currentLeader,
+                            reinterpret_cast<void**>(&gGangGroupLeader));
+                    cjai::LogRuntime("FAM2 group leader changed to another valid Grove Street member. CJ remains in the same group.");
+                }
+            }
+            else
+            {
+                // Temporarily remove CJ before native leader succession so GTA
+                // cannot promote the player. Rejoin after GTA appoints a valid
+                // Grove Street replacement. If no replacement exists, the group
+                // is genuinely disbanded and normal cleanup handles the exit.
                 void* playerPed = gFindPlayerPed ? gFindPlayerPed(-1) : nullptr;
                 RemovePlayerFromTrackedGroup(playerPed);
                 gGangGroupExitPending = true;
+                if (gGangGroupOriginalCreatedBy >= 0)
+                    *reinterpret_cast<int8_t*>(static_cast<uint8_t*>(group) + kGroupCreatedByOffset) =
+                        gGangGroupOriginalCreatedBy;
+                if (gOriginalGroupProcess)
+                    gOriginalGroupProcess(group);
+                void* replacementLeader = ReadField<void*>(group, kGroupLeaderOffset);
+                if (playerPed && IsPlayerEligibleForWander(playerPed) &&
+                    IsValidGroveStreetLeader(replacementLeader) && gAddGroupFollower)
+                {
+                    gAddGroupFollower(GroupMembership(group), playerPed);
+                    if (IsGroupMember(group, playerPed))
+                    {
+                        if (gGangGroupLeader && gCleanUpOldReference)
+                            gCleanUpOldReference(gGangGroupLeader,
+                                reinterpret_cast<void**>(&gGangGroupLeader));
+                        gGangGroupLeader = replacementLeader;
+                        if (gRegisterReference)
+                            gRegisterReference(replacementLeader,
+                                reinterpret_cast<void**>(&gGangGroupLeader));
+                        gGangGroupExitPending = false;
+                        gOriginalGroupProcess(group);
+                        if (gGangGroupOriginalCreatedBy == kRandomGroup)
+                            *reinterpret_cast<int8_t*>(static_cast<uint8_t*>(group) + kGroupCreatedByOffset) = 1;
+                        cjai::LogRuntime("FAM2 stayed with the Grove Street group after GTA selected a replacement leader.");
+                        return;
+                    }
+                }
                 if (gGangGroupLeader && gCleanUpOldReference)
-                    gCleanUpOldReference(gGangGroupLeader, reinterpret_cast<void**>(&gGangGroupLeader));
+                    gCleanUpOldReference(gGangGroupLeader,
+                        reinterpret_cast<void**>(&gGangGroupLeader));
                 gGangGroupLeader = nullptr;
-                cjai::LogRuntime("FAM2 group leader changed or became invalid. CJ was removed before native leader succession.");
+                cjai::LogRuntime("FAM2 Grove Street group has no valid replacement leader. The group is disbanded.");
+                return;
             }
         }
         if (gOriginalGroupProcess)
