@@ -1181,6 +1181,13 @@ namespace
         const cjai::State state = cjai::GetState();
         if (state != cjai::State::Requested)
         {
+            void* fearTaskManager = TaskManager(PedIntelligence(ped));
+            if (gFearTask && gFearTaskPed == ped && fearTaskManager &&
+                CurrentPrimaryTask(fearTaskManager) == gFearTask && gSetTask)
+                gSetTask(fearTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+            gFearTask = nullptr;
+            gFearTaskPed = nullptr;
+            gFearTaskFrames = 0U;
             ClearOurWanderTask(ped);
             gWanderStarted = false;
             gWanderSuppressed = false;
@@ -1947,6 +1954,16 @@ namespace
 
         void* taskManager = TaskManager(PedIntelligence(playerPed));
         if (!taskManager) return;
+        if (HasAnyAvailableWeapon(playerPed))
+        {
+            if (gFearTask && gFearTaskPed == playerPed &&
+                CurrentPrimaryTask(taskManager) == gFearTask && gSetTask)
+                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+            gFearTask = nullptr;
+            gFearTaskPed = nullptr;
+            gFearTaskFrames = 0U;
+            return;
+        }
         if (gFearTask && gFearTaskPed == playerPed)
         {
             if (CurrentPrimaryTask(taskManager) == gFearTask && gFearTaskFrames > 0U)
@@ -1963,8 +1980,6 @@ namespace
             gWanderStarted = false;
             gWanderSuppressed = false;
         }
-
-        if (HasAnyAvailableWeapon(playerPed)) return;
 
         const Vec3 playerPosition = PedPosition(playerPed);
         bool aimedAtCJ = false;
