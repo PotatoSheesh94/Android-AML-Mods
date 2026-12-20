@@ -53,7 +53,7 @@ namespace
     constexpr size_t kMaxPathNodes = 128;
     constexpr size_t kMaxDestinationCandidates = 128;
     constexpr uint64_t kNavigationRefreshMs = 90;
-    constexpr uint64_t kNavigationReplanMs = 6500;
+    constexpr uint64_t kNavigationReplanMs = 18000;
     constexpr float kDestinationMinDistance = 12.0f;
     constexpr float kDestinationMaxDistance = 42.0f;
     constexpr float kWaypointReachDistance = 2.4f;
