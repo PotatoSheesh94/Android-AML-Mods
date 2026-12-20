@@ -54,16 +54,6 @@ namespace
         }
     }
 
-    void JNICALL OnManualInputDetected(JNIEnv*, jclass)
-    {
-        if (cjai::GetState() == cjai::State::Disabled)
-            return;
-
-        cjai::RequestStop();
-        logger->Info("Manual touchscreen input detected. CJ AI stopped.");
-        aml->ShowToast(false, "Manual input detected. CJ AI stopped.");
-    }
-
     void AttachOverlayOnUiThread(void*)
     {
         JNIEnv* env = aml->GetJNIEnvironment();
@@ -183,15 +173,10 @@ ON_MOD_LOAD()
             const_cast<char*>("onAiButtonPressed"),
             const_cast<char*>("(Z)V"),
             reinterpret_cast<void*>(OnAiButtonPressed)
-        },
-        {
-            const_cast<char*>("onManualInputDetected"),
-            const_cast<char*>("()V"),
-            reinterpret_cast<void*>(OnManualInputDetected)
         }
     };
 
-    if (env->RegisterNatives(overlayClass, nativeMethods, 2) != JNI_OK)
+    if (env->RegisterNatives(overlayClass, nativeMethods, 1) != JNI_OK)
     {
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
