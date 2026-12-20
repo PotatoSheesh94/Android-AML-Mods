@@ -1,4 +1,4 @@
-name: Validate repository
+name: Validate and build AML mods
 
 on:
   push:
@@ -26,18 +26,74 @@ jobs:
           test -f docs/installation.md
           test -f mods/README.md
           test -f mods/FightBlock/README.md
-          test -d shared
+          test -f mods/FightBlock/main.cpp
+          test -f mods/FightBlock/Android.mk
+          test -f mods/FightBlock/Application.mk
+          test -f shared/aml/mod/amlmod.h
+          test -f shared/aml/mod/iaml.h
+          test -f shared/aml/mod/logger.cpp
+          test -d shared/include
+          test -d shared/src
 
-      - name: Check for accidental empty files
+      - name: Verify pinned AML header API
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'IAML_VER' shared/aml/mod/iaml.h
+          grep -q '01050000' mods/FightBlock/main.cpp
+
+      - name: Check for accidental empty project files
         shell: bash
         run: |
           set -euo pipefail
           while IFS= read -r -d '' file; do
             if [ ! -s "$file" ]; then
-              echo "Empty tracked project file: $file"
+              echo "Empty project file: $file"
               exit 1
             fi
           done < <(find . -type f ! -path './.git/*' -print0)
 
-      - name: Report validation scope
-        run: echo "Repository structure checks passed. Native compilation is not covered by this workflow."
+  build:
+    name: Build FightBlock (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build FightBlock for ${{ matrix.abi }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_NDK_HOME/ndk-build" \
+            -C mods/FightBlock \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=Android.mk \
+            NDK_APPLICATION_MK=Application.mk \
+            NDK_OUT="$GITHUB_WORKSPACE/build/obj" \
+            NDK_LIBS_OUT="$GITHUB_WORKSPACE/build/libs" \
+            APP_ABI="${{ matrix.abi }}" \
+            V=1
+          test -s "build/libs/${{ matrix.abi }}/libfightblock.so"
+          file "build/libs/${{ matrix.abi }}/libfightblock.so"
+
+      - name: Upload native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: fightblock-${{ matrix.abi }}
+          path: build/libs/${{ matrix.abi }}/libfightblock.so
+          if-no-files-found: error
+          retention-days: 14
