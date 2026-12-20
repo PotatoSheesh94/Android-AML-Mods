@@ -1,55 +1,50 @@
 # CJ AI
 
-CJ AI is a separate GTA San Andreas mod inside the general-purpose Android AML Mods repository.
+CJ AI is an AndroidModLoader plugin for Grand Theft Auto: San Andreas Classic Android.
 
-## Target
+## Supported target
 
-- Game: Grand Theft Auto: San Andreas Classic for Android
-- Package: `com.rockstargames.gtasa`
-- Requested game version: `2.11.311`
-- AML API headers: pinned repository snapshot with `IAML_VER 01050000`
+- Game package: `com.rockstargames.gtasa`
+- Exact game version: `2.11.311`
+- Game library: `libGame.so`
+- AML API: pinned 1.5.0 headers
 - Build ABIs: `armeabi-v7a` and `arm64-v8a`
 
-## User interface
+This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTASA.so`, or compatibility fallbacks.
 
-The mod adds two in-game Android UI buttons:
+## Controls
 
-- **CJ AI** sends an enable request to the native controller.
-- **STOP AI** cancels the request and returns control to the player.
+- **CJ AI** enables autonomous movement.
+- **STOP AI** immediately disables the controller.
+- Touching the game screen outside the two overlay buttons requests an immediate stop and passes the touch through to the game.
 
-Touchscreen input outside these two buttons is detected on touch-down and sends an immediate stop request. The touch listener returns `false` so the touch is passed through to the game. Physical controller and keyboard input detection is not implemented yet.
+## Implemented gameplay
 
-The buttons are attached to the current game Activity. They are not AML text overlays because AML documents that overlay text allows touches to pass through it.
+The initial 2.11.311 gameplay backend resolves the game's exported C++ symbols from `libGame.so` and hooks `CPad::UpdatePads`. After the original pad update, it writes the on-foot left-stick axes to the game's `CPad::NewState` to make CJ walk autonomously.
 
-## Current implementation status
+The current movement behavior is a basic wandering prototype with changing steering and short idle periods. It is not yet a complete NPC brain.
 
-This is the first UI and native integration milestone. It validates the game package and version, injects the button UI through AML's documented DEX injection API, and receives button and touchscreen-override callbacks in native code.
+## Not implemented yet
 
-**Autonomous gameplay is not implemented yet.** The current game-version SDK does not provide verified CJ task, movement, combat, vehicle, or mission-state function addresses for 2.11.311. The enable button therefore reports that the gameplay controller is not ready instead of writing to guessed addresses or pretending CJ is being controlled.
+- Obstacle and pathfinding awareness
+- Threat detection and autonomous weapon selection
+- NPC-style combat reactions
+- Defensive blocking and dodging
+- Vehicle selection, entry, and autonomous driving
+- Mission-state detection and automatic mission safety gating
+- Hardware controller and keyboard manual-input override
 
-The touchscreen override is implemented in the UI layer, but it still needs testing inside the actual game. It is not yet a substitute for verified game-input hooks.
+Mission automation is out of scope. Until mission-state detection is implemented, use STOP AI before starting or during missions. Touchscreen override is wired in the overlay but still requires in-game device testing.
 
-## Planned controller behavior
+## Compatibility and safety
 
-1. Free-roam wandering and idle behavior
-2. Obstacle-aware movement
-3. Threat detection and autonomous combat
-4. Defensive blocking and dodging
-5. Vehicle entry and autonomous driving
-6. Physical controller and keyboard manual-input override
-7. Mission-state safety gate that disables autonomous control during missions
-
-Mission automation is explicitly out of scope.
-
-## Safety and compatibility
-
-- Reject unsupported package names and game versions.
-- Do not reuse GTA SA 2.10 offsets for 2.11.311.
-- Do not install unverified hooks.
-- Stop autonomous control immediately when the player requests manual control.
-- Keep mission automation disabled.
-- Native CI compilation does not prove that the UI or gameplay works on the user's device.
+- The package and version are checked before installing the gameplay hook.
+- Only exported symbols from the exact 2.11.311 `libGame.so` are resolved.
+- Missing required symbols or a failed hook leaves autonomous movement disabled.
+- No 2.10 address tables or guessed code offsets are used.
+- The controller writes only the two on-foot movement axes after the game's own pad update.
+- CI compilation verifies build compatibility, not live gameplay behavior.
 
 ## Build output
 
-GitHub Actions builds the native library and generates the embedded DEX UI. The resulting artifact is named `cjai-<abi>`.
+GitHub Actions builds the native library and generates the embedded DEX UI. The artifact names are `cjai-arm64-v8a` and `cjai-armeabi-v7a`.
