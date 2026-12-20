@@ -5,14 +5,27 @@
 namespace
 {
     std::atomic<cjai::State> gState{cjai::State::Disabled};
+    std::atomic<bool> gBackendReady{false};
 }
 
 namespace cjai
 {
+    void SetGameplayBackendReady(bool ready)
+    {
+        gBackendReady.store(ready, std::memory_order_release);
+        if (!ready)
+            RequestStop();
+    }
+
     void RequestEnable()
     {
-        // Do not take over CJ until game-specific calls are verified for 2.11.311.
-        gState.store(State::AwaitingVerifiedGameBackend, std::memory_order_release);
+        if (!gBackendReady.load(std::memory_order_acquire))
+        {
+            gState.store(State::AwaitingVerifiedGameBackend, std::memory_order_release);
+            return;
+        }
+
+        gState.store(State::Requested, std::memory_order_release);
     }
 
     void RequestStop()
@@ -27,6 +40,6 @@ namespace cjai
 
     bool IsGameplayBackendReady()
     {
-        return false;
+        return gBackendReady.load(std::memory_order_acquire);
     }
 }
