@@ -51,6 +51,7 @@ namespace
     FindActiveTaskFn gFindActiveTask = nullptr;
     SetTaskFn gSetTask = nullptr;
     VehicleCollisionScanFn gOriginalVehicleCollisionScan = nullptr;
+    const uint8_t* gCutsceneRunning = nullptr;
 
     std::atomic<bool> gReady{false};
     std::atomic<bool> gVehicleAvoidanceReady{false};
@@ -142,7 +143,9 @@ namespace
         if (ReadField<float>(ped, kPedHealthOffset) <= 0.0f)
             return false;
         const uint8_t flags = ReadField<uint8_t>(ped, kPedFlagsOffset);
-        if ((flags & 0x03U) != 0U)
+        if ((flags & 0x03U) != 0U || ReadField<void*>(ped, kPedVehicleOffset))
+            return false;
+        if (gCutsceneRunning && *gCutsceneRunning != 0U)
             return false;
         return true;
     }
@@ -251,6 +254,8 @@ namespace
             return;
         }
 
+        gCutsceneRunning = reinterpret_cast<const uint8_t*>(
+            aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(aml->GetSym(gameLibrary, "_ZN5CTasknwEm"));
         gJumpConstructor = reinterpret_cast<JumpConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN16CTaskComplexJumpC2Ei"));
