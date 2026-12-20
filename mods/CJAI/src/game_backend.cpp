@@ -474,12 +474,20 @@ namespace cjai
             gPedGroups ? "OK" : "MISSING", gActivePedGroups ? "OK" : "MISSING",
             gangLeaderScan ? "OK" : "MISSING");
 
-        if (!gFindPlayerPed || !gTaskNew
-            || !gWanderStandardConstructor || !gWanderStandardVtable || !gSetTask
-            || !intelligenceProcess)
+        // FAM2 can use the game's native gang-leader task directly. Do not
+        // make the unrelated standard-wander constructor a hard dependency
+        // when the active player model has the Grove Street profile.
+        const bool fam2TaskAvailable =
+            gGangLeaderConstructor && gGangLeaderVtable &&
+            gPedGroups && gActivePedGroups && gGangScanHookInstalled;
+        const bool standardWanderAvailable =
+            gWanderStandardConstructor && gWanderStandardVtable;
+
+        if (!gFindPlayerPed || !gTaskNew || !gSetTask || !intelligenceProcess ||
+            (!standardWanderAvailable && !fam2TaskAvailable))
         {
-            logger->Error("Required 2.11.311 native pedestrian task symbols are incomplete. CJ AI remains disabled.");
-            cjai::LogRuntime("ERROR: A required gameplay symbol is missing. The symbol summary above identifies the exact failure.");
+            logger->Error("Required native pedestrian task symbols are incomplete. CJ AI remains disabled.");
+            cjai::LogRuntime("ERROR: No supported native task constructor is available for this build.");
             return false;
         }
 
@@ -512,10 +520,15 @@ namespace cjai
             logger->Info("FAM2 Grove Street profile ready: native gang leader task and ambient gang recruitment/chat scan enabled.");
             cjai::LogRuntime("FAM2 Grove Street native gang task support is available.");
         }
-        else
+        else if (standardWanderAvailable)
         {
             logger->Print(LogP_Warn, "FAM2 gang symbols or scan hook unavailable. CJ AI will use standard native wandering.");
             cjai::LogRuntime("WARNING: FAM2 gang task unavailable. Standard native wandering fallback remains available.");
+        }
+        else
+        {
+            logger->Print(LogP_Warn, "Standard wander constructor is unavailable. CJ AI is limited to the FAM2 gang task and requires an active player gang group.");
+            cjai::LogRuntime("WARNING: FAM2-only task mode enabled. A valid player gang group is required to start AI.");
         }
         return true;
 #endif
