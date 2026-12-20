@@ -20,7 +20,7 @@ namespace
 {
     constexpr const char* kGamePackage = "com.rockstargames.gtasa";
     constexpr const char* kGameVersion = "2.11.311";
-    constexpr const char* kOverlayClass = "net/potatosheesh/cjai/CJAIOverlay";
+    constexpr const char* kOverlayClass = "net.potatosheesh.cjai.CJAIOverlay";
 
     jobject gOverlay = nullptr;
     jobject gActivity = nullptr;
@@ -37,7 +37,7 @@ namespace
             }
             else
             {
-                logger->Warn("CJ AI button received. Gameplay controller is not ready for this game build.");
+                logger->Print(LogP_Warn, "CJ AI button received. Gameplay controller is not ready for this game build.");
                 aml->ShowToast(false, "CJ AI controller is not ready for this game build.");
             }
         }
@@ -175,8 +175,7 @@ ON_MOD_LOAD()
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
         env->DeleteLocalRef(overlayClass);
-        env->DeleteLocalRef(overlayLocal);
-        return;
+            return;
     }
 
     jobject activity = aml->GetCurrentActivity();
