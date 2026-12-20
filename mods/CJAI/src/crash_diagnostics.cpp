@@ -93,6 +93,10 @@ namespace
             case 5: return "ai-enabled";
             case 6: return "ai-stopped";
             case 7: return "backend-ready";
+            case 10: return "pedestrian-node-lookup";
+            case 11: return "native-pedestrian-path-search";
+            case 12: return "navigation-update";
+            case 14: return "sprint-input-hook";
             default: return "unknown";
         }
     }
