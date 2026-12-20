@@ -2902,7 +2902,8 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf"));
         gHandSignalVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV30CTaskComplexPlayHandSignalAnim"));
-        gIkChainManager = aml->GetSym(gameLibrary, "_Z12g_ikChainMan");
+        gIkChainManager = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_Z12g_ikChainMan"));
         gIkPointArm = reinterpret_cast<IkPointArmFn>(
             aml->GetSym(gameLibrary, "_ZN16IKChainManager_c8PointArmEPciP4CPedP7CEntityiP5RwV3dfif"));
         gIkAbortPointArm = reinterpret_cast<IkAbortPointArmFn>(
