@@ -7,8 +7,10 @@ FightBlock is the first planned mod in this general-purpose AML mods repository.
 - Game: Grand Theft Auto: San Andreas for Android, classic edition
 - Package: com.rockstargames.gtasa
 - Required game version name: 2.11.311
+- AML runtime minimum: 1.2.1
 - AML headers: pinned snapshot from official AML commit 69451dcf99c00b25a666e40cebf990551bb6d145
 - Header API guard: IAML_VER >= 01050000
+- The app version is read through Android PackageManager using AML JNI methods available since 1.2.1
 - Build ABIs: armeabi-v7a and arm64-v8a
 
 ## Current status
