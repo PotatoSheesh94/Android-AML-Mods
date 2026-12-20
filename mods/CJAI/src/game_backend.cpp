@@ -254,6 +254,7 @@ namespace
     uint32_t gGangGroupJoinRetryFrames = 0;
     bool gPlayerMissionGroupDiagnosticLogged = false;
     uint32_t gGangHangoutCooldownFrames = 0;
+    uint32_t gGangHangoutScanRetryFrames = 0;
     uint32_t gGangHangoutCycle = 0;
     int gNextGangGreetingType = kPartnerGreetTypeA;
     void* gGangGreetingOwner = nullptr;
@@ -1945,6 +1946,8 @@ namespace
         {
             gGangGreetingCooldownFrames = 0;
             gGangGreetingRetryFrames = 0;
+            gGangHangoutCooldownFrames = 0;
+            gGangHangoutScanRetryFrames = 0;
             return;
         }
 
@@ -1996,9 +1999,13 @@ namespace
 
         if (gGangHangoutCooldownFrames > 0)
             --gGangHangoutCooldownFrames;
-        if (gGangHangoutCooldownFrames == 0 && gGoToPointConstructor &&
-            gGoToPointVtable && gWanderTask && gWanderPed == ped)
+        if (gGangHangoutScanRetryFrames > 0)
+            --gGangHangoutScanRetryFrames;
+        if (gGangHangoutCooldownFrames == 0 && gGangHangoutScanRetryFrames == 0 &&
+            gGoToPointConstructor && gGoToPointVtable &&
+            gWanderTask && gWanderPed == ped)
         {
+            gGangHangoutScanRetryFrames = 120U;
             Vec3 groupCenter{};
             int groupMembers = 0;
             if (FindNearbyGangHangoutCenter(ped, &groupCenter, &groupMembers) &&
