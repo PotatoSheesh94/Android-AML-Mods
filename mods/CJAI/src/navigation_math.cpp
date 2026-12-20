@@ -17,11 +17,11 @@ namespace
         return std::isfinite(value.x) && std::isfinite(value.y);
     }
 
-    int16_t Axis(float value)
+    int16_t Axis(float value, float magnitude)
     {
-        if (!std::isfinite(value))
+        if (!std::isfinite(value) || !std::isfinite(magnitude))
             return 0;
-        const float scaled = std::clamp(value, -1.0f, 1.0f) * 127.0f;
+        const float scaled = std::clamp(value * std::clamp(magnitude, 0.0f, 1.0f), -1.0f, 1.0f) * 127.0f;
         return static_cast<int16_t>(scaled);
     }
 }
@@ -31,7 +31,8 @@ namespace cjai
     NavigationAxes CalculateNavigationAxes(
         NavigationVector2 direction,
         NavigationVector2 cameraRight,
-        NavigationVector2 cameraForward)
+        NavigationVector2 cameraForward,
+        float inputMagnitude)
     {
         if (!Normalize(direction) || !Normalize(cameraRight) || !Normalize(cameraForward))
             return {0, 0};
@@ -40,6 +41,6 @@ namespace cjai
         const float forward = direction.x * cameraForward.x + direction.y * cameraForward.y;
 
         // GTA's walk-up/down accessor uses negative values for forward movement.
-        return {Axis(horizontal), Axis(-forward)};
+        return {Axis(horizontal, inputMagnitude), Axis(-forward, inputMagnitude)};
     }
 }
