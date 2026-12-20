@@ -106,9 +106,9 @@ jobs:
           grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
           grep -q '_ZN16CPedIntelligence7ProcessEv' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN5CTasknwEm' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN26CTaskComplexWanderStandardC2Eihb' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN18CTaskComplexWanderC2Eihbf' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV26CTaskComplexWanderStandard' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN22CTaskComplexWanderGangC2E10eMoveStatehjbf' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN22CTaskComplexWanderGangC2Eihibf' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV22CTaskComplexWanderGang' mods/CJAI/src/game_backend.cpp
           grep -q 'kGangWanderTaskSize = 0x38' mods/CJAI/src/game_backend.cpp
           grep -q 'kFam2ModelId = 106' mods/CJAI/src/game_backend.cpp
