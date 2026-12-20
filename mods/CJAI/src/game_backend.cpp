@@ -51,6 +51,12 @@ namespace
     using PedSayFn = int16_t (*)(void* ped, uint16_t phrase, uint32_t startDelay,
                                  float probability, uint8_t overrideSilence,
                                  uint8_t forceAudible, uint8_t frontEnd);
+    using IkPointArmFn = void (*)(void* manager, char* idString, int armId,
+                                  void* ped, void* entity, int offsetBoneTag,
+                                  Vec3* offsetPosition, float speed,
+                                  int blendTime, float cullDistance);
+    using IkAbortPointArmFn = void (*)(void* manager, int armId,
+                                       void* ped, int blendTime);
     using AnimBlockIndexFn = int (*)(const char* blockName);
     using AnimBlockGetFn = void* (*)(const char* blockName);
     using AnimBlockRefFn = void (*)(int blockIndex);
@@ -120,7 +126,7 @@ namespace
     constexpr uint16_t kSpeechContextPconvGreetMale = 166;
     constexpr uint16_t kSpeechContextSpliffReceive = 200;
     constexpr uint16_t kSpeechContextSpliffRequest = 201;
-    constexpr uint32_t kGangPropPassDurationFrames = 45;
+    constexpr uint32_t kGangPropPassDurationFrames = 30;
     constexpr uint32_t kGangGroupPropSeedIntervalFrames = 450;
     constexpr uint32_t kGangGroupPassIntervalFrames = 300;
     constexpr uint32_t kGangGroupSpeechIntervalFrames = 300;
@@ -247,6 +253,9 @@ namespace
     void* gPartnerEventVtable = nullptr;
     void* gRunAnimVtable = nullptr;
     void* gHandSignalVtable = nullptr;
+    void* gIkChainManager = nullptr;
+    IkPointArmFn gIkPointArm = nullptr;
+    IkAbortPointArmFn gIkAbortPointArm = nullptr;
     void* gChatEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
@@ -303,6 +312,7 @@ namespace
     void* gGangPassReceiver = nullptr;
     uint16_t gGangPassModelId = 0xFFFFU;
     uint32_t gGangPassRemainingFrames = 0;
+    bool gGangPassIkActive = false;
     uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
 
@@ -1631,6 +1641,12 @@ namespace
 
     void CancelGangPropPass()
     {
+        if (gGangPassIkActive && gIkChainManager && gIkAbortPointArm &&
+            gGangPassGiver && gIsPedPointerValid && gIsPedPointerValid(gGangPassGiver))
+        {
+            gIkAbortPointArm(gIkChainManager, 0, gGangPassGiver, 500);
+        }
+        gGangPassIkActive = false;
         if (gCleanUpOldReference)
         {
             if (gGangPassGiver && gIsPedPointerValid && gIsPedPointerValid(gGangPassGiver))
@@ -1842,6 +1858,24 @@ namespace
         }
 
         EnsureGangAnimationBlock();
+        if (gIkChainManager && gIkPointArm)
+        {
+            const Vec3 giverPosition = PedPosition(giver);
+            const Vec3 receiverPosition = PedPosition(receiver);
+            Vec3 passTarget{};
+            passTarget.x = (giverPosition.x + receiverPosition.x) * 0.5f;
+            passTarget.y = (giverPosition.y + receiverPosition.y) * 0.5f;
+            passTarget.z = (giverPosition.z + receiverPosition.z) * 0.5f;
+            gIkPointArm(gIkChainManager,
+                const_cast<char*>("CTaskComplexPassObject"), 0, giver,
+                nullptr, -1, &passTarget, 0.25f, 250, 30.0f);
+            gGangPassIkActive = true;
+            cjai::LogRuntime("FAM2 native pass-object arm IK started. The giver reaches toward the receiver using GTA's original right-arm pointing system.");
+        }
+        else
+        {
+            cjai::LogRuntime("FAM2 native pass-object IK unavailable. Check ik_manager, point_arm, and abort_point_arm symbols.");
+        }
         const int giverAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         const int receiverAnimation = kGangTalkAnimationFirst +
@@ -2039,6 +2073,53 @@ namespace
         }
 
         UpdateGangPropPass();
+
+        // The native GangFollower controller normally schedules these exact
+        // random gang gestures. BeInGroup does not run that controller for the
+        // player, so mirror its native secondary-task selection for CJ.
+        if (gGangPassRemainingFrames == 0)
+        {
+            void* taskManager = TaskManager(PedIntelligence(ped));
+            const bool gangAnimationsLoaded = EnsureGangAnimationBlock();
+            void* heldEntity = gGetHeldEntity ? gGetHeldEntity(ped) : nullptr;
+            if (heldEntity)
+            {
+                const uint16_t heldModel = GetHeldGangPropModel(ped);
+                if (gangAnimationsLoaded &&
+                    (heldModel == gGangSmokeModelId || heldModel == gGangDrinkModelId) &&
+                    gGetHoldingTask && gHoldEntityPlayAnim &&
+                    NextGangAmbientRandom() % 100U == 50U)
+                {
+                    const int animationId = heldModel == gGangSmokeModelId
+                        ? kGangSmokeAnimation : kGangDrinkAnimation;
+                    void* holdingTask = gGetHoldingTask(ped);
+                    if (holdingTask)
+                    {
+                        gHoldEntityPlayAnim(holdingTask, animationId, kGangAnimationGroup);
+                        cjai::LogRuntimef("FAM2 native group prop animation started. Animation=%d model=%u.",
+                            animationId, static_cast<unsigned>(heldModel));
+                    }
+                }
+            }
+            else if (gangAnimationsLoaded && taskManager && gGetTaskSecondary &&
+                (!gIsPlayingHandSignal || !gIsPlayingHandSignal(ped)) &&
+                !gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
+            {
+                const uint32_t gestureRoll = NextGangAmbientRandom() % 500U;
+                if (gestureRoll > 50U && gestureRoll < 56U)
+                {
+                    const int animationId = kGangTalkAnimationFirst +
+                        static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
+                    if (StartNativeGangTalkAnimation(ped, animationId))
+                        cjai::LogRuntimef("FAM2 native group gang gesture started. Animation=%d.", animationId);
+                }
+                else if (gestureRoll == 100U && StartNativeGangHandSignal(ped))
+                {
+                    cjai::LogRuntime("FAM2 native Grove Street gang sign animation started.");
+                }
+            }
+        }
+
         if (gGangGroupPassRetryFrames > 0)
             --gGangGroupPassRetryFrames;
         else
@@ -2817,6 +2898,11 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf"));
         gHandSignalVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV30CTaskComplexPlayHandSignalAnim"));
+        gIkChainManager = aml->GetSym(gameLibrary, "_Z12g_ikChainMan");
+        gIkPointArm = reinterpret_cast<IkPointArmFn>(
+            aml->GetSym(gameLibrary, "_ZN16IKChainManager_c8PointArmEPciP4CPedP7CEntityiP5RwV3dfif"));
+        gIkAbortPointArm = reinterpret_cast<IkAbortPointArmFn>(
+            aml->GetSym(gameLibrary, "_ZN16IKChainManager_c13AbortPointArmEiP4CPedi"));
         gChatEventDestructor = reinterpret_cast<PartnerEventDestructorFn>(
             aml->GetSym(gameLibrary, "_ZN17CEventChatPartnerD2Ev"));
         gChatEventVtable = reinterpret_cast<void*>(
@@ -2969,6 +3055,9 @@ namespace cjai
         cjai::LogRuntimef("FAM2 ordinary gang-wander symbols: ctor=%s vtable=%s",
             gGangWanderConstructor ? "OK" : "MISSING",
             gGangWanderVtable ? "OK" : "MISSING");
+        cjai::LogRuntimef("FAM2 native pass-object IK symbols: manager=%s point_arm=%s abort_point_arm=%s",
+            gIkChainManager ? "OK" : "MISSING", gIkPointArm ? "OK" : "MISSING",
+            gIkAbortPointArm ? "OK" : "MISSING");
         cjai::LogRuntimef(
             "FAM2 native ambient symbols: secondary_set=%s secondary_get=%s talk_anim_ctor=%s talk_anim_vtable=%s hand_signal_ctor=%s hand_signal_vtable=%s chat_event_dtor=%s chat_event_vtable=%s model_lookup=%s give_prop=%s holding_task=%s held_entity=%s hold_play_anim=%s drop_prop=%s",
             gSetTaskSecondary ? "OK" : "MISSING", gGetTaskSecondary ? "OK" : "MISSING",
