@@ -582,7 +582,7 @@ namespace
             if (useGangWander)
                 logger->Info("CJ AI started GTA's native ordinary Grove Street gang-member wander task. No gang leadership or recruitment behavior is used.");
             else
-                logger->Info("CJ AI started GTA's native standard wander task. Camera and player movement input are untouched.");
+                logger->Info("CJ AI started GTA's native standard wander task. Camera controls remain available while GTA's task drives movement.");
         }
         return true;
     }

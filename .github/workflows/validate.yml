@@ -89,6 +89,13 @@ jobs:
           grep -q 'RELATIVE_PATH' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'InitializeRuntimeLog' mods/CJAI/main.cpp
           grep -q 'Required symbols:' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPadDisablePlayerControlsOffset = 0x110' mods/CJAI/src/game_backend.cpp
+          grep -q 'kDisableControlsPedCode = 0x0008' mods/CJAI/src/game_backend.cpp
+          grep -q 'EnableNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
+          grep -q 'RestoreNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
+          grep -q 'StartNativeGangFollow(ped, partner)' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'StartNativeGangGroup(ped)' mods/CJAI/src/game_backend.cpp
           grep -q 'FAM2 ordinary gang-wander symbols:' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN23CEventCreatePartnerTaskD2Ev' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN11CEventGroup3AddER6CEventb' mods/CJAI/src/game_backend.cpp
@@ -123,7 +130,7 @@ jobs:
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
           grep -q 'CurrentPrimaryTask(taskManager) != task' mods/CJAI/src/game_backend.cpp
-          grep -q 'CPedIntelligence hook avoids SA:COOP' mods/CJAI/src/game_backend.cpp
+          grep -q 'Native task control uses CPad' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
