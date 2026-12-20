@@ -57,6 +57,8 @@ namespace
         alignas(16) uint8_t bytes[0x28];
     };
 
+    Vec3 PedPosition(void* ped);
+
     constexpr size_t kPedIntelligenceOffset = 0x538;
     constexpr size_t kPedModelIndexOffset = 0x32;
     constexpr size_t kGangWanderTaskSize = 0x38;
