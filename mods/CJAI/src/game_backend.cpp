@@ -1966,11 +1966,6 @@ namespace
 
         if (!gGangWanderConstructor || !gGangWanderVtable ||
             !gWanderTask || gWanderPed != ped ||
-            !gEventConstructor || !gPartnerEventDestructor ||
-            !gPartnerEventVtable || !gEventGroupAdd ||
-            !gEventGroupRemove || !gRegisterReference ||
-            !gIsPedPointerValid || !gFindTaskByType ||
-            !gEventGroupHasEvent || !gCleanUpOldReference ||
             !IsPlayerEligibleForWander(ped))
             return;
 
@@ -1999,12 +1994,6 @@ namespace
             }
         }
 
-        if (gGangGreetingCooldownFrames > 0)
-        {
-            --gGangGreetingCooldownFrames;
-            return;
-        }
-
         if (gGangHangoutCooldownFrames > 0)
             --gGangHangoutCooldownFrames;
         if (gGangHangoutCooldownFrames == 0 && gGoToPointConstructor &&
@@ -2018,6 +2007,19 @@ namespace
                 StartNativeGangHangoutApproach(ped, groupCenter, groupMembers))
                 return;
         }
+
+        if (gGangGreetingCooldownFrames > 0)
+        {
+            --gGangGreetingCooldownFrames;
+            return;
+        }
+
+        if (!gEventConstructor || !gPartnerEventDestructor ||
+            !gPartnerEventVtable || !gEventGroupAdd ||
+            !gEventGroupRemove || !gRegisterReference ||
+            !gIsPedPointerValid || !gFindTaskByType ||
+            !gEventGroupHasEvent || !gCleanUpOldReference)
+            return;
 
         if (gGangGreetingRetryFrames > 0)
         {
