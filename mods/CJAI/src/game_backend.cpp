@@ -94,6 +94,7 @@ namespace
         int next = 0;
         Vector3 destination{};
         uint64_t lastPlanMs = 0;
+        uint64_t lastAttemptMs = 0;
         uint64_t lastUpdateMs = 0;
         uint32_t randomState = 0xA341316Cu;
         bool ready = false;
@@ -331,13 +332,26 @@ namespace
         const float destinationDx = gNavigation.destination.x - position.x;
         const float destinationDy = gNavigation.destination.y - position.y;
         const float destinationDistance = std::sqrt(destinationDx * destinationDx + destinationDy * destinationDy);
-        const bool needsPlan = !gNavigation.ready || gNavigation.next >= gNavigation.count
-            || destinationDistance < 3.0f
-            || (now >= gNavigation.lastPlanMs && now - gNavigation.lastPlanMs > kNavigationReplanMs);
+        const bool failedPlanCooldown = !gNavigation.ready && gNavigation.lastAttemptMs != 0
+            && now >= gNavigation.lastAttemptMs && now - gNavigation.lastAttemptMs < 1500;
+        const bool needsPlan = (!gNavigation.ready && !failedPlanCooldown)
+            || (gNavigation.ready && (gNavigation.next >= gNavigation.count || destinationDistance < 3.0f
+            || (now >= gNavigation.lastPlanMs && now - gNavigation.lastPlanMs > kNavigationReplanMs)));
 
-        if (needsPlan && !PlanPedestrianRoute(position, now))
+        if (needsPlan)
         {
-            gNavigation.ready = false;
+            gNavigation.lastAttemptMs = now;
+            if (!PlanPedestrianRoute(position, now))
+            {
+                gNavigation.ready = false;
+                gNavigationLeftRight.store(0, std::memory_order_release);
+                gNavigationUpDown.store(0, std::memory_order_release);
+                return;
+            }
+        }
+
+        if (!gNavigation.ready)
+        {
             gNavigationLeftRight.store(0, std::memory_order_release);
             gNavigationUpDown.store(0, std::memory_order_release);
             return;
