@@ -36,7 +36,6 @@ namespace
     using FindTaskByTypeFn = void* (*)(void* taskManager, int priority, int taskType);
     using EventGroupHasEventFn = bool (*)(void* eventGroup, const void* event);
     using CleanUpOldReferenceFn = void (*)(void* entity, void** address);
-    using FollowPedFootstepsConstructorFn = void (*)(void* task, void* targetPed);
 
     struct Vec3
     {
@@ -53,8 +52,6 @@ namespace
     constexpr size_t kPedIntelligenceOffset = 0x538;
     constexpr size_t kPedModelIndexOffset = 0x32;
     constexpr size_t kGangWanderTaskSize = 0x38;
-    // ARM64 CTaskComplexFollowPedFootsteps layout.
-    constexpr size_t kFollowPedFootstepsTaskSize = 0x38;
     constexpr uint16_t kFam2ModelId = 106;
 
     constexpr size_t kTaskManagerOffset = 0x08;
@@ -95,7 +92,6 @@ namespace
     TaskNewFn gTaskNew = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     GangWanderConstructorFn gGangWanderConstructor = nullptr;
-    FollowPedFootstepsConstructorFn gFollowPedFootstepsConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
     EventConstructorFn gEventConstructor = nullptr;
     PartnerEventDestructorFn gPartnerEventDestructor = nullptr;
@@ -109,7 +105,6 @@ namespace
     void* gPartnerEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
-    void* gFollowPedFootstepsVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
     void* gWanderTask = nullptr;
@@ -129,7 +124,6 @@ namespace
     void* gGangGreetingPartner = nullptr;
     void* gGangGreetingOwnerEvent = nullptr;
     void* gGangGreetingPartnerEvent = nullptr;
-    void* gGangFollowTarget = nullptr;
     uint32_t gGangGreetingTrackingFrames = 0;
     uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
@@ -167,14 +161,6 @@ namespace
         if (ReadField<void*>(ped, kPedVehicleOffset))
             return false;
         return true;
-    }
-
-    void ReleaseGangFollowTarget()
-    {
-        if (gGangFollowTarget && gCleanUpOldReference)
-            gCleanUpOldReference(gGangFollowTarget,
-                                 reinterpret_cast<void**>(&gGangFollowTarget));
-        gGangFollowTarget = nullptr;
     }
 
     void ReleaseGangGreetingTracking()
@@ -268,7 +254,6 @@ namespace
     void ClearOurWanderTask(void* ped)
     {
         ClearNativeGangGreeting();
-        ReleaseGangFollowTarget();
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
             gWanderTask = nullptr;
@@ -407,7 +392,6 @@ namespace
             gWanderPed = nullptr;
             gWanderStarted = false;
             gWanderSuppressed = false;
-            ReleaseGangFollowTarget();
         }
 
         // Let story cutscenes own the player task. Resume native wandering when
@@ -453,7 +437,6 @@ namespace
 
             gWanderTask = nullptr;
             gWanderPed = nullptr;
-            ReleaseGangFollowTarget();
             if (!currentTask)
             {
                 // GTA returned to its default player task, for example after
@@ -682,58 +665,6 @@ namespace
         return addedEvent;
     }
 
-    bool StartNativeGangFollow(void* playerPed, void* gangPed)
-    {
-        if (!playerPed || !gangPed || !gTaskNew || !gSetTask ||
-            !gFollowPedFootstepsConstructor || !gFollowPedFootstepsVtable ||
-            !gIsPedPointerValid || !gRegisterReference || !gCleanUpOldReference)
-            return false;
-        if (!gIsPedPointerValid(gangPed) ||
-            ReadField<float>(gangPed, kPedHealthOffset) <= 0.0f ||
-            ReadField<void*>(gangPed, kPedVehicleOffset))
-            return false;
-
-        void* intelligence = PedIntelligence(playerPed);
-        void* taskManager = TaskManager(intelligence);
-        if (!taskManager)
-            return false;
-
-        cjai::SetCrashStage(24);
-        void* task = gTaskNew(kFollowPedFootstepsTaskSize);
-        if (!task)
-        {
-            cjai::LogRuntime("WARNING: GTA could not allocate the native gang hangout follow task.");
-            return false;
-        }
-        std::memset(task, 0, kFollowPedFootstepsTaskSize);
-        cjai::SetCrashStage(25);
-        gFollowPedFootstepsConstructor(task, gangPed);
-        *reinterpret_cast<void**>(task) =
-            static_cast<uint8_t*>(gFollowPedFootstepsVtable) + 16;
-
-        cjai::SetCrashStage(26);
-        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
-        if (CurrentPrimaryTask(taskManager) != task)
-        {
-            cjai::LogRuntime("FAM2 hangout follow task was not accepted. Existing GTA task was preserved.");
-            return false;
-        }
-
-        ReleaseGangFollowTarget();
-        gGangFollowTarget = gangPed;
-        gRegisterReference(gangPed,
-                           reinterpret_cast<void**>(&gGangFollowTarget));
-        gWanderTask = task;
-        gWanderPed = playerPed;
-        gWanderStarted = true;
-        gWanderSuppressed = false;
-        ReleaseGangGreetingTracking();
-        cjai::LogRuntime("FAM2 entered native gang hangout mode and is following a nearby Grove Street member's footsteps.");
-        if (logger)
-            logger->Info("CJ is hanging out with nearby Grove Street members using GTA's native pedestrian-footsteps follow task. No group membership or leadership was assigned.");
-        return true;
-    }
-
     bool StartNativeGangGreeting(void* playerPed, void* gangPed)
     {
         if (!gEventGroupRemove || !playerPed || !gangPed)
@@ -813,14 +744,6 @@ namespace
                 (partnerIntelligence && IsPartnerGreetingActive(partner));
             if (!ownerEventPending && !partnerEventPending && !greetingActive)
             {
-                if (partnerIntelligence &&
-                    ReadField<float>(partner, kPedHealthOffset) > 0.0f &&
-                    !ReadField<void*>(partner, kPedVehicleOffset) &&
-                    CountNearbyGroveStreetPeds(ped, PedPosition(partner), 144.0f) >= 2)
-                {
-                    if (StartNativeGangFollow(ped, partner))
-                        gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
-                }
                 ReleaseGangGreetingTracking();
             }
             else if (--gGangGreetingTrackingFrames == 0)
@@ -840,28 +763,6 @@ namespace
         {
             gGangGreetingCooldownFrames = 0;
             gGangGreetingRetryFrames = 0;
-            return;
-        }
-
-        if (gGangFollowTarget)
-        {
-            if (!gIsPedPointerValid || !gIsPedPointerValid(gGangFollowTarget) ||
-                ReadField<float>(gGangFollowTarget, kPedHealthOffset) <= 0.0f ||
-                ReadField<void*>(gGangFollowTarget, kPedVehicleOffset) ||
-                DistanceSquared(PedPosition(ped), PedPosition(gGangFollowTarget)) > 324.0f ||
-                CountNearbyGroveStreetPeds(ped, PedPosition(gGangFollowTarget), 144.0f) < 2)
-            {
-                void* taskManager = TaskManager(PedIntelligence(ped));
-                if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
-                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
-                gWanderTask = nullptr;
-                gWanderPed = nullptr;
-                gWanderStarted = false;
-                gWanderSuppressed = false;
-                ReleaseGangFollowTarget();
-                cjai::LogRuntime("FAM2 hangout group dispersed or left range. Returning CJ to ordinary gang wandering.");
-                return;
-            }
             return;
         }
 
@@ -1042,27 +943,6 @@ namespace cjai
         }
         gGangWanderVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV22CTaskComplexWanderGang"));
-        const char* followFootstepsConstructorSymbol = nullptr;
-        const char* followFootstepsConstructorCandidates[] = {
-            "_ZN30CTaskComplexFollowPedFootstepsC2EP4CPed",
-            "_ZN30CTaskComplexFollowPedFootstepsC1EP4CPed"
-        };
-        for (const char* candidate : followFootstepsConstructorCandidates)
-        {
-            void* symbol = reinterpret_cast<void*>(aml->GetSym(gameLibrary, candidate));
-            if (symbol)
-            {
-                gFollowPedFootstepsConstructor =
-                    reinterpret_cast<FollowPedFootstepsConstructorFn>(symbol);
-                followFootstepsConstructorSymbol = candidate;
-                break;
-            }
-        }
-        gFollowPedFootstepsVtable = reinterpret_cast<void*>(
-            aml->GetSym(gameLibrary, "_ZTV30CTaskComplexFollowPedFootsteps"));
-        cjai::LogRuntimef("FAM2 hangout follow constructor lookup: %s",
-            followFootstepsConstructorSymbol ? followFootstepsConstructorSymbol :
-            "no supported constructor symbol found");
         cjai::LogRuntimef("FAM2 ordinary gang-wander constructor lookup: %s",
             gangWanderConstructorSymbol ? gangWanderConstructorSymbol : "no supported constructor symbol found");
 
@@ -1078,9 +958,6 @@ namespace cjai
         cjai::LogRuntimef("FAM2 ordinary gang-wander symbols: ctor=%s vtable=%s",
             gGangWanderConstructor ? "OK" : "MISSING",
             gGangWanderVtable ? "OK" : "MISSING");
-        cjai::LogRuntimef("FAM2 gang hangout follow symbols: ctor=%s vtable=%s",
-            gFollowPedFootstepsConstructor ? "OK" : "MISSING",
-            gFollowPedFootstepsVtable ? "OK" : "MISSING");
         const bool partnerGreetingAvailable =
             gEventConstructor && gPartnerEventDestructor && gPartnerEventVtable &&
             gEventGroupAdd && gEventGroupRemove && gRegisterReference &&
