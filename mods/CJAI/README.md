@@ -8,7 +8,8 @@ CJ AI is an AndroidModLoader plugin for Grand Theft Auto: San Andreas Classic An
 - Exact game version: `2.11.311`
 - Game library: `libGame.so`
 - AML API: pinned 1.5.0 headers
-- Build ABIs: `armeabi-v7a` and `arm64-v8a`
+- Runtime target ABI: `arm64-v8a`
+- CI also compiles `armeabi-v7a` as a cross-ABI check, but that artifact is not loadable into the 2.11.311 arm64-only game package
 
 This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTASA.so`, or compatibility fallbacks.
 
@@ -23,6 +24,8 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 The 2.11.311 gameplay backend resolves the game's exported player and pad functions from `libGame.so`. It hooks `CPad::GetPedWalkLeftRight` and `CPad::GetPedWalkUpDown` and supplies autonomous walking values only when the game requests input for the local player's pad. Calls for other pads and normal player input are passed through to the original game functions.
 
 The current movement behavior is a basic wandering prototype with changing steering and short idle periods. It avoids writing guessed offsets into the pad structure, but it is not yet a complete NPC brain.
+
+The accessor names and calling signatures are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. The reference is used for symbol and interface verification, not as a substitute game binary.
 
 ## Not implemented yet
 
