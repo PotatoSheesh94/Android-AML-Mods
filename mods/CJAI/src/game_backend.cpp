@@ -207,8 +207,12 @@ namespace
         void* task = gTaskNew(taskSize);
         if (!task)
         {
-            if (!gAllocationWarningLogged && logger)
-                logger->Print(LogP_Warn, "GTA could not allocate a native wander task. CJ AI will retry shortly.");
+            if (!gAllocationWarningLogged)
+            {
+                if (logger)
+                    logger->Print(LogP_Warn, "GTA could not allocate a native wander task. CJ AI will retry shortly.");
+                cjai::LogRuntime("WARNING: GTA task allocator returned null. AI will retry after a delay.");
+            }
             gAllocationWarningLogged = true;
             return false;
         }
@@ -234,6 +238,7 @@ namespace
         {
             if (logger)
                 logger->Print(LogP_Warn, "GTA did not accept the native wander task. CJ AI will not override another task.");
+            cjai::LogRuntime("WARNING: GTA rejected the native AI task. Existing task was preserved.");
             gWanderTask = nullptr;
             gWanderPed = nullptr;
             gWanderSuppressed = true;
@@ -389,6 +394,7 @@ namespace cjai
 #if !defined(__aarch64__)
         if (logger)
             logger->Error("CJ AI native pedestrian tasks require the arm64-v8a GTA SA 2.11.311 game.");
+        cjai::LogRuntime("ERROR: Native pedestrian backend requires arm64-v8a.");
         return false;
 #else
         const uintptr_t gameLibrary = aml ? aml->GetLib("libGame.so") : 0;
