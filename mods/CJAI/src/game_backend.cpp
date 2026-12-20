@@ -4153,9 +4153,9 @@ namespace cjai
         gGetTaskUseGun = reinterpret_cast<GetTaskUseGunFn>(
             aml->GetSym(gameLibrary, "_ZNK16CPedIntelligence13GetTaskUseGunEv"));
         gGetFirstAssocGroup = reinterpret_cast<GetFirstAssocGroupFn>(
-            aml->GetSym(gameLibrary, "_ZN12CAnimManager17GetFirstAssocGroupEPKc"));
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager18GetFirstAssocGroupEPKc"));
         gGetAnimAssociationByName = reinterpret_cast<GetAnimAssociationByNameFn>(
-            aml->GetSym(gameLibrary, "_ZN12CAnimManager17GetAnimAssociationEiPKc"));
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager18GetAnimAssociationEiPKc"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
         gComputePassengerDoor = reinterpret_cast<ComputePassengerDoorFn>(
