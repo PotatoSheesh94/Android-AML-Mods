@@ -16,6 +16,10 @@
 MYMOD(net.potatosheesh.cjai, CJ AI, 0.1.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
+BEGIN_DEPLIST()
+    ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)
+END_DEPLIST()
+
 namespace
 {
     constexpr const char* kGamePackage = "com.rockstargames.gtasa";
@@ -24,7 +28,6 @@ namespace
 
     jobject gOverlay = nullptr;
     jobject gActivity = nullptr;
-    bool gUiInstalled = false;
 
     void JNICALL OnAiButtonPressed(JNIEnv*, jclass, jboolean enabled)
     {
@@ -45,7 +48,7 @@ namespace
         {
             cjai::RequestStop();
             logger->Info("CJ AI stopped. Manual control requested.");
-            aml->ShowToast(false, "CJ AI stopped. Manual control restored.");
+            aml->ShowToast(false, "CJ AI stopped.");
         }
     }
 
@@ -87,7 +90,6 @@ namespace
         }
         else
         {
-            gUiInstalled = true;
             logger->Info("CJ AI control buttons attached.");
         }
 
@@ -242,5 +244,4 @@ ON_MOD_UNLOAD()
 
     gOverlay = nullptr;
     gActivity = nullptr;
-    gUiInstalled = false;
 }
