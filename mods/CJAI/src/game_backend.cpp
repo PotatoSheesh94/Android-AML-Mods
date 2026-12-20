@@ -1276,13 +1276,21 @@ namespace
         if (!ped || cjai::GetState() != cjai::State::Requested ||
             ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
         {
-            if (gGangHeldObjectOwner == ped)
+            if (ped && (gGangHeldObjectOwner == ped || gGangAnimBlockReferenced))
                 ReleaseOwnedGangProp(ped);
             gGangAmbientRetryFrames = 0;
             return;
         }
         if (!gWanderTask || gWanderPed != ped)
+        {
+            // Keep the gang animation block and prop during a tracked native
+            // paired conversation. Release them if some unrelated GTA task
+            // takes control instead.
+            if (gGangGreetingTrackingFrames == 0 &&
+                (gGangHeldObjectOwner == ped || gGangAnimBlockReferenced))
+                ReleaseOwnedGangProp(ped);
             return;
+        }
 
         void* taskManager = TaskManager(PedIntelligence(ped));
         if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask ||
