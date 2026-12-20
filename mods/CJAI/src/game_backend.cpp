@@ -193,7 +193,6 @@ namespace
 
         gWanderTask = task;
         gWanderPed = ped;
-        gWanderIsgang leader = startgang leader;
         gAllocationWarningLogged = false;
         gTaskRetryFrames = 0;
         gWanderStarted = true;
