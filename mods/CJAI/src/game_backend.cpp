@@ -51,7 +51,8 @@ namespace
     constexpr uint8_t kPathNodeWaterFlag = 0x80;
     constexpr uint8_t kPedestrianPathType = 1;
     constexpr size_t kPathAreaCount = 72;
-    constexpr size_t kMaxPathNodes = 128;
+    // Match SA:COOP's verified 1000-node DoPathSearch output capacity.
+    constexpr size_t kMaxPathNodes = 1000;
     constexpr size_t kMaxDestinationCandidates = 128;
     constexpr uint64_t kNavigationRefreshMs = 90;
     constexpr uint64_t kWalkDurationMinMs = 3500;
@@ -825,7 +826,9 @@ namespace
         }
 
 #if defined(__aarch64__)
-        InstallVehicleAvoidanceHook(gameLibrary);
+        // Keep the experimental collision-scanner hook disabled until its runtime ABI and
+        // entity/task access are verified in a live 2.11.311 session. Navigation remains active.
+        logger->Print(LogP_Warn, "Vehicle evasion is temporarily disabled for crash isolation. Pedestrian navigation remains active.");
 #endif
         return true;
     }
