@@ -83,6 +83,7 @@ namespace
     bool gWanderSuppressed = false;
     bool gCutscenePaused = false;
     bool gAllocationWarningLogged = false;
+    bool gGangGroupWarningLogged = false;
     bool gGangScanHookInstalled = false;
     uint32_t gTaskRetryFrames = 0;
     std::atomic<bool> gReady{false};
@@ -201,6 +202,18 @@ namespace
             gGangLeaderConstructor && gGangLeaderVtable && gGangScanHookInstalled;
         void* gangGroup = useGangLeader ? PlayerGangGroup(ped) : nullptr;
         const bool startGangLeader = useGangLeader && gangGroup;
+        if (useGangLeader && !gangGroup)
+        {
+            if (!gGangGroupWarningLogged)
+            {
+                cjai::LogRuntime("WARNING: FAM2 gang task symbols are ready, but CJ has no active player gang group. Native gang task cannot start yet.");
+                if (logger)
+                    logger->Print(LogP_Warn, "FAM2 detected, but no active player gang group is assigned. CJ AI will retry without replacing GTA tasks.");
+            }
+            gGangGroupWarningLogged = true;
+            return false;
+        }
+        gGangGroupWarningLogged = false;
 
         cjai::SetCrashStage(20);
         const size_t taskSize = startGangLeader ? kGangLeaderTaskSize : kWanderTaskSize;
