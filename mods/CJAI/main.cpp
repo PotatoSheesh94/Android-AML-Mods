@@ -1,0 +1,247 @@
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+
+#include <jni.h>
+#include <mod/amlmod.h>
+#include <mod/logger.h>
+
+#include "ai_controller.h"
+#include "cj_ai_overlay_dex.h"
+
+#if !defined(IAML_VER) || IAML_VER < 01050000
+#error "CJ AI requires AML headers with IAML_VER 1.5.0 or newer."
+#endif
+
+MYMOD(net.potatosheesh.cjai, CJ AI, 0.1.0, PotatoSheesh)
+NEEDGAME(com.rockstargames.gtasa)
+
+namespace
+{
+    constexpr const char* kGamePackage = "com.rockstargames.gtasa";
+    constexpr const char* kGameVersion = "2.11.311";
+    constexpr const char* kOverlayClass = "net/potatosheesh/cjai/CJAIOverlay";
+
+    jobject gOverlay = nullptr;
+    jobject gActivity = nullptr;
+    bool gUiInstalled = false;
+
+    void JNICALL OnAiButtonPressed(JNIEnv*, jclass, jboolean enabled)
+    {
+        if (enabled == JNI_TRUE)
+        {
+            cjai::RequestEnable();
+            if (cjai::IsGameplayBackendReady())
+            {
+                logger->Info("CJ AI enable requested.");
+            }
+            else
+            {
+                logger->Warn("CJ AI button received. Gameplay controller is not ready for this game build.");
+                aml->ShowToast(false, "CJ AI controller is not ready for this game build.");
+            }
+        }
+        else
+        {
+            cjai::RequestStop();
+            logger->Info("CJ AI stopped. Manual control requested.");
+            aml->ShowToast(false, "CJ AI stopped. Manual control restored.");
+        }
+    }
+
+    void AttachOverlayOnUiThread(void*)
+    {
+        JNIEnv* env = aml->GetJNIEnvironment();
+        if (!env || !gOverlay || !gActivity)
+        {
+            logger->Error("Could not attach CJ AI controls. JNI references are unavailable.");
+            return;
+        }
+
+        jclass overlayClass = env->GetObjectClass(gOverlay);
+        if (!overlayClass)
+        {
+            logger->Error("Could not resolve CJ AI overlay class.");
+            return;
+        }
+
+        jmethodID attachMethod = env->GetMethodID(
+            overlayClass,
+            "attach",
+            "(Landroid/app/Activity;)V");
+
+        if (!attachMethod)
+        {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            logger->Error("Could not resolve CJ AI overlay attach method.");
+            env->DeleteLocalRef(overlayClass);
+            return;
+        }
+
+        env->CallVoidMethod(gOverlay, attachMethod, gActivity);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            logger->Error("CJ AI overlay attachment failed.");
+        }
+        else
+        {
+            gUiInstalled = true;
+            logger->Info("CJ AI control buttons attached.");
+        }
+
+        env->DeleteLocalRef(overlayClass);
+    }
+
+    bool ValidateTargetGame()
+    {
+        const char* packageName = aml->GetRealCurrentGame();
+        if (!packageName || std::strcmp(packageName, kGamePackage) != 0)
+        {
+            logger->Error("Unsupported package. CJ AI will remain inactive.");
+            return false;
+        }
+
+        const char* versionName = aml->GetAppVersionName();
+        if (!versionName || std::strcmp(versionName, kGameVersion) != 0)
+        {
+            logger->Error("Unsupported GTA SA version. Expected %s, detected %s.",
+                          kGameVersion,
+                          versionName ? versionName : "<unknown>");
+            return false;
+        }
+
+        uintptr_t gameLibrary = aml->GetLib("libGTASA.so");
+        if (!gameLibrary)
+        {
+            gameLibrary = aml->GetLib("libGame.so");
+        }
+
+        if (!gameLibrary)
+        {
+            logger->Error("GTA SA native library was not found.");
+            return false;
+        }
+
+        return true;
+    }
+}
+
+ON_MOD_LOAD()
+{
+    logger->SetTag("CJ AI");
+
+    if (!ValidateTargetGame())
+    {
+        return;
+    }
+
+    JNIEnv* env = aml->GetJNIEnvironment();
+    if (!env)
+    {
+        logger->Error("AML did not provide a JNI environment.");
+        return;
+    }
+
+    jobject overlayLocal = aml->InjectSmaliDEX(
+        CJAIOverlay_dex,
+        CJAIOverlay_dex_len,
+        kOverlayClass);
+
+    if (!overlayLocal)
+    {
+        logger->Error("AML could not inject the CJ AI overlay DEX.");
+        return;
+    }
+
+    jclass overlayClass = env->GetObjectClass(overlayLocal);
+    if (!overlayClass)
+    {
+        logger->Error("Could not get the injected CJ AI overlay class.");
+        return;
+    }
+
+    JNINativeMethod nativeMethods[] = {
+        {
+            const_cast<char*>("onAiButtonPressed"),
+            const_cast<char*>("(Z)V"),
+            reinterpret_cast<void*>(OnAiButtonPressed)
+        }
+    };
+
+    if (env->RegisterNatives(overlayClass, nativeMethods, 1) != JNI_OK)
+    {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        logger->Error("Could not register CJ AI button callbacks.");
+        env->DeleteLocalRef(overlayClass);
+        env->DeleteLocalRef(overlayLocal);
+        return;
+    }
+
+    jobject activity = aml->GetCurrentActivity();
+    if (!activity)
+    {
+        logger->Error("Could not find the current GTA SA Activity.");
+        env->DeleteLocalRef(overlayClass);
+        env->DeleteLocalRef(overlayLocal);
+        return;
+    }
+
+    gOverlay = env->NewGlobalRef(overlayLocal);
+    gActivity = env->NewGlobalRef(activity);
+
+    env->DeleteLocalRef(activity);
+    env->DeleteLocalRef(overlayClass);
+    env->DeleteLocalRef(overlayLocal);
+
+    if (!gOverlay || !gActivity)
+    {
+        logger->Error("Could not retain the CJ AI UI references.");
+        return;
+    }
+
+    if (!aml->PushToJavaUIThread(AttachOverlayOnUiThread, nullptr))
+    {
+        logger->Error("Could not schedule CJ AI UI attachment on Android's UI thread.");
+        return;
+    }
+
+    logger->Info("CJ AI UI initialized. Gameplay control remains disabled until verified.");
+}
+
+ON_MOD_UNLOAD()
+{
+    cjai::RequestStop();
+
+    JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
+    if (env && gOverlay && gActivity)
+    {
+        jclass overlayClass = env->GetObjectClass(gOverlay);
+        if (overlayClass)
+        {
+            jmethodID detachMethod = env->GetMethodID(
+                overlayClass,
+                "detach",
+                "(Landroid/app/Activity;)V");
+
+            if (detachMethod)
+            {
+                env->CallVoidMethod(gOverlay, detachMethod, gActivity);
+                if (env->ExceptionCheck()) env->ExceptionClear();
+            }
+            else if (env->ExceptionCheck())
+            {
+                env->ExceptionClear();
+            }
+            env->DeleteLocalRef(overlayClass);
+        }
+
+        env->DeleteGlobalRef(gOverlay);
+        env->DeleteGlobalRef(gActivity);
+    }
+
+    gOverlay = nullptr;
+    gActivity = nullptr;
+    gUiInstalled = false;
+}
