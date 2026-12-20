@@ -1,19 +1,30 @@
 # Installation notes
 
-AML describes the mod directory as:
+FightBlock is intended for an existing compatible AML installation. It does not patch, replace, or redistribute the GTA San Andreas APK.
 
-```text
-/sdcard/Android/data/<game-package>/mods
-```
+## Target game
 
-The exact path depends on the target application's package name and Android storage access rules.
+- Game: GTA San Andreas classic for Android
+- Package: com.rockstargames.gtasa
+- Required version: 2.11.311
 
-General process:
+## Install
 
-1. Install a compatible AML setup for the target game.
-2. Obtain the mod's compiled shared library from a release built for the correct ABI.
-3. Follow the mod-specific instructions for its configuration files and dependencies.
-4. Place the mod files in the target game's AML mods directory.
-5. Launch the game and check the mod logs for loading errors.
+1. Confirm that the installed game reports package com.rockstargames.gtasa and version name 2.11.311.
+2. Confirm which native ABI the APK supports.
+3. Install a compatible AML build for that game installation.
+4. Download the FightBlock native library artifact matching the APK ABI.
+5. Place the mod folder and library in the AML mods directory for the target game, following the installed AML build's directory convention.
+6. Launch the game and inspect AML logs for the FightBlock load message or a version/package rejection.
 
-Do not install source files in place of compiled native libraries. Do not modify or replace the original APK unless a specific, separately documented requirement makes that unavoidable.
+The documented AML external mods directory is:
+
+    /sdcard/Android/data/com.rockstargames.gtasa/mods/
+
+Some AML builds also support the internal AML mods directory. Follow the path exposed by the AML installation in use.
+
+Do not copy source files into the mods directory. Install the compiled .so artifact for the correct ABI.
+
+## Important
+
+The current FightBlock scaffold only performs package, version, and game-library checks. It does not implement the blocking feature yet. A successful CI build is not proof of in-game operation.
