@@ -248,6 +248,7 @@ namespace
     PadBoolGetterFn gOriginalPadGetLookBehindCar = nullptr;
     PadByteGetterFn gOriginalPadGetLookBehindPed = nullptr;
     PadAxisGetterFn gOriginalPadGetLookLeftRight = nullptr;
+    PadAxisGetterFn gOriginalPadGetLookUpDown = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
     SetTaskSecondaryFn gSetTaskSecondary = nullptr;
@@ -454,6 +455,11 @@ namespace
     int16_t HookPadGetLookLeftRight(void* pad)
     {
         return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookLeftRight);
+    }
+
+    int16_t HookPadGetLookUpDown(void* pad)
+    {
+        return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookUpDown);
     }
 
     void* PedIntelligence(void* ped)
@@ -3214,6 +3220,7 @@ namespace cjai
         void* lookBehindCar = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForCarEv"));
         void* lookBehindPed = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForPedEv"));
         void* lookLeftRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16GetLookLeftRightEv"));
+        void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad14GetLookUpDownEv"));
         const bool cameraLookLeftHooked = lookLeft &&
             aml->Hook(lookLeft, reinterpret_cast<void*>(&HookPadGetLookLeft),
                       reinterpret_cast<void**>(&gOriginalPadGetLookLeft)) && gOriginalPadGetLookLeft;
@@ -3229,12 +3236,16 @@ namespace cjai
         const bool cameraLookAxisHooked = lookLeftRight &&
             aml->Hook(lookLeftRight, reinterpret_cast<void*>(&HookPadGetLookLeftRight),
                       reinterpret_cast<void**>(&gOriginalPadGetLookLeftRight)) && gOriginalPadGetLookLeftRight;
-        cjai::LogRuntimef("Camera input passthrough hooks: look_left=%s look_right=%s look_behind_car=%s look_behind_ped=%s look_axis=%s",
+        const bool cameraLookVerticalAxisHooked = lookUpDown &&
+            aml->Hook(lookUpDown, reinterpret_cast<void*>(&HookPadGetLookUpDown),
+                      reinterpret_cast<void**>(&gOriginalPadGetLookUpDown)) && gOriginalPadGetLookUpDown;
+        cjai::LogRuntimef("Camera input passthrough hooks: look_left=%s look_right=%s look_behind_car=%s look_behind_ped=%s look_horizontal=%s look_vertical=%s",
             cameraLookLeftHooked ? "OK" : "MISSING",
             cameraLookRightHooked ? "OK" : "MISSING",
             cameraLookBehindCarHooked ? "OK" : "MISSING",
             cameraLookBehindPedHooked ? "OK" : "MISSING",
-            cameraLookAxisHooked ? "OK" : "MISSING");
+            cameraLookAxisHooked ? "OK" : "MISSING",
+            cameraLookVerticalAxisHooked ? "OK" : "MISSING");
         gGetPedByRef = reinterpret_cast<GetPedByRefFn>(
             aml->GetSym(gameLibrary, "_ZN6CPools6GetPedEi"));
         gPedPoolPointerAddress = reinterpret_cast<void*>(
