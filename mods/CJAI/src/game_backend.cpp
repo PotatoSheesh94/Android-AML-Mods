@@ -128,24 +128,12 @@ namespace
 
         std::memset(task, 0, kWanderTaskSize);
         cjai::SetCrashStage(21);
-        // FAM2 is model 106, a Grove Street Families member. Use GTA's own
-        // gang wander task so its gang-specific ambient scan and interactions
-        // are handled by the game rather than simulated with custom animations.
-        const uint16_t modelId = ReadField<uint16_t>(ped, kPedModelIndexOffset);
-        if (modelId == kFam2ModelId)
-        {
-            gWanderGangConstructor(task, kPedMoveWalk, 0, 5000, true, 0.5f);
-            *reinterpret_cast<void**>(task) =
-                static_cast<uint8_t*>(gWanderGangVtable) + 16;
-        }
-        else
-        {
-            // Other player skins retain the stable standard native wander task.
-            // The constructor is selected during backend initialization.
-            gWanderGangConstructor(task, kPedMoveWalk, 0, 5000, true, 0.5f);
-            *reinterpret_cast<void**>(task) =
-                static_cast<uint8_t*>(gWanderGangVtable) + 16;
-        }
+        // The selected FAM2 profile uses GTA's native gang wander task.
+        // The game owns gang-aware ambient scanning and its associated
+        // interactions instead of relying on custom animation timing.
+        gWanderGangConstructor(task, kPedMoveWalk, 0, 5000, true, 0.5f);
+        *reinterpret_cast<void**>(task) =
+            static_cast<uint8_t*>(gWanderGangVtable) + 16;
 
         cjai::SetCrashStage(22);
         gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
