@@ -2,7 +2,7 @@ name: Validate and build AML mods
 
 on:
   push:
-    branches: [main]
+    branches: [main, cjai-sa-coop-ped-navigation]
   pull_request:
   workflow_dispatch:
 
