@@ -394,6 +394,8 @@ namespace
 
     void UpdateLocomotion(uint64_t now, float remainingDistance)
     {
+        const uint8_t previousMode = gNavigation.locomotionMode;
+        const bool firstSelection = gNavigation.locomotionUntilMs == 0;
         if (gNavigation.locomotionMode == 2 && remainingDistance < 8.0f)
         {
             gNavigation.locomotionMode = 1;
@@ -428,23 +430,25 @@ namespace
             }
         }
 
-        switch (gNavigation.locomotionMode)
+        if (firstSelection || gNavigation.locomotionMode != previousMode)
         {
-            case 2:
-                gNavigation.inputMagnitude = 1.0f;
-                gNavigationSprint.store(remainingDistance >= 8.0f, std::memory_order_release);
-                break;
-            case 1:
-                gNavigation.inputMagnitude = 0.76f
-                    + static_cast<float>(NextNavigationRandom() % 13U) / 100.0f;
-                gNavigationSprint.store(false, std::memory_order_release);
-                break;
-            default:
-                gNavigation.inputMagnitude = 0.43f
-                    + static_cast<float>(NextNavigationRandom() % 16U) / 100.0f;
-                gNavigationSprint.store(false, std::memory_order_release);
-                break;
+            switch (gNavigation.locomotionMode)
+            {
+                case 2:
+                    gNavigation.inputMagnitude = 1.0f;
+                    break;
+                case 1:
+                    gNavigation.inputMagnitude = 0.76f
+                        + static_cast<float>(NextNavigationRandom() % 13U) / 100.0f;
+                    break;
+                default:
+                    gNavigation.inputMagnitude = 0.43f
+                        + static_cast<float>(NextNavigationRandom() % 16U) / 100.0f;
+                    break;
+            }
         }
+        gNavigationSprint.store(gNavigation.locomotionMode == 2 && remainingDistance >= 8.0f,
+                                std::memory_order_release);
     }
 
     void UpdatePedestrianNavigation(uint64_t now)
@@ -458,6 +462,7 @@ namespace
         if (!ped || !gCamera)
         {
             gNavigation.ready = false;
+            gNavigationSprint.store(false, std::memory_order_release);
             gNavigationLeftRight.store(0, std::memory_order_release);
             gNavigationUpDown.store(0, std::memory_order_release);
             return;
@@ -477,6 +482,7 @@ namespace
             if (!PlanPedestrianRoute(position, now))
             {
                 gNavigation.ready = false;
+                gNavigationSprint.store(false, std::memory_order_release);
                 gNavigationLeftRight.store(0, std::memory_order_release);
                 gNavigationUpDown.store(0, std::memory_order_release);
                 return;
@@ -485,6 +491,7 @@ namespace
 
         if (!gNavigation.ready)
         {
+            gNavigationSprint.store(false, std::memory_order_release);
             gNavigationLeftRight.store(0, std::memory_order_release);
             gNavigationUpDown.store(0, std::memory_order_release);
             return;
@@ -515,9 +522,17 @@ namespace
         const float dx = waypoint.x - position.x;
         const float dy = waypoint.y - position.y;
         const float length = std::sqrt(dx * dx + dy * dy);
-        UpdateLocomotion(now, length);
+        float remainingRouteDistance = length;
+        for (int i = gNavigation.next + 1; i < gNavigation.count; ++i)
+        {
+            const Vector3& previous = gNavigation.points[i - 1];
+            const Vector3& next = gNavigation.points[i];
+            remainingRouteDistance += std::hypot(next.x - previous.x, next.y - previous.y);
+        }
+        UpdateLocomotion(now, remainingRouteDistance);
         if (!std::isfinite(length) || length < 0.01f)
         {
+            gNavigationSprint.store(false, std::memory_order_release);
             gNavigationLeftRight.store(0, std::memory_order_release);
             gNavigationUpDown.store(0, std::memory_order_release);
             return;
@@ -577,6 +592,8 @@ namespace
         if (IsAutonomousPlayerPad(pad))
         {
 #if defined(__aarch64__)
+            if (MonotonicMilliseconds() < gDodgeUntilMs.load(std::memory_order_acquire))
+                return false;
             return gNavigationSprint.load(std::memory_order_acquire);
 #else
             return false;
