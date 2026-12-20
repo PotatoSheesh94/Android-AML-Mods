@@ -219,6 +219,16 @@ namespace
         return gNavigation.randomState;
     }
 
+    void EndSprintCooldown(uint64_t now)
+    {
+        if (gNavigation.locomotionMode == 2)
+            gNavigation.sprintCooldownUntilMs = now + kSprintRecoveryMinMs
+                + (NextNavigationRandom() % kSprintRecoveryRangeMs);
+        gNavigation.locomotionMode = 0;
+        gNavigation.locomotionUntilMs = 0;
+        gNavigationSprint.store(false, std::memory_order_release);
+    }
+
     void LogNavigationFailure(uint64_t now, const char* message)
     {
         if (logger && (gNavigation.lastFailureLogMs == 0
@@ -398,6 +408,7 @@ namespace
         const bool firstSelection = gNavigation.locomotionUntilMs == 0;
         if (gNavigation.locomotionMode == 2 && remainingDistance < 8.0f)
         {
+            EndSprintCooldown(now);
             gNavigation.locomotionMode = 1;
             gNavigation.locomotionUntilMs = now + 1800ULL;
         }
@@ -481,6 +492,7 @@ namespace
             gNavigation.lastAttemptMs = now;
             if (!PlanPedestrianRoute(position, now))
             {
+                EndSprintCooldown(now);
                 gNavigation.ready = false;
                 gNavigationSprint.store(false, std::memory_order_release);
                 gNavigationLeftRight.store(0, std::memory_order_release);
@@ -509,6 +521,7 @@ namespace
 
         if (gNavigation.next >= gNavigation.count)
         {
+            EndSprintCooldown(now);
             gNavigation.ready = false;
             gNavigation.idleUntilMs = now + 1200ULL + (NextNavigationRandom() % 2400ULL);
             gNavigationSprint.store(false, std::memory_order_release);
