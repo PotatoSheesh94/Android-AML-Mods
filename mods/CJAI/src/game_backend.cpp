@@ -480,6 +480,25 @@ namespace
                                gGangInteractionTaskType) != nullptr;
     }
 
+    bool HasAnyPartnerInteraction(void* ped)
+    {
+        if (!ped || !gFindTaskByType)
+            return false;
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager)
+            return false;
+        const int taskTypes[] = { kTaskComplexPartnerGreet, kTaskComplexPartnerChat };
+        const int priorities[] = {
+            kPartnerGreetingTempPriority,
+            kPartnerGreetingNonTempPriority
+        };
+        for (int priority : priorities)
+            for (int taskType : taskTypes)
+                if (gFindTaskByType(taskManager, priority, taskType))
+                    return true;
+        return false;
+    }
+
     void RemoveQueuedPartnerEvent(void* ped, void* event)
     {
         if (!ped || !event || !gEventGroupHasEvent || !gEventGroupRemove)
@@ -1210,14 +1229,19 @@ namespace
 
     void ReleaseOwnedGangProp(void* ped)
     {
-        if (gGangHeldObject && ped && gGangHeldObjectOwner == ped &&
-            gGetHeldEntity && gGetHeldEntity(ped) == gGangHeldObject && gDropHeldEntity)
+        const bool ownerMatches = ped && gGangHeldObjectOwner == ped;
+        const bool ownerValid = ownerMatches && gIsPedPointerValid &&
+                                gIsPedPointerValid(ped);
+        if (gGangHeldObject && ownerValid && gGetHeldEntity &&
+            gGetHeldEntity(ped) == gGangHeldObject && gDropHeldEntity)
         {
             gDropHeldEntity(ped, 1U);
             cjai::LogRuntime("FAM2 ambient cigarette or bottle prop released.");
         }
-        if (gGangHeldObject && gCleanUpOldReference)
+        if (gGangHeldObject && ownerValid && gCleanUpOldReference)
             gCleanUpOldReference(gGangHeldObject, reinterpret_cast<void**>(&gGangHeldObject));
+        // Do not call through a stale CPed pointer after a respawn. The entity
+        // reference will be cleared by GTA if the old prop is destroyed.
         gGangHeldObject = nullptr;
         gGangHeldObjectOwner = nullptr;
         gGangPropAssignmentAttempted = false;
@@ -1585,6 +1609,9 @@ namespace
 
         void* taskManager = TaskManager(PedIntelligence(ped));
         if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask)
+            return;
+
+        if (HasAnyPartnerInteraction(ped))
             return;
 
         if (gGangGreetingCooldownFrames > 0)
