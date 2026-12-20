@@ -1540,6 +1540,8 @@ namespace
         float nearestDistanceSquared = kPassengerRideRadiusSquared;
         void* nearestVehicle = nullptr;
         void* nearestDriver = nullptr;
+        int nearestTargetDoor = -1;
+        int nearestPassengerIndex = -1;
         const bool scanned = ForEachPoolPed(
             [&](void* candidate, int)
             {
@@ -1556,9 +1558,30 @@ namespace
                     distanceSquared >= nearestDistanceSquared)
                     return;
 
+                // Only consider cars with an actually empty passenger seat.
+                // This lets CJ skip a closer full car and choose another
+                // nearby Grove Street driver's vehicle that can take him.
+                int availableDoor = -1;
+                int availablePassengerIndex = -1;
+                for (int passengerIndex = 0; passengerIndex < 3; ++passengerIndex)
+                {
+                    const int candidateDoor =
+                        gComputePassengerDoor(vehicle, passengerIndex);
+                    if (candidateDoor < 0 ||
+                        gComputeSlowJackedPed(vehicle, candidateDoor))
+                        continue;
+                    availableDoor = candidateDoor;
+                    availablePassengerIndex = passengerIndex;
+                    break;
+                }
+                if (availableDoor < 0)
+                    return;
+
                 nearestDistanceSquared = distanceSquared;
                 nearestVehicle = vehicle;
                 nearestDriver = candidate;
+                nearestTargetDoor = availableDoor;
+                nearestPassengerIndex = availablePassengerIndex;
             });
 
         if (!scanned || !nearestVehicle || !nearestDriver)
@@ -1569,27 +1592,10 @@ namespace
             return false;
         }
 
-        int targetDoor = -1;
-        int targetPassengerIndex = -1;
-        // GTA maps passenger indices to doors. Check the actual occupant for
-        // each supported passenger door before assigning the timed entry task.
-        for (int passengerIndex = 0; passengerIndex < 3; ++passengerIndex)
-        {
-            const int candidateDoor =
-                gComputePassengerDoor(nearestVehicle, passengerIndex);
-            if (candidateDoor < 0 ||
-                gComputeSlowJackedPed(nearestVehicle, candidateDoor))
-                continue;
-            targetDoor = candidateDoor;
-            targetPassengerIndex = passengerIndex;
-            break;
-        }
-        if (targetDoor < 0)
-        {
-            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
-            cjai::LogRuntime("Nearby Grove Street vehicle has no available passenger seat. Passenger search will retry later.");
+        const int targetDoor = nearestTargetDoor;
+        const int targetPassengerIndex = nearestPassengerIndex;
+        if (targetDoor < 0 || targetPassengerIndex < 0)
             return false;
-        }
 
         const bool currentTaskIsOurGangGroup = currentTask && currentTask == gGangGroupTask;
         if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
