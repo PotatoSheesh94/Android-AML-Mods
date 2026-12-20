@@ -96,6 +96,7 @@ namespace
         uint64_t lastPlanMs = 0;
         uint64_t lastAttemptMs = 0;
         uint64_t lastUpdateMs = 0;
+        uint64_t idleUntilMs = 0;
         uint32_t randomState = 0xA341316Cu;
         bool ready = false;
     } gNavigation;
@@ -143,12 +144,32 @@ namespace
         return ReadField<Vector3>(entity, kPhysicalMoveSpeedOffset);
     }
 
+#if defined(__aarch64__)
+    void ClearPedestrianNavigation()
+    {
+        gNavigation.ready = false;
+        gNavigation.count = 0;
+        gNavigation.next = 0;
+        gNavigation.lastPlanMs = 0;
+        gNavigation.lastAttemptMs = 0;
+        gNavigation.idleUntilMs = 0;
+        gNavigationLeftRight.store(0, std::memory_order_release);
+        gNavigationUpDown.store(0, std::memory_order_release);
+    }
+#endif
+
     bool IsAutonomousPlayerPad(void* pad)
     {
         if (!gReady.load(std::memory_order_acquire)
-            || cjai::GetState() != cjai::State::Requested
             || !pad || !gFindPlayerPed || !gGetPad)
             return false;
+        if (cjai::GetState() != cjai::State::Requested)
+        {
+#if defined(__aarch64__)
+            ClearPedestrianNavigation();
+#endif
+            return false;
+        }
         void* ped = gFindPlayerPed(-1);
         if (!ped || pad != gGetPad(0))
             return false;
@@ -156,7 +177,10 @@ namespace
         if (ReadField<float>(ped, kPedHealthOffset) <= 0.0f
             || ReadField<void*>(ped, kPedVehicleOffset)
             || (gCutsceneRunning && *gCutsceneRunning != 0U))
+        {
+            ClearPedestrianNavigation();
             return false;
+        }
 #endif
         return true;
     }
@@ -349,8 +373,9 @@ namespace
         const float destinationDistance = std::sqrt(destinationDx * destinationDx + destinationDy * destinationDy);
         const bool failedPlanCooldown = !gNavigation.ready && gNavigation.lastAttemptMs != 0
             && now >= gNavigation.lastAttemptMs && now - gNavigation.lastAttemptMs < 1500;
-        const bool needsPlan = (!gNavigation.ready && !failedPlanCooldown)
-            || (gNavigation.ready && (gNavigation.next >= gNavigation.count || destinationDistance < 3.0f
+        const bool idlePause = !gNavigation.ready && now < gNavigation.idleUntilMs;
+        const bool needsPlan = (!gNavigation.ready && !failedPlanCooldown && !idlePause)
+            || (gNavigation.ready && (gNavigation.next >= gNavigation.count
             || (now >= gNavigation.lastPlanMs && now - gNavigation.lastPlanMs > kNavigationReplanMs)));
 
         if (needsPlan)
@@ -385,6 +410,7 @@ namespace
         if (gNavigation.next >= gNavigation.count)
         {
             gNavigation.ready = false;
+            gNavigation.idleUntilMs = now + 1200ULL + (NextNavigationRandom() % 2400ULL);
             gNavigationLeftRight.store(0, std::memory_order_release);
             gNavigationUpDown.store(0, std::memory_order_release);
             return;
