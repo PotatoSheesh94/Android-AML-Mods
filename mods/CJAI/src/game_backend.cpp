@@ -1182,12 +1182,18 @@ namespace
         if (state != cjai::State::Requested)
         {
             void* fearTaskManager = TaskManager(PedIntelligence(ped));
-            if (gFearTask && gFearTaskPed == ped && fearTaskManager &&
-                CurrentPrimaryTask(fearTaskManager) == gFearTask && gSetTask)
-                gSetTask(fearTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+            if (fearTaskManager && gSetTask)
+            {
+                void* activeTask = CurrentPrimaryTask(fearTaskManager);
+                if (activeTask && (activeTask == gFearTask ||
+                    activeTask == gDefensiveTask || activeTask == gCombatTask))
+                    gSetTask(fearTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+            }
             gFearTask = nullptr;
             gFearTaskPed = nullptr;
             gFearTaskFrames = 0U;
+            gDefensiveTask = nullptr;
+            gCombatTask = nullptr;
             ClearOurWanderTask(ped);
             gWanderStarted = false;
             gWanderSuppressed = false;
