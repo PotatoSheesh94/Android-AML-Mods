@@ -1,40 +1,60 @@
 # Development guide
 
-## 1. AML compatibility first
+## 1. Official AML source and API
 
-Use the official [Android Mod Loader repository](https://github.com/AndroidModLoader/AndroidModLoader) as the source of truth for its API and build template.
+The vendored AML mod template is pinned to official upstream commit:
 
-The upstream project provides a native mod template using the Android NDK build system. Follow that template for the initial native mod integration rather than assuming that a generic CMake project is compatible with AML.
+RusJJ/AndroidModLoader@69451dcf99c00b25a666e40cebf990551bb6d145
 
-## 2. Mod isolation
+The snapshot is stored under shared/aml/. Its iaml.h declares IAML_VER 01050000 (AML 1.5.0 API headers). This follows the current upstream main branch documentation and avoids silently compiling against an old or moving header set.
 
-Every mod belongs in `mods/<ModName>/` and should own its:
+Important release distinction: the upstream GitHub Releases page currently identifies 1.2.1 as its latest published release, while the current main-branch documentation and headers identify the 1.5.0 API. We pin the source snapshot and API explicitly. Do not assume the 1.5.0 API header level is the same thing as the latest published binary release. Runtime behavior must be checked with the AML version actually installed by the user.
 
-- Native source files
-- AML module declaration and metadata
-- Build configuration
-- Mod-specific documentation
-- Tests or validation scripts
+Official sources:
+- https://github.com/RusJJ/AndroidModLoader
+- https://github.com/RusJJ/AndroidModLoader/blob/main/docs/DOCUMENTATION_EN.MD
+- https://github.com/RusJJ/AndroidModLoader/tree/69451dcf99c00b25a666e40cebf990551bb6d145
 
-A mod must not rely on another mod being installed unless that dependency is explicitly declared and documented through AML.
+## 2. Native build system
 
-## 3. ABI and game support
+Use the upstream Android NDK ndk-build template, not CMake by default. Each native mod owns its Android.mk and Application.mk. Shared AML headers and helper sources are stored in shared/aml/.
 
-Declare the ABIs actually built by the mod. Do not advertise universal ABI support unless CI produces artifacts for those ABIs and they have been tested.
+The FightBlock CI build compiles both armeabi-v7a and arm64-v8a with Android NDK 27.2.12479018. This proves compilation for both ABIs, not that both ABIs exist in every GTA SA APK.
 
-Record the exact game build and AML version used for testing. GTA San Andreas Android and SA-MP Android must be treated as separate compatibility targets.
+## 3. Game-version targeting
 
-## 4. Safe native development
+FightBlock's explicit target is classic GTA San Andreas Android:
 
-- Verify function signatures and offsets for each supported game build.
+- Package: com.rockstargames.gtasa
+- App version name: 2.11.311
+
+The mod checks the real package and exact app version name before proceeding. It must not install hooks for a different version.
+
+Do not assume the game version code from the marketing version. Record the actual versionCode, APK architecture, and native library hash from the user's installed APK before using build-specific addresses.
+
+## 4. Mod isolation
+
+Every mod belongs in mods/<ModName>/ and owns its native source, AML declaration, build configuration, documentation, tests, and compatibility claims. Shared code belongs in shared/ only when it is genuinely reusable.
+
+## 5. ABI and binary compatibility
+
+AML supports ARM32 (armeabi-v7a) and ARM64 (arm64-v8a) mod builds. CI compiles both. A particular game APK may contain only one ABI. Runtime support must be limited to the ABIs actually present and tested in the target APK.
+
+## 6. Safe native development
+
+- Verify function signatures and offsets against the exact target binary.
+- Do not reuse GTA SA 2.10 hard-coded addresses for 2.11.311.
+- Prefer verified symbols or pattern checks where available.
 - Check pointers and library handles before use.
 - Avoid unbounded memory writes and unverified hooks.
-- Keep optional integrations from preventing the base mod from loading.
-- Log useful errors without crashing the game.
+- Keep unsupported game builds inactive.
 - Do not package or redistribute copyrighted game libraries or APK files.
 
-## 5. Build process
+## 7. Validation levels
 
-The first mod should follow the official AML `template_of_mod` structure and Android NDK configuration. Build automation will be expanded once the template and supported ABI matrix are pinned in this repository.
+A passing CI run has distinct meanings:
+1. Repository validation checks expected files and API pinning.
+2. Native CI builds check that the .so compiles for each matrix ABI.
+3. Device testing checks AML loading and actual in-game behavior.
 
-The current workflow validates repository structure only. A passing validation workflow is not evidence that a native mod compiles or works in-game.
+Only level 3 can establish runtime compatibility with GTA SA 2.11.311.
