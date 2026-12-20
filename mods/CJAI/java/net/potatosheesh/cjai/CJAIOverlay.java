@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -15,6 +16,7 @@ import android.widget.FrameLayout;
  */
 public final class CJAIOverlay {
     private static native void onAiButtonPressed(boolean enabled);
+    private static native void onManualInputDetected();
 
     private FrameLayout root;
     private Button startButton;
@@ -79,6 +81,18 @@ public final class CJAIOverlay {
             @Override
             public void onClick(View view) {
                 onAiButtonPressed(false);
+            }
+        });
+
+        // Touches outside the two mod buttons are passed through to the game.
+        // The native callback uses ACTION_DOWN as an immediate manual override.
+        root.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    onManualInputDetected();
+                }
+                return false;
             }
         });
 
