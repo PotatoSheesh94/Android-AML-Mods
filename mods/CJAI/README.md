@@ -37,6 +37,12 @@ SA:COOP's copy-player hooks intercept the same walk-axis functions through its o
 
 A standalone, unit-tested prediction component now evaluates relative vehicle position and velocity, predicts the closest point of approach, checks a configurable time horizon and safety radius, and selects a lateral escape side. It rejects invalid observations and vehicles that are stationary, receding, too distant, or predicted to miss CJ. This is currently a tested decision component only. Vehicle-threat prediction is currently a standalone, unit-tested decision component. The experimental ARM64 vehicle collision-scanner hook and native jump-task injection are deliberately disabled while the reported runtime crash is isolated. Pedestrian path navigation, variable walking/jogging, and sprint control remain enabled. Vehicle evasion will only be re-enabled after its hook ABI, entity access, and task lifecycle are verified in live 2.11.311 gameplay.
 
+## Crash diagnostics
+
+CJ AI registers AML's `OnGameCrash` callback and writes a native crash report to `cjai_crash.log` in the game's app-private data directory, resolved through AML's `GetDataPath()` API. The report records the crashing library, signal number and code, reported library base, whether CJ AI was enabled, the last CJ AI lifecycle stage, and ARM64 fault address, PC, SP, LR, PSTATE, frame pointer, and argument registers. The crash callback uses a pre-opened file descriptor and low-level writes rather than the normal AML logger, avoiding formatted logging and allocation inside the fatal-crash callback. The file is append-only so multiple reports are retained. If AML does not deliver its crash callback, such as after a force-stop or power loss, no report can be guaranteed.
+
+After a crash, retrieve `cjai_crash.log` from the game's app-private data directory and share it for diagnosis. Do not share unrelated private files.
+
 ## Not implemented yet
 
 - Dynamic obstacle avoidance and automatic rerouting around moving pedestrians or vehicles
