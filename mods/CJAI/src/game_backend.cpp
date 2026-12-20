@@ -59,6 +59,7 @@ namespace
     constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
     constexpr size_t kPedScannerEntitiesOffset = 0x228;
     constexpr size_t kPedTypeOffset = 0x720;
+    constexpr size_t kPedCreatedByOffset = 0x548;
     constexpr size_t kPlaceableMatrixOffset = 0x18;
     constexpr size_t kPlaceablePositionOffset = 0x08;
     constexpr size_t kMatrixPositionOffset = 0x30;
@@ -67,6 +68,7 @@ namespace
     constexpr size_t kPartnerEventIsLeaderOffset = 0x20;
     constexpr size_t kPartnerEventMeetDistanceOffset = 0x24;
     constexpr int kPedTypeGroveStreet = 8;
+    constexpr int kPedCreatedByGame = 1;
     constexpr int kPartnerGreetTypeA = 1;
     constexpr int kPartnerGreetTypeF = 6;
     constexpr float kGangGreetingMinimumDistanceSquared = 16.0f;
@@ -409,6 +411,7 @@ namespace
                 continue;
 
             const int pedType = ReadField<int>(candidate, kPedTypeOffset);
+            const int createdBy = ReadField<uint8_t>(candidate, kPedCreatedByOffset);
             const float health = ReadField<float>(candidate, kPedHealthOffset);
             const bool inVehicle = ReadField<void*>(candidate, kPedVehicleOffset) != nullptr;
             const Vec3 candidatePosition = PedPosition(candidate);
@@ -420,6 +423,7 @@ namespace
             candidates[candidateCount++] = {
                 reinterpret_cast<uintptr_t>(candidate),
                 pedType,
+                createdBy,
                 health,
                 inVehicle,
                 DistanceSquared(playerPosition, candidatePosition)
@@ -431,6 +435,7 @@ namespace
             candidateCount,
             reinterpret_cast<uintptr_t>(ped),
             kPedTypeGroveStreet,
+            kPedCreatedByGame,
             kGangGreetingMinimumDistanceSquared,
             kGangGreetingMaximumDistanceSquared);
 
@@ -486,6 +491,7 @@ namespace
         if (gNextGangGreetingType > kPartnerGreetTypeF)
             gNextGangGreetingType = kPartnerGreetTypeA;
 
+        // Only ambient game-created peds are selected, never mission peds.
         // This flag coordinates the paired animation. It is not a gang-leader
         // role and does not change either pedestrian's group membership.
         void* gangEvent = AddPartnerTaskEvent(

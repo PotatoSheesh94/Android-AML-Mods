@@ -9,6 +9,7 @@ namespace cjai
         std::size_t count,
         uintptr_t playerPed,
         int groveStreetPedType,
+        int randomPedCreationType,
         float minimumDistanceSquared,
         float maximumDistanceSquared)
     {
@@ -29,6 +30,7 @@ namespace cjai
             const GangInteractionCandidate& candidate = candidates[i];
             if (candidate.ped == 0 || candidate.ped == playerPed ||
                 candidate.pedType != groveStreetPedType ||
+                candidate.createdBy != randomPedCreationType ||
                 !std::isfinite(candidate.health) || candidate.health <= 0.0f ||
                 candidate.inVehicle ||
                 !std::isfinite(candidate.distanceSquared) ||

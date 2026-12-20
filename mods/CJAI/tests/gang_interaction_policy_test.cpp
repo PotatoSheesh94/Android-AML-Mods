@@ -10,42 +10,45 @@ int main()
 
     constexpr uintptr_t player = 1;
     constexpr int groveStreet = 8;
+    constexpr int gameCreated = 1;
 
     const GangInteractionCandidate candidates[] = {
-        {player, groveStreet, 100.0f, false, 20.0f},
-        {2, 7, 100.0f, false, 18.0f},
-        {3, groveStreet, 100.0f, false, 64.0f},
-        {4, groveStreet, 0.0f, false, 25.0f},
-        {5, groveStreet, 100.0f, true, 25.0f},
-        {6, groveStreet, 100.0f, false, 9.0f},
-        {7, groveStreet, 100.0f, false, 121.0f},
-        {8, groveStreet, 100.0f, false, 36.0f},
-        {9, groveStreet, 100.0f, false, 25.0f},
+        {player, groveStreet, gameCreated, 100.0f, false, 20.0f},
+        {2, 7, gameCreated, 100.0f, false, 18.0f},
+        {3, groveStreet, gameCreated, 100.0f, false, 64.0f},
+        {4, groveStreet, gameCreated, 0.0f, false, 25.0f},
+        {5, groveStreet, gameCreated, 100.0f, true, 25.0f},
+        {6, groveStreet, gameCreated, 100.0f, false, 9.0f},
+        {7, groveStreet, gameCreated, 100.0f, false, 121.0f},
+        {8, groveStreet, 2, 100.0f, false, 25.0f},
+        {9, groveStreet, gameCreated, 100.0f, false, 36.0f},
+        {10, groveStreet, gameCreated, 100.0f, false, 25.0f},
     };
 
     assert(FindClosestGangInteractionCandidate(
-        candidates, 9, player, groveStreet, 16.0f, 100.0f) == 8);
+        candidates, 10, player, groveStreet, gameCreated, 16.0f, 100.0f) == 9);
 
     assert(FindClosestGangInteractionCandidate(
-        candidates, 7, player, groveStreet, 16.0f, 100.0f) == 2);
+        candidates, 7, player, groveStreet, gameCreated, 16.0f, 100.0f) == 2);
 
     assert(FindClosestGangInteractionCandidate(
-        nullptr, 9, player, groveStreet, 16.0f, 100.0f) == -1);
+        nullptr, 10, player, groveStreet, gameCreated, 16.0f, 100.0f) == -1);
 
     assert(FindClosestGangInteractionCandidate(
-        candidates, 9, 0, groveStreet, 16.0f, 100.0f) == -1);
+        candidates, 10, 0, groveStreet, gameCreated, 16.0f, 100.0f) == -1);
 
     assert(FindClosestGangInteractionCandidate(
-        candidates, 9, player, groveStreet, 100.0f, 16.0f) == -1);
+        candidates, 10, player, groveStreet, gameCreated, 100.0f, 16.0f) == -1);
 
     const GangInteractionCandidate noEligible[] = {
-        {2, 7, 100.0f, false, 20.0f},
-        {3, groveStreet, -1.0f, false, 20.0f},
-        {4, groveStreet, 100.0f, true, 20.0f},
-        {5, groveStreet, 100.0f, false, 101.0f},
+        {2, 7, gameCreated, 100.0f, false, 20.0f},
+        {3, groveStreet, gameCreated, -1.0f, false, 20.0f},
+        {4, groveStreet, gameCreated, 100.0f, true, 20.0f},
+        {5, groveStreet, 2, 100.0f, false, 20.0f},
+        {6, groveStreet, gameCreated, 100.0f, false, 101.0f},
     };
     assert(FindClosestGangInteractionCandidate(
-        noEligible, 4, player, groveStreet, 16.0f, 100.0f) == -1);
+        noEligible, 5, player, groveStreet, gameCreated, 16.0f, 100.0f) == -1);
 
     return 0;
 }

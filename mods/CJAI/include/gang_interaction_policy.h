@@ -9,6 +9,7 @@ namespace cjai
     {
         uintptr_t ped;
         int pedType;
+        int createdBy;
         float health;
         bool inVehicle;
         float distanceSquared;
@@ -19,6 +20,7 @@ namespace cjai
         std::size_t count,
         uintptr_t playerPed,
         int groveStreetPedType,
+        int randomPedCreationType,
         float minimumDistanceSquared,
         float maximumDistanceSquared);
 }
