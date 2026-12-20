@@ -368,9 +368,6 @@ namespace
         }
 
         const Vector3 position = EntityPosition(ped);
-        const float destinationDx = gNavigation.destination.x - position.x;
-        const float destinationDy = gNavigation.destination.y - position.y;
-        const float destinationDistance = std::sqrt(destinationDx * destinationDx + destinationDy * destinationDy);
         const bool failedPlanCooldown = !gNavigation.ready && gNavigation.lastAttemptMs != 0
             && now >= gNavigation.lastAttemptMs && now - gNavigation.lastAttemptMs < 1500;
         const bool idlePause = !gNavigation.ready && now < gNavigation.idleUntilMs;
