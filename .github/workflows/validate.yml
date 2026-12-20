@@ -156,6 +156,18 @@ jobs:
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
           grep -q 'CurrentPrimaryTask(taskManager) != task' mods/CJAI/src/game_backend.cpp
           grep -q 'Native task control uses CPad' mods/CJAI/src/game_backend.cpp
+          grep -q 'A vehicle task replaces pedestrian wandering' mods/CJAI/src/game_backend.cpp
+          grep -q 'gWanderStarted = false' mods/CJAI/src/game_backend.cpp
+          grep -q 'UpdateNativePassengerRide' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPassengerRideRadiusSquared = 900.0f' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
+          grep -q 'SetRideWithGroveEnabled' mods/CJAI/include/game_backend.h
+          grep -q 'onRideWithGroveButtonPressed' mods/CJAI/main.cpp
+          grep -q 'onRideWithGroveButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'RIDE WITH GROVE: OFF' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
