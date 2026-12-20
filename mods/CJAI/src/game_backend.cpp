@@ -1005,10 +1005,10 @@ namespace
             !gGetGroupId || !gAddGroupFollower || !gOriginalGroupProcess)
             return false;
 
-        // Never move CJ out of an existing player or mission group.
-        if (gGetPedsGroup(playerPed))
-            return false;
-
+        // CJ remains the leader of GTA's player mission group (group 0).
+        // AddFollower does not remove a ped from another membership. The
+        // ambient group therefore receives CJ as a follower while the player
+        // mission group remains intact and continues to own player commands.
         const Vec3 playerPosition = PedPosition(playerPed);
         if (!std::isfinite(playerPosition.x) || !std::isfinite(playerPosition.y) ||
             !std::isfinite(playerPosition.z))
@@ -1948,6 +1948,7 @@ namespace
             gGangGreetingRetryFrames = 0;
             gGangHangoutCooldownFrames = 0;
             gGangHangoutScanRetryFrames = 0;
+            gGangGroupJoinRetryFrames = 0;
             return;
         }
 
@@ -1982,19 +1983,27 @@ namespace
         if (HasAnyPartnerInteraction(ped))
             return;
 
-        // CJ is the leader of GTA's persistent player mission group.
-        // Never add the player ped to a second CPedGroup or remove it from the
-        // mission group. That would create competing group ownership and can
-        // break player-group commands and task allocation. FAM2 social behavior
-        // is handled through ambient gang wandering and paired native events.
+        // Keep CJ as leader of GTA's player mission group while also adding
+        // him as a follower to the selected ambient Grove Street group. The
+        // native AddFollower implementation stores membership in the target
+        // group and does not remove the ped from the existing player group.
         if (!gPlayerMissionGroupDiagnosticLogged && gGetPedsGroup)
         {
             void* playerGroup = gGetPedsGroup(ped);
             if (playerGroup)
             {
-                cjai::LogRuntime("FAM2 group safety: CJ remains in GTA's player mission group. Ambient Grove Street interactions will not alter native group membership or assign gang leadership.");
+                cjai::LogRuntime("FAM2 group safety: CJ retains GTA's player mission group leadership. Ambient Grove Street membership is added separately as a non-leader follower.");
                 gPlayerMissionGroupDiagnosticLogged = true;
             }
+        }
+
+        if (gGangGroupJoinRetryFrames > 0)
+            --gGangGroupJoinRetryFrames;
+        if (gGangGroupJoinRetryFrames == 0)
+        {
+            gGangGroupJoinRetryFrames = 120U;
+            if (TryJoinNearbyNativeGangGroup(ped))
+                return;
         }
 
         if (gGangHangoutCooldownFrames > 0)
@@ -2435,7 +2444,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's native player mission-group membership and uses side-by-side hangout approaches, paired conversations, and native gang animations without joining a second CPedGroup or becoming a leader.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's player mission-group leadership and can join a nearby native random Grove Street group as a non-leader follower, with paired conversations and original gang animations.");
         }
         else if (standardWanderAvailable)
         {
