@@ -2872,7 +2872,24 @@ namespace
         gRunAnimConstructor(task, kGangAnimationGroup, animationId, 4.0f, false);
         *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gRunAnimVtable) + 16;
         gSetTaskSecondary(taskManager, task, kSecondaryPartialAnimSlot);
-        return gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot) == task;
+        const bool started = gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot) == task;
+        if (started && animationId >= kGangTalkAnimationFirst &&
+            animationId < kGangTalkAnimationFirst + kGangTalkAnimationCount && gPedSay)
+        {
+            // Tie FAM2 dialogue directly to the successful original GTA gang-talk
+            // animation. This covers ambient gestures, paired responses, and
+            // conversations started by CJ AI without relying on one caller.
+            const uint32_t speechDelay = NextGangAmbientRandom() % 700U;
+            const int16_t speechResult = gPedSay(
+                ped, kSpeechContextPconvGreetMale, speechDelay,
+                1.0f, 1U, 1U, 0U);
+            cjai::LogRuntimef(
+                "FAM2 talk animation voice: ped=%p animation=%d context=%u delay=%u result=%d.",
+                ped, animationId,
+                static_cast<unsigned>(kSpeechContextPconvGreetMale),
+                static_cast<unsigned>(speechDelay), static_cast<int>(speechResult));
+        }
+        return started;
     }
 
     bool StartNativeGangHandSignal(void* ped)
@@ -3213,37 +3230,24 @@ namespace
 
     void DispatchGangGestureSpeech(void* playerPed)
     {
-        if (!playerPed || !gPedSay)
+        if (!playerPed)
             return;
 
+        // Start the other side of the exchange. StartNativeGangTalkAnimation
+        // now requests the matching FAM2 voice line itself after the native
+        // animation task has been accepted.
         void* partner = FindNearbyGangGroupMember(playerPed, 25.0f);
         if (!partner)
-        {
-            const int16_t result =
-                gPedSay(playerPed, kSpeechContextPconvGreetMale, 0U, 1.0f, 1U, 1U, 0U);
-            cjai::LogRuntimef(
-                "FAM2 gesture voice: CJ PCONV_GREET_MALE context=%u result=%d, no nearby group response.",
-                static_cast<unsigned>(kSpeechContextPconvGreetMale), static_cast<int>(result));
             return;
-        }
 
         const int partnerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
-        const bool partnerGestureStarted =
-            StartNativeGangTalkAnimation(partner, partnerAnimation);
-        const int16_t playerResult =
-            gPedSay(playerPed, kSpeechContextPconvGreetMale, 0U, 1.0f, 1U, 1U, 0U);
-        const int16_t partnerResult =
-            gPedSay(partner, kSpeechContextPconvGreetMale, 1200U, 1.0f, 1U, 1U, 0U);
-        cjai::LogRuntimef(
-            "FAM2 gesture voice exchange: CJ PCONV_GREET_MALE result=%d, Grove Street member PCONV_GREET_MALE result=%d, response_animation=%s.",
-            static_cast<int>(playerResult), static_cast<int>(partnerResult),
-            partnerGestureStarted ? "started" : "busy");
+        StartNativeGangTalkAnimation(partner, partnerAnimation);
     }
 
     void TryStartGangGroupConversation(void* playerPed)
     {
-        if (!playerPed || !gPedSay || gGangGreetingTrackingFrames > 0 ||
+        if (!playerPed || gGangGreetingTrackingFrames > 0 ||
             HasAnyPartnerInteraction(playerPed))
             return;
 
@@ -3251,27 +3255,14 @@ namespace
         if (!partner)
             return;
 
-        // CONTEXT_GLOBAL_CHAT is deliberately rate-limited by GTA to one
-        // exact frame out of every 64. Ambient gesture callbacks do not run
-        // on that frame, so CPed::Say rejects nearly every player line.
-        // PCONV_GREET_MALE is a valid conversational context for both the
-        // player audio slot and nearby gang peds, and is not frame-gated.
-        const uint16_t playerContext = kSpeechContextPconvGreetMale;
-        const uint16_t partnerContext = kSpeechContextPconvGreetMale;
         const int playerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         const int partnerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
+        // Each accepted native talk animation dispatches its own FAM2 voice
+        // line, so the two sides remain synchronized without duplicate Say calls.
         StartNativeGangTalkAnimation(playerPed, playerAnimation);
         StartNativeGangTalkAnimation(partner, partnerAnimation);
-        const int16_t playerResult = playerContext
-            ? gPedSay(playerPed, playerContext, 0U, 1.0f, 1U, 1U, 0U) : -1;
-        const int16_t partnerResult = partnerContext
-            ? gPedSay(partner, partnerContext, 1800U, 1.0f, 1U, 1U, 0U) : -1;
-        cjai::LogRuntimef(
-            "FAM2 voice dispatch: CJ context=%u result=%d, member context=%u result=%d. -1 means GTA rejected the voice event.",
-            static_cast<unsigned>(playerContext), static_cast<int>(playerResult),
-            static_cast<unsigned>(partnerContext), static_cast<int>(partnerResult));
     }
 
     void LogGangPropPassScan(void* playerPed)
