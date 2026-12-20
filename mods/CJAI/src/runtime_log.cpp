@@ -59,9 +59,7 @@ namespace
         const size_t prefixLength = std::strftime(
             line, sizeof(line), "%Y-%m-%d %H:%M:%S [CJ AI] ", &localTime);
         if (prefixLength == 0)
-        {
             std::snprintf(line, sizeof(line), "[CJ AI] ");
-        }
 
         const size_t actualPrefix = std::strlen(line);
         const size_t available = sizeof(line) - actualPrefix - 2;
@@ -71,15 +69,9 @@ namespace
             line[lineLength++] = '\n';
         line[lineLength] = '\0';
 
-        // Android logcat remains available if scoped storage or a path issue
-        // prevents the persistent file from being written.
         __android_log_write(ANDROID_LOG_INFO, "CJ AI", line);
-
-        if (gRuntimeLogFd >= 0)
-        {
-            if (WriteAll(line, lineLength))
-                fsync(gRuntimeLogFd);
-        }
+        if (gRuntimeLogFd >= 0 && WriteAll(line, lineLength))
+            fsync(gRuntimeLogFd);
     }
 }
 
@@ -124,30 +116,48 @@ namespace cjai
             gRuntimeLogFd = fd;
             std::snprintf(gRuntimeLogPath, sizeof(gRuntimeLogPath), "%s", path);
             WriteLineLocked("===== CJ AI session started =====");
-            WriteLineLocked("Runtime log initialized. Normal startup and gameplay events follow.");
+            WriteLineLocked("Private runtime log initialized. Waiting for public Downloads access.");
             __android_log_print(ANDROID_LOG_INFO, "CJ AI",
-                                "Persistent runtime log path: %s", gRuntimeLogPath);
+                                "Private runtime log path: %s", gRuntimeLogPath);
             if (logger)
-                logger->Print(LogP_Info, "CJ AI runtime log: %s", gRuntimeLogPath);
+                logger->Print(LogP_Info, "CJ AI private runtime log: %s", gRuntimeLogPath);
             return true;
         }
 
         __android_log_print(ANDROID_LOG_ERROR, "CJ AI",
-                            "Could not open cjai.log in AML data, Android data, or config paths. errno=%d",
+                            "Could not open private cjai.log in AML data or config paths. errno=%d",
                             lastError);
         if (logger)
             logger->Print(LogP_Error,
-                          "CJ AI could not create cjai.log in AML data, Android data, or config paths. errno=%d",
-                          lastError);
+                          "CJ AI could not create private cjai.log. errno=%d", lastError);
         return false;
+    }
+
+    void AdoptRuntimeLogFd(int fd, const char* path)
+    {
+        if (fd < 0)
+        {
+            __android_log_write(ANDROID_LOG_ERROR, "CJ AI",
+                                "Downloads log descriptor was invalid. Keeping the private log.");
+            return;
+        }
+
+        std::lock_guard<std::mutex> lock(gRuntimeLogMutex);
+        if (gRuntimeLogFd >= 0)
+            close(gRuntimeLogFd);
+        gRuntimeLogFd = fd;
+        std::snprintf(gRuntimeLogPath, sizeof(gRuntimeLogPath), "%s",
+                      path ? path : "/storage/emulated/0/Download/cjai.log");
+        WriteLineLocked("===== CJ AI public Downloads log initialized =====");
+        WriteLineLocked("CJ AI is now saving readable diagnostics to the shared Downloads folder.");
+        __android_log_print(ANDROID_LOG_INFO, "CJ AI",
+                            "Public runtime log path: %s", gRuntimeLogPath);
+        if (logger)
+            logger->Print(LogP_Info, "CJ AI runtime log is saving to %s", gRuntimeLogPath);
     }
 
     void LogRuntime(const char* message)
     {
-        // AML may not have finished publishing its interface or writable paths
-        // when ON_MOD_LOAD first runs. Retry initialization on later events.
-        // InitializeRuntimeLog owns the mutex, so call it before taking the
-        // lock used by WriteLineLocked.
         if (gRuntimeLogFd < 0)
             InitializeRuntimeLog();
 
