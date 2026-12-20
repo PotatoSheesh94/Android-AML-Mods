@@ -394,8 +394,8 @@ namespace cjai
 
         const char* gangWanderConstructorSymbol = nullptr;
         const char* gangWanderConstructorCandidates[] = {
-            "_ZN22CTaskComplexWanderGangC2E10eMoveStatejhbf",
-            "_ZN22CTaskComplexWanderGangC1E10eMoveStatejhbf",
+            "_ZN22CTaskComplexWanderGangC2E10eMoveStatehjbf",
+            "_ZN22CTaskComplexWanderGangC1E10eMoveStatehjbf",
             "_ZN22CTaskComplexWanderGangC2Eihjbf",
             "_ZN22CTaskComplexWanderGangC1Eihjbf"
         };
