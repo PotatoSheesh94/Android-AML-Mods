@@ -37,6 +37,13 @@ namespace
     using EventGroupHasEventFn = bool (*)(void* eventGroup, const void* event);
     using CleanUpOldReferenceFn = void (*)(void* entity, void** address);
     using FollowPedFootstepsConstructorFn = void (*)(void* task, void* targetPed);
+    using GroupProcessFn = void (*)(void* group);
+    using GetPedsGroupFn = void* (*)(const void* ped);
+    using GetGroupIdFn = int (*)(void* group);
+    using AddGroupFollowerFn = void (*)(void* membership, void* follower);
+    using RemoveGroupMemberFn = void (*)(void* membership, void* member);
+    using BeInGroupConstructorFn = void (*)(void* task, int groupId, bool isLeader);
+    using GroupAllocatorGetTypeFn = int (*)(void* allocator);
 
     struct Vec3
     {
@@ -59,6 +66,15 @@ namespace
     // This totals 0x38 after 8-byte alignment. GTA 2.11.311 runtime
     // confirmation is still required.
     constexpr size_t kFollowPedFootstepsTaskSize = 0x38;
+    // Android 64-bit CPedGroup layout reconstructed from Android-matching headers.
+    constexpr size_t kGroupMembershipOffset = 0x10;
+    constexpr size_t kGroupLeaderOffset = 0x50;
+    constexpr size_t kGroupDefaultAllocatorOffset = 0x378;
+    constexpr size_t kGroupCreatedByOffset = 0x398;
+    constexpr size_t kBeInGroupTaskSize = 0x48;
+    constexpr int kRandomGroup = 0;
+    constexpr int kRandomGroupTaskAllocator = 5;
+    constexpr int kMaximumGroupMembers = 8;
     constexpr uint16_t kFam2ModelId = 106;
 
     constexpr size_t kTaskManagerOffset = 0x08;
@@ -100,6 +116,12 @@ namespace
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     GangWanderConstructorFn gGangWanderConstructor = nullptr;
     FollowPedFootstepsConstructorFn gFollowPedFootstepsConstructor = nullptr;
+    GroupProcessFn gOriginalGroupProcess = nullptr;
+    GetPedsGroupFn gGetPedsGroup = nullptr;
+    GetGroupIdFn gGetGroupId = nullptr;
+    AddGroupFollowerFn gAddGroupFollower = nullptr;
+    RemoveGroupMemberFn gRemoveGroupMember = nullptr;
+    BeInGroupConstructorFn gBeInGroupConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
     EventConstructorFn gEventConstructor = nullptr;
     PartnerEventDestructorFn gPartnerEventDestructor = nullptr;
@@ -114,6 +136,7 @@ namespace
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
     void* gFollowPedFootstepsVtable = nullptr;
+    void* gBeInGroupVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
     void* gWanderTask = nullptr;
@@ -134,6 +157,11 @@ namespace
     void* gGangGreetingOwnerEvent = nullptr;
     void* gGangGreetingPartnerEvent = nullptr;
     void* gGangFollowTarget = nullptr;
+    void* gGangGroup = nullptr;
+    void* gGangGroupLeader = nullptr;
+    void* gGangGroupTask = nullptr;
+    int gGangGroupId = -1;
+    bool gGangGroupExitPending = false;
     uint32_t gGangGreetingTrackingFrames = 0;
     uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
@@ -179,6 +207,121 @@ namespace
             gCleanUpOldReference(gGangFollowTarget,
                                  reinterpret_cast<void**>(&gGangFollowTarget));
         gGangFollowTarget = nullptr;
+    }
+
+    void ReleaseGangGroupTracking()
+    {
+        if (gGangGroupLeader && gCleanUpOldReference)
+            gCleanUpOldReference(gGangGroupLeader,
+                                 reinterpret_cast<void**>(&gGangGroupLeader));
+        gGangGroup = nullptr;
+        gGangGroupLeader = nullptr;
+        gGangGroupTask = nullptr;
+        gGangGroupId = -1;
+        gGangGroupExitPending = false;
+    }
+
+    void* GroupMembership(void* group)
+    {
+        return group ? static_cast<uint8_t*>(group) + kGroupMembershipOffset : nullptr;
+    }
+
+    bool IsGroupMember(void* group, void* ped)
+    {
+        void* membership = GroupMembership(group);
+        if (!membership || !ped)
+            return false;
+        for (int i = 0; i < kMaximumGroupMembers; ++i)
+        {
+            if (ReadField<void*>(membership, sizeof(void*) + static_cast<size_t>(i) * sizeof(void*)) == ped)
+                return true;
+        }
+        return false;
+    }
+
+    int GroupAllocatorType(void* group)
+    {
+        void* allocator = ReadField<void*>(group, kGroupDefaultAllocatorOffset);
+        void** vtable = ReadField<void**>(allocator, 0);
+        if (!vtable || !vtable[1])
+            return -1;
+        return reinterpret_cast<GroupAllocatorGetTypeFn>(vtable[1])(allocator);
+    }
+
+    bool IsEligibleGroveStreetPed(void* ped)
+    {
+        return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
+               ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
+               ReadField<uint8_t>(ped, kPedCreatedByOffset) == kPedCreatedByGame &&
+               ReadField<float>(ped, kPedHealthOffset) > 0.0f &&
+               !ReadField<void*>(ped, kPedVehicleOffset);
+    }
+
+    void* FindNearbyGroveStreetGroup(void* playerPed)
+    {
+        if (!playerPed || !gGetPedsGroup || !gGetGroupId || !gIsPedPointerValid)
+            return nullptr;
+        void* intelligence = PedIntelligence(playerPed);
+        if (!intelligence)
+            return nullptr;
+        const Vec3 playerPosition = PedPosition(playerPed);
+        if (!std::isfinite(playerPosition.x) || !std::isfinite(playerPosition.y) || !std::isfinite(playerPosition.z))
+            return nullptr;
+
+        void* bestGroup = nullptr;
+        float bestDistanceSquared = 144.0f;
+        for (size_t i = 0; i < 16; ++i)
+        {
+            void* candidate = ReadField<void*>(intelligence, kPedScannerEntitiesOffset + i * sizeof(void*));
+            if (!IsEligibleGroveStreetPed(candidate))
+                continue;
+            const float distanceSquared = DistanceSquared(playerPosition, PedPosition(candidate));
+            if (distanceSquared > bestDistanceSquared)
+                continue;
+            void* group = gGetPedsGroup(candidate);
+            if (!group || ReadField<uint8_t>(group, kGroupCreatedByOffset) != kRandomGroup ||
+                GroupAllocatorType(group) != kRandomGroupTaskAllocator || gGetGroupId(group) < 0)
+                continue;
+            void* membership = GroupMembership(group);
+            void* leader = ReadField<void*>(group, kGroupLeaderOffset);
+            if (!IsEligibleGroveStreetPed(leader) || IsGroupMember(group, playerPed))
+                continue;
+            int groveMembers = 0;
+            int occupiedSlots = 0;
+            for (int slot = 0; slot < kMaximumGroupMembers; ++slot)
+            {
+                void* member = ReadField<void*>(membership, sizeof(void*) + static_cast<size_t>(slot) * sizeof(void*));
+                if (!member)
+                    continue;
+                ++occupiedSlots;
+                if (IsEligibleGroveStreetPed(member))
+                    ++groveMembers;
+            }
+            // Two existing NPC members ensure CJ is never the only follower.
+            if (groveMembers < 2 || occupiedSlots >= kMaximumGroupMembers)
+                continue;
+            bestGroup = group;
+            bestDistanceSquared = distanceSquared;
+        }
+        return bestGroup;
+    }
+
+    void RemovePlayerFromTrackedGroup(void* playerPed)
+    {
+        if (gGangGroup && playerPed && gRemoveGroupMember && IsGroupMember(gGangGroup, playerPed))
+            gRemoveGroupMember(GroupMembership(gGangGroup), playerPed);
+    }
+
+    void ReleaseGangGroupMembership(void* playerPed, bool removeMembership)
+    {
+        void* group = gGangGroup;
+        if (group && removeMembership && playerPed)
+        {
+            RemovePlayerFromTrackedGroup(playerPed);
+            if (gOriginalGroupProcess)
+                gOriginalGroupProcess(group);
+        }
+        ReleaseGangGroupTracking();
     }
 
     void ReleaseGangGreetingTracking()
@@ -272,6 +415,7 @@ namespace
     void ClearOurWanderTask(void* ped)
     {
         ClearNativeGangGreeting();
+        ReleaseGangGroupMembership(ped, true);
         ReleaseGangFollowTarget();
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
@@ -455,6 +599,7 @@ namespace
             if (currentTask == gWanderTask)
                 return;
 
+            ReleaseGangGroupMembership(ped, true);
             gWanderTask = nullptr;
             gWanderPed = nullptr;
             ReleaseGangFollowTarget();
@@ -738,6 +883,70 @@ namespace
         return true;
     }
 
+    bool StartNativeGangGroup(void* playerPed)
+    {
+        if (!playerPed || !gTaskNew || !gSetTask || !gBeInGroupConstructor || !gBeInGroupVtable ||
+            !gAddGroupFollower || !gRemoveGroupMember || !gOriginalGroupProcess || !gGetPedsGroup ||
+            !gGetGroupId || !gRegisterReference || !gCleanUpOldReference || !gIsPedPointerValid)
+            return false;
+        void* group = FindNearbyGroveStreetGroup(playerPed);
+        if (!group)
+            return false;
+        void* leader = ReadField<void*>(group, kGroupLeaderOffset);
+        const int groupId = gGetGroupId(group);
+        void* taskManager = TaskManager(PedIntelligence(playerPed));
+        if (!IsEligibleGroveStreetPed(leader) || groupId < 0 || !taskManager || gGetPedsGroup(playerPed))
+            return false;
+
+        ReleaseGangGroupTracking();
+        gGangGroup = group;
+        gGangGroupLeader = leader;
+        gGangGroupId = groupId;
+        gRegisterReference(leader, reinterpret_cast<void**>(&gGangGroupLeader));
+        gAddGroupFollower(GroupMembership(group), playerPed);
+        if (!IsGroupMember(group, playerPed))
+        {
+            ReleaseGangGroupTracking();
+            cjai::LogRuntime("FAM2 native group join was rejected by the existing Grove Street group.");
+            return false;
+        }
+        cjai::SetCrashStage(24);
+        gOriginalGroupProcess(group);
+
+        // The random group allocator creates CTaskComplexGangFollower for CJ.
+        // BeInGroup synchronizes that native task with the group's events.
+        void* task = gTaskNew(kBeInGroupTaskSize);
+        if (!task)
+        {
+            ReleaseGangGroupMembership(playerPed, true);
+            cjai::LogRuntime("WARNING: GTA could not allocate the native BeInGroup task.");
+            return false;
+        }
+        std::memset(task, 0, kBeInGroupTaskSize);
+        cjai::SetCrashStage(25);
+        gBeInGroupConstructor(task, groupId, false);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gBeInGroupVtable) + 16;
+        cjai::SetCrashStage(26);
+        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != task)
+        {
+            ReleaseGangGroupMembership(playerPed, true);
+            cjai::LogRuntime("FAM2 BeInGroup task was not accepted. CJ was removed from the NPC group safely.");
+            return false;
+        }
+        gGangGroupTask = task;
+        gWanderTask = task;
+        gWanderPed = playerPed;
+        gWanderStarted = true;
+        gWanderSuppressed = false;
+        gGangGroupExitPending = false;
+        ReleaseGangGreetingTracking();
+        cjai::LogRuntimef("FAM2 joined an existing ambient Grove Street group as an ordinary follower. Group ID=%d. No leadership or recruitment task was assigned.", groupId);
+        if (logger)
+            logger->Info("CJ joined an existing Grove Street group as a normal follower. Native gang follower behavior is active.");
+        return true;
+    }
+
     bool StartNativeGangGreeting(void* playerPed, void* gangPed)
     {
         if (!gEventGroupRemove || !playerPed || !gangPed)
@@ -822,8 +1031,15 @@ namespace
                     !ReadField<void*>(partner, kPedVehicleOffset) &&
                     CountNearbyGroveStreetPeds(ped, PedPosition(partner), 144.0f) >= 2)
                 {
-                    if (StartNativeGangFollow(ped, partner))
+                    if (StartNativeGangGroup(ped))
                         gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                    else if (!gOriginalGroupProcess && StartNativeGangFollow(ped, partner))
+                        gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                    else
+                    {
+                        gGangGreetingCooldownFrames = 600;
+                        cjai::LogRuntime("FAM2 greeting completed, but no suitable existing ambient Grove Street group was available. CJ remains on ordinary gang wandering.");
+                    }
                 }
                 ReleaseGangGreetingTracking();
             }
@@ -846,6 +1062,22 @@ namespace
             gGangGreetingRetryFrames = 0;
             return;
         }
+
+        if (gGangGroupExitPending || (gGangGroup && !IsGroupMember(gGangGroup, ped)))
+        {
+            void* taskManager = TaskManager(PedIntelligence(ped));
+            if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
+                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+            gWanderTask = nullptr;
+            gWanderPed = nullptr;
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+            ReleaseGangGroupTracking();
+            cjai::LogRuntime("FAM2 left the ambient Grove Street group safely. Ordinary gang wandering will resume.");
+            return;
+        }
+        if (gGangGroup)
+            return;
 
         if (gGangFollowTarget)
         {
@@ -912,6 +1144,27 @@ namespace
         {
             gGangGreetingCooldownFrames = 300;
         }
+    }
+
+    void OnPedGroupProcess(void* group)
+    {
+        if (gReady.load(std::memory_order_acquire) && group && group == gGangGroup)
+        {
+            void* currentLeader = ReadField<void*>(group, kGroupLeaderOffset);
+            if (!gGangGroupLeader || currentLeader != gGangGroupLeader || !IsEligibleGroveStreetPed(currentLeader))
+            {
+                // Remove CJ before the native group process can appoint a replacement leader.
+                void* playerPed = gFindPlayerPed ? gFindPlayerPed(-1) : nullptr;
+                RemovePlayerFromTrackedGroup(playerPed);
+                gGangGroupExitPending = true;
+                if (gGangGroupLeader && gCleanUpOldReference)
+                    gCleanUpOldReference(gGangGroupLeader, reinterpret_cast<void**>(&gGangGroupLeader));
+                gGangGroupLeader = nullptr;
+                cjai::LogRuntime("FAM2 group leader changed or became invalid. CJ was removed before native leader succession.");
+            }
+        }
+        if (gOriginalGroupProcess)
+            gOriginalGroupProcess(group);
     }
 
     void OnPedIntelligenceProcess(void* intelligence)
@@ -1070,6 +1323,31 @@ namespace cjai
         cjai::LogRuntimef("FAM2 ordinary gang-wander constructor lookup: %s",
             gangWanderConstructorSymbol ? gangWanderConstructorSymbol : "no supported constructor symbol found");
 
+        const char* beInGroupConstructorCandidates[] = {
+            "_ZN21CTaskComplexBeInGroupC2Eib",
+            "_ZN21CTaskComplexBeInGroupC1Eib"
+        };
+        for (const char* candidate : beInGroupConstructorCandidates)
+        {
+            void* symbol = reinterpret_cast<void*>(aml->GetSym(gameLibrary, candidate));
+            if (symbol)
+            {
+                gBeInGroupConstructor = reinterpret_cast<BeInGroupConstructorFn>(symbol);
+                break;
+            }
+        }
+        gBeInGroupVtable = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZTV21CTaskComplexBeInGroup"));
+        gGetPedsGroup = reinterpret_cast<GetPedsGroupFn>(aml->GetSym(gameLibrary, "_ZN10CPedGroups12GetPedsGroupEPK4CPed"));
+        gGetGroupId = reinterpret_cast<GetGroupIdFn>(aml->GetSym(gameLibrary, "_ZN10CPedGroups10GetGroupIdEP9CPedGroup"));
+        gAddGroupFollower = reinterpret_cast<AddGroupFollowerFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership11AddFollowerEP4CPed"));
+        gRemoveGroupMember = reinterpret_cast<RemoveGroupMemberFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership12RemoveMemberEP4CPed"));
+        void* groupProcess = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN9CPedGroup7ProcessEv"));
+        cjai::LogRuntimef("FAM2 native group symbols: be_in_group_ctor=%s be_in_group_vtable=%s get_group=%s get_id=%s add_follower=%s remove_member=%s group_process=%s",
+            gBeInGroupConstructor ? "OK" : "MISSING", gBeInGroupVtable ? "OK" : "MISSING",
+            gGetPedsGroup ? "OK" : "MISSING", gGetGroupId ? "OK" : "MISSING",
+            gAddGroupFollower ? "OK" : "MISSING", gRemoveGroupMember ? "OK" : "MISSING",
+            groupProcess ? "OK" : "MISSING");
+
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
@@ -1135,6 +1413,22 @@ namespace cjai
             cjai::LogRuntime("WARNING: Optional cutscene flag missing. Backend can continue without direct cutscene-state polling.");
         }
 
+        const bool groupApiAvailable = groupProcess && gGetPedsGroup && gGetGroupId && gAddGroupFollower &&
+            gRemoveGroupMember && gBeInGroupConstructor && gBeInGroupVtable;
+        if (groupApiAvailable)
+        {
+            if (!aml->Hook(groupProcess, reinterpret_cast<void*>(&OnPedGroupProcess),
+                           reinterpret_cast<void**>(&gOriginalGroupProcess)) || !gOriginalGroupProcess)
+            {
+                gOriginalGroupProcess = nullptr;
+                cjai::LogRuntime("WARNING: CPedGroup::Process hook failed. Native group joining is disabled to protect CJ from leader promotion.");
+            }
+        }
+        else
+        {
+            cjai::LogRuntime("WARNING: Native group APIs are incomplete. CJ will use ordinary gang wandering and paired greetings without joining NPC groups.");
+        }
+
         if (!aml->Hook(intelligenceProcess,
                        reinterpret_cast<void*>(&OnPedIntelligenceProcess),
                        reinterpret_cast<void**>(&gOriginalPedIntelligenceProcess))
@@ -1148,10 +1442,12 @@ namespace cjai
         gReady.store(true, std::memory_order_release);
         logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
         cjai::LogRuntime("Backend ready. CPedIntelligence::Process hook installed for local CJ only.");
+        if (gOriginalGroupProcess)
+            cjai::LogRuntime("CPedGroup::Process safety hook installed to prevent CJ from becoming a gang leader.");
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. No gang group is required.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Native ambient group follower behavior is enabled when a suitable Grove Street group is nearby.");
         }
         else if (standardWanderAvailable)
         {
