@@ -293,6 +293,14 @@ namespace
         return false;
     }
 
+    bool IsValidGroveStreetLeader(void* ped)
+    {
+        return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
+               ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
+               ReadField<uint8_t>(ped, kPedCreatedByOffset) == kPedCreatedByGame &&
+               ReadField<float>(ped, kPedHealthOffset) > 0.0f;
+    }
+
     bool IsEligibleGroveStreetPed(void* ped)
     {
         return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
