@@ -23,7 +23,7 @@ namespace
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
                                                  uint8_t direction, bool wanderSensibly);
     using GangWanderConstructorFn = void (*)(void* task, int moveState,
-                                              uint8_t direction, uint32_t scanTime,
+                                              uint8_t direction, int scanTime,
                                               bool wanderSensibly, float targetRadius);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
@@ -760,16 +760,13 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(
             aml->GetSym(gameLibrary, "_ZN5CTasknwEm"));
-        // The game's constructor uses eMoveState (an enum), not a plain int.
-        // Its C++ mangled name therefore encodes 10eMoveState even though both
-        // types use the same ARM64 calling convention. Keep older ABI spellings
-        // as fallbacks for compatible game builds.
+        // CTaskComplexWanderStandard inherits the base constructor. Resolve
+        // CTaskComplexWander(int, unsigned char, bool, float), then install the
+        // standard task's own vtable after construction.
         const char* wanderConstructorSymbol = nullptr;
         const char* wanderConstructorCandidates[] = {
-            "_ZN26CTaskComplexWanderStandardC2E10eMoveStatehb",
-            "_ZN26CTaskComplexWanderStandardC1E10eMoveStatehb",
-            "_ZN26CTaskComplexWanderStandardC2Eihb",
-            "_ZN26CTaskComplexWanderStandardC1Eihb"
+            "_ZN18CTaskComplexWanderC2Eihbf",
+            "_ZN18CTaskComplexWanderC1Eihbf"
         };
         for (const char* candidate : wanderConstructorCandidates)
         {
@@ -812,12 +809,12 @@ namespace cjai
         gCleanUpOldReference = reinterpret_cast<CleanUpOldReferenceFn>(
             aml->GetSym(gameLibrary, "_ZN7CEntity19CleanUpOldReferenceEPPS_"));
 
+        // The 2.11.311 reference constructor is
+        // CTaskComplexWanderGang(int, unsigned char, int, bool, float).
         const char* gangWanderConstructorSymbol = nullptr;
         const char* gangWanderConstructorCandidates[] = {
-            "_ZN22CTaskComplexWanderGangC2E10eMoveStatehjbf",
-            "_ZN22CTaskComplexWanderGangC1E10eMoveStatehjbf",
-            "_ZN22CTaskComplexWanderGangC2Eihjbf",
-            "_ZN22CTaskComplexWanderGangC1Eihjbf"
+            "_ZN22CTaskComplexWanderGangC2Eihibf",
+            "_ZN22CTaskComplexWanderGangC1Eihibf"
         };
         for (const char* candidate : gangWanderConstructorCandidates)
         {
