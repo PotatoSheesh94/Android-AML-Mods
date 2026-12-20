@@ -474,11 +474,15 @@ namespace cjai
         logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
         cjai::LogRuntime("Backend ready. CPedIntelligence::Process hook installed for local CJ only.");
         if (gGangScanHookInstalled)
+        {
             logger->Info("FAM2 Grove Street profile ready: native gang leader task and ambient gang recruitment/chat scan enabled.");
             cjai::LogRuntime("FAM2 Grove Street native gang task support is available.");
+        }
         else
+        {
             logger->Print(LogP_Warn, "FAM2 gang symbols or scan hook unavailable. CJ AI will use standard native wandering.");
             cjai::LogRuntime("WARNING: FAM2 gang task unavailable. Standard native wandering fallback remains available.");
+        }
         return true;
 #endif
     }
