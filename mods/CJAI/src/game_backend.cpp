@@ -27,6 +27,8 @@ namespace
     using KillPedTaskConstructorFn = void (*)(void* task, void* target, int duration,
                                                uint32_t duckingConditions, uint32_t timeToDuck,
                                                uint32_t duckChance, int competence);
+    using DuckTaskConstructorFn = void (*)(void* task, uint8_t controlType,
+                                            uint16_t duckDuration, int16_t whizzingCounter);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -203,6 +205,9 @@ namespace
     constexpr uint32_t kTacticalLogIntervalFrames = 300;
     constexpr uint32_t kTacticalRetryScans = 10;
     constexpr size_t kKillPedTaskSize = 0x38;
+    constexpr size_t kDuckTaskSize = 0x28;
+    constexpr int kSecondaryDuckSlot = 1;
+    constexpr uint16_t kDefensiveDuckDurationMs = 1800;
     constexpr int kKillPedCompetenceAverage = 1;
     constexpr float kLowHealthRetreatThreshold = 35.0f;
     constexpr int kPedCreatedByGame = 1;
@@ -257,6 +262,8 @@ namespace
     VehicleCanPedLeanOutFn gVehicleCanPedLeanOut = nullptr;
     KillPedTaskConstructorFn gKillPedTaskConstructor = nullptr;
     void* gKillPedTaskVtable = nullptr;
+    DuckTaskConstructorFn gDuckTaskConstructor = nullptr;
+    void* gDuckTaskVtable = nullptr;
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     GetPadFn gGetPad = nullptr;
     GetPedByRefFn gGetPedByRef = nullptr;
@@ -1477,6 +1484,27 @@ namespace
         }
     }
 
+    bool StartNativeDefensiveDuck(void* playerPed, void* taskManager)
+    {
+        if (!gTaskNew || !gSetTaskSecondary || !gGetTaskSecondary ||
+            !gDuckTaskConstructor || !gDuckTaskVtable ||
+            gGetTaskSecondary(taskManager, kSecondaryDuckSlot))
+            return false;
+        void* task = gTaskNew(kDuckTaskSize);
+        if (!task)
+            return false;
+        std::memset(task, 0, kDuckTaskSize);
+        // GTA's standalone duck task provides a native crouched defensive
+        // posture while the primary task moves CJ away from nearby threats.
+        gDuckTaskConstructor(task, 0U, kDefensiveDuckDurationMs, -1);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gDuckTaskVtable) + 16;
+        gSetTaskSecondary(taskManager, task, kSecondaryDuckSlot);
+        const bool started = gGetTaskSecondary(taskManager, kSecondaryDuckSlot) == task;
+        if (started)
+            cjai::LogRuntime("Defensive AI: native GTA duck task started during retreat.");
+        return started;
+    }
+
     bool StartNativeDefensiveRetreat(void* playerPed, void* taskManager,
                                      const Vec3& playerPosition,
                                      const Vec3& hostileCenter)
@@ -1509,6 +1537,7 @@ namespace
             return false;
         gDefensiveTask = task;
         gCombatTask = nullptr;
+        StartNativeDefensiveDuck(playerPed, taskManager);
         EnableNativePlayerTaskControl();
         cjai::LogRuntime("Defensive AI: hostile gang pressure triggered a native GTA retreat movement task.");
         return true;
@@ -1570,6 +1599,9 @@ namespace
         float nearestHostileDistanceSquared = kTacticalScanRadiusSquared;
         Vec3 hostileCenter{};
         void* nearestHostile = nullptr;
+        void* nearestGroupThreat = nullptr;
+        float nearestGroupThreatDistanceSquared = 900.0f;
+        int threatenedGroupMembers = 0;
         ForEachPoolPed([&](void* candidate, int)
         {
             if (candidate == playerPed ||
@@ -1609,6 +1641,34 @@ namespace
             {
                 nearestHostileDistanceSquared = distanceSquared;
                 nearestHostile = candidate;
+            }
+            // Protect CJ's nearby Grove Street group as well. A rival within
+            // 12 units of a living ambient group member is a valid defensive
+            // response target when that rival is still within 30 units of CJ.
+            if (gGangGroup && distanceSquared <= nearestGroupThreatDistanceSquared)
+            {
+                void* membership = GroupMembership(gGangGroup);
+                bool threatensMember = false;
+                for (int memberIndex = 0; membership &&
+                     memberIndex < kMaximumGroupMembers; ++memberIndex)
+                {
+                    void* member = ReadField<void*>(membership,
+                        sizeof(void*) + static_cast<size_t>(memberIndex) * sizeof(void*));
+                    if (!member || member == playerPed || !IsEligibleGroveStreetPed(member))
+                        continue;
+                    if (DistanceSquared(position, PedPosition(member)) <=
+                        kDefensiveThreatDistanceSquared)
+                    {
+                        threatensMember = true;
+                        break;
+                    }
+                }
+                if (threatensMember)
+                {
+                    ++threatenedGroupMembers;
+                    nearestGroupThreatDistanceSquared = distanceSquared;
+                    nearestGroupThreat = candidate;
+                }
             }
         });
 
@@ -1661,12 +1721,19 @@ namespace
             }
         }
 
-        if (nearestHostileDistanceSquared <= kCombatEngageDistanceSquared ||
+        const bool personalThreat = nearestHostileDistanceSquared <= kCombatEngageDistanceSquared ||
             (hostileCount >= 2 &&
-             nearestHostileDistanceSquared <= kCombatGroupEngageDistanceSquared))
+             nearestHostileDistanceSquared <= kCombatGroupEngageDistanceSquared);
+        const bool groupProtectionThreat = nearestGroupThreat && threatenedGroupMembers > 0;
+        if (groupProtectionThreat || personalThreat)
         {
-            if (StartNativeCombatTask(nearestHostile, taskManager))
+            void* target = groupProtectionThreat ? nearestGroupThreat : nearestHostile;
+            if (StartNativeCombatTask(target, taskManager))
+            {
                 gTacticalCooldownFrames = kTacticalRetryScans;
+                if (groupProtectionThreat)
+                    cjai::LogRuntime("Defensive AI: CJ is protecting a nearby Grove Street group member from a close rival.");
+            }
         }
     }
 
@@ -3561,6 +3628,13 @@ namespace cjai
                 aml->GetSym(gameLibrary, "_ZN25CTaskComplexKillPedOnFootC1EP4CPedijjji"));
         gKillPedTaskVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV25CTaskComplexKillPedOnFoot"));
+        gDuckTaskConstructor = reinterpret_cast<DuckTaskConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC2E16eDuckControlTypets"));
+        if (!gDuckTaskConstructor)
+            gDuckTaskConstructor = reinterpret_cast<DuckTaskConstructorFn>(
+                aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC1E16eDuckControlTypets"));
+        gDuckTaskVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV15CTaskSimpleDuck"));
         gVehicleDriveWanderConstructor = reinterpret_cast<VehicleDriveWanderConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN26CTaskComplexCarDriveWanderC2EP8CVehicleif"));
         if (!gVehicleDriveWanderConstructor)
@@ -3762,11 +3836,13 @@ namespace cjai
         gAddGroupFollower = reinterpret_cast<AddGroupFollowerFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership11AddFollowerEP4CPed"));
         gRemoveGroupMember = reinterpret_cast<RemoveGroupMemberFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership12RemoveMemberEP4CPed"));
         void* groupProcess = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN9CPedGroup7ProcessEv"));
-        cjai::LogRuntimef("Native tactical AI symbols: kill_ped_ctor=%s kill_ped_vtable=%s retreat_goto_ctor=%s retreat_goto_vtable=%s",
+        cjai::LogRuntimef("Native tactical AI symbols: kill_ped_ctor=%s kill_ped_vtable=%s retreat_goto_ctor=%s retreat_goto_vtable=%s duck_ctor=%s duck_vtable=%s",
             gKillPedTaskConstructor ? "OK" : "MISSING",
             gKillPedTaskVtable ? "OK" : "MISSING",
             gGoToPointConstructor ? "OK" : "MISSING",
-            gGoToPointVtable ? "OK" : "MISSING");
+            gGoToPointVtable ? "OK" : "MISSING",
+            gDuckTaskConstructor ? "OK" : "MISSING",
+            gDuckTaskVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s can_lean_out=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
             gVehicleIsDriver ? "OK" : "MISSING",
             gVehicleCanPedLeanOut ? "OK" : "MISSING",
