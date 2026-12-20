@@ -33,6 +33,28 @@ namespace
     constexpr uint16_t kFam2ModelId = 106;
     constexpr int32_t kPedTypeGang1 = 7;
     constexpr uint32_t kMaxPedGroups = 8;
+#if defined(__aarch64__)
+    struct GangLeaderTaskLayout
+    {
+        void* vtable;
+        void* parent;
+        void* subTask;
+        void* pedGroup;
+        struct Timer
+        {
+            int32_t startTime;
+            int32_t duration;
+            uint8_t active;
+            uint8_t stopped;
+        };
+        Timer wanderTimer;
+        Timer scanTimer;
+        Timer exhaleTimer;
+        uint8_t animationsReferenced;
+    };
+    static_assert(sizeof(GangLeaderTaskLayout) == kGangLeaderTaskSize,
+                  "GTA 2.11.311 ARM64 gang leader task layout changed");
+#endif
     constexpr size_t kTaskManagerOffset = 0x08;
     constexpr size_t kPedHealthOffset = 0x6AC;
     constexpr size_t kPedVehicleOffset = 0x708;
@@ -280,6 +302,7 @@ namespace
                 {
                     gWanderTask = nullptr;
                     gWanderPed = nullptr;
+                    gWanderIsGangLeader = false;
                     gWanderStarted = false;
                 }
             }
