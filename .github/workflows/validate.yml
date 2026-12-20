@@ -49,6 +49,9 @@ jobs:
           test -f mods/CJAI/src/runtime_log.cpp
           test -f mods/CJAI/src/crash_diagnostics.cpp
           test -f mods/CJAI/src/game_backend.cpp
+          test -f mods/CJAI/include/gang_interaction_policy.h
+          test -f mods/CJAI/src/gang_interaction_policy.cpp
+          test -f mods/CJAI/tests/gang_interaction_policy_test.cpp
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
           test -f shared/aml/mod/logger.cpp
@@ -87,6 +90,12 @@ jobs:
           grep -q 'InitializeRuntimeLog' mods/CJAI/main.cpp
           grep -q 'Required symbols:' mods/CJAI/src/game_backend.cpp
           grep -q 'FAM2 ordinary gang-wander symbols:' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN23CEventCreatePartnerTaskD2Ev' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN11CEventGroup3AddER6CEventb' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceEventGroupOffset = 0xC8' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedScannerEntitiesOffset = 0x218' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedTypeOffset = 0x720' mods/CJAI/src/game_backend.cpp
+          grep -q 'FindClosestGangInteractionCandidate' mods/CJAI/src/game_backend.cpp
           grep -q 'LogRuntime' mods/CJAI/src/game_backend.cpp
           grep -q 'fault_address' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
@@ -137,6 +146,11 @@ jobs:
             mods/CJAI/tests/navigation_math_test.cpp \
             -o build/tests/cjai-navigation-math-test
           ./build/tests/cjai-navigation-math-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \\
+            mods/CJAI/src/gang_interaction_policy.cpp \\
+            mods/CJAI/tests/gang_interaction_policy_test.cpp \\
+            -o build/tests/cjai-gang-interaction-policy-test
+          ./build/tests/cjai-gang-interaction-policy-test
 
       - name: Check for accidental empty project files
         shell: bash

@@ -1,11 +1,14 @@
 #include "game_backend.h"
 
+#include "gang_interaction_policy.h"
+
 #include "ai_controller.h"
 #include "crash_diagnostics.h"
 #include "runtime_log.h"
 
 #include <atomic>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -24,6 +27,24 @@ namespace
                                               bool wanderSensibly, float targetRadius);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
+    using EventConstructorFn = void (*)(void* event);
+    using PartnerEventDestructorFn = void (*)(void* event);
+    using EventGroupAddFn = void* (*)(void* eventGroup, void* event, bool forcePersistence);
+    using EventGroupRemoveFn = void (*)(void* eventGroup, void* event);
+    using RegisterReferenceFn = void (*)(void* entity, void** address);
+    using IsPedPointerValidFn = bool (*)(void* ped);
+
+    struct Vec3
+    {
+        float x;
+        float y;
+        float z;
+    };
+
+    struct PartnerTaskEventStorage
+    {
+        alignas(16) uint8_t bytes[kPartnerEventSize];
+    };
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     constexpr size_t kPedModelIndexOffset = 0x32;
@@ -33,6 +54,26 @@ namespace
     constexpr size_t kTaskManagerOffset = 0x08;
     constexpr size_t kPedHealthOffset = 0x6AC;
     constexpr size_t kPedVehicleOffset = 0x708;
+    // Android ARM64 PSDK layout: event group at 0xC8 and ped scanner
+    // entity array at 0x218 within CPedIntelligence.
+    constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
+    constexpr size_t kPedScannerEntitiesOffset = 0x218;
+    constexpr size_t kPedTypeOffset = 0x720;
+    constexpr size_t kPlaceableMatrixOffset = 0x18;
+    constexpr size_t kPlaceablePositionOffset = 0x08;
+    constexpr size_t kMatrixPositionOffset = 0x30;
+    constexpr size_t kPartnerEventTypeOffset = 0x10;
+    constexpr size_t kPartnerEventPedOffset = 0x18;
+    constexpr size_t kPartnerEventIsLeaderOffset = 0x20;
+    constexpr size_t kPartnerEventMeetDistanceOffset = 0x24;
+    constexpr size_t kPartnerEventSize = 0x28;
+    constexpr int kPedTypeGroveStreet = 8;
+    constexpr int kPartnerGreetTypeA = 1;
+    constexpr int kPartnerGreetTypeF = 6;
+    constexpr float kGangGreetingMinimumDistanceSquared = 16.0f;
+    constexpr float kGangGreetingMaximumDistanceSquared = 100.0f;
+    constexpr uint32_t kGangGreetingCooldownFrames = 1200;
+    constexpr uint32_t kGangGreetingRetryFrames = 120;
     constexpr size_t kPrimaryTaskSlot = 3;
     constexpr size_t kWanderTaskSize = 0x40;
     constexpr int kPedMoveWalk = 4;
@@ -43,6 +84,13 @@ namespace
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     GangWanderConstructorFn gGangWanderConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
+    EventConstructorFn gEventConstructor = nullptr;
+    PartnerEventDestructorFn gPartnerEventDestructor = nullptr;
+    EventGroupAddFn gEventGroupAdd = nullptr;
+    EventGroupRemoveFn gEventGroupRemove = nullptr;
+    RegisterReferenceFn gRegisterReference = nullptr;
+    IsPedPointerValidFn gIsPedPointerValid = nullptr;
+    void* gPartnerEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
@@ -57,6 +105,9 @@ namespace
     bool gPlayerProcessLogged = false;
     bool gTaskRetryWarningLogged = false;
     uint32_t gTaskRetryFrames = 0;
+    uint32_t gGangGreetingCooldownFrames = 0;
+    uint32_t gGangGreetingRetryFrames = 0;
+    int gNextGangGreetingType = kPartnerGreetTypeA;
     std::atomic<bool> gReady{false};
 
     template <typename T>
@@ -307,6 +358,217 @@ namespace
         }
     }
 
+    template <typename T>
+    void WriteField(void* object, size_t offset, const T& value)
+    {
+        if (object)
+            std::memcpy(static_cast<uint8_t*>(object) + offset, &value, sizeof(T));
+    }
+
+    Vec3 PedPosition(void* ped)
+    {
+        const void* matrix = ReadField<void*>(ped, kPlaceableMatrixOffset);
+        if (matrix)
+            return ReadField<Vec3>(matrix, kMatrixPositionOffset);
+        return ReadField<Vec3>(ped, kPlaceablePositionOffset);
+    }
+
+    float DistanceSquared(const Vec3& a, const Vec3& b)
+    {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        const float dz = a.z - b.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    void* FindNearbyGroveStreetPed(void* ped)
+    {
+        if (!ped || !gIsPedPointerValid)
+            return nullptr;
+
+        void* intelligence = PedIntelligence(ped);
+        if (!intelligence)
+            return nullptr;
+
+        const Vec3 playerPosition = PedPosition(ped);
+        if (!std::isfinite(playerPosition.x) || !std::isfinite(playerPosition.y) ||
+            !std::isfinite(playerPosition.z))
+            return nullptr;
+
+        cjai::GangInteractionCandidate candidates[16]{};
+        size_t candidateCount = 0;
+
+        for (size_t i = 0; i < 16; ++i)
+        {
+            void* candidate = ReadField<void*>(
+                intelligence, kPedScannerEntitiesOffset + i * sizeof(void*));
+            if (!candidate || candidate == ped || !gIsPedPointerValid(candidate))
+                continue;
+
+            void* candidateIntelligence = PedIntelligence(candidate);
+            if (!candidateIntelligence || ReadField<void*>(candidateIntelligence, 0) != candidate)
+                continue;
+
+            const int pedType = ReadField<int>(candidate, kPedTypeOffset);
+            const float health = ReadField<float>(candidate, kPedHealthOffset);
+            const bool inVehicle = ReadField<void*>(candidate, kPedVehicleOffset) != nullptr;
+            const Vec3 candidatePosition = PedPosition(candidate);
+            if (!std::isfinite(candidatePosition.x) ||
+                !std::isfinite(candidatePosition.y) ||
+                !std::isfinite(candidatePosition.z))
+                continue;
+
+            candidates[candidateCount++] = {
+                reinterpret_cast<uintptr_t>(candidate),
+                pedType,
+                health,
+                inVehicle,
+                DistanceSquared(playerPosition, candidatePosition)
+            };
+        }
+
+        const int selected = cjai::FindClosestGangInteractionCandidate(
+            candidates,
+            candidateCount,
+            reinterpret_cast<uintptr_t>(ped),
+            kPedTypeGroveStreet,
+            kGangGreetingMinimumDistanceSquared,
+            kGangGreetingMaximumDistanceSquared);
+
+        if (selected < 0)
+            return nullptr;
+
+        return reinterpret_cast<void*>(candidates[selected].ped);
+    }
+
+    void* AddPartnerTaskEvent(void* recipientPed, void* partnerPed,
+                              int partnerType, bool interactionLeader)
+    {
+        if (!recipientPed || !partnerPed || !gEventConstructor ||
+            !gPartnerEventDestructor || !gPartnerEventVtable ||
+            !gEventGroupAdd || !gRegisterReference)
+            return nullptr;
+
+        void* intelligence = PedIntelligence(recipientPed);
+        if (!intelligence)
+            return nullptr;
+
+        void* eventGroup = static_cast<uint8_t*>(intelligence) +
+                           kPedIntelligenceEventGroupOffset;
+        PartnerTaskEventStorage event{};
+        gEventConstructor(event.bytes);
+
+        *reinterpret_cast<void**>(event.bytes) =
+            static_cast<uint8_t*>(gPartnerEventVtable) + 16;
+        WriteField<int>(event.bytes, kPartnerEventTypeOffset, partnerType);
+        WriteField<void*>(event.bytes, kPartnerEventPedOffset, partnerPed);
+        WriteField<uint8_t>(event.bytes, kPartnerEventIsLeaderOffset,
+                            interactionLeader ? 1U : 0U);
+        WriteField<float>(event.bytes, kPartnerEventMeetDistanceOffset, 0.5f);
+
+        // Match CEventCreatePartnerTask's native REGREF behavior. Add() clones
+        // this stack event, and the clone registers its own partner reference.
+        gRegisterReference(
+            partnerPed,
+            reinterpret_cast<void**>(event.bytes + kPartnerEventPedOffset));
+
+        void* addedEvent = gEventGroupAdd(eventGroup, event.bytes, false);
+        gPartnerEventDestructor(event.bytes);
+        return addedEvent;
+    }
+
+    bool StartNativeGangGreeting(void* playerPed, void* gangPed)
+    {
+        if (!gEventGroupRemove || !playerPed || !gangPed)
+            return false;
+
+        const int greetingType = gNextGangGreetingType;
+        ++gNextGangGreetingType;
+        if (gNextGangGreetingType > kPartnerGreetTypeF)
+            gNextGangGreetingType = kPartnerGreetTypeA;
+
+        // This flag coordinates the paired animation. It is not a gang-leader
+        // role and does not change either pedestrian's group membership.
+        void* gangEvent = AddPartnerTaskEvent(
+            gangPed, playerPed, greetingType, true);
+        if (!gangEvent)
+            return false;
+
+        void* playerEvent = AddPartnerTaskEvent(
+            playerPed, gangPed, greetingType, false);
+        if (!playerEvent)
+        {
+            void* gangIntelligence = PedIntelligence(gangPed);
+            if (gangIntelligence)
+            {
+                void* gangEventGroup = static_cast<uint8_t*>(gangIntelligence) +
+                                       kPedIntelligenceEventGroupOffset;
+                gEventGroupRemove(gangEventGroup, gangEvent);
+            }
+            return false;
+        }
+
+        cjai::LogRuntimef(
+            "FAM2 paired native greeting queued with nearby Grove Street ped. Greeting type=%d.",
+            greetingType);
+        if (logger)
+            logger->Info("FAM2 started a native paired greeting with a nearby Grove Street member.");
+        return true;
+    }
+
+    void UpdateGangInteraction(void* ped)
+    {
+        if (!ped || cjai::GetState() != cjai::State::Requested ||
+            ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
+        {
+            gGangGreetingCooldownFrames = 0;
+            gGangGreetingRetryFrames = 0;
+            return;
+        }
+
+        if (!gGangWanderConstructor || !gGangWanderVtable ||
+            !gWanderTask || gWanderPed != ped ||
+            !gEventConstructor || !gPartnerEventDestructor ||
+            !gPartnerEventVtable || !gEventGroupAdd ||
+            !gEventGroupRemove || !gRegisterReference ||
+            !gIsPedPointerValid || !IsPlayerEligibleForWander(ped))
+            return;
+
+        if (gCutsceneRunning && *gCutsceneRunning != 0U)
+            return;
+
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask)
+            return;
+
+        if (gGangGreetingCooldownFrames > 0)
+        {
+            --gGangGreetingCooldownFrames;
+            return;
+        }
+
+        if (gGangGreetingRetryFrames > 0)
+        {
+            --gGangGreetingRetryFrames;
+            return;
+        }
+
+        gGangGreetingRetryFrames = kGangGreetingRetryFrames;
+        void* gangPed = FindNearbyGroveStreetPed(ped);
+        if (!gangPed)
+            return;
+
+        if (StartNativeGangGreeting(ped, gangPed))
+        {
+            gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+            gGangGreetingRetryFrames = 0;
+        }
+        else
+        {
+            gGangGreetingCooldownFrames = 300;
+        }
+    }
+
     void OnPedIntelligenceProcess(void* intelligence)
     {
         if (!gProcessHookLogged && intelligence)
@@ -314,6 +576,8 @@ namespace
             gProcessHookLogged = true;
             cjai::LogRuntime("CPedIntelligence::Process hook is receiving game-thread calls.");
         }
+
+        void* playerPed = nullptr;
         if (gReady.load(std::memory_order_acquire) && intelligence && gFindPlayerPed)
         {
             // CPedIntelligence::Process runs on the game thread for each ped.
@@ -321,6 +585,7 @@ namespace
             void* ped = gFindPlayerPed(-1);
             if (ped && PedIntelligence(ped) == intelligence)
             {
+                playerPed = ped;
                 if (!gPlayerProcessLogged)
                 {
                     gPlayerProcessLogged = true;
@@ -333,6 +598,11 @@ namespace
 
         if (gOriginalPedIntelligenceProcess)
             gOriginalPedIntelligenceProcess(intelligence);
+
+        // Read the player's native nearby-ped scanner after GTA updates it.
+        // This leaves the scanner's own storage and timing untouched.
+        if (playerPed && gReady.load(std::memory_order_acquire))
+            UpdateGangInteraction(playerPed);
     }
 }
 
@@ -392,6 +662,23 @@ namespace cjai
         gSetTask = reinterpret_cast<SetTaskFn>(
             aml->GetSym(gameLibrary, "_ZN12CTaskManager7SetTaskEP5CTaskib"));
 
+        // Native paired gang greetings. These are optional so missing event
+        // symbols never disable the already-working wander backend.
+        gEventConstructor = reinterpret_cast<EventConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN6CEventC2Ev"));
+        gPartnerEventDestructor = reinterpret_cast<PartnerEventDestructorFn>(
+            aml->GetSym(gameLibrary, "_ZN23CEventCreatePartnerTaskD2Ev"));
+        gPartnerEventVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV23CEventCreatePartnerTask"));
+        gEventGroupAdd = reinterpret_cast<EventGroupAddFn>(
+            aml->GetSym(gameLibrary, "_ZN11CEventGroup3AddER6CEventb"));
+        gEventGroupRemove = reinterpret_cast<EventGroupRemoveFn>(
+            aml->GetSym(gameLibrary, "_ZN11CEventGroup6RemoveEP6CEvent"));
+        gRegisterReference = reinterpret_cast<RegisterReferenceFn>(
+            aml->GetSym(gameLibrary, "_ZN7CEntity17RegisterReferenceEPPS_"));
+        gIsPedPointerValid = reinterpret_cast<IsPedPointerValidFn>(
+            aml->GetSym(gameLibrary, "_Z17IsPedPointerValidP4CPed"));
+
         const char* gangWanderConstructorSymbol = nullptr;
         const char* gangWanderConstructorCandidates[] = {
             "_ZN22CTaskComplexWanderGangC2E10eMoveStatehjbf",
@@ -426,6 +713,24 @@ namespace cjai
         cjai::LogRuntimef("FAM2 ordinary gang-wander symbols: ctor=%s vtable=%s",
             gGangWanderConstructor ? "OK" : "MISSING",
             gGangWanderVtable ? "OK" : "MISSING");
+        const bool partnerGreetingAvailable =
+            gEventConstructor && gPartnerEventDestructor && gPartnerEventVtable &&
+            gEventGroupAdd && gEventGroupRemove && gRegisterReference &&
+            gIsPedPointerValid;
+        cjai::LogRuntimef(
+            "FAM2 paired greeting symbols: event_ctor=%s event_dtor=%s event_vtable=%s group_add=%s group_remove=%s register_ref=%s ped_valid=%s",
+            gEventConstructor ? "OK" : "MISSING",
+            gPartnerEventDestructor ? "OK" : "MISSING",
+            gPartnerEventVtable ? "OK" : "MISSING",
+            gEventGroupAdd ? "OK" : "MISSING",
+            gEventGroupRemove ? "OK" : "MISSING",
+            gRegisterReference ? "OK" : "MISSING",
+            gIsPedPointerValid ? "OK" : "MISSING");
+        if (!partnerGreetingAvailable)
+        {
+            logger->Print(LogP_Warn, "FAM2 native paired greetings are unavailable because one or more optional event symbols could not be resolved.");
+            cjai::LogRuntime("WARNING: Native FAM2 paired greetings disabled. Wander behavior remains available.");
+        }
 
         // FAM2 uses CTaskComplexWanderGang, the ordinary gang-ped wander task.
         // It does not require a player group and never assigns gang leadership.
