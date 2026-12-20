@@ -550,7 +550,13 @@ namespace
         if (gWanderPed && gWanderPed != ped)
         {
             // A respawn or player-ped replacement invalidates the old task owner.
-            // Do not dereference the old ped or its task after the replacement.
+            // Remove the old ped from its ambient group only while the pool still
+            // confirms that the pointer identifies a live ped.
+            void* oldPed = gWanderPed;
+            if (gGangGroup && oldPed && gIsPedPointerValid && gIsPedPointerValid(oldPed))
+                ReleaseGangGroupMembership(oldPed, true);
+            else
+                ReleaseGangGroupTracking();
             gWanderTask = nullptr;
             gWanderPed = nullptr;
             gWanderStarted = false;
