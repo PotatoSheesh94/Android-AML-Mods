@@ -2,6 +2,7 @@
 
 #include "ai_controller.h"
 #include "crash_diagnostics.h"
+#include "runtime_log.h"
 
 #include <atomic>
 #include <cstddef>
@@ -140,6 +141,7 @@ namespace
             gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
             if (logger)
                 logger->Info("CJ AI native Grove Street wander task stopped. Manual player control restored.");
+            cjai::LogRuntime("Native AI task stopped. Manual control restored.");
         }
 
         gWanderTask = nullptr;
@@ -246,6 +248,7 @@ namespace
         gTaskRetryFrames = 0;
         gWanderStarted = true;
         cjai::SetCrashStage(23);
+        cjai::LogRuntime(gWanderIsGangLeader ? "FAM2 native Grove Street gang leader task installed." : "Native standard pedestrian wander task installed.");
         if (logger)
         {
             if (gWanderIsGangLeader)
@@ -344,6 +347,7 @@ namespace
                 gWanderStarted = true;
                 if (logger)
                     logger->Info("CJ AI yielded to a native GTA task that took control of the player.");
+                cjai::LogRuntime("AI yielded to a higher-priority GTA task and will not override it.");
             }
         }
 
@@ -391,6 +395,7 @@ namespace cjai
         if (!gameLibrary)
         {
             logger->Error("GTA SA 2.11.311 libGame.so was not found.");
+            cjai::LogRuntime("ERROR: Backend could not find libGame.so.");
             return false;
         }
 
@@ -430,11 +435,22 @@ namespace cjai
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
+        cjai::LogRuntimef("Required symbols: player=%s cutscene=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
+            gFindPlayerPed ? "OK" : "MISSING", gCutsceneRunning ? "OK" : "MISSING",
+            gTaskNew ? "OK" : "MISSING", gWanderStandardConstructor ? "OK" : "MISSING",
+            gWanderStandardVtable ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
+            intelligenceProcess ? "OK" : "MISSING");
+        cjai::LogRuntimef("Optional FAM2 symbols: gang_ctor=%s gang_vtable=%s groups=%s active_groups=%s scan=%s",
+            gGangLeaderConstructor ? "OK" : "MISSING", gGangLeaderVtable ? "OK" : "MISSING",
+            gPedGroups ? "OK" : "MISSING", gActivePedGroups ? "OK" : "MISSING",
+            gangLeaderScan ? "OK" : "MISSING");
+
         if (!gFindPlayerPed || !gCutsceneRunning || !gTaskNew
             || !gWanderStandardConstructor || !gWanderStandardVtable || !gSetTask
             || !intelligenceProcess)
         {
             logger->Error("Required 2.11.311 native pedestrian task symbols are incomplete. CJ AI remains disabled.");
+            cjai::LogRuntime("ERROR: One or more required gameplay symbols are missing. Backend remains disabled.");
             return false;
         }
 
@@ -444,15 +460,19 @@ namespace cjai
             || !gOriginalPedIntelligenceProcess)
         {
             logger->Error("Could not hook CPedIntelligence::Process for safe game-thread task control.");
+            cjai::LogRuntime("ERROR: CPedIntelligence::Process hook installation failed.");
             return false;
         }
 
         gReady.store(true, std::memory_order_release);
         logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
+        cjai::LogRuntime("Backend ready. CPedIntelligence::Process hook installed for local CJ only.");
         if (gGangScanHookInstalled)
             logger->Info("FAM2 Grove Street profile ready: native gang leader task and ambient gang recruitment/chat scan enabled.");
+            cjai::LogRuntime("FAM2 Grove Street native gang task support is available.");
         else
             logger->Print(LogP_Warn, "FAM2 gang symbols or scan hook unavailable. CJ AI will use standard native wandering.");
+            cjai::LogRuntime("WARNING: FAM2 gang task unavailable. Standard native wandering fallback remains available.");
         return true;
 #endif
     }
