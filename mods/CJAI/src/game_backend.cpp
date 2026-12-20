@@ -37,7 +37,7 @@ namespace
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
-    using PadAxisGetterFn = int32_t (*)(void* pad);
+    using PadAxisGetterFn = int16_t (*)(void* pad);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
@@ -248,7 +248,7 @@ namespace
     // Reserve a padded ARM64 task block so pointer-sized base/reference fields
     // cannot overrun the constructor's object when ported from 32-bit layouts.
     constexpr size_t kPassengerEnterTaskSize = 0x40;
-    constexpr float kPassengerRideRadiusSquared = 900.0f;
+    constexpr float kPassengerRideRadiusSquared = 2500.0f;
     constexpr uint32_t kPassengerRideRetryFrames = 90;
     constexpr int kPassengerEnterTimeoutMs = 25000;
     constexpr int kVehicleDrivingStyleNormal = 0;
@@ -315,6 +315,8 @@ namespace
     float gAwarenessNearestVehicleDistance = 0.0f;
     bool gOwnsPedCodeDisable = false;
     bool gPlayerTaskControlLogged = false;
+    bool gPassengerSymbolsWarningLogged = false;
+    uint32_t gPassengerRideDiagnosticFrames = 0;
     PadBoolGetterWithArgFn gOriginalPadGetLookLeft = nullptr;
     PadBoolGetterWithArgFn gOriginalPadGetLookRight = nullptr;
     PadBoolGetterFn gOriginalPadGetLookBehindCar = nullptr;
@@ -546,12 +548,12 @@ namespace
         return CallCameraInputGetter<uint8_t>(pad, gOriginalPadGetLookBehindPed);
     }
 
-    int32_t HookPadGetLookLeftRight(void* pad)
+    int16_t HookPadGetLookLeftRight(void* pad)
     {
         return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookLeftRight);
     }
 
-    int32_t HookPadGetLookUpDown(void* pad)
+    int16_t HookPadGetLookUpDown(void* pad)
     {
         return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookUpDown);
     }
@@ -627,6 +629,16 @@ namespace
         return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
                ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
                ReadField<uint8_t>(ped, kPedCreatedByOffset) == kPedCreatedByGame &&
+               ReadField<float>(ped, kPedHealthOffset) > 0.0f;
+    }
+
+    bool IsValidGroveStreetDriver(void* ped)
+    {
+        // Ambient population peds are commonly marked RANDOM rather than GAME.
+        // Passenger discovery must classify by live Grove Street ped type, not
+        // by the creation source used by scripted group-leader selection.
+        return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
+               ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
                ReadField<float>(ped, kPedHealthOffset) > 0.0f;
     }
 
@@ -1505,7 +1517,21 @@ namespace
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
             !gPassengerEnterVtable || !gComputePassengerDoor ||
             !gComputeSlowJackedPed || !gVehicleIsDriver)
+        {
+            if (!gPassengerSymbolsWarningLogged)
+            {
+                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_door=%s slow_jack_check=%s vehicle_driver=%s",
+                    gTaskNew ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
+                    gPassengerEnterConstructor ? "OK" : "MISSING",
+                    gPassengerEnterVtable ? "OK" : "MISSING",
+                    gComputePassengerDoor ? "OK" : "MISSING",
+                    gComputeSlowJackedPed ? "OK" : "MISSING",
+                    gVehicleIsDriver ? "OK" : "MISSING");
+                gPassengerSymbolsWarningLogged = true;
+            }
             return false;
+        }
+        gPassengerSymbolsWarningLogged = false;
 
         if (gPassengerRideTask && gPassengerRidePed == ped)
         {
@@ -1545,7 +1571,7 @@ namespace
         const bool scanned = ForEachPoolPed(
             [&](void* candidate, int)
             {
-                if (candidate == ped || !IsValidGroveStreetLeader(candidate))
+                if (candidate == ped || !IsValidGroveStreetDriver(candidate))
                     return;
 
                 void* vehicle = ReadField<void*>(candidate, kPedVehicleOffset);
@@ -1587,10 +1613,18 @@ namespace
         if (!scanned || !nearestVehicle || !nearestDriver)
         {
             // Avoid scanning the entire ped pool every game frame when no
-            // Grove Street driver is close enough to pick CJ up.
+            // Grove Street driver with an available seat is close enough.
             gPassengerRideRetryFrames = 30;
+            if (gPassengerRideDiagnosticFrames == 0)
+            {
+                cjai::LogRuntime("Ride with Grove Street is ON. No eligible Grove Street driver with an empty passenger seat was found within 50 meters. Normal on-foot AI remains enabled.");
+                gPassengerRideDiagnosticFrames = 300;
+            }
+            else
+                --gPassengerRideDiagnosticFrames;
             return false;
         }
+        gPassengerRideDiagnosticFrames = 0;
 
         const int targetDoor = nearestTargetDoor;
         const int targetPassengerIndex = nearestPassengerIndex;
