@@ -502,6 +502,14 @@ namespace
             if (!candidateIntelligence || ReadField<void*>(candidateIntelligence, 0) != candidate)
                 continue;
 
+            void* candidateTaskManager = TaskManager(candidateIntelligence);
+            if (!candidateTaskManager ||
+                gFindTaskByType(candidateTaskManager, kPartnerGreetingTempPriority,
+                                kTaskComplexPartnerGreet) ||
+                gFindTaskByType(candidateTaskManager, kPartnerGreetingNonTempPriority,
+                                kTaskComplexPartnerGreet))
+                continue;
+
             const int pedType = ReadField<int>(candidate, kPedTypeOffset);
             const int createdBy = ReadField<uint8_t>(candidate, kPedCreatedByOffset);
             const float health = ReadField<float>(candidate, kPedHealthOffset);
@@ -610,10 +618,12 @@ namespace
         gGangGreetingPartner = gangPed;
         gGangGreetingOwnerEvent = playerEvent;
         gGangGreetingPartnerEvent = gangEvent;
-        gCleanUpOldReference(playerPed,
-                             reinterpret_cast<void**>(&gGangGreetingOwner));
-        gCleanUpOldReference(gangPed,
-                             reinterpret_cast<void**>(&gGangGreetingPartner));
+        // Register these long-lived pointers so GTA nulls them if either
+        // pedestrian is destroyed or recycled before the interaction expires.
+        gRegisterReference(playerPed,
+                           reinterpret_cast<void**>(&gGangGreetingOwner));
+        gRegisterReference(gangPed,
+                           reinterpret_cast<void**>(&gGangGreetingPartner));
         gGangGreetingTrackingFrames = kGangGreetingTrackingFrames;
 
         cjai::LogRuntimef(
