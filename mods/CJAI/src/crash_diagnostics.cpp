@@ -107,7 +107,9 @@ namespace cjai
         if (!aml)
             return false;
 
-        const char* basePath = aml->GetDataPath();
+        const char* basePath = aml->GetAndroidDataPath();
+        if (!basePath || basePath[0] == '\0')
+            basePath = aml->GetDataPath();
         if (!basePath || basePath[0] == '\0')
             basePath = aml->GetConfigPath();
         if (!basePath || basePath[0] == '\0')
