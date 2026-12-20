@@ -93,11 +93,7 @@ namespace
             case 5: return "ai-enabled";
             case 6: return "ai-stopped";
             case 7: return "backend-ready";
-            case 10: return "pedestrian-node-lookup";
-            case 11: return "native-pedestrian-path-search";
-            case 12: return "navigation-update";
-            case 14: return "legacy-sprint-input-hook";
-            case 19: return "player-ped-process-control";
+            case 19: return "ped-intelligence-process";
             case 20: return "native-wander-task-allocation";
             case 21: return "native-wander-task-constructor";
             case 22: return "native-wander-task-install";
