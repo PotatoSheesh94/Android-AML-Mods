@@ -56,7 +56,6 @@ namespace
     using FindTaskByTypeFn = void* (*)(void* taskManager, int priority, int taskType);
     using EventGroupHasEventFn = bool (*)(void* eventGroup, const void* event);
     using CleanUpOldReferenceFn = void (*)(void* entity, void** address);
-    using FollowPedFootstepsConstructorFn = void (*)(void* task, void* targetPed);
     using GroupProcessFn = void (*)(void* group);
     using GetPedsGroupFn = void* (*)(const void* ped);
     using GetGroupIdFn = int (*)(void* group);
@@ -115,7 +114,6 @@ namespace
     // two timers (0x08), point route (0x08), and move state/flags (0x04).
     // This totals 0x38 after 8-byte alignment. GTA 2.11.311 runtime
     // confirmation is still required.
-    constexpr size_t kFollowPedFootstepsTaskSize = 0x38;
     // Android 64-bit CPedGroup layout reconstructed from Android-matching headers.
     // CPedTaskPair is 0x20 bytes because its final bool follows two pointers and two ints.
     constexpr size_t kGroupMembershipOffset = 0x10;
@@ -205,7 +203,6 @@ namespace
     StreamingRequestModelFn gStreamingRequestModel = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     GangWanderConstructorFn gGangWanderConstructor = nullptr;
-    FollowPedFootstepsConstructorFn gFollowPedFootstepsConstructor = nullptr;
     GroupProcessFn gOriginalGroupProcess = nullptr;
     GetPedsGroupFn gGetPedsGroup = nullptr;
     GetGroupIdFn gGetGroupId = nullptr;
@@ -228,7 +225,6 @@ namespace
     void* gChatEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
-    void* gFollowPedFootstepsVtable = nullptr;
     void* gBeInGroupVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
@@ -249,8 +245,6 @@ namespace
     void* gGangGreetingPartner = nullptr;
     void* gGangGreetingOwnerEvent = nullptr;
     void* gGangGreetingPartnerEvent = nullptr;
-    void* gGangFollowTarget = nullptr;
-    bool gGangFollowActive = false;
     void* gGangGroup = nullptr;
     void* gGangGroupLeader = nullptr;
     bool gGangGroupExitPending = false;
@@ -384,15 +378,6 @@ namespace
         if (ReadField<void*>(ped, kPedVehicleOffset))
             return false;
         return true;
-    }
-
-    void ReleaseGangFollowTarget()
-    {
-        if (gGangFollowTarget && gCleanUpOldReference)
-            gCleanUpOldReference(gGangFollowTarget,
-                                 reinterpret_cast<void**>(&gGangFollowTarget));
-        gGangFollowTarget = nullptr;
-        gGangFollowActive = false;
     }
 
     void ReleaseGangGroupTracking()
@@ -572,7 +557,6 @@ namespace
         ClearNativeGangGreeting();
         ReleaseOwnedGangProp(ped);
         ReleaseGangGroupMembership(ped, true);
-        ReleaseGangFollowTarget();
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
             gWanderTask = nullptr;
@@ -675,7 +659,6 @@ namespace
         gAllocationWarningLogged = false;
         gTaskRetryFrames = 0;
         gWanderStarted = true;
-        gGangFollowActive = false;
         gTaskRetryWarningLogged = false;
         EnableNativePlayerTaskControl();
         cjai::SetCrashStage(23);
@@ -723,8 +706,7 @@ namespace
             gWanderPed = nullptr;
             gWanderStarted = false;
             gWanderSuppressed = false;
-            ReleaseGangFollowTarget();
-        }
+            }
 
         // Let story cutscenes own the player task. Resume native wandering when
         // the cutscene ends if the wander task was displaced by the cutscene.
@@ -802,8 +784,7 @@ namespace
             ReleaseGangGroupMembership(ped, true);
             gWanderTask = nullptr;
             gWanderPed = nullptr;
-            ReleaseGangFollowTarget();
-            if (!currentTask)
+                if (!currentTask)
             {
                 // GTA returned to its default player task, for example after
                 // vehicle use. Release our input lock before retrying the task.
@@ -1072,60 +1053,6 @@ namespace
         void* addedEvent = gEventGroupAdd(eventGroup, event.bytes, false);
         gPartnerEventDestructor(event.bytes);
         return addedEvent;
-    }
-
-    bool StartNativeGangFollow(void* playerPed, void* gangPed)
-    {
-        if (!playerPed || !gangPed || !gTaskNew || !gSetTask ||
-            !gFollowPedFootstepsConstructor || !gFollowPedFootstepsVtable ||
-            !gIsPedPointerValid || !gRegisterReference || !gCleanUpOldReference)
-            return false;
-        if (!gIsPedPointerValid(gangPed) ||
-            ReadField<float>(gangPed, kPedHealthOffset) <= 0.0f ||
-            ReadField<void*>(gangPed, kPedVehicleOffset))
-            return false;
-
-        void* intelligence = PedIntelligence(playerPed);
-        void* taskManager = TaskManager(intelligence);
-        if (!taskManager)
-            return false;
-
-        cjai::SetCrashStage(24);
-        void* task = gTaskNew(kFollowPedFootstepsTaskSize);
-        if (!task)
-        {
-            cjai::LogRuntime("WARNING: GTA could not allocate the native gang hangout follow task.");
-            return false;
-        }
-        std::memset(task, 0, kFollowPedFootstepsTaskSize);
-        cjai::SetCrashStage(25);
-        gFollowPedFootstepsConstructor(task, gangPed);
-        *reinterpret_cast<void**>(task) =
-            static_cast<uint8_t*>(gFollowPedFootstepsVtable) + 16;
-
-        cjai::SetCrashStage(26);
-        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
-        if (CurrentPrimaryTask(taskManager) != task)
-        {
-            cjai::LogRuntime("FAM2 hangout follow task was not accepted. Existing GTA task was preserved.");
-            return false;
-        }
-
-        ReleaseGangFollowTarget();
-        gGangFollowTarget = gangPed;
-        gRegisterReference(gangPed,
-                           reinterpret_cast<void**>(&gGangFollowTarget));
-        gWanderTask = task;
-        gWanderPed = playerPed;
-        gWanderStarted = true;
-        gWanderSuppressed = false;
-        gGangFollowActive = true;
-        EnableNativePlayerTaskControl();
-        ReleaseGangGreetingTracking();
-        cjai::LogRuntime("FAM2 entered native gang hangout mode and is following a nearby Grove Street member's footsteps.");
-        if (logger)
-            logger->Info("CJ is hanging out with nearby Grove Street members using GTA's native pedestrian-footsteps follow task. No group membership or leadership was assigned.");
-        return true;
     }
 
     bool StartNativeGangGreeting(void* playerPed, void* gangPed)
@@ -1552,27 +1479,20 @@ namespace
                 // or the other Grove Street members left the immediate area.
                 gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
                 gGangGreetingRetryFrames = kGangGreetingRetryFrames;
-                const bool partnerStillValid = partner && gIsPedPointerValid &&
-                    gIsPedPointerValid(partner) &&
-                    ReadField<float>(partner, kPedHealthOffset) > 0.0f &&
-                    !ReadField<void*>(partner, kPedVehicleOffset);
-                const bool enteredHangout = IsPlayerEligibleForWander(ped) &&
-                    partnerStillValid && StartNativeGangFollow(ped, partner);
-                if (enteredHangout)
-                    cjai::LogRuntime("FAM2 paired interaction completed. CJ is staying with the Grove Street member using native footsteps hangout behavior.");
+                // A paired greeting or conversation is temporary social
+                // behavior, not an instruction to follow that NPC afterward.
+                // Return CJ to GTA's ordinary gang-member wander task so he
+                // chooses his own movement and can naturally meet other members.
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
+                    cjai::LogRuntime("FAM2 paired interaction completed. CJ resumed independent native Grove Street gang wandering.");
                 else
                 {
-                    gWanderTask = nullptr;
-                    gWanderPed = nullptr;
-                    gWanderStarted = false;
-                    gWanderSuppressed = false;
-                    if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
-                        cjai::LogRuntime("FAM2 paired interaction completed. Follow target unavailable, resumed native gang wandering.");
-                    else
-                    {
-                        gTaskRetryFrames = 30;
-                        cjai::LogRuntime("FAM2 paired interaction completed, but neither hangout nor gang wandering could be resumed yet. The task controller will retry safely.");
-                    }
+                    gTaskRetryFrames = 30;
+                    cjai::LogRuntime("FAM2 paired interaction completed. Native gang wandering will retry when the player task slot is available.");
                     ReleaseGangGreetingTracking();
                 }
             }
@@ -1619,41 +1539,6 @@ namespace
         }
         if (gGangGroup)
             return;
-
-        if (gGangFollowTarget)
-        {
-            const bool targetValid = gIsPedPointerValid &&
-                gIsPedPointerValid(gGangFollowTarget) &&
-                ReadField<float>(gGangFollowTarget, kPedHealthOffset) > 0.0f &&
-                !ReadField<void*>(gGangFollowTarget, kPedVehicleOffset);
-            const float targetDistanceSquared = targetValid
-                ? DistanceSquared(PedPosition(ped), PedPosition(gGangFollowTarget))
-                : 0.0f;
-            if (!targetValid || targetDistanceSquared > 324.0f ||
-                CountNearbyGroveStreetPeds(ped, PedPosition(gGangFollowTarget), 144.0f) < 1)
-            {
-                void* taskManager = TaskManager(PedIntelligence(ped));
-                if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
-                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
-                gWanderTask = nullptr;
-                gWanderPed = nullptr;
-                gWanderStarted = false;
-                gWanderSuppressed = false;
-                ReleaseGangFollowTarget();
-                cjai::LogRuntime("FAM2 hangout group dispersed or left range. Returning CJ to ordinary gang wandering.");
-                return;
-            }
-
-            // Keep one primary task while CJ is attached to this hangout.
-            // Do not switch back to gang wander at close range. That wander
-            // task has no group anchor and walks CJ away, creating the
-            // follow/wander oscillation visible in runtime diagnostics.
-            // Native paired events and secondary gang animations remain
-            // available while this task is active.
-            if (!gGangFollowActive)
-                return;
-
-        }
 
         if (!gGangWanderConstructor || !gGangWanderVtable ||
             !gWanderTask || gWanderPed != ped ||
@@ -1937,27 +1822,6 @@ namespace cjai
         }
         gGangWanderVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV22CTaskComplexWanderGang"));
-        const char* followFootstepsConstructorSymbol = nullptr;
-        const char* followFootstepsConstructorCandidates[] = {
-            "_ZN30CTaskComplexFollowPedFootstepsC2EP4CPed",
-            "_ZN30CTaskComplexFollowPedFootstepsC1EP4CPed"
-        };
-        for (const char* candidate : followFootstepsConstructorCandidates)
-        {
-            void* symbol = reinterpret_cast<void*>(aml->GetSym(gameLibrary, candidate));
-            if (symbol)
-            {
-                gFollowPedFootstepsConstructor =
-                    reinterpret_cast<FollowPedFootstepsConstructorFn>(symbol);
-                followFootstepsConstructorSymbol = candidate;
-                break;
-            }
-        }
-        gFollowPedFootstepsVtable = reinterpret_cast<void*>(
-            aml->GetSym(gameLibrary, "_ZTV30CTaskComplexFollowPedFootsteps"));
-        cjai::LogRuntimef("FAM2 hangout follow constructor lookup: %s",
-            followFootstepsConstructorSymbol ? followFootstepsConstructorSymbol :
-            "no supported constructor symbol found");
         cjai::LogRuntimef("FAM2 ordinary gang-wander constructor lookup: %s",
             gangWanderConstructorSymbol ? gangWanderConstructorSymbol : "no supported constructor symbol found");
 
@@ -1999,9 +1863,6 @@ namespace cjai
         cjai::LogRuntimef("FAM2 ordinary gang-wander symbols: ctor=%s vtable=%s",
             gGangWanderConstructor ? "OK" : "MISSING",
             gGangWanderVtable ? "OK" : "MISSING");
-        cjai::LogRuntimef("FAM2 gang hangout follow symbols: ctor=%s vtable=%s",
-            gFollowPedFootstepsConstructor ? "OK" : "MISSING",
-            gFollowPedFootstepsVtable ? "OK" : "MISSING");
         cjai::LogRuntimef(
             "FAM2 native ambient symbols: secondary_set=%s secondary_get=%s talk_anim_ctor=%s talk_anim_vtable=%s hand_signal_ctor=%s hand_signal_vtable=%s chat_event_dtor=%s chat_event_vtable=%s model_lookup=%s give_prop=%s holding_task=%s held_entity=%s hold_play_anim=%s drop_prop=%s",
             gSetTaskSecondary ? "OK" : "MISSING", gGetTaskSecondary ? "OK" : "MISSING",
@@ -2102,7 +1963,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Nearby Grove Street peds are discovered through the validated CPools ped pool, and greetings transition to native hangout-follow behavior without changing CJ's group membership.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Nearby Grove Street peds are discovered through the validated CPools ped pool, and greetings return to independent native gang wandering without assigning CJ a follower target.");
         }
         else if (standardWanderAvailable)
         {
