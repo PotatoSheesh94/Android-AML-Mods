@@ -85,6 +85,9 @@ namespace
     bool gAllocationWarningLogged = false;
     bool gGangGroupWarningLogged = false;
     bool gGangScanHookInstalled = false;
+    bool gProcessHookLogged = false;
+    bool gPlayerProcessLogged = false;
+    bool gTaskRetryWarningLogged = false;
     uint32_t gTaskRetryFrames = 0;
     std::atomic<bool> gReady{false};
 
@@ -195,13 +198,23 @@ namespace
         void* intelligence = PedIntelligence(ped);
         void* taskManager = TaskManager(intelligence);
         if (!taskManager)
+        {
+            if (!gTaskRetryWarningLogged)
+                cjai::LogRuntime("WARNING: CJ AI found the player ped, but its task manager is null.");
+            gTaskRetryWarningLogged = true;
             return false;
+        }
 
         const bool useGangLeader =
             ReadField<uint16_t>(ped, kPedModelIndexOffset) == kFam2ModelId &&
             gGangLeaderConstructor && gGangLeaderVtable && gGangScanHookInstalled;
         if (!useGangLeader && (!gWanderStandardConstructor || !gWanderStandardVtable))
+        {
+            if (!gTaskRetryWarningLogged)
+                cjai::LogRuntime("WARNING: No compatible native task constructor is available for the current player model.");
+            gTaskRetryWarningLogged = true;
             return false;
+        }
 
         void* gangGroup = useGangLeader ? PlayerGangGroup(ped) : nullptr;
         const bool startGangLeader = useGangLeader && gangGroup;
@@ -268,6 +281,7 @@ namespace
         gAllocationWarningLogged = false;
         gTaskRetryFrames = 0;
         gWanderStarted = true;
+        gTaskRetryWarningLogged = false;
         cjai::SetCrashStage(23);
         cjai::LogRuntime(gWanderIsGangLeader ? "FAM2 native Grove Street gang leader task installed." : "Native standard pedestrian wander task installed.");
         if (logger)
@@ -383,6 +397,11 @@ namespace
 
     void OnPedIntelligenceProcess(void* intelligence)
     {
+        if (!gProcessHookLogged && intelligence)
+        {
+            gProcessHookLogged = true;
+            cjai::LogRuntime("CPedIntelligence::Process hook is receiving game-thread calls.");
+        }
         if (gReady.load(std::memory_order_acquire) && intelligence && gFindPlayerPed)
         {
             // CPedIntelligence::Process runs on the game thread for each ped.
@@ -390,6 +409,11 @@ namespace
             void* ped = gFindPlayerPed(-1);
             if (ped && PedIntelligence(ped) == intelligence)
             {
+                if (!gPlayerProcessLogged)
+                {
+                    gPlayerProcessLogged = true;
+                    cjai::LogRuntime("CJ player intelligence matched. Native AI update loop is active.");
+                }
                 cjai::SetCrashStage(19);
                 UpdateNativeWander(ped);
             }
