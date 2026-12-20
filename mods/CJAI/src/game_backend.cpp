@@ -151,6 +151,12 @@ namespace
     constexpr size_t kChatEventIsLeaderOffset = 0x10;
     constexpr size_t kChatEventOtherPedOffset = 0x18;
     constexpr uint32_t kGangChatTrackingFrames = 3600;
+    // GTA consumes queued partner events during CPedIntelligence::Process.
+    // The post-process hook can therefore observe an empty event queue before
+    // the newly-created partner task becomes visible. Keep the interaction
+    // alive for a native animation window before considering it complete.
+    constexpr uint32_t kGangGreetingMinimumFrames = 240;
+    constexpr uint32_t kGangChatMinimumFrames = 900;
     constexpr int kPartnerGreetingTempPriority = 1;
     constexpr int kPartnerGreetingNonTempPriority = 2;
     constexpr int kPartnerGreetTypeA = 1;
@@ -246,6 +252,7 @@ namespace
     void* gGangGroupLeader = nullptr;
     bool gGangGroupExitPending = false;
     uint32_t gGangGreetingTrackingFrames = 0;
+    uint32_t gGangInteractionMinimumFrames = 0;
     int gGangInteractionTaskType = kTaskComplexPartnerGreet;
     uint32_t gGangInteractionCycle = 0;
     uint32_t gGangAmbientRandomState = 0xC0FFEEU;
@@ -464,6 +471,7 @@ namespace
         gGangGreetingOwnerEvent = nullptr;
         gGangGreetingPartnerEvent = nullptr;
         gGangGreetingTrackingFrames = 0;
+        gGangInteractionMinimumFrames = 0;
         gGangInteractionTaskType = kTaskComplexPartnerGreet;
     }
 
@@ -1145,6 +1153,7 @@ namespace
         gRegisterReference(gangPed,
                            reinterpret_cast<void**>(&gGangGreetingPartner));
         gGangGreetingTrackingFrames = kGangGreetingTrackingFrames;
+        gGangInteractionMinimumFrames = kGangGreetingMinimumFrames;
 
         cjai::LogRuntimef(
             "FAM2 paired native greeting queued with nearby ambient Grove Street ped. Greeting type=%d.",
@@ -1483,6 +1492,7 @@ namespace
         gRegisterReference(playerPed, reinterpret_cast<void**>(&gGangGreetingOwner));
         gRegisterReference(gangPed, reinterpret_cast<void**>(&gGangGreetingPartner));
         gGangGreetingTrackingFrames = kGangChatTrackingFrames;
+        gGangInteractionMinimumFrames = kGangChatMinimumFrames;
         cjai::LogRuntime("FAM2 native CEventChatPartner events queued for CJ and a nearby Grove Street member. GTA will create the paired conversation tasks.");
         if (logger)
             logger->Info("CJ started a native paired Grove Street conversation without joining an NPC group.");
@@ -1509,24 +1519,38 @@ namespace
                                     gGangGreetingPartnerEvent);
             const bool greetingActive = IsPartnerGreetingActive(ped) ||
                 (partnerIntelligence && IsPartnerGreetingActive(partner));
-            if (!ownerEventPending && !partnerEventPending && !greetingActive)
+            if (gGangInteractionMinimumFrames > 0)
+                --gGangInteractionMinimumFrames;
+            if (gGangInteractionMinimumFrames == 0 &&
+                !ownerEventPending && !partnerEventPending && !greetingActive)
             {
                 // Resume native gang wandering even if the partner walked away
                 // or the other Grove Street members left the immediate area.
                 gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
                 gGangGreetingRetryFrames = kGangGreetingRetryFrames;
-                gWanderTask = nullptr;
-                gWanderPed = nullptr;
-                gWanderStarted = false;
-                gWanderSuppressed = false;
-                if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
-                    cjai::LogRuntime("FAM2 paired interaction completed. Resumed native gang wandering.");
+                const bool partnerStillValid = partner && gIsPedPointerValid &&
+                    gIsPedPointerValid(partner) &&
+                    ReadField<float>(partner, kPedHealthOffset) > 0.0f &&
+                    !ReadField<void*>(partner, kPedVehicleOffset);
+                const bool enteredHangout = IsPlayerEligibleForWander(ped) &&
+                    partnerStillValid && StartNativeGangFollow(ped, partner);
+                if (enteredHangout)
+                    cjai::LogRuntime("FAM2 paired interaction completed. CJ is staying with the Grove Street member using native footsteps hangout behavior.");
                 else
                 {
-                    gTaskRetryFrames = 30;
-                    cjai::LogRuntime("FAM2 paired interaction completed, but native gang wandering could not be resumed yet. The task controller will retry safely.");
+                    gWanderTask = nullptr;
+                    gWanderPed = nullptr;
+                    gWanderStarted = false;
+                    gWanderSuppressed = false;
+                    if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
+                        cjai::LogRuntime("FAM2 paired interaction completed. Follow target unavailable, resumed native gang wandering.");
+                    else
+                    {
+                        gTaskRetryFrames = 30;
+                        cjai::LogRuntime("FAM2 paired interaction completed, but neither hangout nor gang wandering could be resumed yet. The task controller will retry safely.");
+                    }
+                    ReleaseGangGreetingTracking();
                 }
-                ReleaseGangGreetingTracking();
             }
             else if (--gGangGreetingTrackingFrames == 0)
             {
@@ -1591,7 +1615,9 @@ namespace
                 cjai::LogRuntime("FAM2 hangout group dispersed or left range. Returning CJ to ordinary gang wandering.");
                 return;
             }
-            return;
+            // Keep the footsteps hangout task as CJ's primary task, but do not
+            // return here. The same interaction scheduler below can then start
+            // fresh paired greetings and conversations while CJ stays nearby.
         }
 
         if (!gGangWanderConstructor || !gGangWanderVtable ||
