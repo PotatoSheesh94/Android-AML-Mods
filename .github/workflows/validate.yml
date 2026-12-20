@@ -83,6 +83,19 @@ jobs:
           grep -q '_ZN5CTasknwEm' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN26CTaskComplexWanderStandardC2Eihb' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV26CTaskComplexWanderStandard' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN22CTaskComplexGangLeaderC2EP9CPedGroup' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV22CTaskComplexGangLeader' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN22CTaskComplexGangLeader12ScanForStuffEP4CPed' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN10CPedGroups9ms_groupsE' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN10CPedGroups15ms_activeGroupsE' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedPlayerDataOffset = 0x540' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPlayerGroupIndexOffset = 0x4C' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedGroupsSize = 0x4A0' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangLeaderTaskSize = 0x48' mods/CJAI/src/game_backend.cpp
+          grep -q 'kFam2ModelId = 106' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedTypeGang1 = 7' mods/CJAI/src/game_backend.cpp
+          grep -q 'gOriginalGangLeaderScan(task, ped)' mods/CJAI/src/game_backend.cpp
+          grep -q 'gWanderIsGangLeader' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
