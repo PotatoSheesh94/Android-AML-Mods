@@ -35,12 +35,16 @@ Each mod should remain independently maintainable and should document its own re
 
 ## Development
 
-Read [the development guide](docs/development.md) before adding a mod. See [installation notes](docs/installation.md) for the general AML mod location.
+Read the [development guide](docs/development.md), [compatibility policy](docs/compatibility.md), and [installation notes](docs/installation.md) before adding or installing a mod.
 
 ## Upstream project
 
-- [Android Mod Loader](https://github.com/AndroidModLoader/AndroidModLoader)
-- [AML documentation and mod template](https://github.com/AndroidModLoader/AndroidModLoader/tree/main/template_of_mod)
+- [Android Mod Loader](https://github.com/RusJJ/AndroidModLoader)
+- [Pinned AML template snapshot](shared/aml/README.md)
+
+## Initial compatibility target
+
+The first mod, FightBlock, is being built for classic GTA San Andreas Android 2.11.311 (`com.rockstargames.gtasa`). The AML 1.5.0 development headers are pinned to a specific upstream commit. GitHub Actions builds FightBlock for ARM32 and ARM64. Native compilation does not replace testing with the actual game APK and installed AML runtime.
 
 ## Project status
 
