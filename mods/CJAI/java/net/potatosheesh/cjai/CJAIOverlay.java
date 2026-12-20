@@ -1,8 +1,18 @@
 package net.potatosheesh.cjai;
 
 import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,6 +30,77 @@ public final class CJAIOverlay {
     private Button stopButton;
 
     public CJAIOverlay() {
+    }
+
+    /**
+     * Creates or reuses Download/cjai.log through MediaStore. This works with
+     * Android 10+ scoped storage without requesting broad storage permissions.
+     * The detached descriptor is owned by the native logger.
+     */
+    public static int openLogFile(Activity activity) {
+        if (activity == null || Build.VERSION.SDK_INT < 29) {
+            return -1;
+        }
+
+        ParcelFileDescriptor descriptor = null;
+        Cursor cursor = null;
+        try {
+            ContentResolver resolver = activity.getContentResolver();
+            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            String relativePath = Environment.DIRECTORY_DOWNLOADS + "/";
+            String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+                    + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+            String[] selectionArgs = new String[] { "cjai.log", relativePath };
+            String[] projection = new String[] { MediaStore.MediaColumns._ID };
+
+            Uri logUri = null;
+            cursor = resolver.query(collection, projection, selection, selectionArgs, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                long id = cursor.getLong(0);
+                logUri = ContentUris.withAppendedId(collection, id);
+            }
+            if (cursor != null) {
+                cursor.close();
+                cursor = null;
+            }
+
+            if (logUri == null) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, "cjai.log");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                logUri = resolver.insert(collection, values);
+            }
+
+            if (logUri == null) {
+                Log.e("CJ AI", "MediaStore could not create Download/cjai.log");
+                return -1;
+            }
+
+            descriptor = resolver.openFileDescriptor(logUri, "wa");
+            if (descriptor == null) {
+                Log.e("CJ AI", "MediaStore returned no file descriptor for Download/cjai.log");
+                return -1;
+            }
+            int fd = descriptor.detachFd();
+            descriptor = null;
+            Log.i("CJ AI", "Runtime log opened at /storage/emulated/0/Download/cjai.log");
+            return fd;
+        } catch (Throwable error) {
+            Log.e("CJ AI", "Could not open Download/cjai.log through MediaStore", error);
+            return -1;
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+            if (descriptor != null) {
+                try {
+                    descriptor.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
     }
 
     public void attach(final Activity activity) {
@@ -90,7 +171,6 @@ public final class CJAIOverlay {
     }
 
     private Button makeButton(Activity activity, String text) {
-
         Button button = new Button(activity);
         button.setText(text);
         button.setTextSize(12.0f);
