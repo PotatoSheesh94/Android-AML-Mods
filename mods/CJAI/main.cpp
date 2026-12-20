@@ -142,7 +142,9 @@ ON_MOD_LOAD()
 {
     logger->SetTag("CJ AI");
     cjai::SetCrashStage(1);
-    cjai::InitializeRuntimeLog();
+    const bool runtimeLogReady = cjai::InitializeRuntimeLog();
+    if (!runtimeLogReady)
+        logger->Print(LogP_Warn, "CJ AI persistent log is not ready yet. It will retry on subsequent runtime events.");
     cjai::LogRuntime("CJ AI mod load callback entered.");
     cjai::InitializeCrashDiagnostics();
     cjai::SetCrashStage(2);
