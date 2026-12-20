@@ -204,7 +204,7 @@ namespace
     constexpr float kDefensiveRetreatDistance = 10.0f;
     constexpr uint32_t kTacticalScanIntervalFrames = 30;
     constexpr uint32_t kTacticalLogIntervalFrames = 300;
-    constexpr uint32_t kTacticalRetryScans = 10;
+    constexpr uint32_t kTacticalRetryFrames = 300;
     constexpr size_t kKillPedTaskSize = 0x38;
     constexpr size_t kDuckTaskSize = 0x28;
     constexpr int kSecondaryDuckSlot = 1;
@@ -1141,7 +1141,7 @@ namespace
         {
             gCombatTask = nullptr;
             gDefensiveTask = nullptr;
-            gTacticalCooldownFrames = kTacticalRetryScans;
+            gTacticalCooldownFrames = kTacticalRetryFrames;
             cjai::LogRuntime("CJ tactical task completed. Returning control to the normal gang-member AI controller.");
         }
 
@@ -1751,7 +1751,7 @@ namespace
             if (StartNativeDefensiveRetreat(playerPed, taskManager,
                                             playerPosition, hostileCenter))
             {
-                gTacticalCooldownFrames = kTacticalRetryScans;
+                gTacticalCooldownFrames = kTacticalRetryFrames;
                 return;
             }
         }
@@ -1770,7 +1770,7 @@ namespace
             void* target = groupProtectionThreat ? nearestGroupThreat : nearestHostile;
             if (StartNativeCombatTask(target, taskManager))
             {
-                gTacticalCooldownFrames = kTacticalRetryScans;
+                gTacticalCooldownFrames = kTacticalRetryFrames;
                 if (groupProtectionThreat)
                     cjai::LogRuntime("Defensive AI: CJ is protecting a nearby Grove Street group member from a close rival.");
             }
