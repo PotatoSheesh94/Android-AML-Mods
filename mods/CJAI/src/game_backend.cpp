@@ -67,10 +67,11 @@ namespace
     // confirmation is still required.
     constexpr size_t kFollowPedFootstepsTaskSize = 0x38;
     // Android 64-bit CPedGroup layout reconstructed from Android-matching headers.
+    // CPedTaskPair is 0x20 bytes because its final bool follows two pointers and two ints.
     constexpr size_t kGroupMembershipOffset = 0x10;
     constexpr size_t kGroupLeaderOffset = 0x50;
-    constexpr size_t kGroupDefaultAllocatorOffset = 0x378;
-    constexpr size_t kGroupCreatedByOffset = 0x398;
+    constexpr size_t kGroupDefaultAllocatorOffset = 0x478;
+    constexpr size_t kGroupCreatedByOffset = 0x498;
     constexpr size_t kBeInGroupTaskSize = 0x48;
     constexpr int kRandomGroup = 0;
     constexpr int kRandomGroupTaskAllocator = 5;
