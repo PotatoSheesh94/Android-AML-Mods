@@ -32,6 +32,20 @@ namespace
                                               bool wanderSensibly, float targetRadius);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
+    using SetTaskSecondaryFn = void (*)(void* taskManager, void* task, int type);
+    using GetTaskSecondaryFn = void* (*)(void* taskManager, int type);
+    using RunAnimConstructorFn = void (*)(void* task, int animGroup, int animId, float blendDelta, bool holdLastFrame);
+    using HandSignalConstructorFn = void (*)(void* task, int animId, float blendDelta);
+    using ModelInfoGetUInt16Fn = void* (*)(const char* modelName, uint16_t* modelIndex);
+    using GiveObjectToPedToHoldFn = void* (*)(void* ped, int modelIndex, uint8_t replaceObject);
+    using GetHoldingTaskFn = void* (*)(void* ped);
+    using GetHeldEntityFn = void* (*)(void* ped);
+    using HoldEntityPlayAnimFn = void (*)(void* task, int animId, int animGroup);
+    using DropHeldEntityFn = void (*)(void* ped, uint8_t deleteEntity);
+    using AnimBlockIndexFn = int (*)(const char* blockName);
+    using AnimBlockGetFn = void* (*)(const char* blockName);
+    using AnimBlockRefFn = void (*)(int blockIndex);
+    using StreamingRequestModelFn = void (*)(int modelId, int flags);
     using EventConstructorFn = void (*)(void* event);
     using PartnerEventDestructorFn = void (*)(void* event);
     using EventGroupAddFn = void* (*)(void* eventGroup, void* event, bool forcePersistence);
@@ -76,6 +90,23 @@ namespace
     constexpr size_t kPadDisablePlayerControlsOffset = 0x110;
     constexpr uint16_t kDisableControlsPedCode = 0x0008;
     constexpr size_t kPedModelIndexOffset = 0x32;
+    // Android-matching CPed layout: weapon slots begin at 0x730, each CWeapon
+    // is 0x20 bytes, and m_nCurrentWeapon follows the three weapon metadata fields.
+    constexpr size_t kPedWeaponSlotsOffset = 0x730;
+    constexpr size_t kPedCurrentWeaponSlotOffset = 0x8DC;
+    constexpr size_t kWeaponSlotSize = 0x20;
+    constexpr int kWeaponTypeUnarmed = 0;
+    constexpr size_t kRunAnimTaskSize = 0x30;
+    constexpr size_t kHandSignalTaskSize = 0x20;
+    constexpr int kSecondaryPartialAnimSlot = 4;
+    constexpr int kGangAnimationGroup = 52;
+    constexpr int kGangTalkAnimationFirst = 279;
+    constexpr int kGangTalkAnimationCount = 8;
+    constexpr int kGangDrinkAnimation = 299;
+    constexpr int kGangSmokeAnimation = 300;
+    constexpr size_t kAnimBlockLoadedOffset = 0x10;
+    constexpr int kResourceIdIfp = 25575;
+    constexpr int kStreamingForceLoad = 8;
     constexpr size_t kGangWanderTaskSize = 0x38;
     // Android 64-bit layout from the Android-matching task definition:
     // CTask (0x10) + CTaskComplex subtask (0x08) + target ped (0x08),
@@ -114,6 +145,9 @@ namespace
     constexpr int kPedCreatedByGame = 1;
     constexpr int kEventCreatePartnerTaskType = 70;
     constexpr int kTaskComplexPartnerGreet = 1203;
+    constexpr int kTaskComplexPartnerChat = 1204;
+    constexpr int kPartnerTypeChat = 7;
+    constexpr uint32_t kGangChatTrackingFrames = 3600;
     constexpr int kPartnerGreetingTempPriority = 1;
     constexpr int kPartnerGreetingNonTempPriority = 2;
     constexpr int kPartnerGreetTypeA = 1;
@@ -141,6 +175,21 @@ namespace
     PadAxisGetterFn gOriginalPadGetLookLeftRight = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
+    SetTaskSecondaryFn gSetTaskSecondary = nullptr;
+    GetTaskSecondaryFn gGetTaskSecondary = nullptr;
+    RunAnimConstructorFn gRunAnimConstructor = nullptr;
+    HandSignalConstructorFn gHandSignalConstructor = nullptr;
+    ModelInfoGetUInt16Fn gModelInfoGetUInt16 = nullptr;
+    GiveObjectToPedToHoldFn gGiveObjectToPedToHold = nullptr;
+    GetHoldingTaskFn gGetHoldingTask = nullptr;
+    GetHeldEntityFn gGetHeldEntity = nullptr;
+    HoldEntityPlayAnimFn gHoldEntityPlayAnim = nullptr;
+    DropHeldEntityFn gDropHeldEntity = nullptr;
+    AnimBlockIndexFn gAnimBlockIndex = nullptr;
+    AnimBlockGetFn gAnimBlockGet = nullptr;
+    AnimBlockRefFn gAddAnimBlockRef = nullptr;
+    AnimBlockRefFn gRemoveAnimBlockRef = nullptr;
+    StreamingRequestModelFn gStreamingRequestModel = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     GangWanderConstructorFn gGangWanderConstructor = nullptr;
     FollowPedFootstepsConstructorFn gFollowPedFootstepsConstructor = nullptr;
@@ -161,6 +210,8 @@ namespace
     EventGroupHasEventFn gEventGroupHasEvent = nullptr;
     CleanUpOldReferenceFn gCleanUpOldReference = nullptr;
     void* gPartnerEventVtable = nullptr;
+    void* gRunAnimVtable = nullptr;
+    void* gHandSignalVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
     void* gFollowPedFootstepsVtable = nullptr;
@@ -189,6 +240,17 @@ namespace
     void* gGangGroupLeader = nullptr;
     bool gGangGroupExitPending = false;
     uint32_t gGangGreetingTrackingFrames = 0;
+    int gGangInteractionTaskType = kTaskComplexPartnerGreet;
+    uint32_t gGangInteractionCycle = 0;
+    uint32_t gGangAmbientRandomState = 0xC0FFEEU;
+    uint32_t gGangAmbientRetryFrames = 0;
+    uint16_t gGangSmokeModelId = 0xFFFFU;
+    uint16_t gGangDrinkModelId = 0xFFFFU;
+    int gGangAnimBlockIndex = -2;
+    bool gGangAnimBlockReferenced = false;
+    void* gGangHeldObject = nullptr;
+    void* gGangHeldObjectOwner = nullptr;
+    bool gGangPropAssignmentAttempted = false;
     uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
 
@@ -395,6 +457,7 @@ namespace
         gGangGreetingOwnerEvent = nullptr;
         gGangGreetingPartnerEvent = nullptr;
         gGangGreetingTrackingFrames = 0;
+        gGangInteractionTaskType = kTaskComplexPartnerGreet;
     }
 
     bool IsPartnerGreetingActive(void* ped)
@@ -405,9 +468,9 @@ namespace
         if (!taskManager)
             return false;
         return gFindTaskByType(taskManager, kPartnerGreetingTempPriority,
-                               kTaskComplexPartnerGreet) != nullptr ||
+                               gGangInteractionTaskType) != nullptr ||
                gFindTaskByType(taskManager, kPartnerGreetingNonTempPriority,
-                               kTaskComplexPartnerGreet) != nullptr;
+                               gGangInteractionTaskType) != nullptr;
     }
 
     void RemoveQueuedPartnerEvent(void* ped, void* event)
@@ -441,7 +504,7 @@ namespace
         };
         for (int priority : priorities)
         {
-            if (gFindTaskByType(taskManager, priority, kTaskComplexPartnerGreet))
+            if (gFindTaskByType(taskManager, priority, gGangInteractionTaskType))
                 gSetTask(taskManager, nullptr, priority, false);
         }
     }
@@ -469,6 +532,7 @@ namespace
     void ClearOurWanderTask(void* ped)
     {
         ClearNativeGangGreeting();
+        ReleaseOwnedGangProp(ped);
         ReleaseGangGroupMembership(ped, true);
         ReleaseGangFollowTarget();
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
@@ -607,6 +671,7 @@ namespace
         if (gWanderPed && gWanderPed != ped)
         {
             // A respawn or player-ped replacement invalidates the old task owner.
+            ReleaseOwnedGangProp(gWanderPed);
             // Remove the old ped from its ambient group only while the pool still
             // confirms that the pointer identifies a live ped.
             void* oldPed = gWanderPed;
@@ -863,7 +928,11 @@ namespace
             if (gFindTaskByType(candidateTaskManager, kPartnerGreetingTempPriority,
                                 kTaskComplexPartnerGreet) ||
                 gFindTaskByType(candidateTaskManager, kPartnerGreetingNonTempPriority,
-                                kTaskComplexPartnerGreet))
+                                kTaskComplexPartnerGreet) ||
+                gFindTaskByType(candidateTaskManager, kPartnerGreetingTempPriority,
+                                kTaskComplexPartnerChat) ||
+                gFindTaskByType(candidateTaskManager, kPartnerGreetingNonTempPriority,
+                                kTaskComplexPartnerChat))
             {
                 if (pedType == kPedTypeGroveStreet)
                     ++busyGrovePeds;
@@ -912,7 +981,8 @@ namespace
     }
 
     void* AddPartnerTaskEvent(void* recipientPed, void* partnerPed,
-                              int partnerType, bool interactionLeader)
+                              int partnerType, bool interactionLeader,
+                              float meetDistance = 0.0f)
     {
         if (!recipientPed || !partnerPed || !gEventConstructor ||
             !gPartnerEventDestructor || !gPartnerEventVtable ||
@@ -934,7 +1004,7 @@ namespace
         WriteField<void*>(event.bytes, kPartnerEventPedOffset, partnerPed);
         WriteField<uint8_t>(event.bytes, kPartnerEventIsLeaderOffset,
                             interactionLeader ? 1U : 0U);
-        WriteField<float>(event.bytes, kPartnerEventMeetDistanceOffset, 0.0f);
+        WriteField<float>(event.bytes, kPartnerEventMeetDistanceOffset, meetDistance);
 
         // Match CEventCreatePartnerTask's native REGREF behavior. Add() clones
         // this stack event, and the clone registers its own partner reference.
@@ -1037,6 +1107,7 @@ namespace
         }
 
         ReleaseGangGreetingTracking();
+        gGangInteractionTaskType = kTaskComplexPartnerGreet;
         gGangGreetingOwner = playerPed;
         gGangGreetingPartner = gangPed;
         gGangGreetingOwnerEvent = playerEvent;
@@ -1054,6 +1125,250 @@ namespace
             greetingType);
         if (logger)
             logger->Info("FAM2 started a native paired greeting with a nearby Grove Street member.");
+        return true;
+    }
+
+    uint32_t NextGangAmbientRandom()
+    {
+        gGangAmbientRandomState = gGangAmbientRandomState * 1664525U + 1013904223U;
+        return gGangAmbientRandomState;
+    }
+
+    bool IsPedUnarmedForGangAmbient(void* ped)
+    {
+        if (!ped)
+            return false;
+        const uint8_t slot = ReadField<uint8_t>(ped, kPedCurrentWeaponSlotOffset);
+        if (slot >= 13U)
+            return false;
+        const int weaponType = ReadField<int>(
+            ped, kPedWeaponSlotsOffset + static_cast<size_t>(slot) * kWeaponSlotSize);
+        return weaponType == kWeaponTypeUnarmed;
+    }
+
+    bool EnsureGangAnimationBlock()
+    {
+        if (!gAnimBlockIndex || !gAnimBlockGet || !gStreamingRequestModel)
+            return false;
+        if (gGangAnimBlockIndex == -2)
+            gGangAnimBlockIndex = gAnimBlockIndex("gangs");
+        if (gGangAnimBlockIndex < 0)
+            return false;
+
+        void* block = gAnimBlockGet("gangs");
+        if (!block)
+            return false;
+        if (ReadField<uint8_t>(block, kAnimBlockLoadedOffset) == 0U)
+        {
+            gStreamingRequestModel(gGangAnimBlockIndex + kResourceIdIfp,
+                                   kStreamingForceLoad);
+            return false;
+        }
+        if (!gGangAnimBlockReferenced && gAddAnimBlockRef)
+        {
+            gAddAnimBlockRef(gGangAnimBlockIndex);
+            gGangAnimBlockReferenced = true;
+            cjai::LogRuntime("GTA original gangs animation block loaded and referenced by CJ AI.");
+        }
+        return gGangAnimBlockReferenced;
+    }
+
+    void ReleaseGangAnimationBlock()
+    {
+        if (gGangAnimBlockReferenced && gGangAnimBlockIndex >= 0 && gRemoveAnimBlockRef)
+            gRemoveAnimBlockRef(gGangAnimBlockIndex);
+        gGangAnimBlockReferenced = false;
+    }
+
+    void ReleaseOwnedGangProp(void* ped)
+    {
+        if (gGangHeldObject && ped && gGangHeldObjectOwner == ped &&
+            gGetHeldEntity && gGetHeldEntity(ped) == gGangHeldObject && gDropHeldEntity)
+        {
+            gDropHeldEntity(ped, 1U);
+            cjai::LogRuntime("FAM2 ambient cigarette or bottle prop released.");
+        }
+        if (gGangHeldObject && gCleanUpOldReference)
+            gCleanUpOldReference(gGangHeldObject, reinterpret_cast<void**>(&gGangHeldObject));
+        gGangHeldObject = nullptr;
+        gGangHeldObjectOwner = nullptr;
+        gGangPropAssignmentAttempted = false;
+        ReleaseGangAnimationBlock();
+    }
+
+    void TryAssignNativeGangProp(void* ped)
+    {
+        if (!ped || gGangPropAssignmentAttempted || !IsPedUnarmedForGangAmbient(ped) ||
+            !gGiveObjectToPedToHold || !gGetHeldEntity || !gRegisterReference ||
+            !gGetHoldingTask || !gHoldEntityPlayAnim || !gDropHeldEntity)
+            return;
+
+        gGangPropAssignmentAttempted = true;
+        const uint32_t roll = NextGangAmbientRandom() % 100U;
+        if (roll > 65U)
+            return;
+
+        const bool cigarette = roll <= 32U;
+        const uint16_t modelId = cigarette ? gGangSmokeModelId : gGangDrinkModelId;
+        const char* modelName = cigarette ? "CJ_CIGGY" : "CJ_BEAR_BOTTLE";
+        if (modelId == 0xFFFFU)
+        {
+            cjai::LogRuntimef("WARNING: Native FAM2 prop model lookup failed for %s.", modelName);
+            return;
+        }
+
+        void* held = gGiveObjectToPedToHold(ped, static_cast<int>(modelId), 0U);
+        if (!held)
+        {
+            cjai::LogRuntimef("WARNING: GTA did not create the native FAM2 prop %s.", modelName);
+            return;
+        }
+        gGangHeldObject = held;
+        gGangHeldObjectOwner = ped;
+        gRegisterReference(held, reinterpret_cast<void**>(&gGangHeldObject));
+        cjai::LogRuntimef("FAM2 native gang prop created: %s.", modelName);
+    }
+
+    bool StartNativeGangTalkAnimation(void* ped, int animationId)
+    {
+        if (!ped || !gTaskNew || !gRunAnimConstructor || !gRunAnimVtable ||
+            !gSetTaskSecondary || !gGetTaskSecondary)
+            return false;
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager || gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
+            return false;
+        void* task = gTaskNew(kRunAnimTaskSize);
+        if (!task)
+            return false;
+        std::memset(task, 0, kRunAnimTaskSize);
+        gRunAnimConstructor(task, kGangAnimationGroup, animationId, 4.0f, false);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gRunAnimVtable) + 16;
+        gSetTaskSecondary(taskManager, task, kSecondaryPartialAnimSlot);
+        return gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot) == task;
+    }
+
+    bool StartNativeGangHandSignal(void* ped)
+    {
+        if (!ped || !gTaskNew || !gHandSignalConstructor || !gHandSignalVtable ||
+            !gSetTaskSecondary || !gGetTaskSecondary)
+            return false;
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager || gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
+            return false;
+        void* task = gTaskNew(kHandSignalTaskSize);
+        if (!task)
+            return false;
+        std::memset(task, 0, kHandSignalTaskSize);
+        gHandSignalConstructor(task, -1, 4.0f);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gHandSignalVtable) + 16;
+        gSetTaskSecondary(taskManager, task, kSecondaryPartialAnimSlot);
+        return gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot) == task;
+    }
+
+    void UpdateNativeGangAmbient(void* ped)
+    {
+        if (!ped || cjai::GetState() != cjai::State::Requested ||
+            ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
+        {
+            if (gGangHeldObjectOwner == ped)
+                ReleaseOwnedGangProp(ped);
+            gGangAmbientRetryFrames = 0;
+            return;
+        }
+        if (!gWanderTask || gWanderPed != ped)
+            return;
+
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask ||
+            !IsPlayerEligibleForWander(ped) || (gCutsceneRunning && *gCutsceneRunning != 0U))
+            return;
+        if (gGangAmbientRetryFrames > 0)
+        {
+            --gGangAmbientRetryFrames;
+            return;
+        }
+        gGangAmbientRetryFrames = 12U;
+
+        const bool gangAnimationsLoaded = EnsureGangAnimationBlock();
+        TryAssignNativeGangProp(ped);
+        void* heldEntity = gGetHeldEntity ? gGetHeldEntity(ped) : nullptr;
+        if (heldEntity && gGangHeldObjectOwner == ped && !IsPedUnarmedForGangAmbient(ped))
+        {
+            ReleaseOwnedGangProp(ped);
+            return;
+        }
+        if (heldEntity)
+        {
+            const uint16_t heldModel = ReadField<uint16_t>(heldEntity, kPedModelIndexOffset);
+            if (gangAnimationsLoaded &&
+                (heldModel == gGangSmokeModelId || heldModel == gGangDrinkModelId) &&
+                gGetHoldingTask && gHoldEntityPlayAnim &&
+                NextGangAmbientRandom() % 100U == 50U)
+            {
+                int animationId = kGangTalkAnimationFirst +
+                    static_cast<int>(NextGangAmbientRandom() % 8U);
+                if (heldModel == gGangSmokeModelId && (NextGangAmbientRandom() & 1U) == 0U)
+                    animationId = kGangSmokeAnimation;
+                else if (heldModel == gGangDrinkModelId && (NextGangAmbientRandom() & 1U) == 0U)
+                    animationId = kGangDrinkAnimation;
+                void* holdingTask = gGetHoldingTask(ped);
+                if (holdingTask)
+                    gHoldEntityPlayAnim(holdingTask, animationId, kGangAnimationGroup);
+            }
+            return;
+        }
+
+        if (!gGetTaskSecondary || gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
+            return;
+        const uint32_t roll = NextGangAmbientRandom() % 500U;
+        if (roll > 50U && roll < 56U && gangAnimationsLoaded)
+        {
+            const int animationId = kGangTalkAnimationFirst +
+                static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
+            if (StartNativeGangTalkAnimation(ped, animationId))
+                cjai::LogRuntimef("FAM2 native gang talk gesture started. Animation=%d.", animationId);
+        }
+        else if (roll == 100U && StartNativeGangHandSignal(ped))
+        {
+            cjai::LogRuntime("FAM2 native gang hand-signal task started.");
+        }
+    }
+
+    bool StartNativeGangChat(void* playerPed, void* gangPed)
+    {
+        if (!gEventGroupRemove || !playerPed || !gangPed)
+            return false;
+        void* gangEvent = AddPartnerTaskEvent(gangPed, playerPed, kPartnerTypeChat, true, 0.5f);
+        if (!gangEvent)
+        {
+            cjai::LogRuntime("FAM2 native partner-chat dispatch failed for the Grove Street recipient.");
+            return false;
+        }
+        void* playerEvent = AddPartnerTaskEvent(playerPed, gangPed, kPartnerTypeChat, false, 0.5f);
+        if (!playerEvent)
+        {
+            void* gangIntelligence = PedIntelligence(gangPed);
+            if (gangIntelligence)
+            {
+                void* gangEventGroup = static_cast<uint8_t*>(gangIntelligence) +
+                                       kPedIntelligenceEventGroupOffset;
+                gEventGroupRemove(gangEventGroup, gangEvent);
+            }
+            cjai::LogRuntime("FAM2 native partner-chat dispatch failed for CJ. The NPC event was rolled back.");
+            return false;
+        }
+        ReleaseGangGreetingTracking();
+        gGangInteractionTaskType = kTaskComplexPartnerChat;
+        gGangGreetingOwner = playerPed;
+        gGangGreetingPartner = gangPed;
+        gGangGreetingOwnerEvent = playerEvent;
+        gGangGreetingPartnerEvent = gangEvent;
+        gRegisterReference(playerPed, reinterpret_cast<void**>(&gGangGreetingOwner));
+        gRegisterReference(gangPed, reinterpret_cast<void**>(&gGangGreetingPartner));
+        gGangGreetingTrackingFrames = kGangChatTrackingFrames;
+        cjai::LogRuntime("FAM2 native paired gang conversation queued. GTA handles facing, talking, pauses, and turn-taking.");
+        if (logger)
+            logger->Info("CJ started a native paired Grove Street conversation without joining an NPC group.");
         return true;
     }
 
@@ -1079,31 +1394,20 @@ namespace
                 (partnerIntelligence && IsPartnerGreetingActive(partner));
             if (!ownerEventPending && !partnerEventPending && !greetingActive)
             {
-                if (partnerIntelligence &&
-                    ReadField<float>(partner, kPedHealthOffset) > 0.0f &&
-                    !ReadField<void*>(partner, kPedVehicleOffset) &&
-                    CountNearbyGroveStreetPeds(ped, PedPosition(partner), 144.0f) >= 2)
+                // Resume native gang wandering even if the partner walked away
+                // or the other Grove Street members left the immediate area.
+                gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                gGangGreetingRetryFrames = kGangGreetingRetryFrames;
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
+                    cjai::LogRuntime("FAM2 paired interaction completed. Resumed native gang wandering.");
+                else
                 {
-                    // The paired greeting has finished. Return CJ to the same
-                    // native gang-wander task used by ordinary FAM2 peds.
-                    // Do not chain a footsteps-follow task here. That task makes
-                    // CJ trail one NPC and suppresses the ambient wander behavior
-                    // that should choose independent paths and idle interactions.
-                    gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
-                    gGangGreetingRetryFrames = kGangGreetingRetryFrames;
-                    gWanderTask = nullptr;
-                    gWanderPed = nullptr;
-                    gWanderStarted = false;
-                    gWanderSuppressed = false;
-                    if (StartNativeWander(ped))
-                    {
-                        cjai::LogRuntime("FAM2 paired greeting completed. Resumed native gang wandering so CJ can move independently with nearby Grove Street members.");
-                    }
-                    else
-                    {
-                        gTaskRetryFrames = 30;
-                        cjai::LogRuntime("FAM2 paired greeting completed, but native gang wandering could not be resumed yet. The task controller will retry safely.");
-                    }
+                    gTaskRetryFrames = 30;
+                    cjai::LogRuntime("FAM2 paired interaction completed, but native gang wandering could not be resumed yet. The task controller will retry safely.");
                 }
                 ReleaseGangGreetingTracking();
             }
@@ -1199,9 +1503,15 @@ namespace
         if (!gangPed)
             return;
 
-        if (StartNativeGangGreeting(ped, gangPed))
+        const bool startConversation = (gGangInteractionCycle++ % 3U) == 2U;
+        const bool started = startConversation
+            ? StartNativeGangChat(ped, gangPed)
+            : StartNativeGangGreeting(ped, gangPed);
+        if (started)
         {
-            gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+            gGangGreetingCooldownFrames = startConversation
+                ? kGangGreetingCooldownFrames * 2U
+                : kGangGreetingCooldownFrames;
             gGangGreetingRetryFrames = 0;
         }
         else
@@ -1264,7 +1574,10 @@ namespace
         // Read the player's native nearby-ped scanner after GTA updates it.
         // This leaves the scanner's own storage and timing untouched.
         if (playerPed && gReady.load(std::memory_order_acquire))
+        {
             UpdateGangInteraction(playerPed);
+            UpdateNativeGangAmbient(playerPed);
+        }
     }
 }
 
@@ -1327,6 +1640,45 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(
             aml->GetSym(gameLibrary, "_ZN5CTasknwEm"));
+        gSetTaskSecondary = reinterpret_cast<SetTaskSecondaryFn>(
+            aml->GetSym(gameLibrary, "_ZN12CTaskManager16SetTaskSecondaryEP5CTaski"));
+        gGetTaskSecondary = reinterpret_cast<GetTaskSecondaryFn>(
+            aml->GetSym(gameLibrary, "_ZNK12CTaskManager16GetTaskSecondaryEi"));
+        gRunAnimConstructor = reinterpret_cast<RunAnimConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN18CTaskSimpleRunAnimC2E12AssocGroupId11AnimationIdfb"));
+        gRunAnimVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV18CTaskSimpleRunAnim"));
+        gHandSignalConstructor = reinterpret_cast<HandSignalConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf"));
+        gHandSignalVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV30CTaskComplexPlayHandSignalAnim"));
+        gModelInfoGetUInt16 = reinterpret_cast<ModelInfoGetUInt16Fn>(
+            aml->GetSym(gameLibrary, "_ZN10CModelInfo18GetModelInfoUInt16EPKcPt"));
+        gGiveObjectToPedToHold = reinterpret_cast<GiveObjectToPedToHoldFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed21GiveObjectToPedToHoldEih"));
+        gGetHoldingTask = reinterpret_cast<GetHoldingTaskFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed14GetHoldingTaskEv"));
+        gGetHeldEntity = reinterpret_cast<GetHeldEntityFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed29GetEntityThatThisPedIsHoldingEv"));
+        gHoldEntityPlayAnim = reinterpret_cast<HoldEntityPlayAnimFn>(
+            aml->GetSym(gameLibrary, "_ZN21CTaskSimpleHoldEntity8PlayAnimE11AnimationId12AssocGroupId"));
+        gDropHeldEntity = reinterpret_cast<DropHeldEntityFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed30DropEntityThatThisPedIsHoldingEh"));
+        gAnimBlockIndex = reinterpret_cast<AnimBlockIndexFn>(
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
+        gAnimBlockGet = reinterpret_cast<AnimBlockGetFn>(
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager17GetAnimationBlockEPKc"));
+        gAddAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager15AddAnimBlockRefEi"));
+        gRemoveAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager18RemoveAnimBlockRefEi"));
+        gStreamingRequestModel = reinterpret_cast<StreamingRequestModelFn>(
+            aml->GetSym(gameLibrary, "_ZN10CStreaming12RequestModelEii"));
+        if (gModelInfoGetUInt16)
+        {
+            gModelInfoGetUInt16("CJ_CIGGY", &gGangSmokeModelId);
+            gModelInfoGetUInt16("CJ_BEAR_BOTTLE", &gGangDrinkModelId);
+        }
         // CTaskComplexWanderStandard inherits the base constructor. Resolve
         // CTaskComplexWander(int, unsigned char, bool, float), then install the
         // standard task's own vtable after construction.
@@ -1460,6 +1812,21 @@ namespace cjai
         cjai::LogRuntimef("FAM2 gang hangout follow symbols: ctor=%s vtable=%s",
             gFollowPedFootstepsConstructor ? "OK" : "MISSING",
             gFollowPedFootstepsVtable ? "OK" : "MISSING");
+        cjai::LogRuntimef(
+            "FAM2 native ambient symbols: secondary_set=%s secondary_get=%s talk_anim_ctor=%s talk_anim_vtable=%s hand_signal_ctor=%s hand_signal_vtable=%s model_lookup=%s give_prop=%s holding_task=%s held_entity=%s hold_play_anim=%s drop_prop=%s",
+            gSetTaskSecondary ? "OK" : "MISSING", gGetTaskSecondary ? "OK" : "MISSING",
+            gRunAnimConstructor ? "OK" : "MISSING", gRunAnimVtable ? "OK" : "MISSING",
+            gHandSignalConstructor ? "OK" : "MISSING", gHandSignalVtable ? "OK" : "MISSING",
+            gModelInfoGetUInt16 ? "OK" : "MISSING", gGiveObjectToPedToHold ? "OK" : "MISSING",
+            gGetHoldingTask ? "OK" : "MISSING", gGetHeldEntity ? "OK" : "MISSING",
+            gHoldEntityPlayAnim ? "OK" : "MISSING", gDropHeldEntity ? "OK" : "MISSING");
+        cjai::LogRuntimef("FAM2 gang animation streaming symbols: block_index=%s block_get=%s add_ref=%s remove_ref=%s request_model=%s",
+            gAnimBlockIndex ? "OK" : "MISSING", gAnimBlockGet ? "OK" : "MISSING",
+            gAddAnimBlockRef ? "OK" : "MISSING", gRemoveAnimBlockRef ? "OK" : "MISSING",
+            gStreamingRequestModel ? "OK" : "MISSING");
+        cjai::LogRuntimef("FAM2 native prop models: cigarette=%s bottle=%s",
+            gGangSmokeModelId != 0xFFFFU ? "OK" : "MISSING",
+            gGangDrinkModelId != 0xFFFFU ? "OK" : "MISSING");
         const bool partnerGreetingAvailable =
             gEventConstructor && gPartnerEventDestructor && gPartnerEventVtable &&
             gEventGroupAdd && gEventGroupRemove && gRegisterReference &&

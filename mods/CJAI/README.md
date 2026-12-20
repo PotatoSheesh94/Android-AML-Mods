@@ -39,13 +39,20 @@ After a crash, retrieve `cjai_crash.log` from the game's `Android/data/<game-pac
 
 ## FAM2 Grove Street behaviour
 
-FAM2 is the Grove Street Families model (ID 106). When CJ AI is enabled with this skin, it uses GTA's native `CTaskComplexWanderGang` task, the ordinary gang-pedestrian wander task. This lets GTA choose CJ's own walking routes and ambient movement instead of making him trail one selected NPC.
+FAM2 is the Grove Street Families model (ID 106). CJ uses GTA's native `CTaskComplexWanderGang` task for independent ambient movement instead of following one selected pedestrian.
 
-When a nearby ambient Grove Street member is available, CJ AI can dispatch GTA's native paired partner-greeting event. Once that interaction ends, CJ returns to native gang wandering. The mod deliberately does not chain `CTaskComplexFollowPedFootsteps`, because that task makes CJ follow one pedestrian and prevents the independent wandering behavior the gang-wander task is meant to provide.
+The AML mod uses original GTA SA gang interactions and animations:
 
-This is a foundation for more natural group behavior, not a claim that every ambient activity is already implemented. GTA's native gang-wander task and paired greeting can provide movement and greeting animations. Smoking, drinking, gang-sign gestures, and longer group conversations require their own verified native tasks or animation/event dispatch and are not yet forced by CJ AI.
+- Native paired greetings using `CTaskComplexPartnerGreet`.
+- Native paired conversations using `CTaskComplexPartnerChat`, which handles facing, turn-taking, pauses, and speech animation sequences.
+- Original `ANIM_GANG_TALK_A` through `ANIM_GANG_TALK_H` gestures.
+- Original `CTaskComplexPlayHandSignalAnim` for random native hand signals.
+- Original smoking and drinking animations with GTA's `CJ_CIGGY` and `CJ_BEAR_BOTTLE` held props. Props are assigned only while CJ is unarmed and are released when he becomes armed or CJ AI stops.
 
-CJ is not assigned `CTaskComplexGangLeader`, is not made a group leader, and does not recruit, command, or manage nearby gang members. STOP AI restores manual control.
+The gang animation group is `ANIM_GANG_PED`. CJ AI requests and references GTA's original `gangs` animation block while ambient gang behavior is active. No custom animation assets are added. These behaviors use GTA's own task manager and secondary partial-animation slot so ambient gestures do not replace CJ's native gang-wander task.
+
+CJ is not assigned `CTaskComplexGangLeader`, is not made a group leader, and does not recruit, command, or manage nearby gang members. STOP AI restores manual control and releases any cigarette or bottle prop created by CJ AI.
+
 ## Not implemented yet
 
 - Dynamic obstacle avoidance and automatic rerouting around moving pedestrians or vehicles
