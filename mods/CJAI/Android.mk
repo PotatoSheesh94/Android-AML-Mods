@@ -4,7 +4,7 @@ include $(CLEAR_VARS)
 
 LOCAL_MODULE := cjai
 LOCAL_CPP_EXTENSION := .cpp .cc
-LOCAL_SRC_FILES := main.cpp src/ai_controller.cpp src/vehicle_threat.cpp src/navigation_math.cpp src/crash_diagnostics.cpp src/game_backend.cpp ../../shared/aml/mod/logger.cpp
+LOCAL_SRC_FILES := main.cpp src/ai_controller.cpp src/vehicle_threat.cpp src/crash_diagnostics.cpp src/game_backend.cpp ../../shared/aml/mod/logger.cpp
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../shared/aml $(LOCAL_PATH)/include
 LOCAL_CPPFLAGS += -std=c++17 -fexceptions
 LOCAL_CFLAGS += -O2 -DNDEBUG
