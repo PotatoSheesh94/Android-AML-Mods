@@ -123,7 +123,7 @@ namespace
     constexpr uint32_t kGangPropPassDurationFrames = 45;
     constexpr uint32_t kGangGroupPropSeedIntervalFrames = 450;
     constexpr uint32_t kGangGroupPassIntervalFrames = 300;
-    constexpr uint32_t kGangGroupSpeechIntervalFrames = 600;
+    constexpr uint32_t kGangGroupSpeechIntervalFrames = 300;
     constexpr size_t kAnimBlockLoadedOffset = 0x10;
     constexpr int kResourceIdIfp = 25575;
     constexpr int kStreamingForceLoad = 8;
@@ -1833,8 +1833,12 @@ namespace
             ? kSpeechContextSpliffReceive : kSpeechContextBoozeReceive;
         if (gPedSay)
         {
-            gPedSay(receiver, requestContext, 0U, 1.0f, 0U, 0U, 0U);
-            gPedSay(giver, receiveContext, 1500U, 1.0f, 0U, 0U, 0U);
+            const int16_t requestResult =
+                gPedSay(receiver, requestContext, 0U, 1.0f, 1U, 1U, 0U);
+            const int16_t receiveResult =
+                gPedSay(giver, receiveContext, 1500U, 1.0f, 1U, 1U, 0U);
+            cjai::LogRuntimef("FAM2 handoff speech: request_result=%d receive_result=%d.",
+                static_cast<int>(requestResult), static_cast<int>(receiveResult));
         }
 
         EnsureGangAnimationBlock();
@@ -1951,6 +1955,48 @@ namespace
             static_cast<unsigned>(partnerContext), static_cast<int>(partnerResult));
     }
 
+    void LogGangPropPassScan(void* playerPed)
+    {
+        if (!playerPed || !gGangGroup || !gGetHeldEntity)
+            return;
+        ResolveGangPropModels();
+        void* membership = GroupMembership(gGangGroup);
+        if (!membership)
+            return;
+        int memberCount = 0;
+        int propHolders = IsGangPropModel(GetHeldGangPropModel(playerPed)) ? 1 : 0;
+        int emptyUnarmed = 0;
+        float nearestPropDistanceSquared = 1000000.0f;
+        float nearestEmptyDistanceSquared = 1000000.0f;
+        const Vec3 playerPosition = PedPosition(playerPed);
+        for (int i = 0; i < kMaximumGroupMembers; ++i)
+        {
+            void* member = ReadField<void*>(membership,
+                sizeof(void*) + static_cast<size_t>(i) * sizeof(void*));
+            if (!member || member == playerPed || !IsEligibleGroveStreetPed(member))
+                continue;
+            ++memberCount;
+            const float distanceSquared = DistanceSquared(playerPosition, PedPosition(member));
+            if (IsGangPropModel(GetHeldGangPropModel(member)))
+            {
+                ++propHolders;
+                if (distanceSquared < nearestPropDistanceSquared)
+                    nearestPropDistanceSquared = distanceSquared;
+            }
+            else if (!gGetHeldEntity(member) && IsPedUnarmedForGangAmbient(member))
+            {
+                ++emptyUnarmed;
+                if (distanceSquared < nearestEmptyDistanceSquared)
+                    nearestEmptyDistanceSquared = distanceSquared;
+            }
+        }
+        cjai::LogRuntimef(
+            "FAM2 prop pass scan: player_prop=%u members=%d prop_holders=%d empty_unarmed=%d nearest_prop=%.2f nearest_empty=%.2f.",
+            static_cast<unsigned>(GetHeldGangPropModel(playerPed)), memberCount,
+            propHolders, emptyUnarmed, std::sqrt(nearestPropDistanceSquared),
+            std::sqrt(nearestEmptyDistanceSquared));
+    }
+
     void UpdateNativeGangGroupAmbient(void* ped)
     {
         if (!ped || !gGangGroup || gWanderPed != ped ||
@@ -1959,6 +2005,7 @@ namespace
             return;
 
         SeedGangAmbientRandom(ped);
+        ResolveGangPropModels();
         EnsureGangAnimationBlock();
 
         if (gGangHeldObjectOwner == ped && gGetHeldEntity &&
@@ -2007,7 +2054,7 @@ namespace
             }
             else
             {
-                cjai::LogRuntime("FAM2 handoff scan found no eligible unarmed group member with a cigarette or bottle within 4.5 units.");
+                LogGangPropPassScan(ped);
             }
         }
 
