@@ -692,7 +692,8 @@ namespace
     }
 
     template <typename Callback>
-    bool ForEachPoolPed(Callback&& callback)
+    bool ForEachPoolPed(Callback&& callback, int* poolSlotsOut = nullptr,
+                        int* occupiedSlotsOut = nullptr)
     {
         if (!gPedPoolPointerAddress || !gGetPedByRef)
             return false;
@@ -716,11 +717,17 @@ namespace
         }
 
         gPedPoolLimitWarningLogged = false;
+        if (poolSlotsOut)
+            *poolSlotsOut = poolSize;
+        if (occupiedSlotsOut)
+            *occupiedSlotsOut = 0;
         for (int slot = 0; slot < poolSize; ++slot)
         {
             const uint8_t flags = byteMap[slot];
             if ((flags & kPoolFlagIsFree) != 0)
                 continue;
+            if (occupiedSlotsOut)
+                ++*occupiedSlotsOut;
 
             const int pedRef = (slot << 8) | flags;
             void* candidate = gGetPedByRef(pedRef);
@@ -764,7 +771,8 @@ namespace
 
         cjai::GangInteractionCandidate candidates[kMaximumPedPoolSlots]{};
         size_t candidateCount = 0;
-        int scannedSlots = 0;
+        int poolSlots = 0;
+        int occupiedSlots = 0;
         int validPeds = 0;
         int groveStreetPeds = 0;
         int gameCreatedGrovePeds = 0;
@@ -773,7 +781,6 @@ namespace
 
         const bool poolAvailable = ForEachPoolPed([&](void* candidate, int)
         {
-            ++scannedSlots;
             if (candidate == ped)
                 return;
             ++validPeds;
@@ -824,7 +831,7 @@ namespace
                     distanceSquared
                 };
             }
-        });
+        }, &poolSlots, &occupiedSlots);
 
         if (!poolAvailable)
             return nullptr;
@@ -842,8 +849,8 @@ namespace
         if (gGangScanDiagnosticCount % 5U == 0U)
         {
             cjai::LogRuntimef(
-                "FAM2 pool scan diagnostics: slots=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d selected=%s",
-                scannedSlots, validPeds, groveStreetPeds, gameCreatedGrovePeds,
+                "FAM2 pool scan diagnostics: pool_slots=%d occupied=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d selected=%s",
+                poolSlots, occupiedSlots, validPeds, groveStreetPeds, gameCreatedGrovePeds,
                 inRangeGrovePeds, busyGrovePeds, static_cast<int>(candidateCount),
                 selected >= 0 ? "yes" : "no");
         }
@@ -1081,7 +1088,7 @@ namespace
                 ReadField<float>(gGangFollowTarget, kPedHealthOffset) <= 0.0f ||
                 ReadField<void*>(gGangFollowTarget, kPedVehicleOffset) ||
                 DistanceSquared(PedPosition(ped), PedPosition(gGangFollowTarget)) > 324.0f ||
-                CountNearbyGroveStreetPeds(ped, PedPosition(gGangFollowTarget), 144.0f) < 2)
+                CountNearbyGroveStreetPeds(ped, PedPosition(gGangFollowTarget), 144.0f) < 1)
             {
                 void* taskManager = TaskManager(PedIntelligence(ped));
                 if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
