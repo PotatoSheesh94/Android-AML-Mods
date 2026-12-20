@@ -22,7 +22,7 @@ namespace
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
 
-    constexpr size_t kPedIntelligenceOffset = 0x538;\n    constexpr size_t kPedModelIndexOffset = 0x22;\n    constexpr uint16_t kFam2ModelId = 106;
+    constexpr size_t kPedIntelligenceOffset = 0x538;
     constexpr size_t kTaskManagerOffset = 0x08;
     constexpr size_t kPedHealthOffset = 0x6AC;
     constexpr size_t kPedVehicleOffset = 0x708;
