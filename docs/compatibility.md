@@ -6,6 +6,7 @@ FightBlock is being developed for classic GTA San Andreas Android 2.11.311:
 
 - Android package: com.rockstargames.gtasa
 - App version name: 2.11.311
+- AML runtime minimum: 1.2.1
 - AML development headers: IAML_VER 01050000
 - AML source snapshot: RusJJ/AndroidModLoader commit 69451dcf99c00b25a666e40cebf990551bb6d145
 - CI ABI targets: armeabi-v7a and arm64-v8a
