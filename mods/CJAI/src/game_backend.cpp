@@ -1929,7 +1929,7 @@ namespace
 
     void UpdateNativeGangGroupAmbient(void* ped)
     {
-        if (!ped || !gGangGroup || !gGangGroupTask || gWanderPed != ped ||
+        if (!ped || !gGangGroup || gWanderPed != ped ||
             !IsGroupMember(gGangGroup, ped) || !IsPlayerEligibleForWander(ped) ||
             (gCutsceneRunning && *gCutsceneRunning != 0U))
             return;
