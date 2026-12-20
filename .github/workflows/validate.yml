@@ -37,6 +37,8 @@ jobs:
           test -f mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           test -f mods/CJAI/include/ai_controller.h
           test -f mods/CJAI/src/ai_controller.cpp
+          test -f mods/CJAI/include/game_backend.h
+          test -f mods/CJAI/src/game_backend.cpp
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
           test -f shared/aml/mod/logger.cpp
@@ -55,6 +57,10 @@ jobs:
           grep -q 'onManualInputDetected' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'dispatchTouchEvent' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'isInsideButton' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'libGame.so' mods/CJAI/main.cpp
+          grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad10UpdatePadsEv' mods/CJAI/src/game_backend.cpp
+          grep -q 'CPad::NewState' mods/CJAI/src/game_backend.cpp
           grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.2.1)' mods/FightBlock/main.cpp
           grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/CJAI/main.cpp
 
