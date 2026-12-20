@@ -2655,7 +2655,7 @@ namespace
                     if (gRegisterReference)
                         gRegisterReference(currentLeader,
                             reinterpret_cast<void**>(&gGangGroupLeader));
-                    cjai::LogRuntime("FAM2 group leader changed to another valid Grove Street member. CJ remains in the same group.");
+                    cjai::LogRuntime("FAM2 group leader changed or became invalid. A valid Grove Street replacement was accepted, so CJ remains in the same group.");
                 }
             }
             else
