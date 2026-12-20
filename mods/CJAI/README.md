@@ -25,9 +25,9 @@ The 2.11.311 gameplay backend resolves the game's exported player and pad functi
 
 The live game backend still runs the previously validated basic wandering prototype. A new standalone navigation and behavior core has now been added and is compiled into the plugin. It includes A* route planning over a supplied pedestrian-node graph, nearest-node lookup, waypoint arrival checks, obstacle-avoidance states, and stuck-recovery decisions. Host-side tests cover route selection, unreachable destinations, invalid positions, obstacle response, arrival, and recovery.
 
-**Important integration boundary:** the standalone planner is not yet connected to GTA's live pedestrian path-node database or obstacle sensors. The exact 2.11.311 native interfaces and their calling conventions still need verification before the planner can safely drive CJ in-game. Until that adapter exists, the live AI remains basic wandering. No unverified pathfinding symbols, game-memory offsets, or native task injection have been added to the active runtime path.
+**Pathfinding adapter progress:** an isolated ARM64 adapter now resolves the 2.11.311 `ThePaths`, `CPathFind::FindNodeClosestToCoors`, and `CPathFind::DoPathSearch` exports. It requests pedestrian path type 1, validates returned area and node indices against the path-node tables, and decodes the documented packed node coordinates. It performs read-only path queries and does not install hooks or write game memory. A host-side fail-closed test covers unavailable adapter and invalid input behavior.
 
-The accessor names and calling signatures are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. The reference is used for symbol and interface verification, not as a substitute game binary.
+**Important integration boundary:** the adapter is not called by the live movement backend yet. Its native function signatures and path-node layout are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. This source-level verification does not prove the adapter is safe in a live game process. It remains isolated until on-device validation confirms that the target binary exports the expected symbols and that path queries behave correctly. The live AI therefore remains basic wandering.
 
 ## Experimental vehicle avoidance
 
@@ -39,7 +39,8 @@ The user has reported that CJ AI no longer crashes after testing the build with 
 
 ## Not implemented yet
 
-- Live GTA path-node and obstacle-sensor adapter for the new tested navigation core
+- Live activation and on-device validation of the isolated pedestrian pathfinder adapter
+- Live obstacle sensors and integration with the behavior controller
 - Threat detection and autonomous weapon selection
 - NPC-style combat reactions
 - Defensive blocking and dodging
@@ -61,7 +62,7 @@ Mission automation is out of scope. Until mission-state detection is implemented
 
 ## Regression tests
 
-The repository validation job compiles and runs controller, vehicle-threat, navigation, and behavior tests with warnings treated as errors. The navigation tests exercise A* route selection and nearest-node lookup. Behavior tests cover walking, obstacle avoidance, stuck recovery, and waypoint arrival. Host-side tests do not validate GTA path-node extraction, game-memory layout, hook ABI, or live gameplay.
+The repository validation job compiles and runs controller, vehicle-threat, navigation, behavior, and pedestrian-pathfinder tests with warnings treated as errors. The navigation tests exercise A* route selection and nearest-node lookup. Behavior tests cover walking, obstacle avoidance, stuck recovery, and waypoint arrival. The pedestrian adapter host test checks fail-closed behavior only. Host-side tests do not validate native path queries, game-memory layout, hook ABI, or live gameplay.
 
 ## Build output
 
