@@ -606,6 +606,22 @@ namespace
             return;
         }
 
+        // Do not keep a non-FAM2 player ped attached to a Grove Street group
+        // after a skin/model change while CJ AI remains enabled.
+        if (gGangGroup && ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
+        {
+            void* taskManager = TaskManager(PedIntelligence(ped));
+            const bool ownsGroupTask = taskManager && gWanderTask &&
+                CurrentPrimaryTask(taskManager) == gWanderTask;
+            ReleaseGangGroupMembership(ped, true);
+            if (ownsGroupTask)
+                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+            gWanderTask = nullptr;
+            gWanderPed = nullptr;
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+        }
+
         if (gWanderTask && gWanderPed == ped)
         {
             void* taskManager = TaskManager(PedIntelligence(ped));
