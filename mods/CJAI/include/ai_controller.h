@@ -9,6 +9,7 @@ namespace cjai
         AwaitingVerifiedGameBackend
     };
 
+    void SetGameplayBackendReady(bool ready);
     void RequestEnable();
     void RequestStop();
     State GetState();
