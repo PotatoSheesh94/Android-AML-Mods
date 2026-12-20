@@ -99,7 +99,7 @@ jobs:
           grep -q '_ZN4CPad19LookAroundLeftRightEv' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad16LookAroundUpDownEv' mods/CJAI/src/game_backend.cpp
           grep -q 'PadBoolGetterWithArgFn' mods/CJAI/src/game_backend.cpp
-          grep -q 'int32_t HookPadGetLookLeftRight' mods/CJAI/src/game_backend.cpp
+          grep -q 'int16_t HookPadGetLookLeftRight' mods/CJAI/src/game_backend.cpp
           grep -q 'CallCameraInputGetter' mods/CJAI/src/game_backend.cpp
           grep -q 'kTaskComplexPartnerChat = 1204' mods/CJAI/src/game_backend.cpp
           grep -q 'kChatEventOtherPedOffset = 0x18' mods/CJAI/src/game_backend.cpp
@@ -159,7 +159,7 @@ jobs:
           grep -q 'A vehicle task replaces pedestrian wandering' mods/CJAI/src/game_backend.cpp
           grep -q 'gWanderStarted = false' mods/CJAI/src/game_backend.cpp
           grep -q 'UpdateNativePassengerRide' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPassengerRideRadiusSquared = 900.0f' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehiclejjb10eMoveState' mods/CJAI/src/game_backend.cpp
