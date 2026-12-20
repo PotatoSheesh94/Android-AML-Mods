@@ -1,0 +1,43 @@
+name: Validate repository
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate repository structure
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify required project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f README.md
+          test -f docs/development.md
+          test -f docs/installation.md
+          test -f mods/README.md
+          test -f mods/FightBlock/README.md
+          test -d shared
+
+      - name: Check for accidental empty files
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            if [ ! -s "$file" ]; then
+              echo "Empty tracked project file: $file"
+              exit 1
+            fi
+          done < <(find . -type f ! -path './.git/*' -print0)
+
+      - name: Report validation scope
+        run: echo "Repository structure checks passed. Native compilation is not covered by this workflow."
