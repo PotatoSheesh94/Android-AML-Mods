@@ -33,6 +33,9 @@ namespace
     using EventGroupRemoveFn = void (*)(void* eventGroup, void* event);
     using RegisterReferenceFn = void (*)(void* entity, void** address);
     using IsPedPointerValidFn = bool (*)(void* ped);
+    using FindTaskByTypeFn = void* (*)(void* taskManager, int priority, int taskType);
+    using EventGroupHasEventFn = bool (*)(void* eventGroup, const void* event);
+    using CleanUpOldReferenceFn = void (*)(void* entity, void** address);
 
     struct Vec3
     {
@@ -69,12 +72,17 @@ namespace
     constexpr size_t kPartnerEventMeetDistanceOffset = 0x24;
     constexpr int kPedTypeGroveStreet = 8;
     constexpr int kPedCreatedByGame = 1;
+    constexpr int kEventCreatePartnerTaskType = 70;
+    constexpr int kTaskComplexPartnerGreet = 1203;
+    constexpr int kPartnerGreetingTempPriority = 1;
+    constexpr int kPartnerGreetingNonTempPriority = 2;
     constexpr int kPartnerGreetTypeA = 1;
     constexpr int kPartnerGreetTypeF = 6;
     constexpr float kGangGreetingMinimumDistanceSquared = 16.0f;
     constexpr float kGangGreetingMaximumDistanceSquared = 100.0f;
-    constexpr uint32_t kGangGreetingCooldownFrames = 1200;
+    constexpr uint32_t kGangGreetingCooldownFrames = 1800;
     constexpr uint32_t kGangGreetingRetryFrames = 120;
+    constexpr uint32_t kGangGreetingTrackingFrames = 1800;
     constexpr size_t kPrimaryTaskSlot = 3;
     constexpr size_t kWanderTaskSize = 0x40;
     constexpr int kPedMoveWalk = 4;
@@ -91,6 +99,9 @@ namespace
     EventGroupRemoveFn gEventGroupRemove = nullptr;
     RegisterReferenceFn gRegisterReference = nullptr;
     IsPedPointerValidFn gIsPedPointerValid = nullptr;
+    FindTaskByTypeFn gFindTaskByType = nullptr;
+    EventGroupHasEventFn gEventGroupHasEvent = nullptr;
+    CleanUpOldReferenceFn gCleanUpOldReference = nullptr;
     void* gPartnerEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
@@ -109,6 +120,11 @@ namespace
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
     int gNextGangGreetingType = kPartnerGreetTypeA;
+    void* gGangGreetingOwner = nullptr;
+    void* gGangGreetingPartner = nullptr;
+    void* gGangGreetingOwnerEvent = nullptr;
+    void* gGangGreetingPartnerEvent = nullptr;
+    uint32_t gGangGreetingTrackingFrames = 0;
     std::atomic<bool> gReady{false};
 
     template <typename T>
@@ -146,8 +162,84 @@ namespace
         return true;
     }
 
+    void ReleaseGangGreetingTracking()
+    {
+        if (gCleanUpOldReference)
+        {
+            if (gGangGreetingOwner)
+                gCleanUpOldReference(gGangGreetingOwner,
+                                     reinterpret_cast<void**>(&gGangGreetingOwner));
+            if (gGangGreetingPartner)
+                gCleanUpOldReference(gGangGreetingPartner,
+                                     reinterpret_cast<void**>(&gGangGreetingPartner));
+        }
+
+        gGangGreetingOwner = nullptr;
+        gGangGreetingPartner = nullptr;
+        gGangGreetingOwnerEvent = nullptr;
+        gGangGreetingPartnerEvent = nullptr;
+        gGangGreetingTrackingFrames = 0;
+    }
+
+    void RemoveQueuedPartnerEvent(void* ped, void* event)
+    {
+        if (!ped || !event || !gEventGroupHasEvent || !gEventGroupRemove)
+            return;
+
+        void* intelligence = PedIntelligence(ped);
+        if (!intelligence)
+            return;
+
+        void* eventGroup = static_cast<uint8_t*>(intelligence) +
+                           kPedIntelligenceEventGroupOffset;
+        if (gEventGroupHasEvent(eventGroup, event))
+            gEventGroupRemove(eventGroup, event);
+    }
+
+    void ClearActivePartnerGreeting(void* ped)
+    {
+        if (!ped || !gFindTaskByType || !gSetTask)
+            return;
+
+        void* intelligence = PedIntelligence(ped);
+        void* taskManager = TaskManager(intelligence);
+        if (!taskManager)
+            return;
+
+        const int priorities[] = {
+            kPartnerGreetingTempPriority,
+            kPartnerGreetingNonTempPriority
+        };
+        for (int priority : priorities)
+        {
+            if (gFindTaskByType(taskManager, priority, kTaskComplexPartnerGreet))
+                gSetTask(taskManager, nullptr, priority, false);
+        }
+    }
+
+    void ClearNativeGangGreeting()
+    {
+        void* owner = gGangGreetingOwner;
+        void* partner = gGangGreetingPartner;
+
+        if (owner && gIsPedPointerValid && gIsPedPointerValid(owner))
+        {
+            RemoveQueuedPartnerEvent(owner, gGangGreetingOwnerEvent);
+            ClearActivePartnerGreeting(owner);
+        }
+
+        if (partner && gIsPedPointerValid && gIsPedPointerValid(partner))
+        {
+            RemoveQueuedPartnerEvent(partner, gGangGreetingPartnerEvent);
+            ClearActivePartnerGreeting(partner);
+        }
+
+        ReleaseGangGreetingTracking();
+    }
+
     void ClearOurWanderTask(void* ped)
     {
+        ClearNativeGangGreeting();
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
             gWanderTask = nullptr;
@@ -513,8 +605,19 @@ namespace
             return false;
         }
 
+        ReleaseGangGreetingTracking();
+        gGangGreetingOwner = playerPed;
+        gGangGreetingPartner = gangPed;
+        gGangGreetingOwnerEvent = playerEvent;
+        gGangGreetingPartnerEvent = gangEvent;
+        gCleanUpOldReference(playerPed,
+                             reinterpret_cast<void**>(&gGangGreetingOwner));
+        gCleanUpOldReference(gangPed,
+                             reinterpret_cast<void**>(&gGangGreetingPartner));
+        gGangGreetingTrackingFrames = kGangGreetingTrackingFrames;
+
         cjai::LogRuntimef(
-            "FAM2 paired native greeting queued with nearby Grove Street ped. Greeting type=%d.",
+            "FAM2 paired native greeting queued with nearby ambient Grove Street ped. Greeting type=%d.",
             greetingType);
         if (logger)
             logger->Info("FAM2 started a native paired greeting with a nearby Grove Street member.");
@@ -523,6 +626,13 @@ namespace
 
     void UpdateGangInteraction(void* ped)
     {
+        if (gGangGreetingTrackingFrames > 0)
+        {
+            --gGangGreetingTrackingFrames;
+            if (gGangGreetingTrackingFrames == 0)
+                ReleaseGangGreetingTracking();
+        }
+
         if (!ped || cjai::GetState() != cjai::State::Requested ||
             ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
         {
@@ -536,7 +646,9 @@ namespace
             !gEventConstructor || !gPartnerEventDestructor ||
             !gPartnerEventVtable || !gEventGroupAdd ||
             !gEventGroupRemove || !gRegisterReference ||
-            !gIsPedPointerValid || !IsPlayerEligibleForWander(ped))
+            !gIsPedPointerValid || !gFindTaskByType ||
+            !gEventGroupHasEvent || !gCleanUpOldReference ||
+            !IsPlayerEligibleForWander(ped))
             return;
 
         if (gCutsceneRunning && *gCutsceneRunning != 0U)
@@ -683,6 +795,12 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN7CEntity17RegisterReferenceEPPS_"));
         gIsPedPointerValid = reinterpret_cast<IsPedPointerValidFn>(
             aml->GetSym(gameLibrary, "_Z17IsPedPointerValidP4CPed"));
+        gFindTaskByType = reinterpret_cast<FindTaskByTypeFn>(
+            aml->GetSym(gameLibrary, "_ZNK12CTaskManager14FindTaskByTypeEii"));
+        gEventGroupHasEvent = reinterpret_cast<EventGroupHasEventFn>(
+            aml->GetSym(gameLibrary, "_ZNK11CEventGroup8HasEventEPK6CEvent"));
+        gCleanUpOldReference = reinterpret_cast<CleanUpOldReferenceFn>(
+            aml->GetSym(gameLibrary, "_ZN7CEntity19CleanUpOldReferenceEPPS_"));
 
         const char* gangWanderConstructorSymbol = nullptr;
         const char* gangWanderConstructorCandidates[] = {
@@ -721,7 +839,8 @@ namespace cjai
         const bool partnerGreetingAvailable =
             gEventConstructor && gPartnerEventDestructor && gPartnerEventVtable &&
             gEventGroupAdd && gEventGroupRemove && gRegisterReference &&
-            gIsPedPointerValid;
+            gIsPedPointerValid && gFindTaskByType &&
+            gEventGroupHasEvent && gCleanUpOldReference;
         cjai::LogRuntimef(
             "FAM2 paired greeting symbols: event_ctor=%s event_dtor=%s event_vtable=%s group_add=%s group_remove=%s register_ref=%s ped_valid=%s",
             gEventConstructor ? "OK" : "MISSING",
@@ -731,6 +850,11 @@ namespace cjai
             gEventGroupRemove ? "OK" : "MISSING",
             gRegisterReference ? "OK" : "MISSING",
             gIsPedPointerValid ? "OK" : "MISSING");
+        cjai::LogRuntimef(
+            "FAM2 greeting cleanup symbols: find_task=%s has_event=%s cleanup_reference=%s",
+            gFindTaskByType ? "OK" : "MISSING",
+            gEventGroupHasEvent ? "OK" : "MISSING",
+            gCleanUpOldReference ? "OK" : "MISSING");
         if (!partnerGreetingAvailable)
         {
             logger->Print(LogP_Warn, "FAM2 native paired greetings are unavailable because one or more optional event symbols could not be resolved.");
