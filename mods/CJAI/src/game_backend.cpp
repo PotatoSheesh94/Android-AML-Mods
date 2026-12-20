@@ -2,6 +2,7 @@
 
 #include "ai_controller.h"
 #include "vehicle_threat.h"
+#include "navigation_math.h"
 
 #include <atomic>
 #include <cstddef>
@@ -22,6 +23,9 @@ namespace
     using FindActiveTaskFn = void* (*)(const void* taskManager, int taskType);
     using SetTaskFn = void (*)(void* taskManager, void* task, int priority, bool forceNewTask);
     using VehicleCollisionScanFn = void (*)(void* scanner, const void* ped, void** entities, int count);
+#if defined(__aarch64__)
+    struct NodeAddress { uint16_t area, node; };
+#endif
 
     constexpr size_t kEntityMatrixOffset = 0x18;
     constexpr size_t kEntityPlacementOffset = 0x08;
@@ -36,12 +40,37 @@ namespace
     constexpr int kTaskComplexJump = 211;
     constexpr size_t kTaskComplexJumpArm64Size = 0x40;
     constexpr int kPhysicalResponsePriority = 0;
+#if defined(__aarch64__)
+    constexpr size_t kPathAreaNodesOffset = 0x1008;
+    constexpr size_t kPathTotalNodesOffset = 0x1FC8;
+    constexpr size_t kPathVehicleNodesOffset = 0x20E8;
+    constexpr size_t kPathNodeSize = 0x28;
+    constexpr size_t kPathNodePositionOffset = 0x10;
+    constexpr size_t kPathNodeWaterFlagsOffset = 0x20;
+    constexpr uint8_t kPathNodeWaterFlag = 0x80;
+    constexpr uint8_t kPedestrianPathType = 1;
+    constexpr size_t kPathAreaCount = 72;
+    constexpr size_t kMaxPathNodes = 128;
+    constexpr size_t kMaxDestinationCandidates = 128;
+    constexpr uint64_t kNavigationRefreshMs = 90;
+    constexpr uint64_t kNavigationReplanMs = 6500;
+    constexpr float kDestinationMinDistance = 12.0f;
+    constexpr float kDestinationMaxDistance = 42.0f;
+    constexpr float kWaypointReachDistance = 2.4f;
+    constexpr NodeAddress kNoNode{0xFFFF, 0xFFFF};
+#endif
     constexpr float kPredictionHorizonSeconds = 2.5f;
     constexpr float kVehicleSafetyRadius = 2.2f;
     constexpr uint64_t kDodgeInputDurationMs = 650;
     constexpr uint64_t kJumpCooldownMs = 1800;
 
     struct Vector3 { float x, y, z; };
+#if defined(__aarch64__)
+    using FindClosestPedNodeFn = NodeAddress (*)(void*, Vector3, uint8_t, float, bool, bool, bool, bool, bool);
+    using PedPathSearchFn = void (*)(void*, uint8_t, Vector3, NodeAddress, Vector3,
+                                     NodeAddress*, int16_t*, int, float*, float,
+                                     NodeAddress*, float, bool, NodeAddress, bool, bool);
+#endif
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
     GetPadFn gGetPad = nullptr;
@@ -53,6 +82,25 @@ namespace
     SetTaskFn gSetTask = nullptr;
     VehicleCollisionScanFn gOriginalVehicleCollisionScan = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
+#if defined(__aarch64__)
+    uint8_t* gPathFind = nullptr;
+    uint8_t* gCamera = nullptr;
+    FindClosestPedNodeFn gFindClosestPedNode = nullptr;
+    PedPathSearchFn gPedPathSearch = nullptr;
+    struct NavigationState
+    {
+        Vector3 points[kMaxPathNodes]{};
+        int count = 0;
+        int next = 0;
+        Vector3 destination{};
+        uint64_t lastPlanMs = 0;
+        uint64_t lastUpdateMs = 0;
+        uint32_t randomState = 0xA341316Cu;
+        bool ready = false;
+    } gNavigation;
+    std::atomic<int16_t> gNavigationLeftRight{0};
+    std::atomic<int16_t> gNavigationUpDown{0};
+#endif
 
     std::atomic<bool> gReady{false};
     std::atomic<bool> gVehicleAvoidanceReady{false};
@@ -105,21 +153,257 @@ namespace
         return pad == gGetPad(0);
     }
 
+#if defined(__aarch64__)
+    uint32_t NextNavigationRandom()
+    {
+        uint32_t x = gNavigation.randomState;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        gNavigation.randomState = x ? x : 0xA341316Cu;
+        return gNavigation.randomState;
+    }
+
+    uint8_t* PathAreaNodes(uint32_t area)
+    {
+        if (!gPathFind || area >= kPathAreaCount)
+            return nullptr;
+        return ReadField<uint8_t*>(gPathFind, kPathAreaNodesOffset + area * sizeof(void*));
+    }
+
+    bool PathNodePosition(NodeAddress address, Vector3& out)
+    {
+        if (address.area >= kPathAreaCount)
+            return false;
+        uint8_t* nodes = PathAreaNodes(address.area);
+        if (!nodes)
+            return false;
+        const uint32_t total = ReadField<uint32_t>(gPathFind, kPathTotalNodesOffset + address.area * sizeof(uint32_t));
+        if (address.node >= total)
+            return false;
+        const uint8_t* node = nodes + static_cast<size_t>(address.node) * kPathNodeSize;
+        out.x = static_cast<float>(ReadField<int16_t>(node, kPathNodePositionOffset)) / 8.0f;
+        out.y = static_cast<float>(ReadField<int16_t>(node, kPathNodePositionOffset + 2)) / 8.0f;
+        out.z = static_cast<float>(ReadField<int16_t>(node, kPathNodePositionOffset + 4)) / 8.0f;
+        return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
+    }
+
+    bool IsPedestrianNode(NodeAddress address, Vector3& position)
+    {
+        if (address.area >= kPathAreaCount)
+            return false;
+        uint8_t* nodes = PathAreaNodes(address.area);
+        if (!nodes)
+            return false;
+        const uint32_t total = ReadField<uint32_t>(gPathFind, kPathTotalNodesOffset + address.area * sizeof(uint32_t));
+        const uint32_t vehicles = ReadField<uint32_t>(gPathFind, kPathVehicleNodesOffset + address.area * sizeof(uint32_t));
+        if (vehicles > total || address.node < vehicles || address.node >= total)
+            return false;
+        const uint8_t* node = nodes + static_cast<size_t>(address.node) * kPathNodeSize;
+        if ((node[kPathNodeWaterFlagsOffset] & kPathNodeWaterFlag) != 0)
+            return false;
+        return PathNodePosition(address, position);
+    }
+
+    bool PlanPedestrianRoute(const Vector3& origin, uint64_t now)
+    {
+        if (!gPathFind || !gFindClosestPedNode || !gPedPathSearch)
+            return false;
+
+        NodeAddress start = gFindClosestPedNode(
+            gPathFind, origin, kPedestrianPathType, 80.0f,
+            false, false, false, false, false);
+        Vector3 startPosition{};
+        if (!IsPedestrianNode(start, startPosition))
+            return false;
+
+        struct Candidate
+        {
+            NodeAddress address;
+            Vector3 position;
+        };
+        Candidate candidates[kMaxDestinationCandidates]{};
+        size_t candidateCount = 0;
+        uint32_t seen = 0;
+
+        for (uint32_t area = 0; area < kPathAreaCount; ++area)
+        {
+            uint8_t* nodes = PathAreaNodes(area);
+            if (!nodes)
+                continue;
+            const uint32_t total = ReadField<uint32_t>(gPathFind, kPathTotalNodesOffset + area * sizeof(uint32_t));
+            const uint32_t vehicles = ReadField<uint32_t>(gPathFind, kPathVehicleNodesOffset + area * sizeof(uint32_t));
+            if (vehicles >= total || total > 20000)
+                continue;
+
+            for (uint32_t index = vehicles; index < total; ++index)
+            {
+                const uint8_t* node = nodes + static_cast<size_t>(index) * kPathNodeSize;
+                if ((node[kPathNodeWaterFlagsOffset] & kPathNodeWaterFlag) != 0)
+                    continue;
+
+                Vector3 position{};
+                if (!PathNodePosition({static_cast<uint16_t>(area), static_cast<uint16_t>(index)}, position))
+                    continue;
+
+                const float dx = position.x - origin.x;
+                const float dy = position.y - origin.y;
+                const float dz = position.z - origin.z;
+                const float distanceSquared = dx * dx + dy * dy;
+                if (distanceSquared < kDestinationMinDistance * kDestinationMinDistance
+                    || distanceSquared > kDestinationMaxDistance * kDestinationMaxDistance
+                    || std::fabs(dz) > 3.0f)
+                    continue;
+
+                ++seen;
+                Candidate candidate{{static_cast<uint16_t>(area), static_cast<uint16_t>(index)}, position};
+                if (candidateCount < kMaxDestinationCandidates)
+                    candidates[candidateCount++] = candidate;
+                else
+                {
+                    const uint32_t slot = NextNavigationRandom() % seen;
+                    if (slot < kMaxDestinationCandidates)
+                        candidates[slot] = candidate;
+                }
+            }
+        }
+
+        if (candidateCount == 0)
+            return false;
+
+        NodeAddress routeNodes[kMaxPathNodes]{};
+        for (size_t attempt = 0; attempt < 12; ++attempt)
+        {
+            const Candidate& candidate = candidates[NextNavigationRandom() % candidateCount];
+            int16_t count = 0;
+            float routeDistance = 0.0f;
+            NodeAddress targetHint = candidate.address;
+            gPedPathSearch(
+                gPathFind, kPedestrianPathType, origin, start, candidate.position,
+                routeNodes, &count, static_cast<int>(kMaxPathNodes), &routeDistance,
+                999999.0f, &targetHint, 999999.0f, false, kNoNode, false, false);
+
+            if (count < 2 || count > static_cast<int16_t>(kMaxPathNodes))
+                continue;
+
+            Vector3 points[kMaxPathNodes]{};
+            bool valid = true;
+            for (int i = 0; i < count; ++i)
+            {
+                if (!IsPedestrianNode(routeNodes[i], points[i]))
+                {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid)
+                continue;
+
+            for (int i = 0; i < count; ++i)
+                gNavigation.points[i] = points[i];
+            gNavigation.count = count;
+            gNavigation.next = 0;
+            gNavigation.destination = candidate.position;
+            gNavigation.lastPlanMs = now;
+            gNavigation.ready = true;
+            return true;
+        }
+        return false;
+    }
+
+    void UpdatePedestrianNavigation(uint64_t now)
+    {
+        if (now >= gNavigation.lastUpdateMs
+            && now - gNavigation.lastUpdateMs < kNavigationRefreshMs)
+            return;
+        gNavigation.lastUpdateMs = now;
+
+        void* ped = gFindPlayerPed ? gFindPlayerPed(-1) : nullptr;
+        if (!ped || !gCamera)
+        {
+            gNavigation.ready = false;
+            gNavigationLeftRight.store(0, std::memory_order_release);
+            gNavigationUpDown.store(0, std::memory_order_release);
+            return;
+        }
+
+        const Vector3 position = EntityPosition(ped);
+        const float destinationDx = gNavigation.destination.x - position.x;
+        const float destinationDy = gNavigation.destination.y - position.y;
+        const float destinationDistance = std::sqrt(destinationDx * destinationDx + destinationDy * destinationDy);
+        const bool needsPlan = !gNavigation.ready || gNavigation.next >= gNavigation.count
+            || destinationDistance < 3.0f
+            || (now >= gNavigation.lastPlanMs && now - gNavigation.lastPlanMs > kNavigationReplanMs);
+
+        if (needsPlan && !PlanPedestrianRoute(position, now))
+        {
+            gNavigation.ready = false;
+            gNavigationLeftRight.store(0, std::memory_order_release);
+            gNavigationUpDown.store(0, std::memory_order_release);
+            return;
+        }
+
+        while (gNavigation.next < gNavigation.count)
+        {
+            const Vector3& waypoint = gNavigation.points[gNavigation.next];
+            const float dx = waypoint.x - position.x;
+            const float dy = waypoint.y - position.y;
+            if (dx * dx + dy * dy > kWaypointReachDistance * kWaypointReachDistance)
+                break;
+            ++gNavigation.next;
+        }
+
+        if (gNavigation.next >= gNavigation.count)
+        {
+            gNavigation.ready = false;
+            gNavigationLeftRight.store(0, std::memory_order_release);
+            gNavigationUpDown.store(0, std::memory_order_release);
+            return;
+        }
+
+        const Vector3& waypoint = gNavigation.points[gNavigation.next];
+        const float dx = waypoint.x - position.x;
+        const float dy = waypoint.y - position.y;
+        const float length = std::sqrt(dx * dx + dy * dy);
+        if (!std::isfinite(length) || length < 0.01f)
+        {
+            gNavigationLeftRight.store(0, std::memory_order_release);
+            gNavigationUpDown.store(0, std::memory_order_release);
+            return;
+        }
+
+        const Vector3 cameraRight = ReadField<Vector3>(gCamera, 0x970);
+        const Vector3 cameraForward = ReadField<Vector3>(gCamera, 0x980);
+        const cjai::NavigationAxes axes = cjai::CalculateNavigationAxes(
+            {dx / length, dy / length},
+            {cameraRight.x, cameraRight.y},
+            {cameraForward.x, cameraForward.y});
+        gNavigationLeftRight.store(axes.leftRight, std::memory_order_release);
+        gNavigationUpDown.store(axes.upDown, std::memory_order_release);
+    }
+#endif
+
     int16_t AutonomousLeftRight()
     {
         const uint64_t now = MonotonicMilliseconds();
         if (now < gDodgeUntilMs.load(std::memory_order_acquire))
             return gDodgeStick.load(std::memory_order_acquire);
-        const uint64_t phase = (now / 4200ULL) % 4ULL;
-        const bool idle = (now % 24000ULL) >= 19000ULL;
-        return idle ? 0 : ((phase == 0 || phase == 3) ? 34 : -34);
+#if defined(__aarch64__)
+        UpdatePedestrianNavigation(now);
+        return gNavigationLeftRight.load(std::memory_order_acquire);
+#else
+        return 0;
+#endif
     }
 
     int16_t AutonomousUpDown()
     {
-        const uint64_t now = MonotonicMilliseconds();
-        const bool idle = (now % 24000ULL) >= 19000ULL;
-        return idle ? 0 : -104;
+#if defined(__aarch64__)
+        UpdatePedestrianNavigation(MonotonicMilliseconds());
+        return gNavigationUpDown.load(std::memory_order_acquire);
+#else
+        return 0;
+#endif
     }
 
     int16_t OnGetPedWalkLeftRight(void* pad)
@@ -295,7 +579,22 @@ namespace
             aml->GetSym(gameLibrary, "_ZN4CPad19GetPedWalkLeftRightEv"));
         void* walkUpDown = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN4CPad16GetPedWalkUpDownEv"));
+#if defined(__aarch64__)
+        gPathFind = reinterpret_cast<uint8_t*>(aml->GetSym(gameLibrary, "ThePaths"));
+        gCamera = reinterpret_cast<uint8_t*>(aml->GetSym(gameLibrary, "TheCamera"));
+        gFindClosestPedNode = reinterpret_cast<FindClosestPedNodeFn>(
+            aml->GetSym(gameLibrary, "_ZN9CPathFind22FindNodeClosestToCoorsE7CVectorhfbbbbb"));
+        gPedPathSearch = reinterpret_cast<PedPathSearchFn>(
+            aml->GetSym(gameLibrary, "_ZN9CPathFind12DoPathSearchEh7CVector12CNodeAddressS0_PS1_PsiPffS2_fbS1_bb"));
+#endif
 
+#if defined(__aarch64__)
+        if (!gPathFind || !gCamera || !gFindClosestPedNode || !gPedPathSearch)
+        {
+            logger->Error("2.11.311 pedestrian pathfinding symbols are incomplete. CJ AI will remain disabled.");
+            return false;
+        }
+#endif
         if (!gFindPlayerPed || !gGetPad || !walkLeftRight || !walkUpDown)
         {
             logger->Error("2.11.311 gameplay symbols are incomplete. Required player and pad accessors were not exported.");
@@ -342,6 +641,9 @@ namespace cjai
         if (!ResolveGameFunctions(gameLibrary))
             return false;
         gReady.store(true, std::memory_order_release);
+#if defined(__aarch64__)
+        logger->Info("GTA SA 2.11.311 pedestrian pathfinding initialized from loaded pedestrian nodes.");
+#endif
         logger->Info("GTA SA 2.11.311 gameplay input hooks initialized.");
         return true;
     }
