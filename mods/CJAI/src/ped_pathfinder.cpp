@@ -6,7 +6,9 @@
 #include <cstring>
 #include <limits>
 
+#if defined(__aarch64__)
 #include <mod/amlmod.h>
+#endif
 
 namespace cjai
 {
