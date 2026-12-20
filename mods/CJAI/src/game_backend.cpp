@@ -19,6 +19,7 @@ namespace
 {
     using FindPlayerPedFn = void* (*)(int playerId);
     using GetPadFn = void* (*)(int padNumber);
+    using GetPedByRefFn = void* (*)(int pedRef);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
@@ -62,6 +63,11 @@ namespace
     float DistanceSquared(const Vec3& a, const Vec3& b);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
+    // Android ARM64 CPool layout from the AML PSDK.
+    constexpr size_t kPedPoolByteMapOffset = 0x08;
+    constexpr size_t kPedPoolSizeOffset = 0x10;
+    constexpr uint8_t kPoolFlagIsFree = 0x80;
+    constexpr int kMaximumPedPoolSlots = 512;
     // ARM64 CPad layout: DisablePlayerControls is at +0x110.
     // Only the ped-code bit is managed so the camera-disable bit is untouched.
     constexpr size_t kPadDisablePlayerControlsOffset = 0x110;
@@ -89,10 +95,9 @@ namespace
     constexpr size_t kTaskManagerOffset = 0x08;
     constexpr size_t kPedHealthOffset = 0x6AC;
     constexpr size_t kPedVehicleOffset = 0x708;
-    // Android ARM64 PSDK layout: event group at 0xC8 and ped scanner
-    // ped scanner at 0x218 and entity array at 0x228 within CPedIntelligence.
+    // Android ARM64 CPedIntelligence layout: event group at 0xC8.
+    // Ped discovery uses CPools::ms_pPedPool, not the unverified scanner offset.
     constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
-    constexpr size_t kPedScannerEntitiesOffset = 0x228;
     constexpr size_t kPedTypeOffset = 0x720;
     constexpr size_t kPedCreatedByOffset = 0x548;
     constexpr size_t kPlaceableMatrixOffset = 0x18;
@@ -121,6 +126,9 @@ namespace
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
     GetPadFn gGetPad = nullptr;
+    GetPedByRefFn gGetPedByRef = nullptr;
+    void* gPedPoolPointerAddress = nullptr;
+    bool gPedPoolLimitWarningLogged = false;
     bool gOwnsPedCodeDisable = false;
     bool gPlayerTaskControlLogged = false;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
@@ -285,23 +293,6 @@ namespace
         return false;
     }
 
-    int GroupAllocatorType(void* group)
-    {
-        void* allocator = ReadField<void*>(group, kGroupDefaultAllocatorOffset);
-        void** vtable = ReadField<void**>(allocator, 0);
-        if (!vtable || !vtable[1])
-            return -1;
-        return reinterpret_cast<GroupAllocatorGetTypeFn>(vtable[1])(allocator);
-    }
-
-    bool IsValidGroveStreetLeader(void* ped)
-    {
-        return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
-               ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
-               ReadField<uint8_t>(ped, kPedCreatedByOffset) == kPedCreatedByGame &&
-               ReadField<float>(ped, kPedHealthOffset) > 0.0f;
-    }
-
     bool IsEligibleGroveStreetPed(void* ped)
     {
         return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
@@ -309,55 +300,6 @@ namespace
                ReadField<uint8_t>(ped, kPedCreatedByOffset) == kPedCreatedByGame &&
                ReadField<float>(ped, kPedHealthOffset) > 0.0f &&
                !ReadField<void*>(ped, kPedVehicleOffset);
-    }
-
-    void* FindNearbyGroveStreetGroup(void* playerPed)
-    {
-        if (!playerPed || !gGetPedsGroup || !gGetGroupId || !gIsPedPointerValid)
-            return nullptr;
-        void* intelligence = PedIntelligence(playerPed);
-        if (!intelligence)
-            return nullptr;
-        const Vec3 playerPosition = PedPosition(playerPed);
-        if (!std::isfinite(playerPosition.x) || !std::isfinite(playerPosition.y) || !std::isfinite(playerPosition.z))
-            return nullptr;
-
-        void* bestGroup = nullptr;
-        float bestDistanceSquared = 144.0f;
-        for (size_t i = 0; i < 16; ++i)
-        {
-            void* candidate = ReadField<void*>(intelligence, kPedScannerEntitiesOffset + i * sizeof(void*));
-            if (!IsEligibleGroveStreetPed(candidate))
-                continue;
-            const float distanceSquared = DistanceSquared(playerPosition, PedPosition(candidate));
-            if (distanceSquared > bestDistanceSquared)
-                continue;
-            void* group = gGetPedsGroup(candidate);
-            if (!group || ReadField<uint8_t>(group, kGroupCreatedByOffset) != kRandomGroup ||
-                GroupAllocatorType(group) != kRandomGroupTaskAllocator || gGetGroupId(group) < 0)
-                continue;
-            void* membership = GroupMembership(group);
-            void* leader = ReadField<void*>(group, kGroupLeaderOffset);
-            if (!IsEligibleGroveStreetPed(leader) || IsGroupMember(group, playerPed))
-                continue;
-            int groveMembers = 0;
-            int occupiedSlots = 0;
-            for (int slot = 0; slot < kMaximumGroupMembers; ++slot)
-            {
-                void* member = ReadField<void*>(membership, sizeof(void*) + static_cast<size_t>(slot) * sizeof(void*));
-                if (!member)
-                    continue;
-                ++occupiedSlots;
-                if (IsEligibleGroveStreetPed(member))
-                    ++groveMembers;
-            }
-            // Two existing NPC members ensure CJ is never the only follower.
-            if (groveMembers < 2 || occupiedSlots >= kMaximumGroupMembers)
-                continue;
-            bestGroup = group;
-            bestDistanceSquared = distanceSquared;
-        }
-        return bestGroup;
     }
 
     void RemovePlayerFromTrackedGroup(void* playerPed)
@@ -741,46 +683,70 @@ namespace
         return dx * dx + dy * dy + dz * dz;
     }
 
+    template <typename Callback>
+    bool ForEachPoolPed(Callback&& callback)
+    {
+        if (!gPedPoolPointerAddress || !gGetPedByRef)
+            return false;
+
+        void* pool = ReadField<void*>(gPedPoolPointerAddress, 0);
+        if (!pool)
+            return false;
+
+        auto* byteMap = ReadField<uint8_t*>(pool, kPedPoolByteMapOffset);
+        const int poolSize = ReadField<int>(pool, kPedPoolSizeOffset);
+        if (!byteMap || poolSize <= 0)
+            return false;
+        if (poolSize > kMaximumPedPoolSlots)
+        {
+            if (!gPedPoolLimitWarningLogged)
+            {
+                cjai::LogRuntimef("WARNING: Ped pool size %d exceeds the safe scan limit %d. Gang scanning is paused.", poolSize, kMaximumPedPoolSlots);
+                gPedPoolLimitWarningLogged = true;
+            }
+            return false;
+        }
+
+        gPedPoolLimitWarningLogged = false;
+        for (int slot = 0; slot < poolSize; ++slot)
+        {
+            const uint8_t flags = byteMap[slot];
+            if ((flags & kPoolFlagIsFree) != 0)
+                continue;
+
+            const int pedRef = (slot << 8) | flags;
+            void* candidate = gGetPedByRef(pedRef);
+            if (!candidate || !gIsPedPointerValid || !gIsPedPointerValid(candidate))
+                continue;
+            callback(candidate, slot);
+        }
+        return true;
+    }
+
     int CountNearbyGroveStreetPeds(void* scannerPed, const Vec3& center,
                                    float maximumDistanceSquared)
     {
         if (!scannerPed || !gIsPedPointerValid)
             return 0;
-        void* intelligence = PedIntelligence(scannerPed);
-        if (!intelligence)
-            return 0;
+
         int count = 0;
-        for (size_t i = 0; i < 16; ++i)
+        ForEachPoolPed([&](void* candidate, int)
         {
-            void* candidate = ReadField<void*>(
-                intelligence, kPedScannerEntitiesOffset + i * sizeof(void*));
-            if (!candidate || candidate == scannerPed || !gIsPedPointerValid(candidate))
-                continue;
-            void* candidateIntelligence = PedIntelligence(candidate);
-            if (!candidateIntelligence || ReadField<void*>(candidateIntelligence, 0) != candidate)
-                continue;
-            if (ReadField<int>(candidate, kPedTypeOffset) != kPedTypeGroveStreet ||
-                ReadField<uint8_t>(candidate, kPedCreatedByOffset) != kPedCreatedByGame ||
-                ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
-                ReadField<void*>(candidate, kPedVehicleOffset))
-                continue;
+            if (candidate == scannerPed || !IsEligibleGroveStreetPed(candidate))
+                return;
             const Vec3 position = PedPosition(candidate);
             if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
                 !std::isfinite(position.z))
-                continue;
+                return;
             if (DistanceSquared(center, position) <= maximumDistanceSquared)
                 ++count;
-        }
+        });
         return count;
     }
 
     void* FindNearbyGroveStreetPed(void* ped)
     {
-        if (!ped || !gIsPedPointerValid)
-            return nullptr;
-
-        void* intelligence = PedIntelligence(ped);
-        if (!intelligence)
+        if (!ped || !gIsPedPointerValid || !gFindTaskByType)
             return nullptr;
 
         const Vec3 playerPosition = PedPosition(ped);
@@ -788,7 +754,7 @@ namespace
             !std::isfinite(playerPosition.z))
             return nullptr;
 
-        cjai::GangInteractionCandidate candidates[16]{};
+        cjai::GangInteractionCandidate candidates[kMaximumPedPoolSlots]{};
         size_t candidateCount = 0;
         int scannedSlots = 0;
         int validPeds = 0;
@@ -797,19 +763,11 @@ namespace
         int inRangeGrovePeds = 0;
         int busyGrovePeds = 0;
 
-        for (size_t i = 0; i < 16; ++i)
+        const bool poolAvailable = ForEachPoolPed([&](void* candidate, int)
         {
-            void* candidate = ReadField<void*>(
-                intelligence, kPedScannerEntitiesOffset + i * sizeof(void*));
-            if (!candidate || candidate == ped)
-                continue;
             ++scannedSlots;
-            if (!gIsPedPointerValid(candidate))
-                continue;
-
-            void* candidateIntelligence = PedIntelligence(candidate);
-            if (!candidateIntelligence || ReadField<void*>(candidateIntelligence, 0) != candidate)
-                continue;
+            if (candidate == ped)
+                return;
             ++validPeds;
 
             const int pedType = ReadField<int>(candidate, kPedTypeOffset);
@@ -820,7 +778,7 @@ namespace
             if (!std::isfinite(candidatePosition.x) ||
                 !std::isfinite(candidatePosition.y) ||
                 !std::isfinite(candidatePosition.z))
-                continue;
+                return;
 
             const float distanceSquared = DistanceSquared(playerPosition, candidatePosition);
             if (pedType == kPedTypeGroveStreet)
@@ -834,9 +792,9 @@ namespace
                     ++inRangeGrovePeds;
             }
 
-            void* candidateTaskManager = TaskManager(candidateIntelligence);
+            void* candidateTaskManager = TaskManager(PedIntelligence(candidate));
             if (!candidateTaskManager)
-                continue;
+                return;
             if (gFindTaskByType(candidateTaskManager, kPartnerGreetingTempPriority,
                                 kTaskComplexPartnerGreet) ||
                 gFindTaskByType(candidateTaskManager, kPartnerGreetingNonTempPriority,
@@ -844,18 +802,24 @@ namespace
             {
                 if (pedType == kPedTypeGroveStreet)
                     ++busyGrovePeds;
-                continue;
+                return;
             }
 
-            candidates[candidateCount++] = {
-                reinterpret_cast<uintptr_t>(candidate),
-                pedType,
-                createdBy,
-                health,
-                inVehicle,
-                distanceSquared
-            };
-        }
+            if (candidateCount < kMaximumPedPoolSlots)
+            {
+                candidates[candidateCount++] = {
+                    reinterpret_cast<uintptr_t>(candidate),
+                    pedType,
+                    createdBy,
+                    health,
+                    inVehicle,
+                    distanceSquared
+                };
+            }
+        });
+
+        if (!poolAvailable)
+            return nullptr;
 
         const int selected = cjai::FindClosestGangInteractionCandidate(
             candidates,
@@ -870,7 +834,7 @@ namespace
         if (gGangScanDiagnosticCount % 5U == 0U)
         {
             cjai::LogRuntimef(
-                "FAM2 scan diagnostics: slots=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d selected=%s",
+                "FAM2 pool scan diagnostics: slots=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d selected=%s",
                 scannedSlots, validPeds, groveStreetPeds, gameCreatedGrovePeds,
                 inRangeGrovePeds, busyGrovePeds, static_cast<int>(candidateCount),
                 selected >= 0 ? "yes" : "no");
@@ -968,68 +932,6 @@ namespace
         cjai::LogRuntime("FAM2 entered native gang hangout mode and is following a nearby Grove Street member's footsteps.");
         if (logger)
             logger->Info("CJ is hanging out with nearby Grove Street members using GTA's native pedestrian-footsteps follow task. No group membership or leadership was assigned.");
-        return true;
-    }
-
-    bool StartNativeGangGroup(void* playerPed)
-    {
-        if (!playerPed || !gTaskNew || !gSetTask || !gBeInGroupConstructor || !gBeInGroupVtable ||
-            !gAddGroupFollower || !gRemoveGroupMember || !gOriginalGroupProcess || !gGetPedsGroup ||
-            !gGetGroupId || !gRegisterReference || !gCleanUpOldReference || !gIsPedPointerValid)
-            return false;
-        void* group = FindNearbyGroveStreetGroup(playerPed);
-        if (!group)
-            return false;
-        void* leader = ReadField<void*>(group, kGroupLeaderOffset);
-        const int groupId = gGetGroupId(group);
-        void* taskManager = TaskManager(PedIntelligence(playerPed));
-        if (!IsEligibleGroveStreetPed(leader) || groupId < 0 || !taskManager || gGetPedsGroup(playerPed))
-            return false;
-
-        ReleaseGangGroupTracking();
-        gGangGroup = group;
-        gGangGroupLeader = leader;
-        gRegisterReference(leader, reinterpret_cast<void**>(&gGangGroupLeader));
-        gAddGroupFollower(GroupMembership(group), playerPed);
-        if (!IsGroupMember(group, playerPed))
-        {
-            ReleaseGangGroupTracking();
-            cjai::LogRuntime("FAM2 native group join was rejected by the existing Grove Street group.");
-            return false;
-        }
-        cjai::SetCrashStage(24);
-        gOriginalGroupProcess(group);
-
-        // The random group allocator creates CTaskComplexGangFollower for CJ.
-        // BeInGroup synchronizes that native task with the group's events.
-        void* task = gTaskNew(kBeInGroupTaskSize);
-        if (!task)
-        {
-            ReleaseGangGroupMembership(playerPed, true);
-            cjai::LogRuntime("WARNING: GTA could not allocate the native BeInGroup task.");
-            return false;
-        }
-        std::memset(task, 0, kBeInGroupTaskSize);
-        cjai::SetCrashStage(25);
-        gBeInGroupConstructor(task, groupId, false);
-        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gBeInGroupVtable) + 16;
-        cjai::SetCrashStage(26);
-        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
-        if (CurrentPrimaryTask(taskManager) != task)
-        {
-            ReleaseGangGroupMembership(playerPed, true);
-            cjai::LogRuntime("FAM2 BeInGroup task was not accepted. CJ was removed from the NPC group safely.");
-            return false;
-        }
-        gWanderTask = task;
-        gWanderPed = playerPed;
-        gWanderStarted = true;
-        gWanderSuppressed = false;
-        gGangGroupExitPending = false;
-        ReleaseGangGreetingTracking();
-        cjai::LogRuntimef("FAM2 joined an existing ambient Grove Street group as an ordinary follower. Group ID=%d. No leadership or recruitment task was assigned.", groupId);
-        if (logger)
-            logger->Info("CJ joined an existing Grove Street group as a normal follower. Native gang follower behavior is active.");
         return true;
     }
 
@@ -1315,6 +1217,10 @@ namespace cjai
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
         gGetPad = reinterpret_cast<GetPadFn>(
             aml->GetSym(gameLibrary, "_ZN4CPad6GetPadEi"));
+        gGetPedByRef = reinterpret_cast<GetPedByRefFn>(
+            aml->GetSym(gameLibrary, "_ZN6CPools6GetPedEi"));
+        gPedPoolPointerAddress = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZN6CPools11ms_pPedPoolE"));
         gCutsceneRunning = reinterpret_cast<const uint8_t*>(
             aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(
@@ -1439,8 +1345,9 @@ namespace cjai
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
-        cjai::LogRuntimef("Required symbols: player=%s pad_getter=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
-            gFindPlayerPed ? "OK" : "MISSING", gGetPad ? "OK" : "MISSING", gTaskNew ? "OK" : "MISSING",
+        cjai::LogRuntimef("Required symbols: player=%s pad_getter=%s ped_pool=%s get_ped=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
+            gFindPlayerPed ? "OK" : "MISSING", gGetPad ? "OK" : "MISSING",
+            gPedPoolPointerAddress ? "OK" : "MISSING", gGetPedByRef ? "OK" : "MISSING", gTaskNew ? "OK" : "MISSING",
             gWanderStandardConstructor ? "OK" : "MISSING", gWanderStandardVtable ? "OK" : "MISSING",
             gSetTask ? "OK" : "MISSING", intelligenceProcess ? "OK" : "MISSING");
         cjai::LogRuntimef("Optional safety symbol: cutscene_state=%s",
@@ -1482,7 +1389,8 @@ namespace cjai
         const bool standardWanderAvailable =
             gWanderStandardConstructor && gWanderStandardVtable;
 
-        if (!gFindPlayerPed || !gGetPad || !gTaskNew || !gSetTask || !intelligenceProcess ||
+        if (!gFindPlayerPed || !gGetPad || !gPedPoolPointerAddress || !gGetPedByRef ||
+            !gTaskNew || !gSetTask || !intelligenceProcess ||
             (!standardWanderAvailable && !fam2TaskAvailable))
         {
             logger->Error("Required native pedestrian task symbols are incomplete. CJ AI remains disabled.");
@@ -1535,7 +1443,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Paired greetings can transition to native hangout-follow behavior without changing CJ's gang-group membership.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Nearby Grove Street peds are discovered through the validated CPools ped pool, and greetings transition to native hangout-follow behavior without changing CJ's group membership.");
         }
         else if (standardWanderAvailable)
         {

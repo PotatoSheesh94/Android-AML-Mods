@@ -100,7 +100,12 @@ jobs:
           grep -q '_ZN23CEventCreatePartnerTaskD2Ev' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN11CEventGroup3AddER6CEventb' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceEventGroupOffset = 0xC8' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedScannerEntitiesOffset = 0x228' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedPoolByteMapOffset = 0x08' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedPoolSizeOffset = 0x10' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN6CPools11ms_pPedPoolE' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN6CPools6GetPedEi' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachPoolPed' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'kPedScannerEntitiesOffset' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedTypeOffset = 0x720' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedCreatedByOffset = 0x548' mods/CJAI/src/game_backend.cpp
           grep -q '_ZNK12CTaskManager14FindTaskByTypeEii' mods/CJAI/src/game_backend.cpp
