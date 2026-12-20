@@ -61,6 +61,9 @@ jobs:
           grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad10UpdatePadsEv' mods/CJAI/src/game_backend.cpp
           grep -q 'CPad::NewState' mods/CJAI/src/game_backend.cpp
+          grep -q 'implOnTouchStart' mods/CJAI/src/game_backend.cpp
+          grep -q 'implOnGamepadAxesChanged' mods/CJAI/src/game_backend.cpp
+          grep -q 'OnGamepadButtonDown' mods/CJAI/src/game_backend.cpp
           grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.2.1)' mods/FightBlock/main.cpp
           grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/CJAI/main.cpp
 
