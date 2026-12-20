@@ -315,6 +315,8 @@ namespace
     float gAwarenessNearestVehicleDistance = 0.0f;
     bool gOwnsPedCodeDisable = false;
     bool gPlayerTaskControlLogged = false;
+    bool gCameraInputPassthroughReady = false;
+    bool gCameraControlFallbackLogged = false;
     bool gPassengerSymbolsWarningLogged = false;
     uint32_t gPassengerRideDiagnosticFrames = 0;
     PadBoolGetterWithArgFn gOriginalPadGetLookLeft = nullptr;
@@ -453,6 +455,18 @@ namespace
 
     void EnableNativePlayerTaskControl()
     {
+        // Never set GTA's broad player-control lock unless every camera-look
+        // getter is hooked. On builds where one symbol is unavailable, keep
+        // the camera fully usable instead of locking the entire look input.
+        if (!gCameraInputPassthroughReady)
+        {
+            if (!gCameraControlFallbackLogged)
+            {
+                cjai::LogRuntime("Camera-safe fallback active: one or more camera input hooks are unavailable, so CJ AI will not set the player-control lock.");
+                gCameraControlFallbackLogged = true;
+            }
+            return;
+        }
         if (!gGetPad)
             return;
         void* pad = gGetPad(0);
@@ -4009,6 +4023,12 @@ namespace cjai
             cameraLookBehindPedHooked ? "OK" : "MISSING",
             cameraLookAxisHooked ? "OK" : "MISSING",
             cameraLookVerticalAxisHooked ? "OK" : "MISSING");
+        gCameraInputPassthroughReady = cameraLookLeftHooked && cameraLookRightHooked &&
+            cameraLookBehindCarHooked && cameraLookBehindPedHooked &&
+            cameraLookAxisHooked && cameraLookVerticalAxisHooked;
+        cjai::LogRuntime(gCameraInputPassthroughReady
+            ? "Camera input passthrough is ready. CJ AI can lock movement while preserving camera look."
+            : "WARNING: Camera input passthrough is incomplete. CJ AI will leave the player-control lock disabled to preserve camera movement.");
         gGetPedByRef = reinterpret_cast<GetPedByRefFn>(
             aml->GetSym(gameLibrary, "_ZN6CPools6GetPedEi"));
         gPedPoolPointerAddress = reinterpret_cast<void*>(
