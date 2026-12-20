@@ -105,6 +105,7 @@ namespace
         {
             gWanderTask = nullptr;
             gWanderPed = nullptr;
+            gWanderIsGangLeader = false;
             return;
         }
 
@@ -224,7 +225,12 @@ namespace
         gWanderStarted = true;
         cjai::SetCrashStage(23);
         if (logger)
-            logger->Info("CJ AI started GTA's native standard wander task. Camera and player movement input are untouched.");
+        {
+            if (gWanderIsGangLeader)
+                logger->Info("CJ AI started GTA's native Grove Street gang leader task. Gang gestures and ambient gang interactions are enabled.");
+            else
+                logger->Info("CJ AI started GTA's native standard wander task. Camera and player movement input are untouched.");
+        }
         return true;
     }
 
