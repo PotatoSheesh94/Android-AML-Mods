@@ -149,8 +149,8 @@ jobs:
           javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
             -d build/cjai/classes \
             mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
-          "$D8" --min-api 21 --output build/cjai/dex \
-            build/cjai/classes/net/potatosheesh/cjai/CJAIOverlay.class
+          mapfile -t CLASS_FILES < <(find build/cjai/classes -name '*.class' -print)
+          "$D8" --min-api 21 --output build/cjai/dex "${CLASS_FILES[@]}"
           xxd -i -n CJAIOverlay_dex build/cjai/dex/classes.dex \
             > mods/CJAI/include/cj_ai_overlay_dex.h
           test -s mods/CJAI/include/cj_ai_overlay_dex.h
