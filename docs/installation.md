@@ -29,6 +29,6 @@ Do not copy source files into the mods directory. Install the compiled `.so` art
 
 ## CJ AI status
 
-CJ AI currently provides an in-game UI prototype with **CJ AI** and **STOP AI** buttons. It requires AML 1.5.0 or newer. The enable button currently reports that the gameplay controller is not ready. Autonomous wandering, combat, blocking, dodging, vehicle behavior, and manual-input override are not implemented yet.
+CJ AI currently provides an in-game UI prototype with **CJ AI** and **STOP AI** buttons. It requires AML 1.5.0 or newer. The enable button currently reports that the gameplay controller is not ready. A touchscreen tap outside the mod buttons requests a stop and passes through to the game, but this behavior still needs in-game testing. Physical controller and keyboard override, autonomous wandering, combat, blocking, dodging, and vehicle behavior are not implemented yet.
 
 A successful CI build is not proof of in-game operation. Do not treat the current CJ AI artifact as a finished autonomous gameplay mod.
