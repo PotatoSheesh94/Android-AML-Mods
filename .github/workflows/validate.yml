@@ -38,6 +38,9 @@ jobs:
           test -f mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           test -f mods/CJAI/include/ai_controller.h
           test -f mods/CJAI/src/ai_controller.cpp
+          test -f mods/CJAI/include/vehicle_threat.h
+          test -f mods/CJAI/src/vehicle_threat.cpp
+          test -f mods/CJAI/tests/vehicle_threat_test.cpp
           test -f mods/CJAI/include/game_backend.h
           test -f mods/CJAI/src/game_backend.cpp
           test -f shared/aml/mod/amlmod.h
@@ -86,6 +89,11 @@ jobs:
             mods/CJAI/tests/ai_controller_test.cpp \
             -o build/tests/cjai-controller-test
           ./build/tests/cjai-controller-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+            mods/CJAI/src/vehicle_threat.cpp \
+            mods/CJAI/tests/vehicle_threat_test.cpp \
+            -o build/tests/cjai-vehicle-threat-test
+          ./build/tests/cjai-vehicle-threat-test
 
       - name: Check for accidental empty project files
         shell: bash
