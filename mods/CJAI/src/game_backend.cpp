@@ -42,6 +42,8 @@ namespace
     bool gWanderStarted = false;
     bool gWanderSuppressed = false;
     bool gCutscenePaused = false;
+    bool gAllocationWarningLogged = false;
+    uint32_t gTaskRetryFrames = 0;
     bool gReady = false;
 
     template <typename T>
@@ -117,8 +119,9 @@ namespace
         void* task = gTaskNew(kWanderTaskSize);
         if (!task)
         {
-            if (logger)
-                logger->Print(LogP_Warn, "GTA could not allocate a native wander task. CJ AI will retry.");
+            if (!gAllocationWarningLogged && logger)
+                logger->Print(LogP_Warn, "GTA could not allocate a native wander task. CJ AI will retry shortly.");
+            gAllocationWarningLogged = true;
             return false;
         }
 
@@ -146,6 +149,8 @@ namespace
 
         gWanderTask = task;
         gWanderPed = ped;
+        gAllocationWarningLogged = false;
+        gTaskRetryFrames = 0;
         gWanderStarted = true;
         cjai::SetCrashStage(23);
         if (logger)
@@ -162,6 +167,8 @@ namespace
             gWanderStarted = false;
             gWanderSuppressed = false;
             gCutscenePaused = false;
+            gTaskRetryFrames = 0;
+            gAllocationWarningLogged = false;
             cjai::SetCrashAiEnabled(false);
             return;
         }
@@ -198,6 +205,7 @@ namespace
             ClearOurWanderTask(ped);
             gWanderStarted = false;
             gWanderSuppressed = false;
+            gTaskRetryFrames = 0;
             return;
         }
 
@@ -218,7 +226,12 @@ namespace
         }
 
         if (!gWanderStarted && !gWanderSuppressed)
-            StartNativeWander(ped);
+        {
+            if (gTaskRetryFrames > 0)
+                --gTaskRetryFrames;
+            else if (!StartNativeWander(ped))
+                gTaskRetryFrames = 90;
+        }
     }
 
     void OnPedIntelligenceProcess(void* intelligence)
