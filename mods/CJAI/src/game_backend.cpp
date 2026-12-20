@@ -33,7 +33,7 @@ namespace
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetDoor, int timeMs, bool carryOnAfterFallingOff);
     using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
-    using VehicleGetPassengerFn = void* (*)(const void* vehicle, uint8_t passengerIndex);
+    using ComputeSlowJackedPedFn = void* (*)(const void* vehicle, int doorId);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -245,8 +245,9 @@ namespace
     // CTaskComplexCarDriveWander uses the native road-system autopilot and
     // creates GTA's own CTaskSimpleCarDrive subtask for steering animations.
     constexpr size_t kVehicleDriveWanderTaskSize = 0x38;
-    // Timed passenger-entry task is 0x2C on 32-bit and 0x30 after ARM64 alignment.
-    constexpr size_t kPassengerEnterTaskSize = 0x30;
+    // Reserve a padded ARM64 task block so pointer-sized base/reference fields
+    // cannot overrun the constructor's object when ported from 32-bit layouts.
+    constexpr size_t kPassengerEnterTaskSize = 0x40;
     constexpr float kPassengerRideRadiusSquared = 900.0f;
     constexpr uint32_t kPassengerRideRetryFrames = 90;
     constexpr int kPassengerEnterTimeoutMs = 25000;
@@ -279,7 +280,7 @@ namespace
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     PassengerEnterConstructorFn gPassengerEnterConstructor = nullptr;
     ComputePassengerDoorFn gComputePassengerDoor = nullptr;
-    VehicleGetPassengerFn gVehicleGetPassenger = nullptr;
+    ComputeSlowJackedPedFn gComputeSlowJackedPed = nullptr;
     void* gPassengerEnterVtable = nullptr;
     std::atomic<bool> gRideWithGroveEnabled{false};
     void* gPassengerRideTask = nullptr;
@@ -1502,7 +1503,7 @@ namespace
 
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
             !gPassengerEnterVtable || !gComputePassengerDoor ||
-            !gVehicleGetPassenger || !gVehicleIsDriver)
+            !gComputeSlowJackedPed || !gVehicleIsDriver)
             return false;
 
         if (gPassengerRideTask && gPassengerRidePed == ped)
@@ -1564,15 +1565,14 @@ namespace
 
         int targetDoor = -1;
         int targetPassengerIndex = -1;
-        // GTA passenger slots are indexed independently from door IDs. Find
-        // the first genuinely empty seat, then let CCarEnterExit map it to a door.
-        for (int passengerIndex = 0; passengerIndex < 8; ++passengerIndex)
+        // GTA maps passenger indices to doors. Check the actual occupant for
+        // each supported passenger door before assigning the timed entry task.
+        for (int passengerIndex = 0; passengerIndex < 3; ++passengerIndex)
         {
-            if (gVehicleGetPassenger(nearestVehicle, static_cast<uint8_t>(passengerIndex)))
-                continue;
             const int candidateDoor =
                 gComputePassengerDoor(nearestVehicle, passengerIndex);
-            if (candidateDoor < 0)
+            if (candidateDoor < 0 ||
+                gComputeSlowJackedPed(nearestVehicle, candidateDoor))
                 continue;
             targetDoor = candidateDoor;
             targetPassengerIndex = passengerIndex;
@@ -3887,10 +3887,10 @@ namespace cjai
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
-        gVehicleGetPassenger = reinterpret_cast<VehicleGetPassengerFn>(
-            aml->GetSym(gameLibrary, "_ZNK8CVehicle12GetPassengerEh"));
         gComputePassengerDoor = reinterpret_cast<ComputePassengerDoorFn>(
-            aml->GetSym(gameLibrary, "_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerERK8CVehiclei"));
+            aml->GetSym(gameLibrary, "_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei"));
+        gComputeSlowJackedPed = reinterpret_cast<ComputeSlowJackedPedFn>(
+            aml->GetSym(gameLibrary, "_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei"));
         gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib"));
         if (!gPassengerEnterConstructor)
@@ -4126,9 +4126,9 @@ namespace cjai
             gDuckTaskVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native territory lookup: CTheZones::GetZoneInfo=%s. Local gang-presence fallback remains enabled.",
             gGetZoneInfo ? "OK" : "MISSING");
-        cjai::LogRuntimef("Native passenger ride symbols: passenger_lookup=%s passenger_door=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
-            gVehicleGetPassenger ? "OK" : "MISSING",
+        cjai::LogRuntimef("Native passenger ride symbols: passenger_door=%s seat_occupant=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx", 
             gComputePassengerDoor ? "OK" : "MISSING",
+            gComputeSlowJackedPed ? "OK" : "MISSING",
             gPassengerEnterConstructor ? "OK" : "MISSING",
             gPassengerEnterVtable ? "OK" : "MISSING",
             kPassengerEnterTaskSize);
