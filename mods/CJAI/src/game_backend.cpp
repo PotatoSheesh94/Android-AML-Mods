@@ -3220,7 +3220,7 @@ namespace cjai
         void* lookBehindCar = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForCarEv"));
         void* lookBehindPed = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForPedEv"));
         void* lookLeftRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16GetLookLeftRightEv"));
-        void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad14GetLookUpDownEv"));
+        void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad13GetLookUpDownEv"));
         const bool cameraLookLeftHooked = lookLeft &&
             aml->Hook(lookLeft, reinterpret_cast<void*>(&HookPadGetLookLeft),
                       reinterpret_cast<void**>(&gOriginalPadGetLookLeft)) && gOriginalPadGetLookLeft;
