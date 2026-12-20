@@ -27,6 +27,10 @@ The current movement behavior is a basic wandering prototype with changing steer
 
 The accessor names and calling signatures are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. The reference is used for symbol and interface verification, not as a substitute game binary.
 
+## Vehicle threat prediction core
+
+A standalone, unit-tested prediction component now evaluates relative vehicle position and velocity, predicts the closest point of approach, checks a configurable time horizon and safety radius, and selects a lateral escape side. It rejects invalid observations and vehicles that are stationary, receding, too distant, or predicted to miss CJ. This is currently a tested decision component only. The game-facing vehicle-pool observation source and native jump-task integration are not connected yet, so this change does not claim to make CJ dodge traffic in-game.
+
 ## Not implemented yet
 
 - Obstacle and pathfinding awareness
