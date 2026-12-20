@@ -121,9 +121,9 @@ namespace
     constexpr uint16_t kSpeechContextSpliffReceive = 200;
     constexpr uint16_t kSpeechContextSpliffRequest = 201;
     constexpr uint32_t kGangPropPassDurationFrames = 45;
-    constexpr uint32_t kGangGroupPropSeedIntervalFrames = 900;
-    constexpr uint32_t kGangGroupPassIntervalFrames = 900;
-    constexpr uint32_t kGangGroupSpeechIntervalFrames = 900;
+    constexpr uint32_t kGangGroupPropSeedIntervalFrames = 450;
+    constexpr uint32_t kGangGroupPassIntervalFrames = 300;
+    constexpr uint32_t kGangGroupSpeechIntervalFrames = 600;
     constexpr size_t kAnimBlockLoadedOffset = 0x10;
     constexpr int kResourceIdIfp = 25575;
     constexpr int kStreamingForceLoad = 8;
@@ -832,39 +832,77 @@ namespace
             gWanderSuppressed = false;
         }
 
-        // While CJ belongs to a native random gang group, the BeInGroup task
-        // delegates movement and ambient behavior to GTA's GangFollower task.
-        // Yield to that controller instead of reinstalling standalone wander.
+        // Keep CJ in the selected native Grove Street group for as long as
+        // that group and its original leader remain valid. A temporary GTA task
+        // may replace BeInGroup, but that must not eject CJ from the membership.
         if (gGangGroup && gWanderPed == ped)
         {
             void* taskManager = TaskManager(PedIntelligence(ped));
             void* currentTask = taskManager ? CurrentPrimaryTask(taskManager) : nullptr;
             const bool stillMember = !gGangGroupExitPending &&
                 IsGroupMember(gGangGroup, ped);
-            if (stillMember && gGangGroupTask && currentTask == gGangGroupTask)
+            void* currentLeader = ReadField<void*>(gGangGroup, kGroupLeaderOffset);
+            const bool groupStillValid = stillMember &&
+                currentLeader == gGangGroupLeader &&
+                IsValidGroveStreetLeader(currentLeader);
+
+            if (!groupStillValid)
+            {
+                ReleaseGangGroupMembership(ped, true);
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                gTaskRetryFrames = 0;
+                cjai::LogRuntime("FAM2 Grove Street group was disbanded or its leader became invalid. CJ is leaving the group.");
+            }
+            else if (gGangGroupTask && currentTask == gGangGroupTask)
             {
                 EnableNativePlayerTaskControl();
                 return;
             }
-
-            const bool groupTaskWasCurrent =
-                gGangGroupTask && currentTask == gGangGroupTask;
-            ReleaseGangGroupMembership(ped, stillMember);
-            gWanderTask = nullptr;
-            gWanderPed = nullptr;
-            if (groupTaskWasCurrent || !currentTask)
+            else if (currentTask)
             {
-                gWanderStarted = false;
-                gWanderSuppressed = false;
-                gTaskRetryFrames = 0;
-                cjai::LogRuntime("FAM2 left its native random gang group. Returning to independent native gang wandering.");
-            }
-            else
-            {
+                // A mission, conversation, or other native GTA task currently
+                // owns the primary slot. Preserve group membership and wait.
+                // Never remove CJ just because another task temporarily wins.
+                if (gGangGroupTask)
+                {
+                    gGangGroupTask = nullptr;
+                    cjai::LogRuntime("FAM2 retained Grove Street group membership while a higher-priority GTA task temporarily owns CJ.");
+                }
                 gWanderStarted = true;
                 gWanderSuppressed = true;
                 RestoreNativePlayerTaskControl();
-                cjai::LogRuntime("FAM2 yielded its gang group membership to a higher-priority GTA task.");
+                return;
+            }
+            else
+            {
+                // The previous group task ended without disbanding the group.
+                // Reattach the native non-leader BeInGroup task instead of
+                // falling back to independent wandering.
+                if (gTaskNew && gSetTask && gBeInGroupConstructor && gBeInGroupVtable &&
+                    taskManager && gGetGroupId)
+                {
+                    void* groupTask = gTaskNew(kBeInGroupTaskSize);
+                    if (groupTask)
+                    {
+                        std::memset(groupTask, 0, kBeInGroupTaskSize);
+                        gBeInGroupConstructor(groupTask, gGetGroupId(gGangGroup), false);
+                        *reinterpret_cast<void**>(groupTask) =
+                            static_cast<uint8_t*>(gBeInGroupVtable) + 16;
+                        gSetTask(taskManager, groupTask,
+                                 static_cast<int>(kPrimaryTaskSlot), false);
+                        if (CurrentPrimaryTask(taskManager) == groupTask)
+                        {
+                            gGangGroupTask = groupTask;
+                            gWanderStarted = true;
+                            gWanderSuppressed = false;
+                            EnableNativePlayerTaskControl();
+                            cjai::LogRuntime("FAM2 restored its native Grove Street group task without leaving the group.");
+                        }
+                    }
+                }
                 return;
             }
         }
@@ -1701,7 +1739,7 @@ namespace
             if (!membership)
                 return false;
             void* nearest = nullptr;
-            float nearestDistanceSquared = 4.0f;
+            float nearestDistanceSquared = 20.25f;
             const Vec3 playerPosition = PedPosition(playerPed);
             for (int i = 0; i < kMaximumGroupMembers; ++i)
             {
@@ -1879,9 +1917,14 @@ namespace
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         StartNativeGangTalkAnimation(playerPed, playerAnimation);
         StartNativeGangTalkAnimation(partner, partnerAnimation);
-        gPedSay(playerPed, context, 0U, 1.0f, 0U, 0U, 0U);
-        gPedSay(partner, context, 1800U, 1.0f, 0U, 0U, 0U);
-        cjai::LogRuntime("FAM2 ambient Grove Street conversation voice lines queued for CJ and a nearby gang member.");
+        const int16_t playerSpeechResult =
+            gPedSay(playerPed, context, 0U, 1.0f, 0U, 0U, 0U);
+        const int16_t partnerSpeechResult =
+            gPedSay(partner, context, 1800U, 1.0f, 0U, 0U, 0U);
+        cjai::LogRuntimef(
+            "FAM2 ambient voice request: context=%u CJ_result=%d member_result=%d. Nonzero/zero values are recorded for runtime diagnosis.",
+            static_cast<unsigned>(context), static_cast<int>(playerSpeechResult),
+            static_cast<int>(partnerSpeechResult));
     }
 
     void UpdateNativeGangGroupAmbient(void* ped)
@@ -2296,9 +2339,9 @@ namespace
         gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
         gGangGreetingRetryFrames = kGangGreetingRetryFrames;
         gGangPlayerPropRetryFrames = 0;
-        gGangGroupPropSeedFrames = 600U;
-        gGangGroupPassRetryFrames = 900U;
-        gGangGroupSpeechRetryFrames = 600U;
+        gGangGroupPropSeedFrames = 300U;
+        gGangGroupPassRetryFrames = 300U;
+        gGangGroupSpeechRetryFrames = 300U;
 
         // Track the prop created by CPedGroupMembership::AddFollower so STOP AI
         // can release it safely rather than leaving a cigarette or bottle held.
