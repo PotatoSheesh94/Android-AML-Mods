@@ -75,6 +75,17 @@ jobs:
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.4.0)' mods/FightBlock/main.cpp
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/CJAI/main.cpp
 
+      - name: Run CJ AI controller safety tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tests
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            mods/CJAI/src/ai_controller.cpp \
+            mods/CJAI/tests/ai_controller_test.cpp \
+            -o build/tests/cjai-controller-test
+          ./build/tests/cjai-controller-test
+
       - name: Check for accidental empty project files
         shell: bash
         run: |
