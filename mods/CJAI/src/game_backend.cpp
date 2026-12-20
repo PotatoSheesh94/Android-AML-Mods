@@ -2267,7 +2267,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Nearby Grove Street peds are discovered through the validated CPools ped pool, and greetings return to independent native gang wandering without assigning CJ a follower target.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ periodically searches for nearby native random Grove Street groups and joins as a non-leader follower when an eligible group exists. Paired greetings remain available when no group can be joined.");
         }
         else if (standardWanderAvailable)
         {
