@@ -38,6 +38,15 @@ jobs:
           test -f mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           test -f mods/CJAI/include/ai_controller.h
           test -f mods/CJAI/src/ai_controller.cpp
+          test -f mods/CJAI/include/ped_pathfinder.h
+          test -f mods/CJAI/src/ped_pathfinder.cpp
+          test -f mods/CJAI/tests/ped_pathfinder_test.cpp
+          test -f mods/CJAI/include/navigation.h
+          test -f mods/CJAI/src/navigation.cpp
+          test -f mods/CJAI/include/behavior.h
+          test -f mods/CJAI/src/behavior.cpp
+          test -f mods/CJAI/tests/navigation_test.cpp
+          test -f mods/CJAI/tests/behavior_test.cpp
           test -f mods/CJAI/include/vehicle_threat.h
           test -f mods/CJAI/src/vehicle_threat.cpp
           test -f mods/CJAI/tests/vehicle_threat_test.cpp
@@ -99,6 +108,21 @@ jobs:
             mods/CJAI/tests/vehicle_threat_test.cpp \
             -o build/tests/cjai-vehicle-threat-test
           ./build/tests/cjai-vehicle-threat-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+            mods/CJAI/src/navigation.cpp \
+            mods/CJAI/tests/navigation_test.cpp \
+            -o build/tests/cjai-navigation-test
+          ./build/tests/cjai-navigation-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+            mods/CJAI/src/behavior.cpp \
+            mods/CJAI/tests/behavior_test.cpp \
+            -o build/tests/cjai-behavior-test
+          ./build/tests/cjai-behavior-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include -Ishared/aml \
+            mods/CJAI/src/ped_pathfinder.cpp \
+            mods/CJAI/tests/ped_pathfinder_test.cpp \
+            -o build/tests/cjai-ped-pathfinder-test
+          ./build/tests/cjai-ped-pathfinder-test
 
       - name: Check for accidental empty project files
         shell: bash

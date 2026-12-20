@@ -320,7 +320,9 @@ namespace
             return false;
         }
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(CJAI_ENABLE_EXPERIMENTAL_VEHICLE_AVOIDANCE)
+        // Experimental path reads game entity/task fields and hooks the collision
+        // scanner. Keep it opt-in until verified against a live 2.11.311 process.
         InstallVehicleAvoidanceHook(gameLibrary);
 #endif
         return true;
