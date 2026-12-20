@@ -48,9 +48,9 @@ namespace
     using HoldEntityPlayAnimFn = void (*)(void* task, int animId, int animGroup);
     using DropHeldEntityFn = void (*)(void* ped, uint8_t deleteEntity);
     using IsPlayingHandSignalFn = bool (*)(void* ped);
-    using PedSayFn = int16_t (*)(void* ped, uint16_t phrase, uint32_t startDelay,
-                                 float probability, uint8_t overrideSilence,
-                                 uint8_t forceAudible, uint8_t frontEnd);
+    using PedSayFn = void (*)(void* ped, uint16_t phrase, uint32_t startDelay,
+                              float probability, uint8_t overrideSilence,
+                              uint8_t forceAudible, uint8_t frontEnd);
     using AnimBlockIndexFn = int (*)(const char* blockName);
     using AnimBlockGetFn = void* (*)(const char* blockName);
     using AnimBlockRefFn = void (*)(int blockIndex);
@@ -1920,14 +1920,11 @@ namespace
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         StartNativeGangTalkAnimation(playerPed, playerAnimation);
         StartNativeGangTalkAnimation(partner, partnerAnimation);
-        const int16_t playerSpeechResult =
-            gPedSay(playerPed, context, 0U, 1.0f, 0U, 0U, 0U);
-        const int16_t partnerSpeechResult =
-            gPedSay(partner, context, 1800U, 1.0f, 0U, 0U, 0U);
+        gPedSay(playerPed, context, 0U, 1.0f, 0U, 1U, 0U);
+        gPedSay(partner, context, 1800U, 1.0f, 0U, 1U, 0U);
         cjai::LogRuntimef(
-            "FAM2 ambient voice request: context=%u CJ_result=%d member_result=%d. Nonzero/zero values are recorded for runtime diagnosis.",
-            static_cast<unsigned>(context), static_cast<int>(playerSpeechResult),
-            static_cast<int>(partnerSpeechResult));
+            "FAM2 native voice playback requested for CJ and a Grove Street member. Context=%u force_audible=1.",
+            static_cast<unsigned>(context));
     }
 
     void UpdateNativeGangGroupAmbient(void* ped)
@@ -2012,8 +2009,10 @@ namespace
         // Native GangFollower tasks retain their original gestures and
         // animations. Add player-safe prop assignment, handoffs, and speech
         // without replacing the group's task allocator or membership.
-        if (gGangGroup && gGangGroupTask && gWanderPed == ped)
+        if (gGangGroup && gWanderPed == ped && IsGroupMember(gGangGroup, ped))
         {
+            // Keep social voice and prop scheduling alive even while a temporary
+            // GTA primary task has displaced the BeInGroup wrapper.
             UpdateNativeGangGroupAmbient(ped);
             return;
         }
