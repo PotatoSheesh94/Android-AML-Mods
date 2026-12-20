@@ -7,13 +7,14 @@
 #include <mod/logger.h>
 
 #include "ai_controller.h"
+#include "game_backend.h"
 #include "cj_ai_overlay_dex.h"
 
 #if !defined(IAML_VER) || IAML_VER < 01050000
 #error "CJ AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.cjai, CJ AI, 0.1.0, PotatoSheesh)
+MYMOD(net.potatosheesh.cjai, CJ AI, 0.2.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -36,12 +37,13 @@ namespace
             cjai::RequestEnable();
             if (cjai::IsGameplayBackendReady())
             {
-                logger->Info("CJ AI enable requested.");
+                logger->Info("CJ AI enabled. Autonomous wandering is active.");
+                aml->ShowToast(false, "CJ AI enabled.");
             }
             else
             {
-                logger->Print(LogP_Warn, "CJ AI button received. Gameplay controller is not ready for this game build.");
-                aml->ShowToast(false, "CJ AI controller is not ready for this game build.");
+                logger->Print(LogP_Warn, "CJ AI requested but the 2.11.311 gameplay backend is unavailable.");
+                aml->ShowToast(false, "CJ AI backend is unavailable.");
             }
         }
         else
@@ -55,9 +57,7 @@ namespace
     void JNICALL OnManualInputDetected(JNIEnv*, jclass)
     {
         if (cjai::GetState() == cjai::State::Disabled)
-        {
             return;
-        }
 
         cjai::RequestStop();
         logger->Info("Manual touchscreen input detected. CJ AI stopped.");
@@ -113,7 +113,7 @@ namespace
         const char* packageName = aml->GetRealCurrentGame();
         if (!packageName || std::strcmp(packageName, kGamePackage) != 0)
         {
-            logger->Error("Unsupported package. CJ AI will remain inactive.");
+            logger->Error("Unsupported package. CJ AI supports only GTA SA Classic 2.11.311.");
             return false;
         }
 
@@ -126,15 +126,9 @@ namespace
             return false;
         }
 
-        uintptr_t gameLibrary = aml->GetLib("libGTASA.so");
-        if (!gameLibrary)
+        if (!aml->GetLib("libGame.so"))
         {
-            gameLibrary = aml->GetLib("libGame.so");
-        }
-
-        if (!gameLibrary)
-        {
-            logger->Error("GTA SA native library was not found.");
+            logger->Error("GTA SA 2.11.311 libGame.so was not found.");
             return false;
         }
 
@@ -147,8 +141,16 @@ ON_MOD_LOAD()
     logger->SetTag("CJ AI");
 
     if (!ValidateTargetGame())
-    {
         return;
+
+    if (!cjai::InitializeGameBackend())
+    {
+        cjai::SetGameplayBackendReady(false);
+        logger->Print(LogP_Warn, "CJ AI UI will load, but autonomous control is unavailable.");
+    }
+    else
+    {
+        cjai::SetGameplayBackendReady(true);
     }
 
     JNIEnv* env = aml->GetJNIEnvironment();
@@ -226,12 +228,12 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("CJ AI UI initialized. Gameplay control remains disabled until verified.");
+    logger->Info("CJ AI initialized for GTA SA Classic 2.11.311.");
 }
 
 ON_MOD_UNLOAD()
 {
-    cjai::RequestStop();
+    cjai::ShutdownGameBackend();
 
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
     if (env && gOverlay && gActivity)
