@@ -45,6 +45,10 @@ Mission automation is out of scope. Until mission-state detection is implemented
 - The controller writes only the two on-foot movement axes after the game's own pad update.
 - CI compilation verifies build compatibility, not live gameplay behavior.
 
+## Regression tests
+
+The repository validation job compiles and runs `tests/ai_controller_test.cpp` with warnings treated as errors. It checks that the controller cannot start before backend readiness, backend readiness alone does not start it, explicit enable works, STOP AI disables it, and loss of backend readiness fails closed. These host-side tests validate controller state transitions only, not game-memory layout or live gameplay.
+
 ## Build output
 
 GitHub Actions builds the native library and generates the embedded DEX UI. The artifact names are `cjai-arm64-v8a` and `cjai-armeabi-v7a`.
