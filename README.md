@@ -2,7 +2,7 @@
 
 A collection of independent mods for [Android Mod Loader (AML)](https://github.com/AndroidModLoader/AndroidModLoader).
 
-This repository is intended to host multiple AML mods. Each project lives in its own directory under `mods/`. **FightBlock** is the first planned mod, not the purpose or limit of this repository.
+This repository is intended to host multiple AML mods. Each project lives in its own directory under `mods/`. **FightBlock** and **CJ AI** are independent GTA San Andreas mods. This repository remains open to unrelated AML mods as well.
 
 ## Repository layout
 
@@ -10,6 +10,7 @@ This repository is intended to host multiple AML mods. Each project lives in its
 Android-AML-Mods/
 ├── mods/
 │   ├── FightBlock/
+│   ├── CJAI/
 │   └── README.md
 ├── shared/
 │   ├── include/
@@ -44,8 +45,8 @@ Read the [development guide](docs/development.md), [compatibility policy](docs/c
 
 ## Initial compatibility target
 
-The first mod, FightBlock, is being built for classic GTA San Andreas Android 2.11.311 (`com.rockstargames.gtasa`). The AML 1.5.0 development headers are pinned to a specific upstream commit. GitHub Actions builds FightBlock for ARM32 and ARM64. Native compilation does not replace testing with the actual game APK and installed AML runtime.
+FightBlock and CJ AI target classic GTA San Andreas Android 2.11.311 (`com.rockstargames.gtasa`). CJ AI adds an in-game button prototype using AML's DEX injection API. Its autonomous gameplay controller is not implemented until the game's task and input functions are verified for this exact binary. GitHub Actions builds each native mod for ARM32 and ARM64. Native compilation does not replace testing with the actual game APK and installed AML runtime.
 
 ## Project status
 
-The repository scaffold is being established. Individual mods will be added and built in separate steps. No mod should be described as release-ready until its build and in-game behavior have been tested.
+The repository contains separate FightBlock and CJ AI project scaffolds. No mod should be described as release-ready until its build and in-game behavior have been tested.
