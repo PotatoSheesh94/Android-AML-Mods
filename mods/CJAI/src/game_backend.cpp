@@ -1616,7 +1616,18 @@ namespace
         // Do not interrupt mission tasks, combat, partner conversations, or
         // other native GTA actions. Only replace our own ambient wander/group task.
         if (currentTask && currentTask != gWanderTask && currentTask != gGangGroupTask)
+        {
+            if (gPassengerRideDiagnosticFrames == 0)
+            {
+                cjai::LogRuntimef(
+                    "Ride with Grove found a usable vehicle but is waiting for CJ's current primary task to finish. task=%p wander=%p group=%p.",
+                    currentTask, gWanderTask, gGangGroupTask);
+                gPassengerRideDiagnosticFrames = 120;
+            }
+            else
+                --gPassengerRideDiagnosticFrames;
             return false;
+        }
 
         const Vec3 playerPosition = PedPosition(ped);
         float nearestDistanceSquared = kPassengerRideRadiusSquared;
@@ -1624,25 +1635,39 @@ namespace
         void* nearestDriver = nullptr;
         int nearestTargetDoor = -1;
         int nearestPassengerIndex = -1;
+        int scannedPeds = 0;
+        int groveDrivers = 0;
+        int groveDriversInVehicles = 0;
+        int confirmedDrivers = 0;
+        int nearbyEligibleDrivers = 0;
+        int vehiclesWithFreeSeats = 0;
         const bool scanned = ForEachPoolPed(
             [&](void* candidate, int)
             {
-                if (candidate == ped || !IsValidGroveStreetDriver(candidate))
+                if (candidate == ped)
                     return;
+                ++scannedPeds;
+                if (!IsValidGroveStreetDriver(candidate))
+                    return;
+                ++groveDrivers;
 
                 void* vehicle = ReadField<void*>(candidate, kPedVehicleOffset);
-                if (!vehicle || !gVehicleIsDriver(vehicle, candidate))
+                if (!vehicle)
                     return;
+                ++groveDriversInVehicles;
+                if (!gVehicleIsDriver(vehicle, candidate))
+                    return;
+                ++confirmedDrivers;
 
                 const float distanceSquared =
                     DistanceSquared(playerPosition, PedPosition(candidate));
                 if (!std::isfinite(distanceSquared) ||
                     distanceSquared >= nearestDistanceSquared)
                     return;
+                ++nearbyEligibleDrivers;
 
                 // Only consider cars with an actually empty passenger seat.
-                // This lets CJ skip a closer full car and choose another
-                // nearby Grove Street driver's vehicle that can take him.
+                // Skip a closer full car and keep looking for a usable seat.
                 int availableDoor = -1;
                 int availablePassengerIndex = -1;
                 for (int passengerIndex = 0; passengerIndex < 3; ++passengerIndex)
@@ -1658,6 +1683,7 @@ namespace
                 }
                 if (availableDoor < 0)
                     return;
+                ++vehiclesWithFreeSeats;
 
                 nearestDistanceSquared = distanceSquared;
                 nearestVehicle = vehicle;
@@ -1673,7 +1699,11 @@ namespace
             gPassengerRideRetryFrames = 30;
             if (gPassengerRideDiagnosticFrames == 0)
             {
-                cjai::LogRuntime("Ride with Grove Street is ON. No eligible Grove Street driver with an empty passenger seat was found within 50 meters. Normal on-foot AI remains enabled.");
+                cjai::LogRuntimef(
+                    "Ride with Grove is ON, scan=%s peds=%d grove=%d grove_in_vehicle=%d confirmed_drivers=%d within_radius=%d free_seat_vehicles=%d radius=%.1fm. No passenger target selected.",
+                    scanned ? "OK" : "FAILED", scannedPeds, groveDrivers,
+                    groveDriversInVehicles, confirmedDrivers, nearbyEligibleDrivers,
+                    vehiclesWithFreeSeats, std::sqrt(kPassengerRideRadiusSquared));
                 gPassengerRideDiagnosticFrames = 300;
             }
             else
@@ -1681,11 +1711,19 @@ namespace
             return false;
         }
         gPassengerRideDiagnosticFrames = 0;
+        cjai::LogRuntimef(
+            "Ride with Grove selected driver=%p vehicle=%p distance=%.1fm passenger_index=%d door=%d.",
+            nearestDriver, nearestVehicle, std::sqrt(nearestDistanceSquared),
+            nearestPassengerIndex, nearestTargetDoor);
 
         const int targetDoor = nearestTargetDoor;
         const int targetPassengerIndex = nearestPassengerIndex;
         if (targetDoor < 0 || targetPassengerIndex < 0)
+        {
+            cjai::LogRuntimef("Ride with Grove rejected selected passenger seat. door=%d passenger_index=%d.",
+                targetDoor, targetPassengerIndex);
             return false;
+        }
 
         const bool currentTaskIsOurGangGroup = currentTask && currentTask == gGangGroupTask;
         if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
@@ -1699,7 +1737,13 @@ namespace
 
         taskManager = TaskManager(PedIntelligence(ped));
         if (!taskManager || CurrentPrimaryTask(taskManager) != nullptr)
+        {
+            cjai::LogRuntimef(
+                "Ride with Grove could not start passenger entry because CJ's primary task slot is still occupied. task_manager=%p current_task=%p.",
+                taskManager, taskManager ? CurrentPrimaryTask(taskManager) : nullptr);
+            gPassengerRideRetryFrames = 30;
             return false;
+        }
 
         void* task = gTaskNew(kPassengerEnterTaskSize);
         if (!task)
