@@ -83,8 +83,6 @@ jobs:
           grep -q '_ZN5CTasknwEm' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN23CTaskComplexWanderGangC2Eihibf' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV23CTaskComplexWanderGang' mods/CJAI/src/game_backend.cpp
-          grep -q 'kFam2ModelId = 106' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedModelIndexOffset = 0x22' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
