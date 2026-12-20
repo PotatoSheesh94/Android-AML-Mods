@@ -47,7 +47,22 @@ public final class CJAIOverlay {
             return;
         }
 
-        root = new FrameLayout(activity);
+        // Use dispatchTouchEvent instead of a parent OnTouchListener.
+        // The listener was not reliably reached for touches handled by the
+        // game's SurfaceView/input hierarchy. Returning false for touches
+        // outside the two buttons lets the Activity dispatch them to the game.
+        root = new FrameLayout(activity) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                        && !isInsideButton(startButton, event)
+                        && !isInsideButton(stopButton, event)) {
+                    onManualInputDetected();
+                    return false;
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.setClickable(false);
@@ -84,18 +99,6 @@ public final class CJAIOverlay {
             }
         });
 
-        // Touches outside the two mod buttons are passed through to the game.
-        // The native callback uses ACTION_DOWN as an immediate manual override.
-        root.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View view, MotionEvent event) {
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    onManualInputDetected();
-                }
-                return false;
-            }
-        });
-
         root.addView(startButton, startParams);
         root.addView(stopButton, stopParams);
 
@@ -104,7 +107,24 @@ public final class CJAIOverlay {
                 ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    private boolean isInsideButton(View button, MotionEvent event) {
+        if (button == null || button.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+
+        int[] location = new int[2];
+        button.getLocationOnScreen(location);
+        float x = event.getRawX();
+        float y = event.getRawY();
+
+        return x >= location[0]
+                && x < location[0] + button.getWidth()
+                && y >= location[1]
+                && y < location[1] + button.getHeight();
+    }
+
     private Button makeButton(Activity activity, String text) {
+
         Button button = new Button(activity);
         button.setText(text);
         button.setTextSize(12.0f);
