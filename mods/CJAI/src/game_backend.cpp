@@ -132,8 +132,12 @@ namespace
     constexpr uint16_t kSpeechContextSpliffReceive = 200;
     constexpr uint16_t kSpeechContextSpliffRequest = 201;
     constexpr uint32_t kGangPropPassDurationFrames = 30;
-    constexpr uint32_t kGangGroupPropSeedIntervalFrames = 450;
-    constexpr uint32_t kGangGroupPassIntervalFrames = 300;
+    // Ambient props should be uncommon background behavior, not a constant
+    // state for every unarmed gang member. 30 seconds between seed attempts.
+    constexpr uint32_t kGangGroupPropSeedIntervalFrames = 1800;
+    // Check handoff opportunities every 15 seconds, then apply a separate
+    // low random chance so finding a pair does not guarantee a handoff.
+    constexpr uint32_t kGangGroupPassIntervalFrames = 900;
     constexpr uint32_t kGangGroupSpeechIntervalFrames = 300;
     constexpr size_t kAnimBlockLoadedOffset = 0x10;
     constexpr int kResourceIdIfp = 25575;
@@ -1582,14 +1586,16 @@ namespace
             return;
 
         const uint32_t roll = NextGangAmbientRandom() % 100U;
-        if (roll > 65U)
+        // CJ only occasionally starts a hangout with a cigarette or beer.
+        // Most assignment attempts deliberately leave him unarmed and empty-handed.
+        if (roll >= 18U)
         {
             gGangPropAssignmentAttempted = true;
             gGangPlayerPropRetryFrames = 1800U;
             return;
         }
 
-        bool cigarette = roll <= 32U;
+        bool cigarette = (NextGangAmbientRandom() % 100U) < 50U;
         if (cigarette && gGangSmokeModelId == 0xFFFFU)
             cigarette = false;
         else if (!cigarette && gGangDrinkModelId == 0xFFFFU)
@@ -1716,9 +1722,10 @@ namespace
             return;
 
         const uint32_t roll = NextGangAmbientRandom() % 100U;
-        if (roll > 65U)
+        // Seed at most one NPC prop, and only rarely when the group is empty.
+        if (roll >= 10U)
             return;
-        bool cigarette = roll <= 32U;
+        bool cigarette = (NextGangAmbientRandom() % 100U) < 50U;
         if (cigarette && gGangSmokeModelId == 0xFFFFU)
             cigarette = false;
         else if (!cigarette && gGangDrinkModelId == 0xFFFFU)
@@ -2179,17 +2186,23 @@ namespace
         else
         {
             gGangGroupPassRetryFrames = kGangGroupPassIntervalFrames;
-            void* giver = nullptr;
-            void* receiver = nullptr;
-            uint16_t modelId = 0xFFFFU;
-            if (FindGangPropPassPair(ped, &giver, &receiver, &modelId))
+            // Even when a giver and receiver are nearby, most checks should
+            // pass without a handoff. This averages several minutes between
+            // exchanges during an uninterrupted hangout.
+            if ((NextGangAmbientRandom() % 100U) < 6U)
             {
-                if (!StartGangPropPass(giver, receiver, modelId))
-                    cjai::LogRuntime("FAM2 handoff candidate found, but native prop handoff setup was rejected.");
-            }
-            else
-            {
-                LogGangPropPassScan(ped);
+                void* giver = nullptr;
+                void* receiver = nullptr;
+                uint16_t modelId = 0xFFFFU;
+                if (FindGangPropPassPair(ped, &giver, &receiver, &modelId))
+                {
+                    if (!StartGangPropPass(giver, receiver, modelId))
+                        cjai::LogRuntime("FAM2 handoff candidate found, but native prop handoff setup was rejected.");
+                }
+                else
+                {
+                    LogGangPropPassScan(ped);
+                }
             }
         }
 
@@ -2569,8 +2582,8 @@ namespace
         gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
         gGangGreetingRetryFrames = kGangGreetingRetryFrames;
         gGangPlayerPropRetryFrames = 0;
-        gGangGroupPropSeedFrames = 300U;
-        gGangGroupPassRetryFrames = 300U;
+        gGangGroupPropSeedFrames = kGangGroupPropSeedIntervalFrames;
+        gGangGroupPassRetryFrames = kGangGroupPassIntervalFrames;
         gGangGroupSpeechRetryFrames = 300U;
 
         // Track the prop created by CPedGroupMembership::AddFollower so STOP AI
