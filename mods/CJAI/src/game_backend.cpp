@@ -22,6 +22,8 @@ namespace
     using FindPlayerPedFn = void* (*)(int playerId);
     using GetPadFn = void* (*)(int padNumber);
     using GetPedByRefFn = void* (*)(int pedRef);
+    using VehicleIsDriverFn = bool (*)(const void* vehicle, const void* ped);
+    using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadByteGetterFn = uint8_t (*)(void* pad);
     using PadAxisGetterFn = int16_t (*)(void* pad);
@@ -206,9 +208,16 @@ namespace
     constexpr uint32_t kGangGreetingTrackingFrames = 1800;
     constexpr size_t kPrimaryTaskSlot = 3;
     constexpr size_t kWanderTaskSize = 0x40;
+    // CTaskComplexCarDriveWander uses the native road-system autopilot and
+    // creates GTA's own CTaskSimpleCarDrive subtask for steering animations.
+    constexpr size_t kVehicleDriveWanderTaskSize = 0x38;
+    constexpr int kVehicleDrivingStyleNormal = 0;
+    constexpr float kVehicleCruiseSpeed = 18.0f;
     constexpr int kPedMoveWalk = 4;
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
+    VehicleIsDriverFn gVehicleIsDriver = nullptr;
+    VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     GetPadFn gGetPad = nullptr;
     GetPedByRefFn gGetPedByRef = nullptr;
     void* gPedPoolPointerAddress = nullptr;
@@ -268,6 +277,7 @@ namespace
     IkIsArmPointingFn gIkIsArmPointing = nullptr;
     void* gChatEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
+    void* gVehicleDriveWanderVtable = nullptr;
     void* gGangWanderVtable = nullptr;
     void* gGoToPointVtable = nullptr;
     void* gBeInGroupVtable = nullptr;
@@ -275,6 +285,10 @@ namespace
 
     void* gWanderTask = nullptr;
     void* gWanderPed = nullptr;
+    void* gVehicleDriveTask = nullptr;
+    void* gVehicleDrivePed = nullptr;
+    void* gVehicleDriveVehicle = nullptr;
+    bool gVehicleDriveStatusLogged = false;
     bool gWanderStarted = false;
     bool gWanderSuppressed = false;
     bool gCutscenePaused = false;
@@ -643,8 +657,84 @@ namespace
         ReleaseGangGreetingTracking();
     }
 
+    void ClearNativeVehicleDriveTask(void* fallbackPed)
+    {
+        void* owner = gVehicleDrivePed ? gVehicleDrivePed : fallbackPed;
+        if (owner && gVehicleDriveTask && gSetTask)
+        {
+            void* taskManager = TaskManager(PedIntelligence(owner));
+            if (taskManager && CurrentPrimaryTask(taskManager) == gVehicleDriveTask)
+                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+        }
+        gVehicleDriveTask = nullptr;
+        gVehicleDrivePed = nullptr;
+        gVehicleDriveVehicle = nullptr;
+        gVehicleDriveStatusLogged = false;
+        RestoreNativePlayerTaskControl();
+    }
+
+    bool StartNativeVehicleDrive(void* ped, void* vehicle)
+    {
+        if (!ped || !vehicle || !gTaskNew || !gSetTask ||
+            !gVehicleIsDriver || !gVehicleDriveWanderConstructor ||
+            !gVehicleDriveWanderVtable)
+            return false;
+        if (!gVehicleIsDriver(vehicle, ped))
+        {
+            if (gVehicleDriveTask)
+                ClearNativeVehicleDriveTask(ped);
+            if (!gVehicleDriveStatusLogged)
+                cjai::LogRuntime("Vehicle AI is waiting because CJ is not in the driver seat. Passenger control is left unchanged.");
+            gVehicleDriveStatusLogged = true;
+            return false;
+        }
+
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager)
+            return false;
+        void* currentTask = CurrentPrimaryTask(taskManager);
+        if (gVehicleDriveTask && gVehicleDrivePed == ped &&
+            gVehicleDriveVehicle == vehicle && currentTask == gVehicleDriveTask)
+        {
+            EnableNativePlayerTaskControl();
+            return true;
+        }
+        if (gVehicleDriveTask)
+            ClearNativeVehicleDriveTask(ped);
+        currentTask = CurrentPrimaryTask(taskManager);
+        if (currentTask)
+            return false;
+
+        void* task = gTaskNew(kVehicleDriveWanderTaskSize);
+        if (!task)
+        {
+            cjai::LogRuntime("WARNING: GTA could not allocate the native vehicle-wander task.");
+            return false;
+        }
+        std::memset(task, 0, kVehicleDriveWanderTaskSize);
+        gVehicleDriveWanderConstructor(task, vehicle,
+            kVehicleDrivingStyleNormal, kVehicleCruiseSpeed);
+        *reinterpret_cast<void**>(task) =
+            static_cast<uint8_t*>(gVehicleDriveWanderVtable) + 16;
+        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != task)
+        {
+            cjai::LogRuntime("WARNING: GTA rejected the native vehicle-wander task. The existing vehicle task was preserved.");
+            return false;
+        }
+
+        gVehicleDriveTask = task;
+        gVehicleDrivePed = ped;
+        gVehicleDriveVehicle = vehicle;
+        gVehicleDriveStatusLogged = true;
+        EnableNativePlayerTaskControl();
+        cjai::LogRuntime("CJ AI installed GTA's native car-wander driver task. Road navigation, steering, and driver animations are handled by the original game tasks.");
+        return true;
+    }
+
     void ClearOurWanderTask(void* ped)
     {
+        ClearNativeVehicleDriveTask(ped);
         ClearNativeGangGreeting();
         CancelGangPropPass();
         ReleaseOwnedGangProp(ped);
@@ -826,6 +916,20 @@ namespace
                 }
             }
         }
+
+        // When CJ is driving, switch from pedestrian wandering to GTA's native
+        // road-system car AI. Only take over the wheel when CJ is the actual
+        // driver. Passenger seats and mission-owned vehicle tasks are untouched.
+        void* currentVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+        if (currentVehicle)
+        {
+            if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
+                ClearOurWanderTask(ped);
+            StartNativeVehicleDrive(ped, currentVehicle);
+            return;
+        }
+        if (gVehicleDriveTask)
+            ClearNativeVehicleDriveTask(ped);
 
         // GTA owns vehicle entry and death. Drop our task reference while those
         // states are active, then restart wandering after CJ returns on foot.
@@ -2927,6 +3031,15 @@ namespace cjai
 
         gFindPlayerPed = reinterpret_cast<FindPlayerPedFn>(
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
+        gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
+            aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
+        gVehicleDriveWanderConstructor = reinterpret_cast<VehicleDriveWanderConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN26CTaskComplexCarDriveWanderC2EP8CVehicleif"));
+        if (!gVehicleDriveWanderConstructor)
+            gVehicleDriveWanderConstructor = reinterpret_cast<VehicleDriveWanderConstructorFn>(
+                aml->GetSym(gameLibrary, "_ZN26CTaskComplexCarDriveWanderC1EP8CVehicleif"));
+        gVehicleDriveWanderVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV26CTaskComplexCarDriveWander"));
         gGetPad = reinterpret_cast<GetPadFn>(
             aml->GetSym(gameLibrary, "_ZN4CPad6GetPadEi"));
         void* lookLeft = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad11GetLookLeftEv"));
@@ -3116,6 +3229,11 @@ namespace cjai
         gAddGroupFollower = reinterpret_cast<AddGroupFollowerFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership11AddFollowerEP4CPed"));
         gRemoveGroupMember = reinterpret_cast<RemoveGroupMemberFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership12RemoveMemberEP4CPed"));
         void* groupProcess = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN9CPedGroup7ProcessEv"));
+        cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
+            gVehicleIsDriver ? "OK" : "MISSING",
+            gVehicleDriveWanderConstructor ? "OK" : "MISSING",
+            gVehicleDriveWanderVtable ? "OK" : "MISSING",
+            kVehicleDriveWanderTaskSize, kVehicleCruiseSpeed);
         cjai::LogRuntimef("FAM2 native group symbols: be_in_group_ctor=%s be_in_group_vtable=%s get_group=%s get_id=%s add_follower=%s remove_member=%s group_process=%s",
             gBeInGroupConstructor ? "OK" : "MISSING", gBeInGroupVtable ? "OK" : "MISSING",
             gGetPedsGroup ? "OK" : "MISSING", gGetGroupId ? "OK" : "MISSING",
