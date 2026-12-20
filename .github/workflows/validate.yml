@@ -24,6 +24,7 @@ jobs:
           test -f README.md
           test -f docs/development.md
           test -f docs/installation.md
+          test -f docs/compatibility.md
           test -f mods/README.md
           test -f mods/FightBlock/README.md
           test -f mods/FightBlock/main.cpp
@@ -41,6 +42,7 @@ jobs:
           set -euo pipefail
           grep -q 'IAML_VER' shared/aml/mod/iaml.h
           grep -q '01050000' mods/FightBlock/main.cpp
+          grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.2.1)' mods/FightBlock/main.cpp
 
       - name: Check for accidental empty project files
         shell: bash
