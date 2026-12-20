@@ -29,6 +29,7 @@ namespace
                                                uint32_t duckChance, int competence);
     using DuckTaskConstructorFn = void (*)(void* task, uint8_t controlType,
                                             uint16_t duckDuration, int16_t whizzingCounter);
+    using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -263,6 +264,7 @@ namespace
     KillPedTaskConstructorFn gKillPedTaskConstructor = nullptr;
     void* gKillPedTaskVtable = nullptr;
     DuckTaskConstructorFn gDuckTaskConstructor = nullptr;
+    GetZoneInfoFn gGetZoneInfo = nullptr;
     void* gDuckTaskVtable = nullptr;
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     GetPadFn gGetPad = nullptr;
@@ -1678,10 +1680,39 @@ namespace
         gNearbyAztecasCount = aztecasCount;
         gNearbyOtherGangCount = otherGangCount;
         gNearbyHostileGangCount = hostileCount;
-        // Presence-based territory estimate. It does not claim to read GTA's
-        // hidden map-zone ownership data.
-        gHomeTerritoryPresence = groveCount > 0 && groveCount >= hostileCount;
-        gHostileTerritoryPresence = hostileCount > groveCount && hostileCount > 0;
+        // Prefer GTA's actual navigation-zone gang-strength table. Its first
+        // ten bytes are the native gang influence values. Fall back to nearby
+        // gang presence only if this optional 2.11.311 symbol is unavailable.
+        bool hasNativeTerritoryData = false;
+        uint8_t zoneBallas = 0;
+        uint8_t zoneGrove = 0;
+        uint8_t zoneVagos = 0;
+        uint8_t zoneAztecas = 0;
+        if (gGetZoneInfo)
+        {
+            void* zoneInfo = gGetZoneInfo(&playerPosition, nullptr);
+            if (zoneInfo)
+            {
+                zoneBallas = ReadField<uint8_t>(zoneInfo, 0);
+                zoneGrove = ReadField<uint8_t>(zoneInfo, 1);
+                zoneVagos = ReadField<uint8_t>(zoneInfo, 2);
+                zoneAztecas = ReadField<uint8_t>(zoneInfo, 7);
+                hasNativeTerritoryData = true;
+            }
+        }
+        if (hasNativeTerritoryData &&
+            (zoneBallas || zoneGrove || zoneVagos || zoneAztecas))
+        {
+            const unsigned rivalInfluence = static_cast<unsigned>(zoneBallas) +
+                static_cast<unsigned>(zoneVagos) + static_cast<unsigned>(zoneAztecas);
+            gHomeTerritoryPresence = zoneGrove > 0 && zoneGrove >= rivalInfluence;
+            gHostileTerritoryPresence = rivalInfluence > zoneGrove;
+        }
+        else
+        {
+            gHomeTerritoryPresence = groveCount > 0 && groveCount >= hostileCount;
+            gHostileTerritoryPresence = hostileCount > groveCount && hostileCount > 0;
+        }
 
         if (++gTacticalLogFrames >= kTacticalLogIntervalFrames /
                                        kTacticalScanIntervalFrames)
@@ -1690,8 +1721,11 @@ namespace
             const char* territory = gHostileTerritoryPresence ? "hostile_presence" :
                 (gHomeTerritoryPresence ? "grove_presence" : "contested_or_neutral");
             cjai::LogRuntimef(
-                "CJ recognition: grove=%d ballas=%d vagos=%d aztecas=%d other_gangs=%d territory=%s.",
-                groveCount, ballasCount, vagosCount, aztecasCount, otherGangCount, territory);
+                "CJ recognition: grove=%d ballas=%d vagos=%d aztecas=%d other_gangs=%d territory=%s source=%s zone_strengths=%u/%u/%u/%u.",
+                groveCount, ballasCount, vagosCount, aztecasCount, otherGangCount,
+                territory, hasNativeTerritoryData ? "GTA_zone" : "local_presence",
+                static_cast<unsigned>(zoneBallas), static_cast<unsigned>(zoneGrove),
+                static_cast<unsigned>(zoneVagos), static_cast<unsigned>(zoneAztecas));
         }
 
         if (!nearestHostile || gTacticalCooldownFrames > 0)
@@ -1705,7 +1739,8 @@ namespace
             return;
 
         const float playerHealth = ReadField<float>(playerPed, kPedHealthOffset);
-        const bool overwhelmed = closeHostileCount >= 3 ||
+        const int retreatThreatCount = gHostileTerritoryPresence ? 2 : 3;
+        const bool overwhelmed = closeHostileCount >= retreatThreatCount ||
             (playerHealth > 0.0f && playerHealth <= kLowHealthRetreatThreshold &&
              closeHostileCount >= 1);
         if (overwhelmed && hostileCount > 0)
@@ -1721,9 +1756,14 @@ namespace
             }
         }
 
-        const bool personalThreat = nearestHostileDistanceSquared <= kCombatEngageDistanceSquared ||
+        const float engageDistanceSquared = gHomeTerritoryPresence
+            ? 110.25f : (gHostileTerritoryPresence ? 25.0f : kCombatEngageDistanceSquared);
+        const float groupEngageDistanceSquared = gHomeTerritoryPresence
+            ? 256.0f : (gHostileTerritoryPresence ? 100.0f :
+                        kCombatGroupEngageDistanceSquared);
+        const bool personalThreat = nearestHostileDistanceSquared <= engageDistanceSquared ||
             (hostileCount >= 2 &&
-             nearestHostileDistanceSquared <= kCombatGroupEngageDistanceSquared);
+             nearestHostileDistanceSquared <= groupEngageDistanceSquared);
         const bool groupProtectionThreat = nearestGroupThreat && threatenedGroupMembers > 0;
         if (groupProtectionThreat || personalThreat)
         {
@@ -3635,6 +3675,8 @@ namespace cjai
                 aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC1E16eDuckControlTypets"));
         gDuckTaskVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV15CTaskSimpleDuck"));
+        gGetZoneInfo = reinterpret_cast<GetZoneInfoFn>(
+            aml->GetSym(gameLibrary, "_ZN9CTheZones11GetZoneInfoEPK7CVectorPP5CZone"));
         gVehicleDriveWanderConstructor = reinterpret_cast<VehicleDriveWanderConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN26CTaskComplexCarDriveWanderC2EP8CVehicleif"));
         if (!gVehicleDriveWanderConstructor)
@@ -3843,6 +3885,8 @@ namespace cjai
             gGoToPointVtable ? "OK" : "MISSING",
             gDuckTaskConstructor ? "OK" : "MISSING",
             gDuckTaskVtable ? "OK" : "MISSING");
+        cjai::LogRuntimef("Native territory lookup: CTheZones::GetZoneInfo=%s. Local gang-presence fallback remains enabled.",
+            gGetZoneInfo ? "OK" : "MISSING");
         cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s can_lean_out=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
             gVehicleIsDriver ? "OK" : "MISSING",
             gVehicleCanPedLeanOut ? "OK" : "MISSING",
