@@ -8,6 +8,7 @@
 
 #include "ai_controller.h"
 #include "game_backend.h"
+#include "crash_diagnostics.h"
 #include "cj_ai_overlay_dex.h"
 
 #if !defined(IAML_VER) || IAML_VER < 01050000
@@ -34,6 +35,8 @@ namespace
     {
         if (enabled == JNI_TRUE)
         {
+            cjai::SetCrashAiEnabled(true);
+            cjai::SetCrashStage(5);
             cjai::RequestEnable();
             if (cjai::IsGameplayBackendReady())
             {
@@ -48,6 +51,8 @@ namespace
         }
         else
         {
+            cjai::SetCrashAiEnabled(false);
+            cjai::SetCrashStage(6);
             cjai::RequestStop();
             logger->Info("CJ AI stopped. Manual control requested.");
             aml->ShowToast(false, "CJ AI stopped.");
@@ -56,7 +61,8 @@ namespace
 
     void AttachOverlayOnUiThread(void*)
     {
-        JNIEnv* env = aml->GetJNIEnvironment();
+        cjai::SetCrashStage(4);
+    JNIEnv* env = aml->GetJNIEnvironment();
         if (!env || !gOverlay || !gActivity)
         {
             logger->Error("Could not attach CJ AI controls. JNI references are unavailable.");
@@ -129,10 +135,14 @@ namespace
 ON_MOD_LOAD()
 {
     logger->SetTag("CJ AI");
+    cjai::SetCrashStage(1);
+    cjai::InitializeCrashDiagnostics();
+    cjai::SetCrashStage(2);
 
     if (!ValidateTargetGame())
         return;
 
+    cjai::SetCrashStage(3);
     if (!cjai::InitializeGameBackend())
     {
         cjai::SetGameplayBackendReady(false);
@@ -141,6 +151,7 @@ ON_MOD_LOAD()
     else
     {
         cjai::SetGameplayBackendReady(true);
+        cjai::SetCrashStage(7);
     }
 
     JNIEnv* env = aml->GetJNIEnvironment();
@@ -249,4 +260,9 @@ ON_MOD_UNLOAD()
 
     gOverlay = nullptr;
     gActivity = nullptr;
+}
+
+ON_GAME_CRASH()
+{
+    cjai::WriteCrashReport(library, sig, code, libaddr, mcontext);
 }
