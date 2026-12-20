@@ -20,7 +20,6 @@ namespace
                                          float targetRadius);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
-    using FlushIntelligenceFn = void (*)(void* intelligence, bool restoreDefaultPlayerTask);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     constexpr size_t kTaskManagerOffset = 0x08;
@@ -35,7 +34,6 @@ namespace
     TaskNewFn gTaskNew = nullptr;
     WanderConstructorFn gWanderConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
-    FlushIntelligenceFn gFlushIntelligence = nullptr;
     void* gWanderStandardVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
@@ -94,10 +92,9 @@ namespace
         void* taskManager = TaskManager(intelligence);
         if (taskManager && CurrentPrimaryTask(taskManager) == gWanderTask)
         {
-            // Clear only the exact task CJ AI installed. Never flush the player's
-            // whole task manager or overwrite a mission task that replaced ours.
-            if (gFlushIntelligence)
-                gFlushIntelligence(intelligence, true);
+            // Clear only our primary task. GTA's default player-on-foot task and
+            // secondary tasks remain intact, so normal manual controls resume.
+            gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
             if (logger)
                 logger->Info("CJ AI native wander task stopped. Manual player control restored.");
         }
@@ -274,17 +271,15 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZTV26CTaskComplexWanderStandard"));
         gSetTask = reinterpret_cast<SetTaskFn>(
             aml->GetSym(gameLibrary, "_ZN12CTaskManager7SetTaskEP5CTaskib"));
-        gFlushIntelligence = reinterpret_cast<FlushIntelligenceFn>(
-            aml->GetSym(gameLibrary, "_ZN16CPedIntelligence16FlushImmediatelyEb"));
 
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
         if (!gFindPlayerPed || !gCutsceneRunning || !gTaskNew
-            || !gWanderConstructor || !gWanderStandardVtable || !gSetTask || !gFlushIntelligence
+            || !gWanderConstructor || !gWanderStandardVtable || !gSetTask
             || !intelligenceProcess)
         {
-            logger->Error("Required 2.11.311 native pedestrian task and restore symbols are incomplete. CJ AI remains disabled.");
+            logger->Error("Required 2.11.311 native pedestrian task symbols are incomplete. CJ AI remains disabled.");
             return false;
         }
 
