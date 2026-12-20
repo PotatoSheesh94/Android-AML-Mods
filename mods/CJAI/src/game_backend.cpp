@@ -1644,37 +1644,15 @@ namespace
                 return;
             }
 
-            void* taskManager = TaskManager(PedIntelligence(ped));
-            if (gGangFollowActive && targetDistanceSquared <= 36.0f)
-            {
-                if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
-                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
-                gWanderTask = nullptr;
-                gWanderPed = nullptr;
-                gWanderStarted = false;
-                gWanderSuppressed = false;
-                if (StartNativeWander(ped))
-                    cjai::LogRuntime("FAM2 regrouped near the Grove Street member. Resumed native gang wandering beside the group.");
-                else
-                    gTaskRetryFrames = 30;
-            }
-            else if (!gGangFollowActive && targetDistanceSquared > 100.0f)
-            {
-                if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
-                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
-                gWanderTask = nullptr;
-                gWanderPed = nullptr;
-                gWanderStarted = false;
-                gWanderSuppressed = false;
-                if (StartNativeGangFollow(ped, gGangFollowTarget))
-                    cjai::LogRuntime("FAM2 briefly regrouping with the nearby Grove Street members.");
-                else
-                    gTaskRetryFrames = 30;
+            // Keep one primary task while CJ is attached to this hangout.
+            // Do not switch back to gang wander at close range. That wander
+            // task has no group anchor and walks CJ away, creating the
+            // follow/wander oscillation visible in runtime diagnostics.
+            // Native paired events and secondary gang animations remain
+            // available while this task is active.
+            if (!gGangFollowActive)
                 return;
-            }
-            // Follow is only a short regroup action. At close range CJ resumes
-            // native gang wandering while retaining the group anchor, so he
-            // can move naturally and keep initiating ambient interactions.
+
         }
 
         if (!gGangWanderConstructor || !gGangWanderVtable ||
