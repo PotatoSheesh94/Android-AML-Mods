@@ -24,10 +24,13 @@ import android.widget.FrameLayout;
  */
 public final class CJAIOverlay {
     private static native void onAiButtonPressed(boolean enabled);
+    private static native void onRideWithGroveButtonPressed(boolean enabled);
 
     private FrameLayout root;
     private Button startButton;
     private Button stopButton;
+    private Button rideButton;
+    private boolean rideWithGroveEnabled;
 
     public CJAIOverlay() {
     }
@@ -145,8 +148,18 @@ public final class CJAIOverlay {
         stopParams.topMargin = dp(activity, 140);
         stopParams.rightMargin = dp(activity, 12);
 
+        FrameLayout.LayoutParams rideParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(activity, 42),
+                Gravity.TOP | Gravity.RIGHT);
+        rideParams.topMargin = dp(activity, 186);
+        rideParams.rightMargin = dp(activity, 12);
+
         startButton = makeButton(activity, "CJ AI");
         stopButton = makeButton(activity, "STOP AI");
+        rideButton = makeButton(activity, "RIDE WITH GROVE: OFF");
+        rideButton.setMinWidth(dp(activity, 174));
+        rideButton.setMinimumWidth(dp(activity, 174));
 
         startButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -162,8 +175,20 @@ public final class CJAIOverlay {
             }
         });
 
+        rideButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                rideWithGroveEnabled = !rideWithGroveEnabled;
+                onRideWithGroveButtonPressed(rideWithGroveEnabled);
+                rideButton.setText(rideWithGroveEnabled
+                        ? "RIDE WITH GROVE: ON"
+                        : "RIDE WITH GROVE: OFF");
+            }
+        });
+
         root.addView(startButton, startParams);
         root.addView(stopButton, stopParams);
+        root.addView(rideButton, rideParams);
 
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -198,6 +223,8 @@ public final class CJAIOverlay {
                 root = null;
                 startButton = null;
                 stopButton = null;
+                rideButton = null;
+                rideWithGroveEnabled = false;
             }
         });
     }
