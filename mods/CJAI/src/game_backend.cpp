@@ -121,6 +121,10 @@ namespace
     constexpr int kGangTalkAnimationCount = 8;
     constexpr int kGangDrinkAnimation = 299;
     constexpr int kGangSmokeAnimation = 300;
+    // ANIM_HANDSIGNAL1 from the matching GTA animation enum. CJ remains a
+    // player ped even with the FAM2 model, so the native task cannot infer
+    // the gang hand-signal set from CPed::GetPedType() when passed -1.
+    constexpr int kGangHandSignalAnimation1 = 320;
     constexpr uint16_t kSpeechContextBoozeReceive = 23;
     constexpr uint16_t kSpeechContextBoozeRequest = 24;
     constexpr uint16_t kSpeechContextChat = 45;
@@ -309,6 +313,7 @@ namespace
     uint32_t gGangGroupPropSeedFrames = 0;
     uint32_t gGangGroupPassRetryFrames = 0;
     uint32_t gGangGroupSpeechRetryFrames = 0;
+    uint32_t gGangHandSignalRetryFrames = 0;
     int8_t gGangGroupOriginalCreatedBy = -1;
     void* gGangPassGiver = nullptr;
     void* gGangPassReceiver = nullptr;
@@ -1635,7 +1640,12 @@ namespace
         if (!task)
             return false;
         std::memset(task, 0, kHandSignalTaskSize);
-        gHandSignalConstructor(task, -1, 4.0f);
+        // Ambient Grove Street peds can use -1 because their native gang
+        // ped type selects the correct signal. CJ is still PEDTYPE_PLAYER,
+        // so explicitly request the Families hand-signal animation set.
+        const int animationId = ped == gWanderPed
+            ? kGangHandSignalAnimation1 : -1;
+        gHandSignalConstructor(task, animationId, 4.0f);
         *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gHandSignalVtable) + 16;
         gSetTaskSecondary(taskManager, task, kSecondaryPartialAnimSlot);
         return gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot) == task;
@@ -2147,9 +2157,19 @@ namespace
                         }
                     }
                 }
-                else if (gestureRoll == 100U && StartNativeGangHandSignal(ped))
+                else if (gGangHandSignalRetryFrames > 0)
                 {
-                    cjai::LogRuntime("FAM2 native Grove Street gang sign animation started.");
+                    --gGangHandSignalRetryFrames;
+                }
+                else if (StartNativeGangHandSignal(ped))
+                {
+                    cjai::LogRuntime("FAM2 native Grove Street gang sign animation started with the original hand-signal task.");
+                    gGangHandSignalRetryFrames = 600U +
+                        (NextGangAmbientRandom() % 600U);
+                }
+                else
+                {
+                    gGangHandSignalRetryFrames = 120U;
                 }
             }
         }
@@ -2260,9 +2280,19 @@ namespace
             if (StartNativeGangTalkAnimation(ped, animationId))
                 cjai::LogRuntimef("FAM2 native gang talk gesture started. Animation=%d.", animationId);
         }
-        else if (roll == 100U && StartNativeGangHandSignal(ped))
+        else if (gGangHandSignalRetryFrames > 0)
         {
-            cjai::LogRuntime("FAM2 native gang hand-signal task started.");
+            --gGangHandSignalRetryFrames;
+        }
+        else if (StartNativeGangHandSignal(ped))
+        {
+            cjai::LogRuntime("FAM2 native gang hand-signal task started with the original hand-signal task.");
+            gGangHandSignalRetryFrames = 600U +
+                (NextGangAmbientRandom() % 600U);
+        }
+        else
+        {
+            gGangHandSignalRetryFrames = 120U;
         }
     }
 
