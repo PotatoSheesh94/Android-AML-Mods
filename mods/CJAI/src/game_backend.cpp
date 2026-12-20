@@ -201,7 +201,7 @@ namespace
     constexpr float kDefensiveRetreatDistance = 10.0f;
     constexpr uint32_t kTacticalScanIntervalFrames = 30;
     constexpr uint32_t kTacticalLogIntervalFrames = 300;
-    constexpr uint32_t kTacticalRetryFrames = 300;
+    constexpr uint32_t kTacticalRetryScans = 10;
     constexpr size_t kKillPedTaskSize = 0x38;
     constexpr int kKillPedCompetenceAverage = 1;
     constexpr float kLowHealthRetreatThreshold = 35.0f;
@@ -1132,7 +1132,7 @@ namespace
         {
             gCombatTask = nullptr;
             gDefensiveTask = nullptr;
-            gTacticalCooldownFrames = kTacticalRetryFrames;
+            gTacticalCooldownFrames = kTacticalRetryScans;
             cjai::LogRuntime("CJ tactical task completed. Returning control to the normal gang-member AI controller.");
         }
 
@@ -1599,15 +1599,17 @@ namespace
             if (!IsHostileLosSantosGangType(type))
                 return;
             if (distanceSquared <= kDefensiveThreatDistanceSquared)
+            {
                 ++closeHostileCount;
+                hostileCenter.x += position.x;
+                hostileCenter.y += position.y;
+                hostileCenter.z += position.z;
+            }
             if (distanceSquared < nearestHostileDistanceSquared)
             {
                 nearestHostileDistanceSquared = distanceSquared;
                 nearestHostile = candidate;
             }
-            hostileCenter.x += position.x;
-            hostileCenter.y += position.y;
-            hostileCenter.z += position.z;
         });
 
         const int hostileCount = ballasCount + vagosCount + aztecasCount;
@@ -1648,13 +1650,13 @@ namespace
              closeHostileCount >= 1);
         if (overwhelmed && hostileCount > 0)
         {
-            hostileCenter.x /= static_cast<float>(hostileCount);
-            hostileCenter.y /= static_cast<float>(hostileCount);
-            hostileCenter.z /= static_cast<float>(hostileCount);
+            hostileCenter.x /= static_cast<float>(closeHostileCount);
+            hostileCenter.y /= static_cast<float>(closeHostileCount);
+            hostileCenter.z /= static_cast<float>(closeHostileCount);
             if (StartNativeDefensiveRetreat(playerPed, taskManager,
                                             playerPosition, hostileCenter))
             {
-                gTacticalCooldownFrames = kTacticalRetryFrames;
+                gTacticalCooldownFrames = kTacticalRetryScans;
                 return;
             }
         }
@@ -1664,7 +1666,7 @@ namespace
              nearestHostileDistanceSquared <= kCombatGroupEngageDistanceSquared))
         {
             if (StartNativeCombatTask(nearestHostile, taskManager))
-                gTacticalCooldownFrames = kTacticalRetryFrames;
+                gTacticalCooldownFrames = kTacticalRetryScans;
         }
     }
 
