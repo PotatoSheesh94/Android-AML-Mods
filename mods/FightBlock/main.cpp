@@ -54,56 +54,56 @@ static bool GetInstalledGameVersion(char* output, size_t outputSize)
     do
     {
         contextClass = env->GetObjectClass(context);
-        if(!contextClass || HasJniException(env))
+        if(HasJniException(env) || !contextClass)
             break;
 
         jmethodID getPackageManager = env->GetMethodID(
             contextClass,
             "getPackageManager",
             "()Landroid/content/pm/PackageManager;");
-        if(!getPackageManager || HasJniException(env))
+        if(HasJniException(env) || !getPackageManager)
             break;
 
         packageManager = env->CallObjectMethod(context, getPackageManager);
-        if(!packageManager || HasJniException(env))
+        if(HasJniException(env) || !packageManager)
             break;
 
         packageManagerClass = env->GetObjectClass(packageManager);
-        if(!packageManagerClass || HasJniException(env))
+        if(HasJniException(env) || !packageManagerClass)
             break;
 
         jmethodID getPackageInfo = env->GetMethodID(
             packageManagerClass,
             "getPackageInfo",
             "(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;");
-        if(!getPackageInfo || HasJniException(env))
+        if(HasJniException(env) || !getPackageInfo)
             break;
 
         packageName = env->NewStringUTF("com.rockstargames.gtasa");
-        if(!packageName || HasJniException(env))
+        if(HasJniException(env) || !packageName)
             break;
 
         packageInfo = env->CallObjectMethod(packageManager, getPackageInfo, packageName, 0);
-        if(!packageInfo || HasJniException(env))
+        if(HasJniException(env) || !packageInfo)
             break;
 
         packageInfoClass = env->GetObjectClass(packageInfo);
-        if(!packageInfoClass || HasJniException(env))
+        if(HasJniException(env) || !packageInfoClass)
             break;
 
         jfieldID versionNameField = env->GetFieldID(
             packageInfoClass,
             "versionName",
             "Ljava/lang/String;");
-        if(!versionNameField || HasJniException(env))
+        if(HasJniException(env) || !versionNameField)
             break;
 
         versionName = static_cast<jstring>(env->GetObjectField(packageInfo, versionNameField));
-        if(!versionName || HasJniException(env))
+        if(HasJniException(env) || !versionName)
             break;
 
         versionChars = env->GetStringUTFChars(versionName, nullptr);
-        if(!versionChars || HasJniException(env))
+        if(HasJniException(env) || !versionChars)
             break;
 
         std::snprintf(output, outputSize, "%s", versionChars);
