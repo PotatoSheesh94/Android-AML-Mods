@@ -176,6 +176,16 @@ namespace
 
         cjai::SetCrashAiEnabled(true);
 
+        if (gWanderPed && gWanderPed != ped)
+        {
+            // A respawn or player-ped replacement invalidates the old task owner.
+            // Do not dereference the old ped or its task after the replacement.
+            gWanderTask = nullptr;
+            gWanderPed = nullptr;
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+        }
+
         // Let story cutscenes own the player task. Resume native wandering when
         // the cutscene ends if the wander task was displaced by the cutscene.
         if (gCutsceneRunning && *gCutsceneRunning != 0U)
@@ -213,17 +223,28 @@ namespace
         if (gWanderTask && gWanderPed == ped)
         {
             void* taskManager = TaskManager(PedIntelligence(ped));
-            if (taskManager && CurrentPrimaryTask(taskManager) == gWanderTask)
+            void* currentTask = taskManager ? CurrentPrimaryTask(taskManager) : nullptr;
+            if (currentTask == gWanderTask)
                 return;
 
-            // A game event or mission replaced our wander task. Respect the
-            // game's new task instead of repeatedly forcing wandering over it.
             gWanderTask = nullptr;
             gWanderPed = nullptr;
-            gWanderSuppressed = true;
-            gWanderStarted = true;
-            if (logger)
-                logger->Info("CJ AI yielded to a native GTA task that took control of the player.");
+            if (!currentTask)
+            {
+                // GTA returned to its default player task, for example after
+                // vehicle use. It is safe to start wandering again on foot.
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+            }
+            else
+            {
+                // A mission or another native event still owns the primary slot.
+                // Respect it instead of repeatedly forcing wandering over it.
+                gWanderSuppressed = true;
+                gWanderStarted = true;
+                if (logger)
+                    logger->Info("CJ AI yielded to a native GTA task that took control of the player.");
+            }
         }
 
         if (!gWanderStarted && !gWanderSuppressed)
