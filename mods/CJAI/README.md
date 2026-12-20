@@ -37,7 +37,11 @@ CJ AI registers AML's `OnGameCrash` callback and writes a native crash report to
 
 After a crash, retrieve `cjai_crash.log` from the game's `Android/data/<game-package>/files` directory and share it for diagnosis. Do not share unrelated private files.
 
-## FAM2 Grove Street behaviour\n\nWhen using the FAM2 Grove Street player skin (model ID 106), enable CJ AI's Grove Street profile. It assigns GTA's native `CTaskComplexWanderGang` task instead of a generic wander task. This gives the game control of gang-aware ambient scanning and interactions. The task uses a calm walking state and yields to higher-priority GTA tasks. Nearby gang members still depend on the game's population, streaming, territory, and ambient-task rules. The mod does not spawn extra gang members or force scripted group formation.\n\n## Not implemented yet
+## FAM2 Grove Street behaviour
+
+FAM2 is the Grove Street Families model (ID 106) and uses the gang animation group. CJ AI currently preserves GTA's native standard wander task, which performs the game's own nearby-ped scan and chat eligibility checks. The standard chat routine deliberately excludes gangsters, so this alone does not create gang-to-gang conversations or the gang leader hand-signal routine. Those behaviours require safely attaching GTA's gang-leader task to the player's actual gang group. That integration is not enabled until the exact 2.11.311 player-group accessor and task lifecycle are verified. The mod does not fake hand signs with random animation playback or spawn extra gang members.
+
+## Not implemented yet
 
 - Dynamic obstacle avoidance and automatic rerouting around moving pedestrians or vehicles
 - Threat detection and autonomous weapon selection
