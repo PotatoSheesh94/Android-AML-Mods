@@ -1824,6 +1824,12 @@ namespace
         if (HasAnyPartnerInteraction(ped))
             return;
 
+        // Let CJ complete the native paired greeting and conversation cycle
+        // before attaching him to an ambient random gang group. This preserves
+        // the longer CEventChatPartner interaction instead of bypassing it.
+        if (gGangInteractionCycle >= 3U && TryJoinNearbyNativeGangGroup(ped))
+            return;
+
         if (gGangGreetingCooldownFrames > 0)
         {
             --gGangGreetingCooldownFrames;
@@ -1837,9 +1843,6 @@ namespace
         }
 
         gGangGreetingRetryFrames = kGangGreetingRetryFrames;
-        if (TryJoinNearbyNativeGangGroup(ped))
-            return;
-
         void* gangPed = FindNearbyGroveStreetPed(ped);
         if (!gangPed)
             return;
