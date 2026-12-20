@@ -116,6 +116,7 @@ namespace
     uint16_t GetHeldGangPropModel(void* ped);
     void ResolveGangPropModels();
     bool UpdateNativePassengerRide(void* ped);
+    bool HasAnyAvailableWeapon(void* ped);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     // Android ARM64 CPool layout from the AML PSDK.
