@@ -31,6 +31,17 @@ int main()
     assert(rotated.leftRight == -89);
     assert(rotated.upDown == -89);
 
+    // Partial stick magnitude preserves analog walking speed.
+    auto walking = CalculateNavigationAxes(
+        {0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, 0.5f);
+    assert(walking.leftRight == 0);
+    assert(walking.upDown == -63);
+
+    // Input magnitude is clamped to the physical stick range.
+    auto clamped = CalculateNavigationAxes(
+        {0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, 2.0f);
+    assert(clamped.upDown == -127);
+
     // Invalid or zero vectors fail closed.
     auto invalid = CalculateNavigationAxes(
         {0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f});
