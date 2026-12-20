@@ -246,6 +246,7 @@ namespace
     int gGangInteractionTaskType = kTaskComplexPartnerGreet;
     uint32_t gGangInteractionCycle = 0;
     uint32_t gGangAmbientRandomState = 0xC0FFEEU;
+    bool gGangAmbientRandomSeeded = false;
     uint16_t gGangSmokeModelId = 0xFFFFU;
     uint16_t gGangDrinkModelId = 0xFFFFU;
     int gGangAnimBlockIndex = -2;
@@ -1130,6 +1131,27 @@ namespace
         return true;
     }
 
+    void SeedGangAmbientRandom(void* ped)
+    {
+        if (gGangAmbientRandomSeeded || !ped)
+            return;
+        const uint64_t address = static_cast<uint64_t>(
+            reinterpret_cast<uintptr_t>(ped));
+        const Vec3 position = PedPosition(ped);
+        uint32_t xBits = 0;
+        uint32_t yBits = 0;
+        uint32_t zBits = 0;
+        std::memcpy(&xBits, &position.x, sizeof(xBits));
+        std::memcpy(&yBits, &position.y, sizeof(yBits));
+        std::memcpy(&zBits, &position.z, sizeof(zBits));
+        gGangAmbientRandomState = static_cast<uint32_t>(address) ^
+            static_cast<uint32_t>(address >> 32U) ^ xBits ^
+            (yBits * 0x9E3779B9U) ^ (zBits * 0x85EBCA6BU);
+        if (gGangAmbientRandomState == 0U)
+            gGangAmbientRandomState = 0xC0FFEEU;
+        gGangAmbientRandomSeeded = true;
+    }
+
     uint32_t NextGangAmbientRandom()
     {
         gGangAmbientRandomState = gGangAmbientRandomState * 1664525U + 1013904223U;
@@ -1195,6 +1217,7 @@ namespace
         gGangHeldObject = nullptr;
         gGangHeldObjectOwner = nullptr;
         gGangPropAssignmentAttempted = false;
+        gGangAmbientRandomSeeded = false;
         ReleaseGangAnimationBlock();
     }
 
@@ -1293,6 +1316,7 @@ namespace
             return;
         }
 
+        SeedGangAmbientRandom(ped);
         void* taskManager = TaskManager(PedIntelligence(ped));
         if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask ||
             !IsPlayerEligibleForWander(ped) || (gCutsceneRunning && *gCutsceneRunning != 0U))
