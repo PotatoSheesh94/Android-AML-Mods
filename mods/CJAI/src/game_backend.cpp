@@ -189,7 +189,7 @@ namespace
 
     bool StartNativeWander(void* ped)
     {
-        if (!ped || !gTaskNew || !gWanderStandardConstructor || !gWanderStandardVtable || !gSetTask)
+        if (!ped || !gTaskNew || !gSetTask)
             return false;
 
         void* intelligence = PedIntelligence(ped);
@@ -200,6 +200,9 @@ namespace
         const bool useGangLeader =
             ReadField<uint16_t>(ped, kPedModelIndexOffset) == kFam2ModelId &&
             gGangLeaderConstructor && gGangLeaderVtable && gGangScanHookInstalled;
+        if (!useGangLeader && (!gWanderStandardConstructor || !gWanderStandardVtable))
+            return false;
+
         void* gangGroup = useGangLeader ? PlayerGangGroup(ped) : nullptr;
         const bool startGangLeader = useGangLeader && gangGroup;
         if (useGangLeader && !gangGroup)
