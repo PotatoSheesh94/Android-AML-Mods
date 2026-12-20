@@ -1488,7 +1488,10 @@ namespace
                 gWanderStarted = false;
                 gWanderSuppressed = false;
                 if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
+                {
                     cjai::LogRuntime("FAM2 paired interaction completed. CJ resumed independent native Grove Street gang wandering.");
+                    ReleaseGangGreetingTracking();
+                }
                 else
                 {
                     gTaskRetryFrames = 30;
