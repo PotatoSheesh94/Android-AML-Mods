@@ -441,23 +441,35 @@ namespace cjai
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
-        cjai::LogRuntimef("Required symbols: player=%s cutscene=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
-            gFindPlayerPed ? "OK" : "MISSING", gCutsceneRunning ? "OK" : "MISSING",
-            gTaskNew ? "OK" : "MISSING", gWanderStandardConstructor ? "OK" : "MISSING",
-            gWanderStandardVtable ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
-            intelligenceProcess ? "OK" : "MISSING");
+        cjai::LogRuntimef("Required symbols: player=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
+            gFindPlayerPed ? "OK" : "MISSING", gTaskNew ? "OK" : "MISSING",
+            gWanderStandardConstructor ? "OK" : "MISSING", gWanderStandardVtable ? "OK" : "MISSING",
+            gSetTask ? "OK" : "MISSING", intelligenceProcess ? "OK" : "MISSING");
+        cjai::LogRuntimef("Optional safety symbol: cutscene_state=%s",
+            gCutsceneRunning ? "OK" : "MISSING (cutscene pause unavailable)");
         cjai::LogRuntimef("Optional FAM2 symbols: gang_ctor=%s gang_vtable=%s groups=%s active_groups=%s scan=%s",
             gGangLeaderConstructor ? "OK" : "MISSING", gGangLeaderVtable ? "OK" : "MISSING",
             gPedGroups ? "OK" : "MISSING", gActivePedGroups ? "OK" : "MISSING",
             gangLeaderScan ? "OK" : "MISSING");
 
-        if (!gFindPlayerPed || !gCutsceneRunning || !gTaskNew
+        if (!gFindPlayerPed || !gTaskNew
             || !gWanderStandardConstructor || !gWanderStandardVtable || !gSetTask
             || !intelligenceProcess)
         {
             logger->Error("Required 2.11.311 native pedestrian task symbols are incomplete. CJ AI remains disabled.");
-            cjai::LogRuntime("ERROR: One or more required gameplay symbols are missing. Backend remains disabled.");
+            cjai::LogRuntime("ERROR: A required gameplay symbol is missing. The symbol summary above identifies the exact failure.");
             return false;
+        }
+
+        // The cutscene flag is a safety enhancement, not a dependency of the
+        // native task backend. SA:COOP also treats this exported global as
+        // optional. UpdateNativeWander already null-checks it before reading.
+        // Do not disable all autonomous control just because this one global
+        // is absent from the active libGame symbol table.
+        if (!gCutsceneRunning)
+        {
+            logger->Print(LogP_Warn, "CJ AI could not resolve the optional cutscene flag. Native task control will use GTA task ownership checks.");
+            cjai::LogRuntime("WARNING: Optional cutscene flag missing. Backend can continue without direct cutscene-state polling.");
         }
 
         if (!aml->Hook(intelligenceProcess,
