@@ -4,6 +4,7 @@
 #include "vehicle_threat.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <ctime>
