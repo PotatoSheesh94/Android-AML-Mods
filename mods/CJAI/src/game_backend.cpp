@@ -241,6 +241,7 @@ namespace
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
     uint32_t gGangGroupJoinRetryFrames = 0;
+    bool gPlayerMissionGroupDiagnosticLogged = false;
     int gNextGangGreetingType = kPartnerGreetTypeA;
     void* gGangGreetingOwner = nullptr;
     void* gGangGreetingPartner = nullptr;
@@ -1851,17 +1852,19 @@ namespace
         if (HasAnyPartnerInteraction(ped))
             return;
 
-        // Try native group membership before scheduling another greeting.
-        // Requiring three completed interactions delayed joining indefinitely
-        // for players who restarted AI or only had one or two nearby encounters.
-        // Retry at a low frequency so pool scanning does not run every frame.
-        if (gGangGroupJoinRetryFrames > 0)
-            --gGangGroupJoinRetryFrames;
-        else
+        // CJ is the leader of GTA's persistent player mission group.
+        // Never add the player ped to a second CPedGroup or remove it from the
+        // mission group. That would create competing group ownership and can
+        // break player-group commands and task allocation. FAM2 social behavior
+        // is handled through ambient gang wandering and paired native events.
+        if (!gPlayerMissionGroupDiagnosticLogged && gGetPedsGroup)
         {
-            gGangGroupJoinRetryFrames = 120U;
-            if (TryJoinNearbyNativeGangGroup(ped))
-                return;
+            void* playerGroup = gGetPedsGroup(ped);
+            if (playerGroup)
+            {
+                cjai::LogRuntime("FAM2 group safety: CJ remains in GTA's player mission group. Ambient Grove Street interactions will not alter native group membership or assign gang leadership.");
+                gPlayerMissionGroupDiagnosticLogged = true;
+            }
         }
 
         if (gGangGreetingCooldownFrames > 0)
@@ -2267,7 +2270,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ periodically searches for nearby native random Grove Street groups and joins as a non-leader follower when an eligible group exists. Paired greetings remain available when no group can be joined.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's native player mission-group membership and uses ambient Grove Street wandering, paired greetings, conversations, and native gang animations without joining a second CPedGroup or becoming a leader.");
         }
         else if (standardWanderAvailable)
         {
