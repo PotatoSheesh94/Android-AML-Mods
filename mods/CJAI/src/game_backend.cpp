@@ -254,6 +254,7 @@ namespace
     void* gGangHeldObject = nullptr;
     void* gGangHeldObjectOwner = nullptr;
     bool gGangPropAssignmentAttempted = false;
+    bool gGangPropModelsLogged = false;
     uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
 
@@ -1233,20 +1234,40 @@ namespace
             gGangPropAssignmentAttempted = true;
             return;
         }
-        gGangPropAssignmentAttempted = true;
+        if (!gModelInfoGetUInt16)
+            return;
+        if (gGangSmokeModelId == 0xFFFFU)
+            gModelInfoGetUInt16("CJ_CIGGY", &gGangSmokeModelId);
+        if (gGangDrinkModelId == 0xFFFFU)
+            gModelInfoGetUInt16("CJ_BEAR_BOTTLE", &gGangDrinkModelId);
+        if (gGangSmokeModelId == 0xFFFFU && gGangDrinkModelId == 0xFFFFU)
+            return;
+        if (!gGangPropModelsLogged)
+        {
+            cjai::LogRuntimef("FAM2 native prop models resolved: cigarette=%s bottle=%s",
+                gGangSmokeModelId != 0xFFFFU ? "OK" : "MISSING",
+                gGangDrinkModelId != 0xFFFFU ? "OK" : "MISSING");
+            gGangPropModelsLogged = true;
+        }
+
         const uint32_t roll = NextGangAmbientRandom() % 100U;
         if (roll > 65U)
-            return;
-
-        const bool cigarette = roll <= 32U;
-        const uint16_t modelId = cigarette ? gGangSmokeModelId : gGangDrinkModelId;
-        const char* modelName = cigarette ? "CJ_CIGGY" : "CJ_BEAR_BOTTLE";
-        if (modelId == 0xFFFFU)
         {
-            cjai::LogRuntimef("WARNING: Native FAM2 prop model lookup failed for %s.", modelName);
+            gGangPropAssignmentAttempted = true;
             return;
         }
 
+        bool cigarette = roll <= 32U;
+        if (cigarette && gGangSmokeModelId == 0xFFFFU)
+            cigarette = false;
+        else if (!cigarette && gGangDrinkModelId == 0xFFFFU)
+            cigarette = true;
+        const uint16_t modelId = cigarette ? gGangSmokeModelId : gGangDrinkModelId;
+        const char* modelName = cigarette ? "CJ_CIGGY" : "CJ_BEAR_BOTTLE";
+        if (modelId == 0xFFFFU)
+            return;
+
+        gGangPropAssignmentAttempted = true;
         void* held = gGiveObjectToPedToHold(ped, static_cast<int>(modelId), 0U);
         if (!held)
         {
@@ -1717,11 +1738,6 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CAnimManager18RemoveAnimBlockRefEi"));
         gStreamingRequestModel = reinterpret_cast<StreamingRequestModelFn>(
             aml->GetSym(gameLibrary, "_ZN10CStreaming12RequestModelEii"));
-        if (gModelInfoGetUInt16)
-        {
-            gModelInfoGetUInt16("CJ_CIGGY", &gGangSmokeModelId);
-            gModelInfoGetUInt16("CJ_BEAR_BOTTLE", &gGangDrinkModelId);
-        }
         // CTaskComplexWanderStandard inherits the base constructor. Resolve
         // CTaskComplexWander(int, unsigned char, bool, float), then install the
         // standard task's own vtable after construction.
@@ -1867,9 +1883,8 @@ namespace cjai
             gAnimBlockIndex ? "OK" : "MISSING", gAnimBlockGet ? "OK" : "MISSING",
             gAddAnimBlockRef ? "OK" : "MISSING", gRemoveAnimBlockRef ? "OK" : "MISSING",
             gStreamingRequestModel ? "OK" : "MISSING");
-        cjai::LogRuntimef("FAM2 native prop models: cigarette=%s bottle=%s",
-            gGangSmokeModelId != 0xFFFFU ? "OK" : "MISSING",
-            gGangDrinkModelId != 0xFFFFU ? "OK" : "MISSING");
+        cjai::LogRuntimef("FAM2 native prop model lookup: %s",
+            gModelInfoGetUInt16 ? "OK" : "MISSING");
         const bool partnerGreetingAvailable =
             gEventConstructor && gPartnerEventDestructor && gPartnerEventVtable &&
             gEventGroupAdd && gEventGroupRemove && gRegisterReference &&
