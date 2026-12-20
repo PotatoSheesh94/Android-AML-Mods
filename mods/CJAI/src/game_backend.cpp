@@ -1952,6 +1952,36 @@ namespace
         CancelGangPropPass();
     }
 
+    void DispatchGangGestureSpeech(void* playerPed)
+    {
+        if (!playerPed || !gPedSay)
+            return;
+
+        void* partner = FindNearbyGangGroupMember(playerPed, 25.0f);
+        if (!partner)
+        {
+            const int16_t result =
+                gPedSay(playerPed, kSpeechContextChat, 0U, 1.0f, 1U, 1U, 0U);
+            cjai::LogRuntimef(
+                "FAM2 gesture voice: CJ CHAT context=%u result=%d, no nearby group response.",
+                static_cast<unsigned>(kSpeechContextChat), static_cast<int>(result));
+            return;
+        }
+
+        const int partnerAnimation = kGangTalkAnimationFirst +
+            static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
+        const bool partnerGestureStarted =
+            StartNativeGangTalkAnimation(partner, partnerAnimation);
+        const int16_t playerResult =
+            gPedSay(playerPed, kSpeechContextChat, 0U, 1.0f, 1U, 1U, 0U);
+        const int16_t partnerResult =
+            gPedSay(partner, kSpeechContextChat, 1200U, 1.0f, 1U, 1U, 0U);
+        cjai::LogRuntimef(
+            "FAM2 gesture voice exchange: CJ CHAT result=%d, Grove Street member CHAT result=%d, response_animation=%s.",
+            static_cast<int>(playerResult), static_cast<int>(partnerResult),
+            partnerGestureStarted ? "started" : "busy");
+    }
+
     void TryStartGangGroupConversation(void* playerPed)
     {
         if (!playerPed || !gPedSay || gGangGreetingTrackingFrames > 0 ||
@@ -1964,16 +1994,11 @@ namespace
 
         const auto chooseContext = []() -> uint16_t
         {
-            const uint32_t roll = NextGangAmbientRandom() % 11U;
-            if (roll <= 2U)
-                return kSpeechContextChat;
-            if (roll <= 7U)
-                return kSpeechContextPconvGreetMale;
-            if (roll == 8U)
-                return kSpeechContextBoozeRequest;
-            if (roll == 9U)
-                return kSpeechContextSpliffRequest;
-            return 0U;
+            // A talk gesture must always have a real speech context. Do not
+            // select prop-request contexts for an ordinary conversation or
+            // return zero, which makes CPed::Say reject the line.
+            return (NextGangAmbientRandom() % 4U) == 0U
+                ? kSpeechContextPconvGreetMale : kSpeechContextChat;
         };
         const uint16_t playerContext = chooseContext();
         const uint16_t partnerContext = chooseContext();
@@ -2115,7 +2140,15 @@ namespace
                     const int animationId = kGangTalkAnimationFirst +
                         static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
                     if (StartNativeGangTalkAnimation(ped, animationId))
+                    {
                         cjai::LogRuntimef("FAM2 native group gang gesture started. Animation=%d.", animationId);
+                        if (gGangGroupSpeechRetryFrames == 0 && gPedSay)
+                        {
+                            DispatchGangGestureSpeech(ped);
+                            gGangGroupSpeechRetryFrames = kGangGroupSpeechIntervalFrames +
+                                (NextGangAmbientRandom() % kGangGroupSpeechIntervalFrames);
+                        }
+                    }
                 }
                 else if (gestureRoll == 100U && StartNativeGangHandSignal(ped))
                 {
