@@ -1653,7 +1653,10 @@ namespace
 
         void* candidates[kMaximumGroupMembers]{};
         int candidateCount = 0;
-        bool groupAlreadyHasGangProp = IsGangPropModel(GetHeldGangPropModel(playerPed));
+        // Seed an NPC even when CJ already has a prop. Otherwise the player-held
+        // cigarette/bottle prevents every NPC from receiving one, making the
+        // reverse NPC-to-CJ handoff impossible.
+        bool groupAlreadyHasGangProp = false;
         for (int i = 0; i < kMaximumGroupMembers; ++i)
         {
             void* member = ReadField<void*>(
@@ -1771,7 +1774,7 @@ namespace
             return false;
         void* nearest = nullptr;
         uint16_t nearestModel = 0xFFFFU;
-        float nearestDistanceSquared = 4.0f;
+        float nearestDistanceSquared = 20.25f;
         const Vec3 playerPosition = PedPosition(playerPed);
         for (int i = 0; i < kMaximumGroupMembers; ++i)
         {
@@ -1976,9 +1979,15 @@ namespace
             void* giver = nullptr;
             void* receiver = nullptr;
             uint16_t modelId = 0xFFFFU;
-            if (FindGangPropPassPair(ped, &giver, &receiver, &modelId) &&
-                StartGangPropPass(giver, receiver, modelId))
-                gGangGroupPassRetryFrames = kGangGroupPassIntervalFrames;
+            if (FindGangPropPassPair(ped, &giver, &receiver, &modelId))
+            {
+                if (!StartGangPropPass(giver, receiver, modelId))
+                    cjai::LogRuntime("FAM2 handoff candidate found, but native prop handoff setup was rejected.");
+            }
+            else
+            {
+                cjai::LogRuntime("FAM2 handoff scan found no eligible unarmed group member with a cigarette or bottle within 4.5 units.");
+            }
         }
 
         if (gGangGroupSpeechRetryFrames > 0)
