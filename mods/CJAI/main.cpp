@@ -177,7 +177,7 @@ ON_MOD_LOAD()
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
         env->DeleteLocalRef(overlayClass);
-            return;
+        return;
     }
 
     jobject activity = aml->GetCurrentActivity();
@@ -185,19 +185,20 @@ ON_MOD_LOAD()
     {
         logger->Error("Could not find the current GTA SA Activity.");
         env->DeleteLocalRef(overlayClass);
-        env->DeleteLocalRef(overlayLocal);
         return;
     }
 
     gOverlay = env->NewGlobalRef(overlayLocal);
     gActivity = env->NewGlobalRef(activity);
 
-    env->DeleteLocalRef(activity);
     env->DeleteLocalRef(overlayClass);
-    env->DeleteLocalRef(overlayLocal);
 
     if (!gOverlay || !gActivity)
     {
+        if (gOverlay) env->DeleteGlobalRef(gOverlay);
+        if (gActivity) env->DeleteGlobalRef(gActivity);
+        gOverlay = nullptr;
+        gActivity = nullptr;
         logger->Error("Could not retain the CJ AI UI references.");
         return;
     }
