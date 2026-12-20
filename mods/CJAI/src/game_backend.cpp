@@ -159,8 +159,6 @@ namespace
     void* gGangFollowTarget = nullptr;
     void* gGangGroup = nullptr;
     void* gGangGroupLeader = nullptr;
-    void* gGangGroupTask = nullptr;
-    int gGangGroupId = -1;
     bool gGangGroupExitPending = false;
     uint32_t gGangGreetingTrackingFrames = 0;
     uint32_t gGangScanDiagnosticCount = 0;
@@ -216,8 +214,6 @@ namespace
                                  reinterpret_cast<void**>(&gGangGroupLeader));
         gGangGroup = nullptr;
         gGangGroupLeader = nullptr;
-        gGangGroupTask = nullptr;
-        gGangGroupId = -1;
         gGangGroupExitPending = false;
     }
 
@@ -246,6 +242,14 @@ namespace
         if (!vtable || !vtable[1])
             return -1;
         return reinterpret_cast<GroupAllocatorGetTypeFn>(vtable[1])(allocator);
+    }
+
+    bool IsValidGroveStreetLeader(void* ped)
+    {
+        return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
+               ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
+               ReadField<uint8_t>(ped, kPedCreatedByOffset) == kPedCreatedByGame &&
+               ReadField<float>(ped, kPedHealthOffset) > 0.0f;
     }
 
     bool IsEligibleGroveStreetPed(void* ped)
@@ -907,7 +911,6 @@ namespace
         ReleaseGangGroupTracking();
         gGangGroup = group;
         gGangGroupLeader = leader;
-        gGangGroupId = groupId;
         gRegisterReference(leader, reinterpret_cast<void**>(&gGangGroupLeader));
         gAddGroupFollower(GroupMembership(group), playerPed);
         if (!IsGroupMember(group, playerPed))
@@ -940,7 +943,6 @@ namespace
             cjai::LogRuntime("FAM2 BeInGroup task was not accepted. CJ was removed from the NPC group safely.");
             return false;
         }
-        gGangGroupTask = task;
         gWanderTask = task;
         gWanderPed = playerPed;
         gWanderStarted = true;
@@ -1157,7 +1159,7 @@ namespace
         if (gReady.load(std::memory_order_acquire) && group && group == gGangGroup)
         {
             void* currentLeader = ReadField<void*>(group, kGroupLeaderOffset);
-            if (!gGangGroupLeader || currentLeader != gGangGroupLeader || !IsEligibleGroveStreetPed(currentLeader))
+            if (!gGangGroupLeader || currentLeader != gGangGroupLeader || !IsValidGroveStreetLeader(currentLeader))
             {
                 // Remove CJ before the native group process can appoint a replacement leader.
                 void* playerPed = gFindPlayerPed ? gFindPlayerPed(-1) : nullptr;

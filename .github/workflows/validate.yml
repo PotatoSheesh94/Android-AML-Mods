@@ -114,7 +114,11 @@ jobs:
           grep -q 'kFam2ModelId = 106' mods/CJAI/src/game_backend.cpp
           grep -q 'No gang leadership or recruitment behavior' mods/CJAI/src/game_backend.cpp
           ! grep -q 'CTaskComplexGangLeader' mods/CJAI/src/game_backend.cpp
-          ! grep -q 'CPedGroups' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN10CPedGroups12GetPedsGroupEPK4CPed' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN9CPedGroup7ProcessEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN21CTaskComplexBeInGroupC2Eib' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGroupCreatedByOffset = 0x398' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 group leader changed or became invalid' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
