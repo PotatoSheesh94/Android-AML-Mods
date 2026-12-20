@@ -118,7 +118,7 @@ jobs:
             mods/CJAI/tests/behavior_test.cpp \
             -o build/tests/cjai-behavior-test
           ./build/tests/cjai-behavior-test
-          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include -Ishared/aml \
             mods/CJAI/src/ped_pathfinder.cpp \
             mods/CJAI/tests/ped_pathfinder_test.cpp \
             -o build/tests/cjai-ped-pathfinder-test
