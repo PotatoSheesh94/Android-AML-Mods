@@ -39,8 +39,10 @@ jobs:
           test -f mods/CJAI/include/ai_controller.h
           test -f mods/CJAI/src/ai_controller.cpp
           test -f mods/CJAI/include/vehicle_threat.h
+          test -f mods/CJAI/include/navigation_math.h
           test -f mods/CJAI/src/vehicle_threat.cpp
           test -f mods/CJAI/tests/vehicle_threat_test.cpp
+          test -f mods/CJAI/tests/navigation_math_test.cpp
           test -f mods/CJAI/include/game_backend.h
           test -f mods/CJAI/src/game_backend.cpp
           test -f shared/aml/mod/amlmod.h
@@ -78,6 +80,13 @@ jobs:
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPhysicalMoveSpeedOffset = 0x68' mods/CJAI/src/game_backend.cpp
+          grep -q 'CPathFind22FindNodeClosestToCoors' mods/CJAI/src/game_backend.cpp
+          grep -q 'CPathFind12DoPathSearch' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPathAreaNodesOffset = 0x1008' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPathTotalNodesOffset = 0x1FC8' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPathVehicleNodesOffset = 0x20E8' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedestrianPathType = 1' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'now / 4200ULL' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad10UpdatePadsEv' mods/CJAI/src/game_backend.cpp
           ! grep -q 'kLeftStickXIndex' mods/CJAI/src/game_backend.cpp
           ! grep -q 'kLeftStickYIndex' mods/CJAI/src/game_backend.cpp
@@ -99,6 +108,11 @@ jobs:
             mods/CJAI/tests/vehicle_threat_test.cpp \
             -o build/tests/cjai-vehicle-threat-test
           ./build/tests/cjai-vehicle-threat-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+            mods/CJAI/src/navigation_math.cpp \
+            mods/CJAI/tests/navigation_math_test.cpp \
+            -o build/tests/cjai-navigation-math-test
+          ./build/tests/cjai-navigation-math-test
 
       - name: Check for accidental empty project files
         shell: bash
