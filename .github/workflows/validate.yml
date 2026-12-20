@@ -86,7 +86,7 @@ jobs:
           grep -q 'RELATIVE_PATH' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'InitializeRuntimeLog' mods/CJAI/main.cpp
           grep -q 'Required symbols:' mods/CJAI/src/game_backend.cpp
-          grep -q 'Optional FAM2 symbols:' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 ordinary gang-wander symbols:' mods/CJAI/src/game_backend.cpp
           grep -q 'LogRuntime' mods/CJAI/src/game_backend.cpp
           grep -q 'fault_address' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
@@ -94,19 +94,13 @@ jobs:
           grep -q '_ZN5CTasknwEm' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN26CTaskComplexWanderStandardC2Eihb' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV26CTaskComplexWanderStandard' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN22CTaskComplexGangLeaderC2EP9CPedGroup' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZTV22CTaskComplexGangLeader' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN22CTaskComplexGangLeader12ScanForStuffEP4CPed' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN10CPedGroups9ms_groupsE' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN10CPedGroups15ms_activeGroupsE' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedPlayerDataOffset = 0x540' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPlayerGroupIndexOffset = 0x4C' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedGroupsSize = 0x4A0' mods/CJAI/src/game_backend.cpp
-          grep -q 'kGangLeaderTaskSize = 0x48' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN22CTaskComplexWanderGangC2E10eMoveStatejhbf' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV22CTaskComplexWanderGang' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangWanderTaskSize = 0x38' mods/CJAI/src/game_backend.cpp
           grep -q 'kFam2ModelId = 106' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedTypeGang1 = 7' mods/CJAI/src/game_backend.cpp
-          grep -q 'gOriginalGangLeaderScan(task, ped)' mods/CJAI/src/game_backend.cpp
-          grep -q 'gWanderIsGangLeader' mods/CJAI/src/game_backend.cpp
+          grep -q 'No gang leadership or recruitment behavior' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'CTaskComplexGangLeader' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'CPedGroups' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
