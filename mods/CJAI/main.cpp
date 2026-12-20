@@ -220,6 +220,39 @@ ON_MOD_LOAD()
         return;
     }
 
+    // Android 10+ blocks arbitrary native writes to shared storage. Ask the
+    // injected Java helper to create/reopen Download/cjai.log via MediaStore,
+    // then transfer ownership of its descriptor to the native logger.
+    jmethodID openLogMethod = env->GetStaticMethodID(
+        overlayClass,
+        "openLogFile",
+        "(Landroid/app/Activity;)I");
+    if (openLogMethod)
+    {
+        const jint logFd = env->CallStaticIntMethod(overlayClass, openLogMethod, activity);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            cjai::LogRuntime("WARNING: MediaStore log initialization threw an exception. Private log remains active.");
+        }
+        else if (logFd >= 0)
+        {
+            cjai::AdoptRuntimeLogFd(
+                static_cast<int>(logFd),
+                "/storage/emulated/0/Download/cjai.log");
+        }
+        else
+        {
+            cjai::LogRuntime("WARNING: Could not open Download/cjai.log through MediaStore. Private log remains active.");
+        }
+    }
+    else
+    {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        cjai::LogRuntime("WARNING: Download log helper is unavailable. Private log remains active.");
+    }
+
     gOverlay = env->NewGlobalRef(overlayLocal);
     gActivity = env->NewGlobalRef(activity);
 
