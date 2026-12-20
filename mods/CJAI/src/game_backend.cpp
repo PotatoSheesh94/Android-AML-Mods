@@ -240,6 +240,9 @@ namespace
 
         for (uint32_t area = 0; area < kPathAreaCount; ++area)
         {
+            // Keep exterior and interior routes separate. Interior node areas are 64 through 71.
+            if ((start.area >= 64 && area != start.area) || (start.area < 64 && area >= 64))
+                continue;
             uint8_t* nodes = PathAreaNodes(area);
             if (!nodes)
                 continue;
