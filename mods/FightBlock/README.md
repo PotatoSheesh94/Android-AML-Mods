@@ -1,35 +1,26 @@
 # FightBlock
 
-FightBlock is the first planned mod in this general-purpose AML mods repository.
+AndroidModLoader plugin for GTA San Andreas Classic Android 2.11.311.
 
-## Target compatibility
+## Controls
+- A floating **HOLD TO BLOCK** button appears near the lower-right corner.
+- Keep it pressed to request the game's native melee block input.
+- Releasing the button restores the game's normal block input.
+- Touch cancellation also releases the block state.
 
-- Game: Grand Theft Auto: San Andreas for Android, classic edition
-- Package: com.rockstargames.gtasa
-- Required game version name: 2.11.311
-- AML runtime minimum: 1.2.1
-- AML headers: pinned snapshot from official AML commit 69451dcf99c00b25a666e40cebf990551bb6d145
-- Header API guard: IAML_VER >= 01050000
-- The app version is read through Android PackageManager using AML JNI methods available since 1.2.1
-- Build ABIs: armeabi-v7a and arm64-v8a
+## Technical implementation
+FightBlock resolves the exported \`CPad::GetBlock()\` symbol from \`libGame.so\` and hooks it through AML. While the button is held, the hook returns the pressed state. Otherwise it calls the original function.
 
-## Current status
+The touchscreen control is an injected Java view. Its ACTION_DOWN event enables blocking, while ACTION_UP, ACTION_CANCEL, and ACTION_OUTSIDE release it.
 
-The native AML scaffold now checks the real package name and exact app version before proceeding. It also checks that the GTA game library is present. It does not install hooks or change gameplay yet.
+The public GTA SA 2.11.311 Android source tree contains a CPad::GetBlock hook wrapper and melee data with BLOCK and ABLOCK entries. This supports the input route used here. It does not replace live testing on the target device.
 
-A successful Android NDK build proves that the native library compiles for the selected ABI. It does not prove that the game accepts the library or that the blocking behavior works in-game.
+## Compatibility
+- Package: \`com.rockstargames.gtasa\`
+- Version name: \`2.11.311\`
+- Game library: \`libGame.so\`
+- AML runtime minimum: 1.4.0
+- Pinned development headers: IAML 1.5.0
+- ABIs: armeabi-v7a and arm64-v8a
 
-## Compatibility safeguards
-
-- Reject any package other than com.rockstargames.gtasa.
-- Reject any app version name other than 2.11.311.
-- Do not install game hooks until their signatures and addresses are verified against the target 2.11.311 binary.
-- Do not reuse 2.10 offsets for 2.11.311.
-- Keep unsupported builds inactive rather than risking a crash.
-
-## Next implementation work
-
-1. Verify the actual ABI(s) present in the user's installed APK.
-2. Verify the target game's native library and symbols for 2.11.311.
-3. Implement the hold-to-block behavior using verified functions and safe hook handling.
-4. Test on the actual game and AML installation before claiming runtime compatibility.
+The mod stays inactive if the required library, exported symbol, or hook is unavailable. It does not use guessed offsets or GTA SA 2.10 addresses. Modified APKs may strip or rename symbols. CI compilation alone cannot prove live gameplay behavior.
