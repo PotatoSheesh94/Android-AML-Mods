@@ -62,6 +62,15 @@ namespace
         }
     }
 
+    void JNICALL OnRideWithGroveButtonPressed(JNIEnv*, jclass, jboolean enabled)
+    {
+        const bool rideEnabled = enabled == JNI_TRUE;
+        cjai::SetRideWithGroveEnabled(rideEnabled);
+        aml->ShowToast(false, rideEnabled
+            ? "Ride with Grove Street enabled."
+            : "Ride with Grove Street disabled.");
+    }
+
     void AttachOverlayOnUiThread(void*)
     {
         JNIEnv* env = aml->GetJNIEnvironment();
@@ -187,10 +196,15 @@ ON_MOD_LOAD()
             const_cast<char*>("onAiButtonPressed"),
             const_cast<char*>("(Z)V"),
             reinterpret_cast<void*>(OnAiButtonPressed)
+        },
+        {
+            const_cast<char*>("onRideWithGroveButtonPressed"),
+            const_cast<char*>("(Z)V"),
+            reinterpret_cast<void*>(OnRideWithGroveButtonPressed)
         }
     };
 
-    if (env->RegisterNatives(overlayClass, nativeMethods, 1) != JNI_OK)
+    if (env->RegisterNatives(overlayClass, nativeMethods, 2) != JNI_OK)
     {
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
