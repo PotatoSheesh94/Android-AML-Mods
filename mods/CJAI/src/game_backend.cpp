@@ -18,10 +18,21 @@ namespace
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
                                                  uint8_t direction, bool wanderSensibly);
+    using GangLeaderConstructorFn = void (*)(void* task, void* pedGroup);
+    using GangLeaderScanFn = void (*)(void* task, void* ped);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
+    constexpr size_t kPedModelIndexOffset = 0x32;
+    constexpr size_t kPedPlayerDataOffset = 0x540;
+    constexpr size_t kPlayerGroupIndexOffset = 0x4C;
+    constexpr size_t kPedTypeOffset = 0x720;
+    constexpr size_t kPedGroupsSize = 0x4A0;
+    constexpr size_t kGangLeaderTaskSize = 0x48;
+    constexpr uint16_t kFam2ModelId = 106;
+    constexpr int32_t kPedTypeGang1 = 7;
+    constexpr uint32_t kMaxPedGroups = 8;
     constexpr size_t kTaskManagerOffset = 0x08;
     constexpr size_t kPedHealthOffset = 0x6AC;
     constexpr size_t kPedVehicleOffset = 0x708;
@@ -33,16 +44,23 @@ namespace
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
+    GangLeaderConstructorFn gGangLeaderConstructor = nullptr;
+    GangLeaderScanFn gOriginalGangLeaderScan = nullptr;
     SetTaskFn gSetTask = nullptr;
     void* gWanderStandardVtable = nullptr;
+    void* gGangLeaderVtable = nullptr;
+    uint8_t* gPedGroups = nullptr;
+    const uint8_t* gActivePedGroups = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
     void* gWanderTask = nullptr;
     void* gWanderPed = nullptr;
     bool gWanderStarted = false;
+    bool gWanderIsGangLeader = false;
     bool gWanderSuppressed = false;
     bool gCutscenePaused = false;
     bool gAllocationWarningLogged = false;
+    bool gGangScanHookInstalled = false;
     uint32_t gTaskRetryFrames = 0;
     std::atomic<bool> gReady{false};
 
@@ -103,6 +121,44 @@ namespace
 
         gWanderTask = nullptr;
         gWanderPed = nullptr;
+        gWanderIsGangLeader = false;
+    }
+
+    void* PlayerGangGroup(void* ped)
+    {
+        if (!ped || !gPedGroups || !gActivePedGroups)
+            return nullptr;
+        void* playerData = ReadField<void*>(ped, kPedPlayerDataOffset);
+        if (!playerData)
+            return nullptr;
+        const uint32_t groupId = ReadField<uint32_t>(playerData, kPlayerGroupIndexOffset);
+        if (groupId >= kMaxPedGroups || gActivePedGroups[groupId] == 0U)
+            return nullptr;
+        return gPedGroups + static_cast<size_t>(groupId) * kPedGroupsSize;
+    }
+
+    void OnGangLeaderScan(void* task, void* ped)
+    {
+        if (!gOriginalGangLeaderScan)
+            return;
+        const bool isOurGangTask =
+            task == gWanderTask && ped == gWanderPed && ped &&
+            ReadField<uint16_t>(ped, kPedModelIndexOffset) == kFam2ModelId;
+        if (!isOurGangTask)
+        {
+            gOriginalGangLeaderScan(task, ped);
+            return;
+        }
+
+        // Keep CJ's real player ped type unchanged except during this native
+        // scan. The game's own logic then sees nearby GANG1 pedestrians and
+        // can recruit them into the player's actual group or start partner chat.
+        auto* pedType = reinterpret_cast<int32_t*>(
+            static_cast<uint8_t*>(ped) + kPedTypeOffset);
+        const int32_t originalPedType = *pedType;
+        *pedType = kPedTypeGang1;
+        gOriginalGangLeaderScan(task, ped);
+        *pedType = originalPedType;
     }
 
     bool StartNativeWander(void* ped)
@@ -115,8 +171,15 @@ namespace
         if (!taskManager)
             return false;
 
+        const bool useGangLeader =
+            ReadField<uint16_t>(ped, kPedModelIndexOffset) == kFam2ModelId &&
+            gGangLeaderConstructor && gGangLeaderVtable && gGangScanHookInstalled;
+        void* gangGroup = useGangLeader ? PlayerGangGroup(ped) : nullptr;
+        const bool startGangLeader = useGangLeader && gangGroup;
+
         cjai::SetCrashStage(20);
-        void* task = gTaskNew(kWanderTaskSize);
+        const size_t taskSize = startGangLeader ? kGangLeaderTaskSize : kWanderTaskSize;
+        void* task = gTaskNew(taskSize);
         if (!task)
         {
             if (!gAllocationWarningLogged && logger)
@@ -125,14 +188,20 @@ namespace
             return false;
         }
 
-        std::memset(task, 0, kWanderTaskSize);
+        std::memset(task, 0, taskSize);
         cjai::SetCrashStage(21);
-        // GTA's standard wander task runs its native ambient scan.
-        // The task performs nearby gang-member awareness and native
-        // chat-partner checks, with gang chat rules left to GTA.
-        gWanderStandardConstructor(task, kPedMoveWalk, 0, true);
-        *reinterpret_cast<void**>(task) =
-            static_cast<uint8_t*>(gWanderStandardVtable) + 16;
+        if (startGangLeader)
+        {
+            gGangLeaderConstructor(task, gangGroup);
+            *reinterpret_cast<void**>(task) =
+                static_cast<uint8_t*>(gGangLeaderVtable) + 16;
+        }
+        else
+        {
+            gWanderStandardConstructor(task, kPedMoveWalk, 0, true);
+            *reinterpret_cast<void**>(task) =
+                static_cast<uint8_t*>(gWanderStandardVtable) + 16;
+        }
 
         cjai::SetCrashStage(22);
         gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
@@ -149,6 +218,7 @@ namespace
 
         gWanderTask = task;
         gWanderPed = ped;
+        gWanderIsGangLeader = startGangLeader;
         gAllocationWarningLogged = false;
         gTaskRetryFrames = 0;
         gWanderStarted = true;
@@ -181,6 +251,7 @@ namespace
             // Do not dereference the old ped or its task after the replacement.
             gWanderTask = nullptr;
             gWanderPed = nullptr;
+            gWanderIsGangLeader = false;
             gWanderStarted = false;
             gWanderSuppressed = false;
         }
@@ -228,6 +299,7 @@ namespace
 
             gWanderTask = nullptr;
             gWanderPed = nullptr;
+            gWanderIsGangLeader = false;
             if (!currentTask)
             {
                 // GTA returned to its default player task, for example after
@@ -306,6 +378,26 @@ namespace cjai
         gSetTask = reinterpret_cast<SetTaskFn>(
             aml->GetSym(gameLibrary, "_ZN12CTaskManager7SetTaskEP5CTaskib"));
 
+        gGangLeaderConstructor = reinterpret_cast<GangLeaderConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN22CTaskComplexGangLeaderC2EP9CPedGroup"));
+        gGangLeaderVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV22CTaskComplexGangLeader"));
+        gPedGroups = reinterpret_cast<uint8_t*>(
+            aml->GetSym(gameLibrary, "_ZN10CPedGroups9ms_groupsE"));
+        gActivePedGroups = reinterpret_cast<const uint8_t*>(
+            aml->GetSym(gameLibrary, "_ZN10CPedGroups15ms_activeGroupsE"));
+        void* gangLeaderScan = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZN22CTaskComplexGangLeader12ScanForStuffEP4CPed"));
+        if (gGangLeaderConstructor && gGangLeaderVtable &&
+            gPedGroups && gActivePedGroups && gangLeaderScan)
+        {
+            gGangScanHookInstalled = aml->Hook(
+                gangLeaderScan,
+                reinterpret_cast<void*>(&OnGangLeaderScan),
+                reinterpret_cast<void**>(&gOriginalGangLeaderScan)) &&
+                gOriginalGangLeaderScan;
+        }
+
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
@@ -328,6 +420,10 @@ namespace cjai
 
         gReady.store(true, std::memory_order_release);
         logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
+        if (gGangScanHookInstalled)
+            logger->Info("FAM2 Grove Street profile ready: native gang leader task and ambient gang recruitment/chat scan enabled.");
+        else
+            logger->Print(LogP_Warn, "FAM2 gang symbols or scan hook unavailable. CJ AI will use standard native wandering.");
         return true;
 #endif
     }
