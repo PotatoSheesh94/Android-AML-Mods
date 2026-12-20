@@ -13,7 +13,7 @@
 namespace
 {
     using FindPlayerPedFn = void* (*)(int playerId);
-    using PlayerProcessControlFn = void (*)(void* ped);
+    using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
     using WanderConstructorFn = void (*)(void* task, int moveState,
                                          uint8_t direction, bool wanderSensibly,
@@ -30,7 +30,7 @@ namespace
     constexpr int kPedMoveWalk = 4;
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
-    PlayerProcessControlFn gOriginalPlayerProcessControl = nullptr;
+    PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
     WanderConstructorFn gWanderConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
@@ -221,16 +221,22 @@ namespace
             StartNativeWander(ped);
     }
 
-    void OnPlayerProcessControl(void* ped)
+    void OnPedIntelligenceProcess(void* intelligence)
     {
-        if (gReady && ped && gFindPlayerPed && ped == gFindPlayerPed(-1))
+        if (gReady && intelligence && gFindPlayerPed)
         {
-            cjai::SetCrashStage(19);
-            UpdateNativeWander(ped);
+            // CPedIntelligence::Process runs on the game thread for each ped.
+            // Compare its owner with CJ so this hook does not steer ambient peds.
+            void* ped = gFindPlayerPed(-1);
+            if (ped && PedIntelligence(ped) == intelligence)
+            {
+                cjai::SetCrashStage(19);
+                UpdateNativeWander(ped);
+            }
         }
 
-        if (gOriginalPlayerProcessControl)
-            gOriginalPlayerProcessControl(ped);
+        if (gOriginalPedIntelligenceProcess)
+            gOriginalPedIntelligenceProcess(intelligence);
     }
 }
 
@@ -266,28 +272,28 @@ namespace cjai
         gSetTask = reinterpret_cast<SetTaskFn>(
             aml->GetSym(gameLibrary, "_ZN12CTaskManager7SetTaskEP5CTaskib"));
 
-        void* processControl = reinterpret_cast<void*>(
-            aml->GetSym(gameLibrary, "_ZN10CPlayerPed14ProcessControlEv"));
+        void* intelligenceProcess = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
         if (!gFindPlayerPed || !gCutsceneRunning || !gTaskNew
             || !gWanderConstructor || !gWanderStandardVtable || !gSetTask
-            || !processControl)
+            || !intelligenceProcess)
         {
             logger->Error("Required 2.11.311 native pedestrian task symbols are incomplete. CJ AI remains disabled.");
             return false;
         }
 
-        if (!aml->Hook(processControl,
-                       reinterpret_cast<void*>(&OnPlayerProcessControl),
-                       reinterpret_cast<void**>(&gOriginalPlayerProcessControl))
-            || !gOriginalPlayerProcessControl)
+        if (!aml->Hook(intelligenceProcess,
+                       reinterpret_cast<void*>(&OnPedIntelligenceProcess),
+                       reinterpret_cast<void**>(&gOriginalPedIntelligenceProcess))
+            || !gOriginalPedIntelligenceProcess)
         {
-            logger->Error("Could not hook CPlayerPed::ProcessControl for safe game-thread task control.");
+            logger->Error("Could not hook CPedIntelligence::Process for safe game-thread task control.");
             return false;
         }
 
         gReady = true;
-        logger->Info("GTA 2.11.311 native pedestrian task backend initialized. No camera-relative input hooks are installed.");
+        logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
         return true;
 #endif
     }
