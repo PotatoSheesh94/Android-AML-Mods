@@ -1961,10 +1961,10 @@ namespace
         if (!partner)
         {
             const int16_t result =
-                gPedSay(playerPed, kSpeechContextChat, 0U, 1.0f, 1U, 1U, 0U);
+                gPedSay(playerPed, kSpeechContextPconvGreetMale, 0U, 1.0f, 1U, 1U, 0U);
             cjai::LogRuntimef(
-                "FAM2 gesture voice: CJ CHAT context=%u result=%d, no nearby group response.",
-                static_cast<unsigned>(kSpeechContextChat), static_cast<int>(result));
+                "FAM2 gesture voice: CJ PCONV_GREET_MALE context=%u result=%d, no nearby group response.",
+                static_cast<unsigned>(kSpeechContextPconvGreetMale), static_cast<int>(result));
             return;
         }
 
@@ -1973,11 +1973,11 @@ namespace
         const bool partnerGestureStarted =
             StartNativeGangTalkAnimation(partner, partnerAnimation);
         const int16_t playerResult =
-            gPedSay(playerPed, kSpeechContextChat, 0U, 1.0f, 1U, 1U, 0U);
+            gPedSay(playerPed, kSpeechContextPconvGreetMale, 0U, 1.0f, 1U, 1U, 0U);
         const int16_t partnerResult =
-            gPedSay(partner, kSpeechContextChat, 1200U, 1.0f, 1U, 1U, 0U);
+            gPedSay(partner, kSpeechContextPconvGreetMale, 1200U, 1.0f, 1U, 1U, 0U);
         cjai::LogRuntimef(
-            "FAM2 gesture voice exchange: CJ CHAT result=%d, Grove Street member CHAT result=%d, response_animation=%s.",
+            "FAM2 gesture voice exchange: CJ PCONV_GREET_MALE result=%d, Grove Street member PCONV_GREET_MALE result=%d, response_animation=%s.",
             static_cast<int>(playerResult), static_cast<int>(partnerResult),
             partnerGestureStarted ? "started" : "busy");
     }
@@ -1992,16 +1992,13 @@ namespace
         if (!partner)
             return;
 
-        const auto chooseContext = []() -> uint16_t
-        {
-            // A talk gesture must always have a real speech context. Do not
-            // select prop-request contexts for an ordinary conversation or
-            // return zero, which makes CPed::Say reject the line.
-            return (NextGangAmbientRandom() % 4U) == 0U
-                ? kSpeechContextPconvGreetMale : kSpeechContextChat;
-        };
-        const uint16_t playerContext = chooseContext();
-        const uint16_t partnerContext = chooseContext();
+        // CONTEXT_GLOBAL_CHAT is deliberately rate-limited by GTA to one
+        // exact frame out of every 64. Ambient gesture callbacks do not run
+        // on that frame, so CPed::Say rejects nearly every player line.
+        // PCONV_GREET_MALE is a valid conversational context for both the
+        // player audio slot and nearby gang peds, and is not frame-gated.
+        const uint16_t playerContext = kSpeechContextPconvGreetMale;
+        const uint16_t partnerContext = kSpeechContextPconvGreetMale;
         const int playerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         const int partnerAnimation = kGangTalkAnimationFirst +
