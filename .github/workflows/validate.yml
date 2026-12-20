@@ -101,6 +101,8 @@ jobs:
           grep -q 'PadBoolGetterWithArgFn' mods/CJAI/src/game_backend.cpp
           grep -q 'int16_t HookPadGetLookLeftRight' mods/CJAI/src/game_backend.cpp
           grep -q 'CallCameraInputGetter' mods/CJAI/src/game_backend.cpp
+          grep -q 'Camera-safe fallback active' mods/CJAI/src/game_backend.cpp
+          grep -q 'IsValidGroveStreetDriver' mods/CJAI/src/game_backend.cpp
           grep -q 'kTaskComplexPartnerChat = 1204' mods/CJAI/src/game_backend.cpp
           grep -q 'kChatEventOtherPedOffset = 0x18' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN17CEventChatPartnerD2Ev' mods/CJAI/src/game_backend.cpp
