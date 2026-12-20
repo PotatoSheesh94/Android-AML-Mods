@@ -61,8 +61,7 @@ namespace
 
     void AttachOverlayOnUiThread(void*)
     {
-        cjai::SetCrashStage(4);
-    JNIEnv* env = aml->GetJNIEnvironment();
+        JNIEnv* env = aml->GetJNIEnvironment();
         if (!env || !gOverlay || !gActivity)
         {
             logger->Error("Could not attach CJ AI controls. JNI references are unavailable.");
@@ -154,6 +153,7 @@ ON_MOD_LOAD()
         cjai::SetCrashStage(7);
     }
 
+    cjai::SetCrashStage(4);
     JNIEnv* env = aml->GetJNIEnvironment();
     if (!env)
     {
