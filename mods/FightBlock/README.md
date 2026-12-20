@@ -24,3 +24,11 @@ The public GTA SA 2.11.311 Android source tree contains a CPad::GetBlock hook wr
 - ABIs: armeabi-v7a and arm64-v8a
 
 The mod stays inactive if the required library, exported symbol, or hook is unavailable. It does not use guessed offsets or GTA SA 2.10 addresses. Modified APKs may strip or rename symbols. CI compilation alone cannot prove live gameplay behavior.
+
+## Research references
+
+- [2.11.311 Android CPad input wrapper](https://github.com/byDozor/GTA_2.11.311/blob/XS/app/src/main/cpp/samp/game/pad.cpp) includes a \`CPad::GetBlock\` hook wrapper and demonstrates returning a held block state.
+- [2.11.311 melee data](https://github.com/byDozor/GTA_2.11.311/blob/XS/app/src/main/assets/data/melee.dat) documents the \`BLOCK\` flag and \`ABLOCK\` block timing data.
+- [2.11.311 ped definitions](https://github.com/byDozor/GTA_2.11.311/blob/XS/app/src/main/cpp/samp/game/Entity/CPedGTA.h) contains the fighting-style definitions.
+
+These source references support the chosen input route and defensive animation data. They do not prove that every modified APK retains the expected exported symbol.
