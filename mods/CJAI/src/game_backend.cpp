@@ -759,6 +759,17 @@ namespace
             return;
         }
 
+        // Paired FAM2 greetings and conversations temporarily own CJ's
+        // primary task slot. Do not let the general wander controller interpret
+        // GTA's native partner task as a displaced wander task or compete with
+        // the interaction controller while the event is being processed.
+        if (ReadField<uint16_t>(ped, kPedModelIndexOffset) == kFam2ModelId &&
+            gGangGreetingTrackingFrames > 0 && gGangGreetingOwner == ped)
+        {
+            EnableNativePlayerTaskControl();
+            return;
+        }
+
         // Do not keep a non-FAM2 player ped attached to a Grove Street group
         // after a skin/model change while CJ AI remains enabled.
         if (gGangGroup && ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
