@@ -32,8 +32,9 @@ namespace
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PadBoolGetterFn = bool (*)(void* pad);
+    using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
-    using PadAxisGetterFn = int16_t (*)(void* pad);
+    using PadAxisGetterFn = int32_t (*)(void* pad);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
@@ -293,8 +294,8 @@ namespace
     float gAwarenessNearestVehicleDistance = 0.0f;
     bool gOwnsPedCodeDisable = false;
     bool gPlayerTaskControlLogged = false;
-    PadBoolGetterFn gOriginalPadGetLookLeft = nullptr;
-    PadBoolGetterFn gOriginalPadGetLookRight = nullptr;
+    PadBoolGetterWithArgFn gOriginalPadGetLookLeft = nullptr;
+    PadBoolGetterWithArgFn gOriginalPadGetLookRight = nullptr;
     PadBoolGetterFn gOriginalPadGetLookBehindCar = nullptr;
     PadByteGetterFn gOriginalPadGetLookBehindPed = nullptr;
     PadAxisGetterFn gOriginalPadGetLookLeftRight = nullptr;
@@ -482,14 +483,36 @@ namespace
         return result;
     }
 
-    bool HookPadGetLookLeft(void* pad)
+    bool HookPadGetLookLeft(void* pad, bool argument)
     {
-        return CallCameraInputGetter<bool>(pad, gOriginalPadGetLookLeft);
+        if (!gOriginalPadGetLookLeft)
+            return false;
+        if (!gOwnsPedCodeDisable || !gGetPad || pad != gGetPad(0))
+            return gOriginalPadGetLookLeft(pad, argument);
+
+        auto* disableFlags = reinterpret_cast<uint16_t*>(
+            static_cast<uint8_t*>(pad) + kPadDisablePlayerControlsOffset);
+        const uint16_t savedFlags = *disableFlags;
+        *disableFlags = static_cast<uint16_t>(savedFlags & ~kDisableControlsPedCode);
+        const bool result = gOriginalPadGetLookLeft(pad, argument);
+        *disableFlags = savedFlags;
+        return result;
     }
 
-    bool HookPadGetLookRight(void* pad)
+    bool HookPadGetLookRight(void* pad, bool argument)
     {
-        return CallCameraInputGetter<bool>(pad, gOriginalPadGetLookRight);
+        if (!gOriginalPadGetLookRight)
+            return false;
+        if (!gOwnsPedCodeDisable || !gGetPad || pad != gGetPad(0))
+            return gOriginalPadGetLookRight(pad, argument);
+
+        auto* disableFlags = reinterpret_cast<uint16_t*>(
+            static_cast<uint8_t*>(pad) + kPadDisablePlayerControlsOffset);
+        const uint16_t savedFlags = *disableFlags;
+        *disableFlags = static_cast<uint16_t>(savedFlags & ~kDisableControlsPedCode);
+        const bool result = gOriginalPadGetLookRight(pad, argument);
+        *disableFlags = savedFlags;
+        return result;
     }
 
     bool HookPadGetLookBehindCar(void* pad)
@@ -502,12 +525,12 @@ namespace
         return CallCameraInputGetter<uint8_t>(pad, gOriginalPadGetLookBehindPed);
     }
 
-    int16_t HookPadGetLookLeftRight(void* pad)
+    int32_t HookPadGetLookLeftRight(void* pad)
     {
         return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookLeftRight);
     }
 
-    int16_t HookPadGetLookUpDown(void* pad)
+    int32_t HookPadGetLookUpDown(void* pad)
     {
         return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookUpDown);
     }
@@ -3686,12 +3709,12 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZTV26CTaskComplexCarDriveWander"));
         gGetPad = reinterpret_cast<GetPadFn>(
             aml->GetSym(gameLibrary, "_ZN4CPad6GetPadEi"));
-        void* lookLeft = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad11GetLookLeftEv"));
-        void* lookRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad12GetLookRightEv"));
+        void* lookLeft = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad11GetLookLeftEb"));
+        void* lookRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad12GetLookRightEb"));
         void* lookBehindCar = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForCarEv"));
         void* lookBehindPed = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForPedEv"));
-        void* lookLeftRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16GetLookLeftRightEv"));
-        void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad13GetLookUpDownEv"));
+        void* lookLeftRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19LookAroundLeftRightEv"));
+        void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16LookAroundUpDownEv"));
         const bool cameraLookLeftHooked = lookLeft &&
             aml->Hook(lookLeft, reinterpret_cast<void*>(&HookPadGetLookLeft),
                       reinterpret_cast<void**>(&gOriginalPadGetLookLeft)) && gOriginalPadGetLookLeft;
