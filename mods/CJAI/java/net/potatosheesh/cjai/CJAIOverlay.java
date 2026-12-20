@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -12,11 +11,9 @@ import android.widget.FrameLayout;
 
 /**
  * Small in-game control surface. AML injects this class into the game process.
- * The parent does not consume touches outside the two buttons.
  */
 public final class CJAIOverlay {
     private static native void onAiButtonPressed(boolean enabled);
-    private static native void onManualInputDetected();
 
     private FrameLayout root;
     private Button startButton;
@@ -47,22 +44,7 @@ public final class CJAIOverlay {
             return;
         }
 
-        // Use dispatchTouchEvent instead of a parent OnTouchListener.
-        // The listener was not reliably reached for touches handled by the
-        // game's SurfaceView/input hierarchy. Returning false for touches
-        // outside the two buttons lets the Activity dispatch them to the game.
-        root = new FrameLayout(activity) {
-            @Override
-            public boolean dispatchTouchEvent(MotionEvent event) {
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN
-                        && !isInsideButton(startButton, event)
-                        && !isInsideButton(stopButton, event)) {
-                    onManualInputDetected();
-                    return false;
-                }
-                return super.dispatchTouchEvent(event);
-            }
-        };
+        root = new FrameLayout(activity);
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.setClickable(false);
@@ -105,22 +87,6 @@ public final class CJAIOverlay {
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-    }
-
-    private boolean isInsideButton(View button, MotionEvent event) {
-        if (button == null || button.getVisibility() != View.VISIBLE) {
-            return false;
-        }
-
-        int[] location = new int[2];
-        button.getLocationOnScreen(location);
-        float x = event.getRawX();
-        float y = event.getRawY();
-
-        return x >= location[0]
-                && x < location[0] + button.getWidth()
-                && y >= location[1]
-                && y < location[1] + button.getHeight();
     }
 
     private Button makeButton(Activity activity, String text) {
