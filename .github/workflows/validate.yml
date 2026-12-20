@@ -106,7 +106,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$SDK_ROOT/cmdline-tools"
@@ -131,7 +131,7 @@ jobs:
             -d build/fightblock/classes \
             mods/FightBlock/java/net/potatosheesh/fightblock/FightBlockOverlay.java
           mapfile -t CLASS_FILES < <(find build/fightblock/classes -name '*.class' -print)
-          "$D8" --min-api 21 --lib "$ANDROID_JAR" --output build/fightblock/dex "\${CLASS_FILES[@]}"
+          "$D8" --min-api 21 --lib "$ANDROID_JAR" --output build/fightblock/dex "${CLASS_FILES[@]}"
           xxd -i -n FightBlockOverlay_dex build/fightblock/dex/classes.dex \
             > mods/FightBlock/include/fight_block_overlay_dex.h
           test -s mods/FightBlock/include/fight_block_overlay_dex.h
