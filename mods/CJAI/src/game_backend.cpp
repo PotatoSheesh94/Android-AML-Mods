@@ -1561,7 +1561,12 @@ namespace
             });
 
         if (!scanned || !nearestVehicle || !nearestDriver)
+        {
+            // Avoid scanning the entire ped pool every game frame when no
+            // Grove Street driver is close enough to pick CJ up.
+            gPassengerRideRetryFrames = 30;
             return false;
+        }
 
         int targetDoor = -1;
         int targetPassengerIndex = -1;
