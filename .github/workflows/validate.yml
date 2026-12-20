@@ -79,7 +79,7 @@ jobs:
           grep -q 'cjai_crash.log' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'fault_address' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
-          grep -q '_ZN10CPlayerPed14ProcessControlEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN16CPedIntelligence7ProcessEv' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN5CTasknwEm' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN18CTaskComplexWanderC2Eihbf' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV26CTaskComplexWanderStandard' mods/CJAI/src/game_backend.cpp
@@ -87,7 +87,7 @@ jobs:
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
           grep -q 'CurrentPrimaryTask(taskManager) != task' mods/CJAI/src/game_backend.cpp
-          grep -q 'Camera and player movement input are untouched' mods/CJAI/src/game_backend.cpp
+          grep -q 'CPedIntelligence hook avoids SA:COOP' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
