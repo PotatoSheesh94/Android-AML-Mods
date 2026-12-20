@@ -23,6 +23,7 @@ namespace
     using GetPadFn = void* (*)(int padNumber);
     using GetPedByRefFn = void* (*)(int pedRef);
     using VehicleIsDriverFn = bool (*)(const void* vehicle, const void* ped);
+    using VehicleCanPedLeanOutFn = bool (*)(const void* vehicle, void* ped);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -97,6 +98,9 @@ namespace
     float DistanceSquared(const Vec3& a, const Vec3& b);
     void ReleaseOwnedGangProp(void* ped);
     void CancelGangPropPass();
+    uint32_t NextGangAmbientRandom();
+    uint16_t GetHeldGangPropModel(void* ped);
+    void ResolveGangPropModels();
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     // Android ARM64 CPool layout from the AML PSDK.
@@ -215,11 +219,23 @@ namespace
     // TASK_SIMPLE_CAR_DRIVE from the matching Android task enum. This is the
     // ordinary in-car task that may already occupy CJ's primary task slot.
     constexpr int kTaskSimpleCarDrive = 709;
+    constexpr int kTaskComplexCarDriveWander = 711;
+    // Original GTA animation enum values from AnimManagerData.h.
+    constexpr int kVehicleRelaxedArmAnimationLeft = 162;
+    constexpr int kVehicleCigaretteAnimation = 169;
+    constexpr int kVehicleAmbientAnimationGroup = 0; // ANIM_STD_PED
+    constexpr uint32_t kVehicleSpeedSampleFrames = 15;
+    constexpr float kVehicleSlowSpeedPerFrame = 0.14f;
+    constexpr uint32_t kVehicleArmRetryFrames = 450;
+    constexpr uint32_t kVehicleArmSuccessCooldownFrames = 1200;
+    constexpr uint32_t kVehicleSmokeRetryFrames = 900;
+    constexpr uint32_t kVehicleSmokeSuccessCooldownFrames = 1800;
     constexpr float kVehicleCruiseSpeed = 18.0f;
     constexpr int kPedMoveWalk = 4;
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
     VehicleIsDriverFn gVehicleIsDriver = nullptr;
+    VehicleCanPedLeanOutFn gVehicleCanPedLeanOut = nullptr;
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     GetPadFn gGetPad = nullptr;
     GetPedByRefFn gGetPedByRef = nullptr;
@@ -292,6 +308,13 @@ namespace
     void* gVehicleDrivePed = nullptr;
     void* gVehicleDriveVehicle = nullptr;
     bool gVehicleDriveStatusLogged = false;
+    void* gVehicleAmbientPed = nullptr;
+    void* gVehicleAmbientVehicle = nullptr;
+    Vec3 gVehicleAmbientLastPosition{};
+    uint32_t gVehicleAmbientSampleFrames = 0;
+    uint32_t gVehicleAmbientArmCooldownFrames = 0;
+    uint32_t gVehicleAmbientSmokeCooldownFrames = 0;
+    bool gVehicleAmbientLowSpeed = false;
     bool gWanderStarted = false;
     bool gWanderSuppressed = false;
     bool gCutscenePaused = false;
@@ -666,14 +689,127 @@ namespace
         if (owner && gVehicleDriveTask && gSetTask)
         {
             void* taskManager = TaskManager(PedIntelligence(owner));
-            if (taskManager && CurrentPrimaryTask(taskManager) == gVehicleDriveTask)
-                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+            if (taskManager)
+            {
+                void* currentTask = CurrentPrimaryTask(taskManager);
+                // GTA keeps CTaskComplexCarDriveWander as the primary task
+                // while its CTaskSimpleCarDrive child performs the actual
+                // steering. Find by native task type as well as by pointer so
+                // a changed subtask pointer cannot leave cruise autopilot on.
+                void* nativeDriveTask = gFindTaskByType
+                    ? gFindTaskByType(taskManager, static_cast<int>(kPrimaryTaskSlot),
+                                      kTaskComplexCarDriveWander)
+                    : nullptr;
+                if (currentTask == gVehicleDriveTask || nativeDriveTask == gVehicleDriveTask ||
+                    nativeDriveTask)
+                {
+                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+                    cjai::LogRuntime("CJ vehicle AI task removed. GTA's original car-driving task is releasing its autopilot settings.");
+                }
+                else
+                    cjai::LogRuntime("WARNING: CJ vehicle AI task was no longer in the primary slot. Checking native task ownership before releasing controls.");
+            }
         }
         gVehicleDriveTask = nullptr;
         gVehicleDrivePed = nullptr;
         gVehicleDriveVehicle = nullptr;
         gVehicleDriveStatusLogged = false;
+        gVehicleAmbientPed = nullptr;
+        gVehicleAmbientVehicle = nullptr;
+        gVehicleAmbientSampleFrames = 0;
+        gVehicleAmbientArmCooldownFrames = 0;
+        gVehicleAmbientSmokeCooldownFrames = 0;
+        gVehicleAmbientLowSpeed = false;
         RestoreNativePlayerTaskControl();
+    }
+
+    void UpdateNativeVehicleAmbientAnimations(void* ped, void* vehicle)
+    {
+        ResolveGangPropModels();
+        if (!ped || !vehicle || !gTaskNew || !gSetTaskSecondary ||
+            !gRunAnimConstructor || !gRunAnimVtable)
+            return;
+
+        if (gVehicleAmbientPed != ped || gVehicleAmbientVehicle != vehicle)
+        {
+            gVehicleAmbientPed = ped;
+            gVehicleAmbientVehicle = vehicle;
+            gVehicleAmbientLastPosition = PedPosition(vehicle);
+            gVehicleAmbientSampleFrames = 0;
+            gVehicleAmbientArmCooldownFrames = 300;
+            gVehicleAmbientSmokeCooldownFrames = 900;
+            gVehicleAmbientLowSpeed = false;
+        }
+
+        if (gVehicleAmbientArmCooldownFrames > 0)
+            --gVehicleAmbientArmCooldownFrames;
+        if (gVehicleAmbientSmokeCooldownFrames > 0)
+            --gVehicleAmbientSmokeCooldownFrames;
+
+        if (++gVehicleAmbientSampleFrames >= kVehicleSpeedSampleFrames)
+        {
+            const Vec3 position = PedPosition(vehicle);
+            const float distance = std::sqrt(DistanceSquared(position, gVehicleAmbientLastPosition));
+            const float speedPerFrame = distance / static_cast<float>(gVehicleAmbientSampleFrames);
+            gVehicleAmbientLowSpeed = speedPerFrame <= kVehicleSlowSpeedPerFrame;
+            gVehicleAmbientLastPosition = position;
+            gVehicleAmbientSampleFrames = 0;
+        }
+
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager)
+            return;
+
+        // Original GTA relaxed arm-tap animations are only used at low speed
+        // or while stopped. Keep them rare and never replace the driving task.
+        const bool holdingCigarette = gGangSmokeModelId != 0xFFFFU &&
+            GetHeldGangPropModel(ped) == gGangSmokeModelId;
+        const bool canRelaxArm = gVehicleCanPedLeanOut &&
+            gVehicleCanPedLeanOut(vehicle, ped);
+        if (gVehicleAmbientLowSpeed && canRelaxArm && !holdingCigarette &&
+            gVehicleAmbientArmCooldownFrames == 0 &&
+            (!gGetTaskSecondary || !gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot)) &&
+            (NextGangAmbientRandom() % 100U) < 15U)
+        {
+            void* task = gTaskNew(kRunAnimTaskSize);
+            if (task)
+            {
+                std::memset(task, 0, kRunAnimTaskSize);
+                gRunAnimConstructor(task, kVehicleAmbientAnimationGroup,
+                                    kVehicleRelaxedArmAnimationLeft, 4.0f, false);
+                *reinterpret_cast<void**>(task) =
+                    static_cast<uint8_t*>(gRunAnimVtable) + 16;
+                gSetTaskSecondary(taskManager, task, kSecondaryPartialAnimSlot);
+                gVehicleAmbientArmCooldownFrames = kVehicleArmSuccessCooldownFrames;
+                cjai::LogRuntime("CJ vehicle ambient: occasional native relaxed arm-out animation started at low speed.");
+            }
+            else
+                gVehicleAmbientArmCooldownFrames = kVehicleArmRetryFrames;
+        }
+        else if (gVehicleAmbientArmCooldownFrames == 0)
+            gVehicleAmbientArmCooldownFrames = kVehicleArmRetryFrames;
+
+        // GTA's original in-car smoking animation is only available when CJ
+        // already has the cigarette prop. Do not create one just for driving.
+        if (gVehicleAmbientLowSpeed && gVehicleAmbientSmokeCooldownFrames == 0 &&
+            gGetHeldEntity && gGetHoldingTask && gHoldEntityPlayAnim &&
+            gGangSmokeModelId != 0xFFFFU &&
+            GetHeldGangPropModel(ped) == gGangSmokeModelId &&
+            (NextGangAmbientRandom() % 100U) < 8U)
+        {
+            void* holdingTask = gGetHoldingTask(ped);
+            if (holdingTask)
+            {
+                gHoldEntityPlayAnim(holdingTask, kVehicleCigaretteAnimation,
+                                    kVehicleAmbientAnimationGroup);
+                gVehicleAmbientSmokeCooldownFrames = kVehicleSmokeSuccessCooldownFrames;
+                cjai::LogRuntime("CJ vehicle ambient: rare original in-car cigarette animation started.");
+            }
+            else
+                gVehicleAmbientSmokeCooldownFrames = kVehicleSmokeRetryFrames;
+        }
+        else if (gVehicleAmbientSmokeCooldownFrames == 0)
+            gVehicleAmbientSmokeCooldownFrames = kVehicleSmokeRetryFrames;
     }
 
     bool StartNativeVehicleDrive(void* ped, void* vehicle)
@@ -952,7 +1088,8 @@ namespace
         {
             if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
                 ClearOurWanderTask(ped);
-            StartNativeVehicleDrive(ped, currentVehicle);
+            if (StartNativeVehicleDrive(ped, currentVehicle))
+                UpdateNativeVehicleAmbientAnimations(ped, currentVehicle);
             return;
         }
         if (gVehicleDriveTask)
@@ -3060,6 +3197,8 @@ namespace cjai
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
+        gVehicleCanPedLeanOut = reinterpret_cast<VehicleCanPedLeanOutFn>(
+            aml->GetSym(gameLibrary, "_ZNK8CVehicle13CanPedLeanOutEP4CPed"));
         gVehicleDriveWanderConstructor = reinterpret_cast<VehicleDriveWanderConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN26CTaskComplexCarDriveWanderC2EP8CVehicleif"));
         if (!gVehicleDriveWanderConstructor)
@@ -3256,8 +3395,9 @@ namespace cjai
         gAddGroupFollower = reinterpret_cast<AddGroupFollowerFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership11AddFollowerEP4CPed"));
         gRemoveGroupMember = reinterpret_cast<RemoveGroupMemberFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership12RemoveMemberEP4CPed"));
         void* groupProcess = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN9CPedGroup7ProcessEv"));
-        cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
+        cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s can_lean_out=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
             gVehicleIsDriver ? "OK" : "MISSING",
+            gVehicleCanPedLeanOut ? "OK" : "MISSING",
             gVehicleDriveWanderConstructor ? "OK" : "MISSING",
             gVehicleDriveWanderVtable ? "OK" : "MISSING",
             kVehicleDriveWanderTaskSize, kVehicleCruiseSpeed);
