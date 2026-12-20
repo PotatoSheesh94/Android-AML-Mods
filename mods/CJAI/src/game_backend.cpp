@@ -17,6 +17,8 @@
 
 namespace
 {
+    struct Vec3;
+
     using FindPlayerPedFn = void* (*)(int playerId);
     using GetPadFn = void* (*)(int padNumber);
     using GetPedByRefFn = void* (*)(int pedRef);
@@ -1668,6 +1670,30 @@ namespace
             return false;
 
         const Vec3 playerPosition = PedPosition(playerPed);
+        Vec3 anchor{};
+        float nearestDistanceSquared = kGangHangoutScanRadiusSquared;
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (candidate == playerPed || !IsEligibleGroveStreetPed(candidate))
+                return;
+            const Vec3 position = PedPosition(candidate);
+            if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+                !std::isfinite(position.z))
+                return;
+            const float distanceSquared = DistanceSquared(playerPosition, position);
+            if (distanceSquared < nearestDistanceSquared)
+            {
+                nearestDistanceSquared = distanceSquared;
+                anchor = position;
+            }
+        });
+        if (nearestDistanceSquared >= kGangHangoutScanRadiusSquared)
+            return false;
+
+        // Only average pedestrians around the nearest member. This prevents
+        // unrelated Grove Street peds across the whole scan radius from being
+        // treated as one artificial group.
+        constexpr float kGangClusterRadiusSquared = 56.25f;
         Vec3 sum{};
         int count = 0;
         ForEachPoolPed([&](void* candidate, int)
@@ -1677,6 +1703,7 @@ namespace
             const Vec3 position = PedPosition(candidate);
             if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
                 !std::isfinite(position.z) ||
+                DistanceSquared(anchor, position) > kGangClusterRadiusSquared ||
                 DistanceSquared(playerPosition, position) > kGangHangoutScanRadiusSquared)
                 return;
             sum.x += position.x;
