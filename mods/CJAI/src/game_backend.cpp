@@ -241,6 +241,14 @@ namespace
     GetPedByRefFn gGetPedByRef = nullptr;
     void* gPedPoolPointerAddress = nullptr;
     bool gPedPoolLimitWarningLogged = false;
+    uint32_t gAwarenessScanFrames = 0;
+    uint32_t gAwarenessLogFrames = 0;
+    int gAwarenessNearbyPedCount = 0;
+    int gAwarenessNearbyGroveStreetCount = 0;
+    int gAwarenessNearbyUnclassifiedCount = 0;
+    int gAwarenessOccupiedVehicleCount = 0;
+    float gAwarenessNearestPedDistance = 0.0f;
+    float gAwarenessNearestVehicleDistance = 0.0f;
     bool gOwnsPedCodeDisable = false;
     bool gPlayerTaskControlLogged = false;
     PadBoolGetterFn gOriginalPadGetLookLeft = nullptr;
@@ -1322,6 +1330,95 @@ namespace
             callback(candidate, slot);
         }
         return true;
+    }
+
+    // Conservative situational awareness. Only the already-verified Grove
+    // Street ped type is classified as friendly. Other ped types remain
+    // unclassified until their GTA model/gang mapping is verified, preventing
+    // civilians or mission actors from being mistaken for enemies.
+    void UpdateNativeAwareness(void* playerPed)
+    {
+        constexpr uint32_t kAwarenessScanIntervalFrames = 30;
+        constexpr uint32_t kAwarenessLogIntervalFrames = 300;
+        constexpr float kAwarenessRadiusSquared = 2025.0f;
+
+        if (!playerPed)
+            return;
+        if (++gAwarenessScanFrames < kAwarenessScanIntervalFrames)
+            return;
+        gAwarenessScanFrames = 0;
+
+        const Vec3 playerPosition = PedPosition(playerPed);
+        int nearbyPeds = 0;
+        int groveStreetPeds = 0;
+        int unclassifiedPeds = 0;
+        int occupiedVehicles = 0;
+        float nearestPedSquared = kAwarenessRadiusSquared;
+        float nearestVehicleSquared = kAwarenessRadiusSquared;
+
+        const bool scanned = ForEachPoolPed(
+            [&](void* candidate, int)
+            {
+                if (candidate == playerPed ||
+                    ReadField<float>(candidate, kPedHealthOffset) <= 0.0f)
+                    return;
+
+                const float distanceSquared =
+                    DistanceSquared(playerPosition, PedPosition(candidate));
+                if (!std::isfinite(distanceSquared) ||
+                    distanceSquared > kAwarenessRadiusSquared)
+                    return;
+
+                ++nearbyPeds;
+                if (distanceSquared < nearestPedSquared)
+                    nearestPedSquared = distanceSquared;
+
+                const int pedType = ReadField<int>(candidate, kPedTypeOffset);
+                if (pedType == kPedTypeGroveStreet)
+                    ++groveStreetPeds;
+                else
+                    ++unclassifiedPeds;
+
+                // Pedestrian pool scanning safely reveals vehicles currently
+                // occupied by nearby peds. Unoccupied traffic is deliberately
+                // not inferred from an unverified vehicle-pool layout.
+                void* vehicle = ReadField<void*>(candidate, kPedVehicleOffset);
+                if (vehicle)
+                {
+                    ++occupiedVehicles;
+                    const float vehicleDistanceSquared =
+                        DistanceSquared(playerPosition, PedPosition(vehicle));
+                    if (std::isfinite(vehicleDistanceSquared) &&
+                        vehicleDistanceSquared < nearestVehicleSquared)
+                        nearestVehicleSquared = vehicleDistanceSquared;
+                }
+            });
+
+        if (!scanned)
+            return;
+
+        gAwarenessNearbyPedCount = nearbyPeds;
+        gAwarenessNearbyGroveStreetCount = groveStreetPeds;
+        gAwarenessNearbyUnclassifiedCount = unclassifiedPeds;
+        gAwarenessOccupiedVehicleCount = occupiedVehicles;
+        gAwarenessNearestPedDistance = nearbyPeds > 0
+            ? std::sqrt(nearestPedSquared) : 0.0f;
+        gAwarenessNearestVehicleDistance = occupiedVehicles > 0
+            ? std::sqrt(nearestVehicleSquared) : 0.0f;
+
+        if (++gAwarenessLogFrames >= kAwarenessLogIntervalFrames /
+                                      kAwarenessScanIntervalFrames)
+        {
+            gAwarenessLogFrames = 0;
+            cjai::LogRuntimef(
+                "CJ awareness: nearby_peds=%d grove_street_friendly=%d unclassified=%d occupied_vehicles=%d nearest_ped=%.1f nearest_vehicle=%.1f",
+                gAwarenessNearbyPedCount,
+                gAwarenessNearbyGroveStreetCount,
+                gAwarenessNearbyUnclassifiedCount,
+                gAwarenessOccupiedVehicleCount,
+                gAwarenessNearestPedDistance,
+                gAwarenessNearestVehicleDistance);
+        }
     }
 
     int GroupDefaultTaskAllocatorType(void* group)
@@ -3173,6 +3270,7 @@ namespace
         // This leaves the scanner's own storage and timing untouched.
         if (playerPed && gReady.load(std::memory_order_acquire))
         {
+            UpdateNativeAwareness(playerPed);
             UpdateGangInteraction(playerPed);
             UpdateNativeGangAmbient(playerPed);
         }
