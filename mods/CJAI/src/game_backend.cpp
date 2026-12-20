@@ -78,6 +78,7 @@ namespace
 
     Vec3 PedPosition(void* ped);
     float DistanceSquared(const Vec3& a, const Vec3& b);
+    void ReleaseOwnedGangProp(void* ped);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     // Android ARM64 CPool layout from the AML PSDK.
