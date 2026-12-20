@@ -247,6 +247,7 @@ namespace
     void* gGangGreetingPartnerEvent = nullptr;
     void* gGangGroup = nullptr;
     void* gGangGroupLeader = nullptr;
+    void* gGangGroupTask = nullptr;
     bool gGangGroupExitPending = false;
     uint32_t gGangGreetingTrackingFrames = 0;
     uint32_t gGangInteractionMinimumFrames = 0;
@@ -434,12 +435,24 @@ namespace
     void ReleaseGangGroupMembership(void* playerPed, bool removeMembership)
     {
         void* group = gGangGroup;
+        void* groupTask = gGangGroupTask;
         if (group && removeMembership && playerPed)
         {
             RemovePlayerFromTrackedGroup(playerPed);
             if (gOriginalGroupProcess)
                 gOriginalGroupProcess(group);
         }
+
+        // CTaskComplexBeInGroup is our primary wrapper around the native
+        // CPedGroup task allocator. Remove it only if it still owns CJ's slot.
+        if (playerPed && groupTask && gSetTask)
+        {
+            void* taskManager = TaskManager(PedIntelligence(playerPed));
+            if (taskManager && CurrentPrimaryTask(taskManager) == groupTask)
+                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+        }
+
+        gGangGroupTask = nullptr;
         ReleaseGangGroupTracking();
     }
 
@@ -700,7 +713,10 @@ namespace
             if (gGangGroup && oldPed && gIsPedPointerValid && gIsPedPointerValid(oldPed))
                 ReleaseGangGroupMembership(oldPed, true);
             else
+            {
+                gGangGroupTask = nullptr;
                 ReleaseGangGroupTracking();
+            }
             RestoreNativePlayerTaskControl();
             gWanderTask = nullptr;
             gWanderPed = nullptr;
@@ -758,17 +774,49 @@ namespace
         // after a skin/model change while CJ AI remains enabled.
         if (gGangGroup && ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
         {
-            void* taskManager = TaskManager(PedIntelligence(ped));
-            const bool ownsGroupTask = taskManager && gWanderTask &&
-                CurrentPrimaryTask(taskManager) == gWanderTask;
             ReleaseGangGroupMembership(ped, true);
             RestoreNativePlayerTaskControl();
-            if (ownsGroupTask)
-                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
             gWanderTask = nullptr;
             gWanderPed = nullptr;
             gWanderStarted = false;
             gWanderSuppressed = false;
+        }
+
+        // While CJ belongs to a native random gang group, the BeInGroup task
+        // delegates movement and ambient behavior to GTA's GangFollower task.
+        // Yield to that controller instead of reinstalling standalone wander.
+        if (gGangGroup && gWanderPed == ped)
+        {
+            void* taskManager = TaskManager(PedIntelligence(ped));
+            void* currentTask = taskManager ? CurrentPrimaryTask(taskManager) : nullptr;
+            const bool stillMember = !gGangGroupExitPending &&
+                IsGroupMember(gGangGroup, ped);
+            if (stillMember && gGangGroupTask && currentTask == gGangGroupTask)
+            {
+                EnableNativePlayerTaskControl();
+                return;
+            }
+
+            const bool groupTaskWasCurrent =
+                gGangGroupTask && currentTask == gGangGroupTask;
+            ReleaseGangGroupMembership(ped, stillMember);
+            gWanderTask = nullptr;
+            gWanderPed = nullptr;
+            if (groupTaskWasCurrent || !currentTask)
+            {
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                gTaskRetryFrames = 0;
+                cjai::LogRuntime("FAM2 left its native random gang group. Returning to independent native gang wandering.");
+            }
+            else
+            {
+                gWanderStarted = true;
+                gWanderSuppressed = true;
+                RestoreNativePlayerTaskControl();
+                cjai::LogRuntime("FAM2 yielded its gang group membership to a higher-priority GTA task.");
+                return;
+            }
         }
 
         if (gWanderTask && gWanderPed == ped)
@@ -881,6 +929,121 @@ namespace
                 continue;
             callback(candidate, slot);
         }
+        return true;
+    }
+
+    int GroupDefaultTaskAllocatorType(void* group)
+    {
+        if (!group)
+            return -1;
+        void* allocator = ReadField<void*>(group, kGroupDefaultAllocatorOffset);
+        void* vtable = ReadField<void*>(allocator, 0);
+        if (!vtable)
+            return -1;
+        const GroupAllocatorGetTypeFn getType =
+            ReadField<GroupAllocatorGetTypeFn>(vtable, sizeof(void*));
+        return getType ? getType(allocator) : -1;
+    }
+
+    int CountGroupMembers(void* group, int* emptySlotsOut = nullptr,
+                          int* groveStreetMembersOut = nullptr)
+    {
+        if (emptySlotsOut)
+            *emptySlotsOut = 0;
+        if (groveStreetMembersOut)
+            *groveStreetMembersOut = 0;
+        void* membership = GroupMembership(group);
+        if (!membership)
+            return 0;
+
+        int members = 0;
+        for (int i = 0; i < kMaximumGroupMembers; ++i)
+        {
+            void* member = ReadField<void*>(
+                membership, sizeof(void*) + static_cast<size_t>(i) * sizeof(void*));
+            if (!member)
+            {
+                if (emptySlotsOut)
+                    ++*emptySlotsOut;
+                continue;
+            }
+            ++members;
+            if (groveStreetMembersOut && gIsPedPointerValid &&
+                gIsPedPointerValid(member) &&
+                ReadField<int>(member, kPedTypeOffset) == kPedTypeGroveStreet &&
+                ReadField<uint8_t>(member, kPedCreatedByOffset) == kPedCreatedByGame &&
+                ReadField<float>(member, kPedHealthOffset) > 0.0f)
+                ++*groveStreetMembersOut;
+        }
+        return members;
+    }
+
+    bool FindNearbyNativeGangGroup(void* playerPed, void** groupOut,
+                                   void** leaderOut)
+    {
+        if (groupOut)
+            *groupOut = nullptr;
+        if (leaderOut)
+            *leaderOut = nullptr;
+        if (!playerPed || !groupOut || !leaderOut || !gGetPedsGroup ||
+            !gGetGroupId || !gAddGroupFollower || !gOriginalGroupProcess)
+            return false;
+
+        // Never move CJ out of an existing player or mission group.
+        if (gGetPedsGroup(playerPed))
+            return false;
+
+        const Vec3 playerPosition = PedPosition(playerPed);
+        if (!std::isfinite(playerPosition.x) || !std::isfinite(playerPosition.y) ||
+            !std::isfinite(playerPosition.z))
+            return false;
+
+        constexpr float kNativeGangGroupJoinRadiusSquared = 196.0f;
+        float closestDistanceSquared = kNativeGangGroupJoinRadiusSquared;
+        void* selectedGroup = nullptr;
+        void* selectedLeader = nullptr;
+
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (candidate == playerPed || !IsEligibleGroveStreetPed(candidate))
+                return;
+
+            const Vec3 candidatePosition = PedPosition(candidate);
+            if (!std::isfinite(candidatePosition.x) ||
+                !std::isfinite(candidatePosition.y) ||
+                !std::isfinite(candidatePosition.z))
+                return;
+            const float distanceSquared = DistanceSquared(playerPosition, candidatePosition);
+            if (distanceSquared > closestDistanceSquared)
+                return;
+
+            void* group = gGetPedsGroup(candidate);
+            if (!group || gGetGroupId(group) <= 0 ||
+                ReadField<int8_t>(group, kGroupCreatedByOffset) != kRandomGroup ||
+                GroupDefaultTaskAllocatorType(group) != kRandomGroupTaskAllocator)
+                return;
+
+            void* leader = ReadField<void*>(group, kGroupLeaderOffset);
+            if (!IsValidGroveStreetLeader(leader) || leader == playerPed)
+                return;
+
+            int emptySlots = 0;
+            int groveStreetMembers = 0;
+            const int memberCount = CountGroupMembers(
+                group, &emptySlots, &groveStreetMembers);
+            if (memberCount < 2 || emptySlots < 1 || groveStreetMembers < 2 ||
+                IsGroupMember(group, playerPed))
+                return;
+
+            closestDistanceSquared = distanceSquared;
+            selectedGroup = group;
+            selectedLeader = leader;
+        });
+
+        if (!selectedGroup || !selectedLeader)
+            return false;
+        *groupOut = selectedGroup;
+        *leaderOut = selectedLeader;
         return true;
     }
 
@@ -1313,6 +1476,12 @@ namespace
                 ReleaseOwnedGangProp(ped);
             return;
         }
+        // A native random gang group owns its own GangFollower task,
+        // including the original gang gestures and held-prop behavior.
+        // Do not layer our standalone ambient task scheduler over it.
+        if (gGangGroup && gGangGroupTask && gWanderPed == ped)
+            return;
+
         if (!gWanderTask || gWanderPed != ped)
         {
             // Keep the gang animation block and prop during a tracked native
@@ -1450,6 +1619,98 @@ namespace
         return true;
     }
 
+    bool TryJoinNearbyNativeGangGroup(void* ped)
+    {
+        if (!ped || gGangGroup || gGangGroupTask ||
+            ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId ||
+            !IsPlayerEligibleForWander(ped) || !gTaskNew || !gSetTask ||
+            !gBeInGroupConstructor || !gBeInGroupVtable ||
+            !gOriginalGroupProcess || !gGetPedsGroup || !gAddGroupFollower ||
+            !gRemoveGroupMember || !gRegisterReference)
+            return false;
+
+        void* intelligence = PedIntelligence(ped);
+        void* taskManager = TaskManager(intelligence);
+        if (!taskManager || !gWanderTask || gWanderPed != ped ||
+            CurrentPrimaryTask(taskManager) != gWanderTask)
+            return false;
+
+        void* group = nullptr;
+        void* leader = nullptr;
+        if (!FindNearbyNativeGangGroup(ped, &group, &leader))
+            return false;
+
+        const int groupId = gGetGroupId(group);
+        if (groupId <= 0 || !IsValidGroveStreetLeader(leader))
+            return false;
+
+        // Let the native membership function assign the normal gang-member
+        // decision maker and its original one-third cigarette/bottle prop roll.
+        ReleaseOwnedGangProp(ped);
+        gAddGroupFollower(GroupMembership(group), ped);
+        if (!IsGroupMember(group, ped))
+        {
+            cjai::LogRuntime("FAM2 native gang-group join was rejected by the membership manager.");
+            return false;
+        }
+
+        gGangGroup = group;
+        gGangGroupLeader = leader;
+        gGangGroupExitPending = false;
+        gRegisterReference(leader,
+            reinterpret_cast<void**>(&gGangGroupLeader));
+
+        // This is the same order used by CPedGroupPlacer::PlaceRandomGroup:
+        // update the group allocator first, then attach a non-leader BeInGroup
+        // task to the new member. CJ never occupies the leader slot.
+        gOriginalGroupProcess(group);
+        void* groupTask = gTaskNew(kBeInGroupTaskSize);
+        if (!groupTask)
+        {
+            ReleaseGangGroupMembership(ped, true);
+            cjai::LogRuntime("FAM2 native gang-group task allocation failed. Independent gang wandering remains active.");
+            return false;
+        }
+
+        std::memset(groupTask, 0, kBeInGroupTaskSize);
+        gBeInGroupConstructor(groupTask, groupId, false);
+        *reinterpret_cast<void**>(groupTask) =
+            static_cast<uint8_t*>(gBeInGroupVtable) + 16;
+        gSetTask(taskManager, groupTask, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != groupTask)
+        {
+            ReleaseGangGroupMembership(ped, true);
+            cjai::LogRuntime("FAM2 native gang-group task was not accepted. CJ remains on independent gang wandering.");
+            return false;
+        }
+
+        gGangGroupTask = groupTask;
+        gWanderTask = nullptr;
+        gWanderPed = ped;
+        gWanderStarted = true;
+        gWanderSuppressed = false;
+        gTaskRetryFrames = 0;
+        gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+        gGangGreetingRetryFrames = kGangGreetingRetryFrames;
+
+        // Track the prop created by CPedGroupMembership::AddFollower so STOP AI
+        // can release it safely rather than leaving a cigarette or bottle held.
+        if (gGetHeldEntity && gGetHeldEntity(ped))
+        {
+            gGangHeldObject = gGetHeldEntity(ped);
+            gGangHeldObjectOwner = ped;
+            gRegisterReference(gGangHeldObject,
+                reinterpret_cast<void**>(&gGangHeldObject));
+        }
+
+        if (logger)
+            logger->Info("CJ joined an existing native random Grove Street gang group as a follower, never as its leader.");
+        cjai::LogRuntimef(
+            "FAM2 joined native random Grove Street group %d as a non-leader member. GTA GangFollower and group ambient tasks now control CJ.",
+            groupId);
+        return true;
+    }
+
     void UpdateGangInteraction(void* ped)
     {
         if (gGangGreetingTrackingFrames > 0 && gGangGreetingOwner == ped)
@@ -1576,6 +1837,9 @@ namespace
         }
 
         gGangGreetingRetryFrames = kGangGreetingRetryFrames;
+        if (TryJoinNearbyNativeGangGroup(ped))
+            return;
+
         void* gangPed = FindNearbyGroveStreetPed(ped);
         if (!gangPed)
             return;
