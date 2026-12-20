@@ -1,23 +1,33 @@
 # FightBlock
 
-FightBlock is the first planned mod in this repository.
+FightBlock is the first planned mod in this general-purpose AML mods repository.
 
-## Planned behavior
+## Target compatibility
 
-Provide a hold-button defensive blocking stance for the player character, based on the requested GTA San Andreas Android fighting behavior.
+- Game: Grand Theft Auto: San Andreas for Android, classic edition
+- Package: com.rockstargames.gtasa
+- Required game version name: 2.11.311
+- AML headers: pinned snapshot from official AML commit 69451dcf99c00b25a666e40cebf990551bb6d145
+- Header API guard: IAML_VER >= 01050000
+- Build ABIs: armeabi-v7a and arm64-v8a
 
-## Status
+## Current status
 
-Planning only. No implementation or compatibility claim is made yet.
+The native AML scaffold now checks the real package name and exact app version before proceeding. It also checks that the GTA game library is present. It does not install hooks or change gameplay yet.
 
-## Compatibility to verify
+A successful Android NDK build proves that the native library compiles for the selected ABI. It does not prove that the game accepts the library or that the blocking behavior works in-game.
 
-- Exact GTA San Andreas Android game build
-- AML version
-- CPU ABI
-- Whether the target game exposes the required player fighting/task functions
-- Interaction with SA-MP Android, if support is pursued
+## Compatibility safeguards
 
-## Implementation notes
+- Reject any package other than com.rockstargames.gtasa.
+- Reject any app version name other than 2.11.311.
+- Do not install game hooks until their signatures and addresses are verified against the target 2.11.311 binary.
+- Do not reuse 2.10 offsets for 2.11.311.
+- Keep unsupported builds inactive rather than risking a crash.
 
-The mod must use AML's supported mod interface and must not require a modified APK. Do not copy game offsets or assume function signatures without verifying them against the selected game build.
+## Next implementation work
+
+1. Verify the actual ABI(s) present in the user's installed APK.
+2. Verify the target game's native library and symbols for 2.11.311.
+3. Implement the hold-to-block behavior using verified functions and safe hook handling.
+4. Test on the actual game and AML installation before claiming runtime compatibility.
