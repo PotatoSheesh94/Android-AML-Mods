@@ -1084,14 +1084,25 @@ namespace
                     !ReadField<void*>(partner, kPedVehicleOffset) &&
                     CountNearbyGroveStreetPeds(ped, PedPosition(partner), 144.0f) >= 2)
                 {
-                    if (StartNativeGangFollow(ped, partner))
+                    // The paired greeting has finished. Return CJ to the same
+                    // native gang-wander task used by ordinary FAM2 peds.
+                    // Do not chain a footsteps-follow task here. That task makes
+                    // CJ trail one NPC and suppresses the ambient wander behavior
+                    // that should choose independent paths and idle interactions.
+                    gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                    gGangGreetingRetryFrames = kGangGreetingRetryFrames;
+                    gWanderTask = nullptr;
+                    gWanderPed = nullptr;
+                    gWanderStarted = false;
+                    gWanderSuppressed = false;
+                    if (StartNativeWander(ped))
                     {
-                        gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                        cjai::LogRuntime("FAM2 paired greeting completed. Resumed native gang wandering so CJ can move independently with nearby Grove Street members.");
                     }
                     else
                     {
-                        gGangGreetingCooldownFrames = 600;
-                        cjai::LogRuntime("FAM2 greeting completed, but the native hangout-follow task could not be started. CJ remains on ordinary gang wandering without joining an NPC group.");
+                        gTaskRetryFrames = 30;
+                        cjai::LogRuntime("FAM2 paired greeting completed, but native gang wandering could not be resumed yet. The task controller will retry safely.");
                     }
                 }
                 ReleaseGangGreetingTracking();

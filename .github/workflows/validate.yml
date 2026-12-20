@@ -96,7 +96,8 @@ jobs:
           grep -q 'RestoreNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad16GetLookLeftRightEv' mods/CJAI/src/game_backend.cpp
           grep -q 'CallCameraInputGetter' mods/CJAI/src/game_backend.cpp
-          grep -q 'StartNativeGangFollow(ped, partner)' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 paired greeting completed. Resumed native gang wandering' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'StartNativeGangFollow(ped, partner)' mods/CJAI/src/game_backend.cpp
           ! grep -q 'StartNativeGangGroup(ped)' mods/CJAI/src/game_backend.cpp
           grep -q 'FAM2 ordinary gang-wander symbols:' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN23CEventCreatePartnerTaskD2Ev' mods/CJAI/src/game_backend.cpp

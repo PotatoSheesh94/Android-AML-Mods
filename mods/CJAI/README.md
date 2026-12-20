@@ -39,12 +39,13 @@ After a crash, retrieve `cjai_crash.log` from the game's `Android/data/<game-pac
 
 ## FAM2 Grove Street behaviour
 
-FAM2 is the Grove Street Families model (ID 106). When CJ AI is enabled with this skin, it uses GTA's native `CTaskComplexWanderGang` task, the ordinary gang-pedestrian wander task. This gives CJ the same native gang-wander path selection and pedestrian movement task used for ordinary gang members.
+FAM2 is the Grove Street Families model (ID 106). When CJ AI is enabled with this skin, it uses GTA's native `CTaskComplexWanderGang` task, the ordinary gang-pedestrian wander task. This lets GTA choose CJ's own walking routes and ambient movement instead of making him trail one selected NPC.
 
-CJ is not assigned `CTaskComplexGangLeader`, is not made a group leader, and does not recruit, command, or manage nearby gang members. The implementation does not alter CJ's ped type or modify gang groups. It simply assigns the normal gang-wander task to CJ's primary task slot. GTA remains responsible for path following, movement animation, and task interruption.
+When a nearby ambient Grove Street member is available, CJ AI can dispatch GTA's native paired partner-greeting event. Once that interaction ends, CJ returns to native gang wandering. The mod deliberately does not chain `CTaskComplexFollowPedFootsteps`, because that task makes CJ follow one pedestrian and prevents the independent wandering behavior the gang-wander task is meant to provide.
 
-The gang-wander task's own scan routine is intentionally empty in the game code. This change therefore does not promise leader-only gestures, recruitment, or scripted conversations. Those behaviors are not part of the ordinary gang-wander task.
+This is a foundation for more natural group behavior, not a claim that every ambient activity is already implemented. GTA's native gang-wander task and paired greeting can provide movement and greeting animations. Smoking, drinking, gang-sign gestures, and longer group conversations require their own verified native tasks or animation/event dispatch and are not yet forced by CJ AI.
 
+CJ is not assigned `CTaskComplexGangLeader`, is not made a group leader, and does not recruit, command, or manage nearby gang members. STOP AI restores manual control.
 ## Not implemented yet
 
 - Dynamic obstacle avoidance and automatic rerouting around moving pedestrians or vehicles
