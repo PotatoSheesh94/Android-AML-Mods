@@ -48,7 +48,7 @@ namespace
     using AnimBlockRefFn = void (*)(int blockIndex);
     using StreamingRequestModelFn = void (*)(int modelId, int flags);
     using EventConstructorFn = void (*)(void* event);
-    using PartnerPartnerEventDestructorFn = void (*)(void* event);
+    using PartnerEventDestructorFn = void (*)(void* event);
     using EventGroupAddFn = void* (*)(void* eventGroup, void* event, bool forcePersistence);
     using EventGroupRemoveFn = void (*)(void* eventGroup, void* event);
     using RegisterReferenceFn = void (*)(void* entity, void** address);
@@ -206,7 +206,7 @@ namespace
     BeInGroupConstructorFn gBeInGroupConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
     EventConstructorFn gEventConstructor = nullptr;
-    PartnerPartnerEventDestructorFn gPartnerEventDestructor = nullptr;
+    PartnerEventDestructorFn gPartnerEventDestructor = nullptr;
     EventGroupAddFn gEventGroupAdd = nullptr;
     EventGroupRemoveFn gEventGroupRemove = nullptr;
     RegisterReferenceFn gRegisterReference = nullptr;
@@ -1811,7 +1811,7 @@ namespace cjai
         // symbols never disable the already-working wander backend.
         gEventConstructor = reinterpret_cast<EventConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN6CEventC2Ev"));
-        gPartnerEventDestructor = reinterpret_cast<PartnerPartnerEventDestructorFn>(
+        gPartnerEventDestructor = reinterpret_cast<PartnerEventDestructorFn>(
             aml->GetSym(gameLibrary, "_ZN23CEventCreatePartnerTaskD2Ev"));
         gPartnerEventVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV23CEventCreatePartnerTask"));
