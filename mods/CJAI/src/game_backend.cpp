@@ -411,8 +411,30 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(
             aml->GetSym(gameLibrary, "_ZN5CTasknwEm"));
-        gWanderStandardConstructor = reinterpret_cast<WanderStandardConstructorFn>(
-            aml->GetSym(gameLibrary, "_ZN26CTaskComplexWanderStandardC2Eihb"));
+        // The game's constructor uses eMoveState (an enum), not a plain int.
+        // Its C++ mangled name therefore encodes 10eMoveState even though both
+        // types use the same ARM64 calling convention. Keep older ABI spellings
+        // as fallbacks for compatible game builds.
+        const char* wanderConstructorSymbol = nullptr;
+        const char* wanderConstructorCandidates[] = {
+            "_ZN26CTaskComplexWanderStandardC2E10eMoveStatehb",
+            "_ZN26CTaskComplexWanderStandardC1E10eMoveStatehb",
+            "_ZN26CTaskComplexWanderStandardC2Eihb",
+            "_ZN26CTaskComplexWanderStandardC1Eihb"
+        };
+        for (const char* candidate : wanderConstructorCandidates)
+        {
+            void* symbol = reinterpret_cast<void*>(aml->GetSym(gameLibrary, candidate));
+            if (symbol)
+            {
+                gWanderStandardConstructor =
+                    reinterpret_cast<WanderStandardConstructorFn>(symbol);
+                wanderConstructorSymbol = candidate;
+                break;
+            }
+        }
+        cjai::LogRuntimef("Wander constructor lookup: %s",
+            wanderConstructorSymbol ? wanderConstructorSymbol : "no supported constructor symbol found");
         gWanderStandardVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV26CTaskComplexWanderStandard"));
         gSetTask = reinterpret_cast<SetTaskFn>(
