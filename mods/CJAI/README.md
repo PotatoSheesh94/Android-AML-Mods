@@ -23,7 +23,7 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 
 The 2.11.311 gameplay backend resolves the game's exported pedestrian, task, and player functions from `libGame.so`. It hooks `CPedIntelligence::Process` on the game thread and filters the callback to the local CJ ped. It does not hook player controller axes or read the camera.
 
-The ARM64 runtime now gives CJ GTA's native `CTaskComplexWanderStandard` task instead of simulating a joystick. CJ AI allocates the native task, constructs the `CTaskComplexWander` base, installs the standard wander vtable, and assigns it to the player's primary task slot. The task is installed from the game thread through `CPedIntelligence::Process`, filtered to CJ's own intelligence object. STOP AI removes only CJ AI's task when it is still the active primary task, then clears only primary task slot 3. GTA's default player-on-foot task and secondary tasks remain intact, restoring normal manual control. If a mission or native game event has already replaced CJ AI's task, the mod yields and does not flush that new task. It uses GTA's sensible pedestrian wandering behavior and the normal walking move state. GTA controls heading, turning, path following, and locomotion animations. CJ AI does not read the camera basis, change camera state, or override `CPad` movement and sprint inputs. The old random walk, jog, and sprint timer is removed, so CJ no longer runs without a game event or reason. Higher-priority native GTA tasks can replace the wander task. CJ AI yields to those tasks rather than repeatedly forcing wandering over missions, cutscenes, or other game behavior. Cutscenes, vehicle entry, death, and higher-priority game tasks are left to GTA's own task system.
+The ARM64 runtime assigns a native GTA pedestrian wander task instead of simulating a joystick. FAM2 model 106 uses `CTaskComplexWanderGang`, the ordinary gang-pedestrian wander task, while other supported skins use `CTaskComplexWanderStandard`. CJ AI allocates and constructs the selected native task, installs its matching vtable, and assigns it to the player's primary task slot from the game thread through `CPedIntelligence::Process`, filtered to CJ's own intelligence object. The FAM2 task does not require a player gang group and does not make CJ a gang leader. STOP AI removes only CJ AI's task when it is still the active primary task, restoring normal manual control. If a mission or native game event has already replaced CJ AI's task, the mod yields and does not flush that new task. GTA controls heading, turning, path following, and locomotion animations. CJ AI does not read the camera basis, change camera state, or override `CPad` movement and sprint inputs. Cutscenes, vehicle entry, death, and higher-priority game tasks are left to GTA's own task system.
 ### SA:COOP launcher compatibility
 
 CJ AI hooks `CPedIntelligence::Process` rather than `CPlayerPed::ProcessControl` or the controller pad accessors. This avoids competing with SA:COOP Android's player-copy controller hook. The callback only acts when the processed intelligence object belongs to the local CJ ped. It leaves SA:COOP's copy-player inputs, local camera state, and pad functions untouched. The hook still needs a live launcher test to confirm coexistence with the exact installed SA:COOP build.
@@ -39,11 +39,11 @@ After a crash, retrieve `cjai_crash.log` from the game's `Android/data/<game-pac
 
 ## FAM2 Grove Street behaviour
 
-FAM2 is the Grove Street Families model (ID 106) and uses gang type GANG1. When CJ AI is enabled with this skin, it attaches GTA's native `CTaskComplexGangLeader` to the actual player group. This task owns the game's gang animation block and ambient behaviour, including hand signals, gang talk gestures, looking toward group members, and group interactions.
+FAM2 is the Grove Street Families model (ID 106). When CJ AI is enabled with this skin, it uses GTA's native `CTaskComplexWanderGang` task, the ordinary gang-pedestrian wander task. This gives CJ the same native gang-wander path selection and pedestrian movement task used for ordinary gang members.
 
-The native gang scan normally compares ambient peds against the player's ped type, which is different from a gang member. CJ AI temporarily presents the player as GANG1 only while the native gang scan runs, then immediately restores the real player type. This lets GTA's own scan recognize nearby ambient Grove Street members, recruit eligible random members into the player's existing group, and start native greeting or partner-chat tasks. CJ's player type is not permanently changed. The task does not spawn replacement gang members. Ambient population, streaming distance, and the game's own eligibility checks still apply.
+CJ is not assigned `CTaskComplexGangLeader`, is not made a group leader, and does not recruit, command, or manage nearby gang members. The implementation does not alter CJ's ped type or modify gang groups. It simply assigns the normal gang-wander task to CJ's primary task slot. GTA remains responsible for path following, movement animation, and task interruption.
 
-If the 2.11.311 gang-task symbols or scan hook are unavailable, CJ AI safely falls back to the previously tested standard wander task. Other player skins continue using standard wandering.
+The gang-wander task's own scan routine is intentionally empty in the game code. This change therefore does not promise leader-only gestures, recruitment, or scripted conversations. Those behaviors are not part of the ordinary gang-wander task.
 
 ## Not implemented yet
 
@@ -64,7 +64,7 @@ Mission automation is out of scope. Until mission-state detection is implemented
 - Missing required symbols or a failed hook leaves autonomous movement disabled.
 - No 2.10 address tables or guessed code offsets are used.
 - The native wander task is assigned only to CJ's primary task slot.
-- CJ AI uses GTA's native gang wander task for the FAM2 profile, allowing the game's gang-specific ambient scan and interaction logic to run. The mod does not write camera or controller state.
+- CJ AI uses GTA's native ordinary gang-pedestrian wander task for the FAM2 profile. It does not assign gang leadership, recruit members, or modify group membership.
 - Missing native wander task, allocator, task-manager, or cutscene symbols keep the AI disabled.
 - CI compilation verifies build compatibility, not live gameplay behavior.
 
