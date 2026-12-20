@@ -246,9 +246,10 @@ namespace
 
     void InstallVehicleAvoidanceHook(uintptr_t gameLibrary)
     {
-        void* scanner = aml->GetSym(
+        const uintptr_t scannerAddress = aml->GetSym(
             gameLibrary,
             "_ZN33CVehiclePotentialCollisionScanner38ScanForVehiclePotentialCollisionEventsERK4CPedPP7CEntityi");
+        void* scanner = reinterpret_cast<void*>(scannerAddress);
         if (!scanner)
         {
             logger->Print(LogP_Warn, "Vehicle collision scanner is not exported. CJ AI will keep basic wandering only.");
