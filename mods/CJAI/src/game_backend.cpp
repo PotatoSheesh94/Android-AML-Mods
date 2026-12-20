@@ -1585,8 +1585,13 @@ namespace
             return false;
         }
 
+        const bool currentTaskIsOurGangGroup = currentTask && currentTask == gGangGroupTask;
         if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
+        {
+            if (currentTaskIsOurGangGroup && taskManager && gSetTask)
+                gSetTask(taskManager, nullptr, 3, true);
             ClearOurWanderTask(ped, true);
+        }
 
         taskManager = TaskManager(PedIntelligence(ped));
         if (!taskManager || CurrentPrimaryTask(taskManager) != nullptr)
