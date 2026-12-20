@@ -30,6 +30,9 @@ namespace
     using GangWanderConstructorFn = void (*)(void* task, int moveState,
                                               uint8_t direction, int scanTime,
                                               bool wanderSensibly, float targetRadius);
+    using GoToPointConstructorFn = void (*)(void* task, int moveState, const Vec3& target,
+                                             float targetRadius, float slowDownDistance,
+                                             bool mustOvershoot, bool stopExactly);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
     using SetTaskSecondaryFn = void (*)(void* taskManager, void* task, int type);
@@ -109,6 +112,10 @@ namespace
     constexpr int kResourceIdIfp = 25575;
     constexpr int kStreamingForceLoad = 8;
     constexpr size_t kGangWanderTaskSize = 0x38;
+    // CTaskComplexGoToPointAndStandStill layout on ARM64, rounded to 8-byte alignment.
+    constexpr size_t kGoToPointTaskSize = 0x38;
+    constexpr float kGangHangoutScanRadiusSquared = 196.0f;
+    constexpr float kGangHangoutArrivalRadius = 4.5f;
     // Android 64-bit layout from the Android-matching task definition:
     // CTask (0x10) + CTaskComplex subtask (0x08) + target ped (0x08),
     // two timers (0x08), point route (0x08), and move state/flags (0x04).
@@ -203,6 +210,7 @@ namespace
     StreamingRequestModelFn gStreamingRequestModel = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     GangWanderConstructorFn gGangWanderConstructor = nullptr;
+    GoToPointConstructorFn gGoToPointConstructor = nullptr;
     GroupProcessFn gOriginalGroupProcess = nullptr;
     GetPedsGroupFn gGetPedsGroup = nullptr;
     GetGroupIdFn gGetGroupId = nullptr;
@@ -225,6 +233,7 @@ namespace
     void* gChatEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
+    void* gGoToPointVtable = nullptr;
     void* gBeInGroupVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
@@ -242,6 +251,8 @@ namespace
     uint32_t gGangGreetingRetryFrames = 0;
     uint32_t gGangGroupJoinRetryFrames = 0;
     bool gPlayerMissionGroupDiagnosticLogged = false;
+    uint32_t gGangHangoutCooldownFrames = 0;
+    uint32_t gGangHangoutCycle = 0;
     int gNextGangGreetingType = kPartnerGreetTypeA;
     void* gGangGreetingOwner = nullptr;
     void* gGangGreetingPartner = nullptr;
@@ -1647,6 +1658,100 @@ namespace
         return true;
     }
 
+    bool FindNearbyGangHangoutCenter(void* playerPed, Vec3* centerOut, int* memberCountOut)
+    {
+        if (centerOut)
+            *centerOut = {};
+        if (memberCountOut)
+            *memberCountOut = 0;
+        if (!playerPed || !centerOut || !memberCountOut)
+            return false;
+
+        const Vec3 playerPosition = PedPosition(playerPed);
+        Vec3 sum{};
+        int count = 0;
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (candidate == playerPed || !IsEligibleGroveStreetPed(candidate))
+                return;
+            const Vec3 position = PedPosition(candidate);
+            if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+                !std::isfinite(position.z) ||
+                DistanceSquared(playerPosition, position) > kGangHangoutScanRadiusSquared)
+                return;
+            sum.x += position.x;
+            sum.y += position.y;
+            sum.z += position.z;
+            ++count;
+        });
+        if (count < 2)
+            return false;
+        const float inverseCount = 1.0f / static_cast<float>(count);
+        centerOut->x = sum.x * inverseCount;
+        centerOut->y = sum.y * inverseCount;
+        centerOut->z = sum.z * inverseCount;
+        *memberCountOut = count;
+        return true;
+    }
+
+    bool StartNativeGangHangoutApproach(void* ped, const Vec3& groupCenter, int memberCount)
+    {
+        if (!ped || !gGoToPointConstructor || !gGoToPointVtable ||
+            !gTaskNew || !gSetTask || !gWanderTask || gWanderPed != ped)
+            return false;
+        void* taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask)
+            return false;
+
+        const Vec3 playerPosition = PedPosition(ped);
+        float dx = playerPosition.x - groupCenter.x;
+        float dy = playerPosition.y - groupCenter.y;
+        const float lengthSquared = dx * dx + dy * dy;
+        if (!std::isfinite(lengthSquared) || lengthSquared < 0.01f)
+            return false;
+        const float inverseLength = 1.0f / std::sqrt(lengthSquared);
+        dx *= inverseLength;
+        dy *= inverseLength;
+        const float side = (gGangHangoutCycle++ & 1U) == 0U ? 1.0f : -1.0f;
+        const float sideX = -dy * side;
+        const float sideY = dx * side;
+
+        // Approach the near side of the group with a lateral offset rather than
+        // following one member's footsteps.
+        Vec3 target{};
+        target.x = groupCenter.x + dx * 2.6f + sideX * 1.15f;
+        target.y = groupCenter.y + dy * 2.6f + sideY * 1.15f;
+        target.z = playerPosition.z;
+        if (DistanceSquared(playerPosition, target) < 6.25f)
+            return false;
+
+        void* task = gTaskNew(kGoToPointTaskSize);
+        if (!task)
+        {
+            cjai::LogRuntime("WARNING: GTA could not allocate the native FAM2 hangout approach task.");
+            return false;
+        }
+        std::memset(task, 0, kGoToPointTaskSize);
+        gGoToPointConstructor(task, kPedMoveWalk, target, 1.25f, 2.0f, false, false);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gGoToPointVtable) + 16;
+        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != task)
+        {
+            cjai::LogRuntime("FAM2 native hangout approach was rejected. Existing GTA task was preserved.");
+            return false;
+        }
+        gWanderTask = task;
+        gWanderPed = ped;
+        gWanderStarted = true;
+        gWanderSuppressed = false;
+        EnableNativePlayerTaskControl();
+        gGangHangoutCooldownFrames = 720U;
+        cjai::LogRuntimef(
+            "FAM2 hangout approach: moving beside a nearby Grove Street cluster. members=%d center=(%.1f,%.1f) target=(%.1f,%.1f) offset=sideways.",
+            memberCount, groupCenter.x, groupCenter.y, target.x, target.y);
+        return true;
+    }
+
     bool TryJoinNearbyNativeGangGroup(void* ped)
     {
         if (!ped || gGangGroup || gGangGroupTask ||
@@ -1871,6 +1976,20 @@ namespace
         {
             --gGangGreetingCooldownFrames;
             return;
+        }
+
+        if (gGangHangoutCooldownFrames > 0)
+            --gGangHangoutCooldownFrames;
+        if (gGangHangoutCooldownFrames == 0 && gGoToPointConstructor &&
+            gGoToPointVtable && gWanderTask && gWanderPed == ped)
+        {
+            Vec3 groupCenter{};
+            int groupMembers = 0;
+            if (FindNearbyGangHangoutCenter(ped, &groupCenter, &groupMembers) &&
+                DistanceSquared(PedPosition(ped), groupCenter) >
+                    kGangHangoutArrivalRadius * kGangHangoutArrivalRadius &&
+                StartNativeGangHangoutApproach(ped, groupCenter, groupMembers))
+                return;
         }
 
         if (gGangGreetingRetryFrames > 0)
@@ -2131,6 +2250,16 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZTV22CTaskComplexWanderGang"));
         cjai::LogRuntimef("FAM2 ordinary gang-wander constructor lookup: %s",
             gangWanderConstructorSymbol ? gangWanderConstructorSymbol : "no supported constructor symbol found");
+        gGoToPointConstructor = reinterpret_cast<GoToPointConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN34CTaskComplexGoToPointAndStandStillC2EiRK7CVectorffbb"));
+        if (!gGoToPointConstructor)
+            gGoToPointConstructor = reinterpret_cast<GoToPointConstructorFn>(
+                aml->GetSym(gameLibrary, "_ZN34CTaskComplexGoToPointAndStandStillC1EiRK7CVectorffbb"));
+        gGoToPointVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV34CTaskComplexGoToPointAndStandStill"));
+        cjai::LogRuntimef("FAM2 native hangout approach symbols: goto_ctor=%s goto_vtable=%s task_size=0x%zx",
+            gGoToPointConstructor ? "OK" : "MISSING",
+            gGoToPointVtable ? "OK" : "MISSING", kGoToPointTaskSize);
 
         const char* beInGroupConstructorCandidates[] = {
             "_ZN21CTaskComplexBeInGroupC2Eib",
@@ -2270,7 +2399,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's native player mission-group membership and uses ambient Grove Street wandering, paired greetings, conversations, and native gang animations without joining a second CPedGroup or becoming a leader.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's native player mission-group membership and uses side-by-side hangout approaches, paired conversations, and native gang animations without joining a second CPedGroup or becoming a leader.");
         }
         else if (standardWanderAvailable)
         {
