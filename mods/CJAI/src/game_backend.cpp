@@ -14,10 +14,17 @@ namespace
     using FindPlayerPedFn = void* (*)(int playerId);
     using GetPadFn = void* (*)(int padNumber);
     using UpdatePadsFn = void (*)();
+    using TouchStartFn = void (*)(void*, void*, int, float, float);
+    using GamepadAxesFn = void (*)(void*, void*, int, float, float, float, float, float, float);
+    using GamepadButtonFn = void (*)(void*, void*, int, int);
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
     GetPadFn gGetPad = nullptr;
     UpdatePadsFn gOriginalUpdatePads = nullptr;
+    TouchStartFn gOriginalTouchStart = nullptr;
+    GamepadAxesFn gOriginalGamepadAxes = nullptr;
+    GamepadButtonFn gOriginalGamepadButtonDown = nullptr;
+    GamepadButtonFn gOriginalGamepadButtonUp = nullptr;
 
     std::atomic<bool> gReady{false};
 
@@ -68,6 +75,36 @@ namespace
         axes[kLeftStickYIndex] = idle ? 0 : -104;
     }
 
+    void OnGameTouchStart(void* env, void* clazz, int pointerId, float x, float y)
+    {
+        if (gOriginalTouchStart)
+            gOriginalTouchStart(env, clazz, pointerId, x, y);
+        cjai::RequestStop();
+    }
+
+    void OnGamepadAxesChanged(void* env, void* clazz, int pad,
+                              float lx, float ly, float rx, float ry,
+                              float lt, float rt)
+    {
+        if (gOriginalGamepadAxes)
+            gOriginalGamepadAxes(env, clazz, pad, lx, ly, rx, ry, lt, rt);
+        cjai::RequestStop();
+    }
+
+    void OnGamepadButtonDown(void* env, void* clazz, int pad, int button)
+    {
+        if (gOriginalGamepadButtonDown)
+            gOriginalGamepadButtonDown(env, clazz, pad, button);
+        cjai::RequestStop();
+    }
+
+    void OnGamepadButtonUp(void* env, void* clazz, int pad, int button)
+    {
+        if (gOriginalGamepadButtonUp)
+            gOriginalGamepadButtonUp(env, clazz, pad, button);
+        cjai::RequestStop();
+    }
+
     bool ResolveGameFunctions(uintptr_t gameLibrary)
     {
         if (!aml || !gameLibrary)
@@ -89,17 +126,46 @@ namespace
             return false;
         }
 
-        if (!aml->Hook(updatePads,
-                       reinterpret_cast<void*>(&OnUpdatePads),
-                       reinterpret_cast<void**>(&gOriginalUpdatePads)))
+        const uintptr_t touchStart = aml->GetSym(
+            gameLibrary, "Java_com_rockstargames_oswrapper_GameNative_implOnTouchStart");
+        const uintptr_t gamepadAxes = aml->GetSym(
+            gameLibrary, "Java_com_rockstargames_oswrapper_GameNative_implOnGamepadAxesChanged");
+        const uintptr_t gamepadDown = aml->GetSym(
+            gameLibrary, "Java_com_rockstargames_oswrapper_GameNative_implOnGamepadButtonDown");
+        const uintptr_t gamepadUp = aml->GetSym(
+            gameLibrary, "Java_com_rockstargames_oswrapper_GameNative_implOnGamepadButtonUp");
+
+        if (!touchStart || !gamepadAxes || !gamepadDown || !gamepadUp)
         {
-            logger->Error("Could not hook CPad::UpdatePads for the 2.11.311 gameplay controller.");
+            logger->Error("2.11.311 manual-input symbols are incomplete. Controller will remain disabled.");
             return false;
         }
 
-        if (!gOriginalUpdatePads)
+        if (!aml->Hook(updatePads,
+                       reinterpret_cast<void*>(&OnUpdatePads),
+                       reinterpret_cast<void**>(&gOriginalUpdatePads))
+            || !aml->Hook(reinterpret_cast<void*>(touchStart),
+                          reinterpret_cast<void*>(&OnGameTouchStart),
+                          reinterpret_cast<void**>(&gOriginalTouchStart))
+            || !aml->Hook(reinterpret_cast<void*>(gamepadAxes),
+                          reinterpret_cast<void*>(&OnGamepadAxesChanged),
+                          reinterpret_cast<void**>(&gOriginalGamepadAxes))
+            || !aml->Hook(reinterpret_cast<void*>(gamepadDown),
+                          reinterpret_cast<void*>(&OnGamepadButtonDown),
+                          reinterpret_cast<void**>(&gOriginalGamepadButtonDown))
+            || !aml->Hook(reinterpret_cast<void*>(gamepadUp),
+                          reinterpret_cast<void*>(&OnGamepadButtonUp),
+                          reinterpret_cast<void**>(&gOriginalGamepadButtonUp)))
         {
-            logger->Error("CPad::UpdatePads hook installed without an original function. Controller disabled.");
+            logger->Error("Could not install all 2.11.311 gameplay or manual-input hooks.");
+            return false;
+        }
+
+        if (!gOriginalUpdatePads || !gOriginalTouchStart
+            || !gOriginalGamepadAxes || !gOriginalGamepadButtonDown
+            || !gOriginalGamepadButtonUp)
+        {
+            logger->Error("A gameplay hook is missing its original function. Controller disabled.");
             return false;
         }
 
