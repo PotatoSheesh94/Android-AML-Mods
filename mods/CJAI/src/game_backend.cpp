@@ -880,12 +880,13 @@ namespace
         return true;
     }
 
-    void ClearOurWanderTask(void* ped)
+    void ClearOurWanderTask(void* ped, bool preserveGangProp = false)
     {
         ClearNativeVehicleDriveTask(ped);
         ClearNativeGangGreeting();
         CancelGangPropPass();
-        ReleaseOwnedGangProp(ped);
+        if (!preserveGangProp)
+            ReleaseOwnedGangProp(ped);
         ReleaseGangGroupMembership(ped, true);
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
@@ -1087,7 +1088,7 @@ namespace
         if (currentVehicle)
         {
             if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
-                ClearOurWanderTask(ped);
+                ClearOurWanderTask(ped, true);
             if (StartNativeVehicleDrive(ped, currentVehicle))
                 UpdateNativeVehicleAmbientAnimations(ped, currentVehicle);
             return;
