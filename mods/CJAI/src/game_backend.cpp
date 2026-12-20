@@ -31,6 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetDoor, int timeMs, bool carryOnAfterFallingOff);
+    using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -108,6 +110,7 @@ namespace
     uint32_t NextGangAmbientRandom();
     uint16_t GetHeldGangPropModel(void* ped);
     void ResolveGangPropModels();
+    bool UpdateNativePassengerRide(void* ped);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     // Android ARM64 CPool layout from the AML PSDK.
@@ -241,6 +244,11 @@ namespace
     // CTaskComplexCarDriveWander uses the native road-system autopilot and
     // creates GTA's own CTaskSimpleCarDrive subtask for steering animations.
     constexpr size_t kVehicleDriveWanderTaskSize = 0x38;
+    // Timed passenger-entry task is 0x2C on 32-bit and 0x30 after ARM64 alignment.
+    constexpr size_t kPassengerEnterTaskSize = 0x30;
+    constexpr float kPassengerRideRadiusSquared = 900.0f;
+    constexpr uint32_t kPassengerRideRetryFrames = 90;
+    constexpr int kPassengerEnterTimeoutMs = 25000;
     constexpr int kVehicleDrivingStyleNormal = 0;
     // TASK_SIMPLE_CAR_DRIVE from the matching Android task enum. This is the
     // ordinary in-car task that may already occupy CJ's primary task slot.
@@ -268,6 +276,15 @@ namespace
     GetZoneInfoFn gGetZoneInfo = nullptr;
     void* gDuckTaskVtable = nullptr;
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
+    PassengerEnterConstructorFn gPassengerEnterConstructor = nullptr;
+    ComputePassengerDoorFn gComputePassengerDoor = nullptr;
+    void* gPassengerEnterVtable = nullptr;
+    std::atomic<bool> gRideWithGroveEnabled{false};
+    void* gPassengerRideTask = nullptr;
+    void* gPassengerRidePed = nullptr;
+    void* gPassengerRideVehicle = nullptr;
+    void* gPassengerRideDriver = nullptr;
+    uint32_t gPassengerRideRetryFrames = 0;
     GetPadFn gGetPad = nullptr;
     GetPedByRefFn gGetPedByRef = nullptr;
     void* gPedPoolPointerAddress = nullptr;
@@ -973,6 +990,19 @@ namespace
         if (!preserveGangProp)
             ReleaseOwnedGangProp(ped);
         ReleaseGangGroupMembership(ped, true);
+        if (gPassengerRideTask && gPassengerRidePed == ped)
+        {
+            void* passengerTaskManager = TaskManager(PedIntelligence(ped));
+            if (passengerTaskManager && gSetTask &&
+                CurrentPrimaryTask(passengerTaskManager) == gPassengerRideTask)
+                gSetTask(passengerTaskManager, nullptr, 3, true);
+            gPassengerRideTask = nullptr;
+            gPassengerRidePed = nullptr;
+            gPassengerRideVehicle = nullptr;
+            gPassengerRideDriver = nullptr;
+            gPassengerRideRetryFrames = 0;
+        }
+
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
             gWanderTask = nullptr;
@@ -1189,6 +1219,21 @@ namespace
         void* currentVehicle = ReadField<void*>(ped, kPedVehicleOffset);
         if (currentVehicle)
         {
+            // A vehicle task replaces pedestrian wandering. Reset the on-foot
+            // start latch on every in-vehicle frame so exiting the vehicle always
+            // creates a fresh native pedestrian task instead of waiting forever.
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+            gTaskRetryFrames = 0;
+            if (gPassengerRideTask && gPassengerRidePed == ped)
+            {
+                gPassengerRideTask = nullptr;
+                gPassengerRidePed = nullptr;
+                gPassengerRideVehicle = nullptr;
+                gPassengerRideDriver = nullptr;
+                gPassengerRideRetryFrames = 0;
+                cjai::LogRuntime("CJ entered a vehicle after the Grove Street passenger task. Passenger-entry tracking cleared.");
+            }
             if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
                 ClearOurWanderTask(ped, true);
             if (StartNativeVehicleDrive(ped, currentVehicle))
@@ -1208,6 +1253,11 @@ namespace
             gTaskRetryFrames = 0;
             return;
         }
+
+        // Optional passenger behavior takes priority over ambient wandering,
+        // but never replaces a mission, combat, or other GTA-owned primary task.
+        if (UpdateNativePassengerRide(ped))
+            return;
 
         // Paired FAM2 greetings and conversations temporarily own CJ's
         // primary task slot. Do not let the general wander controller interpret
@@ -1417,6 +1467,143 @@ namespace
                 continue;
             callback(candidate, slot);
         }
+        return true;
+    }
+
+    bool UpdateNativePassengerRide(void* ped)
+    {
+        if (!ped)
+            return false;
+
+        void* intelligence = PedIntelligence(ped);
+        void* taskManager = TaskManager(intelligence);
+        void* currentTask = taskManager ? CurrentPrimaryTask(taskManager) : nullptr;
+        const bool enabled = gRideWithGroveEnabled.load(std::memory_order_acquire);
+
+        if (!enabled)
+        {
+            if (gPassengerRideTask && gPassengerRidePed == ped)
+            {
+                if (taskManager && currentTask == gPassengerRideTask && gSetTask)
+                    gSetTask(taskManager, nullptr, 3, true);
+                gPassengerRideTask = nullptr;
+                gPassengerRidePed = nullptr;
+                gPassengerRideVehicle = nullptr;
+                gPassengerRideDriver = nullptr;
+                gPassengerRideRetryFrames = 0;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                cjai::LogRuntime("Grove Street passenger preference disabled. Any active passenger-entry task was cancelled.");
+            }
+            return false;
+        }
+
+        if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
+            !gPassengerEnterVtable || !gComputePassengerDoor || !gVehicleIsDriver)
+            return false;
+
+        if (gPassengerRideTask && gPassengerRidePed == ped)
+        {
+            if (currentTask == gPassengerRideTask)
+            {
+                EnableNativePlayerTaskControl();
+                return true;
+            }
+
+            // GTA completed or aborted the entry task. Do not retain a stale
+            // pointer. Wait briefly before searching again to avoid task spam.
+            gPassengerRideTask = nullptr;
+            gPassengerRidePed = nullptr;
+            gPassengerRideVehicle = nullptr;
+            gPassengerRideDriver = nullptr;
+            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
+            gWanderStarted = false;
+        }
+
+        if (gPassengerRideRetryFrames > 0)
+        {
+            --gPassengerRideRetryFrames;
+            return false;
+        }
+
+        // Do not interrupt mission tasks, combat, partner conversations, or
+        // other native GTA actions. Only replace our own ambient wander/group task.
+        if (currentTask && currentTask != gWanderTask && currentTask != gGangGroupTask)
+            return false;
+
+        const Vec3 playerPosition = PedPosition(ped);
+        float nearestDistanceSquared = kPassengerRideRadiusSquared;
+        void* nearestVehicle = nullptr;
+        void* nearestDriver = nullptr;
+        const bool scanned = ForEachPoolPed(
+            [&](void* candidate, int)
+            {
+                if (candidate == ped || !IsValidGroveStreetLeader(candidate))
+                    return;
+
+                void* vehicle = ReadField<void*>(candidate, kPedVehicleOffset);
+                if (!vehicle || !gVehicleIsDriver(vehicle, candidate))
+                    return;
+
+                const float distanceSquared =
+                    DistanceSquared(playerPosition, PedPosition(candidate));
+                if (!std::isfinite(distanceSquared) ||
+                    distanceSquared >= nearestDistanceSquared)
+                    return;
+
+                nearestDistanceSquared = distanceSquared;
+                nearestVehicle = vehicle;
+                nearestDriver = candidate;
+            });
+
+        if (!scanned || !nearestVehicle || !nearestDriver)
+            return false;
+
+        const int targetDoor = gComputePassengerDoor(nearestVehicle, 0);
+        if (targetDoor < 0)
+        {
+            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
+            cjai::LogRuntime("Nearby Grove Street vehicle has no available front passenger door. Passenger search will retry later.");
+            return false;
+        }
+
+        if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
+            ClearOurWanderTask(ped, true);
+
+        taskManager = TaskManager(PedIntelligence(ped));
+        if (!taskManager || CurrentPrimaryTask(taskManager) != nullptr)
+            return false;
+
+        void* task = gTaskNew(kPassengerEnterTaskSize);
+        if (!task)
+        {
+            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
+            cjai::LogRuntime("WARNING: Could not allocate GTA's native passenger-entry task.");
+            return false;
+        }
+
+        gPassengerEnterConstructor(task, nearestVehicle, targetDoor,
+                                   kPassengerEnterTimeoutMs, true);
+        *reinterpret_cast<void**>(task) =
+            reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
+        gSetTask(taskManager, task, 3, true);
+
+        if (CurrentPrimaryTask(taskManager) != task)
+        {
+            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
+            cjai::LogRuntime("GTA did not accept the native passenger-entry task. CJ will keep normal on-foot AI.");
+            return false;
+        }
+
+        gPassengerRideTask = task;
+        gPassengerRidePed = ped;
+        gPassengerRideVehicle = nearestVehicle;
+        gPassengerRideDriver = nearestDriver;
+        gWanderStarted = true;
+        gWanderSuppressed = false;
+        EnableNativePlayerTaskControl();
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm door=%d timeout=%dms",
+            std::sqrt(nearestDistanceSquared), targetDoor, kPassengerEnterTimeoutMs);
         return true;
     }
 
