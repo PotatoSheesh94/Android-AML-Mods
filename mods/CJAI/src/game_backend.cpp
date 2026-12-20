@@ -562,7 +562,7 @@ namespace
         void* scanner = reinterpret_cast<void*>(scannerAddress);
         if (!scanner)
         {
-            logger->Print(LogP_Warn, "Vehicle collision scanner is not exported. CJ AI will keep basic wandering only.");
+            logger->Print(LogP_Warn, "Vehicle collision scanner is not exported. Pedestrian path navigation remains active without vehicle evasion.");
             return;
         }
 
@@ -615,7 +615,7 @@ namespace
 #endif
 
 #if defined(__aarch64__)
-        if (!gPathFind || !gCamera || !gFindClosestPedNode || !gPedPathSearch)
+        if (!gPathFind || !gCamera || !gCutsceneRunning || !gFindClosestPedNode || !gPedPathSearch)
         {
             logger->Error("2.11.311 pedestrian pathfinding symbols are incomplete. CJ AI will remain disabled.");
             return false;
