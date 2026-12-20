@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/tests
-          c++ -std=c++17 -Wall -Wextra -Werror \
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
             mods/CJAI/src/ai_controller.cpp \
             mods/CJAI/tests/ai_controller_test.cpp \
             -o build/tests/cjai-controller-test
