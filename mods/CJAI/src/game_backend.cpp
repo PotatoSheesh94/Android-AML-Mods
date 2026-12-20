@@ -55,9 +55,9 @@ namespace
     constexpr size_t kPedHealthOffset = 0x6AC;
     constexpr size_t kPedVehicleOffset = 0x708;
     // Android ARM64 PSDK layout: event group at 0xC8 and ped scanner
-    // entity array at 0x218 within CPedIntelligence.
+    // ped scanner at 0x218 and entity array at 0x228 within CPedIntelligence.
     constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
-    constexpr size_t kPedScannerEntitiesOffset = 0x218;
+    constexpr size_t kPedScannerEntitiesOffset = 0x228;
     constexpr size_t kPedTypeOffset = 0x720;
     constexpr size_t kPlaceableMatrixOffset = 0x18;
     constexpr size_t kPlaceablePositionOffset = 0x08;

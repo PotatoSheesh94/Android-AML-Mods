@@ -93,7 +93,7 @@ jobs:
           grep -q '_ZN23CEventCreatePartnerTaskD2Ev' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN11CEventGroup3AddER6CEventb' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceEventGroupOffset = 0xC8' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedScannerEntitiesOffset = 0x218' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedScannerEntitiesOffset = 0x228' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedTypeOffset = 0x720' mods/CJAI/src/game_backend.cpp
           grep -q 'FindClosestGangInteractionCandidate' mods/CJAI/src/game_backend.cpp
           grep -q 'LogRuntime' mods/CJAI/src/game_backend.cpp
