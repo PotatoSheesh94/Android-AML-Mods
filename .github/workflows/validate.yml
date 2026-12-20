@@ -45,6 +45,8 @@ jobs:
           test -f mods/CJAI/tests/navigation_math_test.cpp
           test -f mods/CJAI/include/game_backend.h
           test -f mods/CJAI/include/crash_diagnostics.h
+          test -f mods/CJAI/include/runtime_log.h
+          test -f mods/CJAI/src/runtime_log.cpp
           test -f mods/CJAI/src/crash_diagnostics.cpp
           test -f mods/CJAI/src/game_backend.cpp
           test -f shared/aml/mod/amlmod.h
@@ -77,6 +79,11 @@ jobs:
           grep -q 'ON_GAME_CRASH' mods/CJAI/main.cpp
           grep -q 'WriteCrashReport' mods/CJAI/main.cpp
           grep -q 'cjai_crash.log' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q 'cjai.log' mods/CJAI/src/runtime_log.cpp
+          grep -q 'InitializeRuntimeLog' mods/CJAI/main.cpp
+          grep -q 'Required symbols:' mods/CJAI/src/game_backend.cpp
+          grep -q 'Optional FAM2 symbols:' mods/CJAI/src/game_backend.cpp
+          grep -q 'LogRuntime' mods/CJAI/src/game_backend.cpp
           grep -q 'fault_address' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
           grep -q '_ZN16CPedIntelligence7ProcessEv' mods/CJAI/src/game_backend.cpp
