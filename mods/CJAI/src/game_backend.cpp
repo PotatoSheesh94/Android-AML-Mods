@@ -33,6 +33,7 @@ namespace
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetDoor, int timeMs, bool carryOnAfterFallingOff);
     using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
+    using VehicleGetPassengerFn = void* (*)(const void* vehicle, uint8_t passengerIndex);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -278,6 +279,7 @@ namespace
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     PassengerEnterConstructorFn gPassengerEnterConstructor = nullptr;
     ComputePassengerDoorFn gComputePassengerDoor = nullptr;
+    VehicleGetPassengerFn gVehicleGetPassenger = nullptr;
     void* gPassengerEnterVtable = nullptr;
     std::atomic<bool> gRideWithGroveEnabled{false};
     void* gPassengerRideTask = nullptr;
@@ -1499,7 +1501,8 @@ namespace
         }
 
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
-            !gPassengerEnterVtable || !gComputePassengerDoor || !gVehicleIsDriver)
+            !gPassengerEnterVtable || !gComputePassengerDoor ||
+            !gVehicleGetPassenger || !gVehicleIsDriver)
             return false;
 
         if (gPassengerRideTask && gPassengerRidePed == ped)
@@ -1559,11 +1562,26 @@ namespace
         if (!scanned || !nearestVehicle || !nearestDriver)
             return false;
 
-        const int targetDoor = gComputePassengerDoor(nearestVehicle, 0);
+        int targetDoor = -1;
+        int targetPassengerIndex = -1;
+        // GTA passenger slots are indexed independently from door IDs. Find
+        // the first genuinely empty seat, then let CCarEnterExit map it to a door.
+        for (int passengerIndex = 0; passengerIndex < 8; ++passengerIndex)
+        {
+            if (gVehicleGetPassenger(nearestVehicle, static_cast<uint8_t>(passengerIndex)))
+                continue;
+            const int candidateDoor =
+                gComputePassengerDoor(nearestVehicle, passengerIndex);
+            if (candidateDoor < 0)
+                continue;
+            targetDoor = candidateDoor;
+            targetPassengerIndex = passengerIndex;
+            break;
+        }
         if (targetDoor < 0)
         {
             gPassengerRideRetryFrames = kPassengerRideRetryFrames;
-            cjai::LogRuntime("Nearby Grove Street vehicle has no available front passenger door. Passenger search will retry later.");
+            cjai::LogRuntime("Nearby Grove Street vehicle has no available passenger seat. Passenger search will retry later.");
             return false;
         }
 
@@ -1602,8 +1620,8 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm door=%d timeout=%dms",
-            std::sqrt(nearestDistanceSquared), targetDoor, kPassengerEnterTimeoutMs);
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm seat=%d door=%d timeout=%dms",
+            std::sqrt(nearestDistanceSquared), targetPassengerIndex, targetDoor, kPassengerEnterTimeoutMs);
         return true;
     }
 
@@ -3869,6 +3887,17 @@ namespace cjai
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
+        gVehicleGetPassenger = reinterpret_cast<VehicleGetPassengerFn>(
+            aml->GetSym(gameLibrary, "_ZNK8CVehicle12GetPassengerEh"));
+        gComputePassengerDoor = reinterpret_cast<ComputePassengerDoorFn>(
+            aml->GetSym(gameLibrary, "_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerERK8CVehiclei"));
+        gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib"));
+        if (!gPassengerEnterConstructor)
+            gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
+                aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC1EP8CVehicleiib"));
+        gPassengerEnterVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV36CTaskComplexEnterCarAsPassengerTimed"));
         gVehicleCanPedLeanOut = reinterpret_cast<VehicleCanPedLeanOutFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle13CanPedLeanOutEP4CPed"));
         gKillPedTaskConstructor = reinterpret_cast<KillPedTaskConstructorFn>(
@@ -4097,7 +4126,13 @@ namespace cjai
             gDuckTaskVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native territory lookup: CTheZones::GetZoneInfo=%s. Local gang-presence fallback remains enabled.",
             gGetZoneInfo ? "OK" : "MISSING");
-        cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s can_lean_out=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
+        cjai::LogRuntimef("Native passenger ride symbols: passenger_lookup=%s passenger_door=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
+            gVehicleGetPassenger ? "OK" : "MISSING",
+            gComputePassengerDoor ? "OK" : "MISSING",
+            gPassengerEnterConstructor ? "OK" : "MISSING",
+            gPassengerEnterVtable ? "OK" : "MISSING",
+            kPassengerEnterTaskSize);
+        cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s can_lean_out=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f", 
             gVehicleIsDriver ? "OK" : "MISSING",
             gVehicleCanPedLeanOut ? "OK" : "MISSING",
             gVehicleDriveWanderConstructor ? "OK" : "MISSING",
@@ -4243,8 +4278,15 @@ namespace cjai
 #endif
     }
 
+    void SetRideWithGroveEnabled(bool enabled)
+    {
+        gRideWithGroveEnabled.store(enabled, std::memory_order_release);
+        LogRuntimef("Ride with Grove Street passenger option: %s", enabled ? "ENABLED" : "DISABLED");
+    }
+
     void ShutdownGameBackend()
     {
+        gRideWithGroveEnabled.store(false, std::memory_order_release);
         RequestStop();
         gReady.store(false, std::memory_order_release);
     }
