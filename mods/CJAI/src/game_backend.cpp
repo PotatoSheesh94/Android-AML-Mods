@@ -39,6 +39,10 @@ namespace
     using PadByteGetterFn = uint8_t (*)(void* pad);
     using PadAxisGetterFn = int16_t (*)(void* pad);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
+    using WeaponFireFn = bool (*)(void*, void*, void*, void*, void*, void*, void*);
+    using GetTaskUseGunFn = void* (*)(void*);
+    using GetFirstAssocGroupFn = int (*)(const char*);
+    using GetAnimAssociationByNameFn = void* (*)(int, const char*);
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
                                                  uint8_t direction, bool wanderSensibly);
@@ -130,6 +134,16 @@ namespace
     constexpr size_t kPedCurrentWeaponSlotOffset = 0x8DC;
     constexpr size_t kWeaponSlotSize = 0x20;
     constexpr int kWeaponTypeUnarmed = 0;
+    constexpr size_t kWeaponTotalAmmoOffset = 0x0C;
+    constexpr size_t kGunTaskTargetOffset = 0x28;
+    constexpr uint32_t kFearGunshotMemoryFrames = 150U;
+    constexpr uint32_t kFearScreamCooldownFrames = 900U;
+    constexpr uint32_t kFearReactionCooldownFrames = 240U;
+    constexpr uint32_t kFearHandsUpDurationFrames = 300U;
+    constexpr uint32_t kFearCowerDurationFrames = 100U;
+    constexpr float kFearGunshotRadiusSquared = 400.0f;
+    constexpr float kFearCloseGunshotRadiusSquared = 100.0f;
+    constexpr uint16_t kSpeechContextCower = 347;
     constexpr size_t kRunAnimTaskSize = 0x30;
     constexpr size_t kHandSignalTaskSize = 0x28;
     constexpr int kSecondaryPartialAnimSlot = 4;
@@ -297,6 +311,15 @@ namespace
     uint32_t gTacticalScanFrames = 0;
     uint32_t gTacticalLogFrames = 0;
     uint32_t gTacticalCooldownFrames = 0;
+    uint32_t gFearGunshotFrames = 0;
+    uint32_t gFearGunshotBurst = 0;
+    uint32_t gFearReactionCooldown = 0;
+    uint32_t gFearScreamCooldown = 0;
+    uint32_t gFearTaskFrames = 0;
+    void* gFearTask = nullptr;
+    void* gFearTaskPed = nullptr;
+    Vec3 gFearGunshotPosition{};
+    bool gFearGunshotPositionValid = false;
     int gNearbyBallasCount = 0;
     int gNearbyVagosCount = 0;
     int gNearbyAztecasCount = 0;
@@ -326,6 +349,10 @@ namespace
     PadAxisGetterFn gOriginalPadGetLookLeftRight = nullptr;
     PadAxisGetterFn gOriginalPadGetLookUpDown = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
+    WeaponFireFn gOriginalWeaponFire = nullptr;
+    GetTaskUseGunFn gGetTaskUseGun = nullptr;
+    GetFirstAssocGroupFn gGetFirstAssocGroup = nullptr;
+    GetAnimAssociationByNameFn gGetAnimAssociationByName = nullptr;
     TaskNewFn gTaskNew = nullptr;
     SetTaskSecondaryFn gSetTaskSecondary = nullptr;
     GetTaskSecondaryFn gGetTaskSecondary = nullptr;
@@ -1215,7 +1242,8 @@ namespace
         void* tacticalPrimaryTask = tacticalTaskManager
             ? CurrentPrimaryTask(tacticalTaskManager) : nullptr;
         if ((gCombatTask && tacticalPrimaryTask == gCombatTask) ||
-            (gDefensiveTask && tacticalPrimaryTask == gDefensiveTask))
+            (gDefensiveTask && tacticalPrimaryTask == gDefensiveTask) ||
+            (gFearTask && gFearTaskPed == ped && tacticalPrimaryTask == gFearTask))
         {
             EnableNativePlayerTaskControl();
             return;
@@ -1838,6 +1866,162 @@ namespace
         EnableNativePlayerTaskControl();
         cjai::LogRuntime("Defensive AI: hostile gang pressure triggered a native GTA retreat movement task.");
         return true;
+    }
+
+
+    bool IsGamePed(void* ped)
+    {
+        return ped && (ReadField<uint8_t>(ped, 0x5A) & 7U) == 3U;
+    }
+
+    bool HookWeaponFire(void* weapon, void* shooter, void* origin, void* muzzle,
+                        void* target, void* targetPosition, void* alternatePosition)
+    {
+        if (!gOriginalWeaponFire) return false;
+        const bool fired = gOriginalWeaponFire(weapon, shooter, origin, muzzle,
+                                               target, targetPosition, alternatePosition);
+        const int weaponType = weapon ? ReadField<int>(weapon, 0U) : 0;
+        if (!fired || weaponType < 22 || weaponType > 38 || !IsGamePed(shooter) || !gFindPlayerPed)
+            return fired;
+        void* playerPed = gFindPlayerPed(-1);
+        if (!playerPed || ReadField<void*>(playerPed, kPedVehicleOffset)) return fired;
+        const Vec3 shooterPosition = PedPosition(shooter);
+        if (DistanceSquared(PedPosition(playerPed), shooterPosition) > kFearGunshotRadiusSquared)
+            return fired;
+        if (gFearGunshotFrames > 0U) ++gFearGunshotBurst;
+        else gFearGunshotBurst = 1U;
+        gFearGunshotFrames = kFearGunshotMemoryFrames;
+        gFearGunshotPosition = shooterPosition;
+        gFearGunshotPositionValid = true;
+        return fired;
+    }
+
+    bool StartNativeFearAnimation(void* playerPed, void* taskManager,
+                                  const char* blockName, const char* animationName,
+                                  uint32_t durationFrames)
+    {
+        if (!playerPed || !taskManager || !blockName || !animationName ||
+            !gTaskNew || !gRunAnimConstructor || !gRunAnimVtable ||
+            !gSetTask || !gGetFirstAssocGroup || !gGetAnimAssociationByName)
+            return false;
+        void* current = CurrentPrimaryTask(taskManager);
+        if (current && current != gWanderTask && current != gGangGroupTask && current != gFearTask)
+            return false;
+        const int groupId = gGetFirstAssocGroup(blockName);
+        if (groupId < 0) return false;
+        void* association = gGetAnimAssociationByName(groupId, animationName);
+        if (!association) return false;
+        const int animationId = ReadField<int16_t>(association, 0x44);
+        if (animationId < 0) return false;
+        void* task = gTaskNew(kRunAnimTaskSize);
+        if (!task) return false;
+        std::memset(task, 0, kRunAnimTaskSize);
+        gRunAnimConstructor(task, groupId, animationId, 4.0f, true);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gRunAnimVtable) + 16;
+        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != task) return false;
+        gFearTask = task;
+        gFearTaskPed = playerPed;
+        gFearTaskFrames = durationFrames;
+        gWanderTask = nullptr;
+        gWanderPed = nullptr;
+        gWanderStarted = false;
+        gWanderSuppressed = false;
+        EnableNativePlayerTaskControl();
+        cjai::LogRuntimef("Fear AI: native GTA %s animation started from %s.", animationName, blockName);
+        return true;
+    }
+
+    void UpdateNativeFear(void* playerPed)
+    {
+        if (!playerPed || cjai::GetState() != cjai::State::Requested ||
+            ReadField<void*>(playerPed, kPedVehicleOffset) ||
+            ReadField<float>(playerPed, kPedHealthOffset) <= 0.0f ||
+            (gCutsceneRunning && *gCutsceneRunning != 0U))
+            return;
+
+        if (gFearReactionCooldown > 0U) --gFearReactionCooldown;
+        if (gFearScreamCooldown > 0U) --gFearScreamCooldown;
+        if (gFearGunshotFrames > 0U) --gFearGunshotFrames;
+        if (gFearGunshotFrames == 0U) gFearGunshotBurst = 0U;
+
+        void* taskManager = TaskManager(PedIntelligence(playerPed));
+        if (!taskManager) return;
+        if (gFearTask && gFearTaskPed == playerPed)
+        {
+            if (CurrentPrimaryTask(taskManager) == gFearTask && gFearTaskFrames > 0U)
+            {
+                --gFearTaskFrames;
+                EnableNativePlayerTaskControl();
+                return;
+            }
+            if (CurrentPrimaryTask(taskManager) == gFearTask && gSetTask)
+                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+            gFearTask = nullptr;
+            gFearTaskPed = nullptr;
+            gFearTaskFrames = 0U;
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+        }
+
+        if (HasAnyAvailableWeapon(playerPed)) return;
+
+        const Vec3 playerPosition = PedPosition(playerPed);
+        bool aimedAtCJ = false;
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (!candidate || candidate == playerPed ||
+                ReadField<float>(candidate, kPedHealthOffset) <= 0.0f || !gGetTaskUseGun)
+                return;
+            const Vec3 position = PedPosition(candidate);
+            const float distanceSquared = DistanceSquared(playerPosition, position);
+            if (!std::isfinite(distanceSquared) || distanceSquared > 900.0f) return;
+            void* intelligence = PedIntelligence(candidate);
+            void* useGunTask = intelligence ? gGetTaskUseGun(intelligence) : nullptr;
+            if (useGunTask && ReadField<void*>(useGunTask, kGunTaskTargetOffset) == playerPed)
+                aimedAtCJ = true;
+        });
+
+        const bool recentGunfire = gFearGunshotFrames > 0U && gFearGunshotPositionValid &&
+            DistanceSquared(playerPosition, gFearGunshotPosition) <= kFearGunshotRadiusSquared;
+        if (!aimedAtCJ && !recentGunfire) return;
+        if (gFearReactionCooldown > 0U) return;
+
+        if (gFearScreamCooldown == 0U && gPedSay)
+        {
+            // Ambient speech context 347 is documented as GTA's cower vocal set.
+            gPedSay(playerPed, kSpeechContextCower, 0U, 0.85f, 1U, 1U, 0U);
+            gFearScreamCooldown = kFearScreamCooldownFrames;
+        }
+
+        if (aimedAtCJ)
+        {
+            if (StartNativeFearAnimation(playerPed, taskManager, "SHOP", "SHP_HandsUp_Scr",
+                                         kFearHandsUpDurationFrames))
+            {
+                gFearReactionCooldown = kFearReactionCooldownFrames;
+                cjai::LogRuntime("Fear AI: nearby pedestrian aiming at unarmed CJ triggered the original hands-up surrender animation.");
+            }
+            return;
+        }
+
+        const float gunshotDistanceSquared = DistanceSquared(playerPosition, gFearGunshotPosition);
+        const bool overwhelmed = gFearGunshotBurst >= 3U ||
+            gunshotDistanceSquared <= kFearCloseGunshotRadiusSquared;
+        if (overwhelmed)
+        {
+            if (StartNativeDefensiveRetreat(playerPed, taskManager, playerPosition, gFearGunshotPosition))
+            {
+                gFearReactionCooldown = kFearReactionCooldownFrames;
+                cjai::LogRuntime("Fear AI: close or repeated gunfire made unarmed CJ flee using native GTA duck cover.");
+            }
+        }
+        else if (StartNativeFearAnimation(playerPed, taskManager, "ped", "cower",
+                                          kFearCowerDurationFrames))
+        {
+            gFearReactionCooldown = kFearReactionCooldownFrames;
+            cjai::LogRuntime("Fear AI: nearby gunfire triggered GTA's original cower animation.");
+        }
     }
 
     bool StartNativeCombatTask(void* targetPed, void* taskManager)
@@ -2468,6 +2652,19 @@ namespace
     {
         gGangAmbientRandomState = gGangAmbientRandomState * 1664525U + 1013904223U;
         return gGangAmbientRandomState;
+    }
+
+    bool HasAnyAvailableWeapon(void* ped)
+    {
+        if (!ped) return false;
+        for (size_t slot = 0; slot < 13U; ++slot)
+        {
+            const size_t offset = kPedWeaponSlotsOffset + slot * kWeaponSlotSize;
+            const int type = ReadField<int>(ped, offset);
+            if (type > 0 && type <= 15) return true;
+            if (type > 15 && ReadField<uint32_t>(ped, offset + kWeaponTotalAmmoOffset) > 0U) return true;
+        }
+        return false;
     }
 
     bool IsPedUnarmedForGangAmbient(void* ped)
@@ -3923,6 +4120,7 @@ namespace
         {
             UpdateNativeAwareness(playerPed);
             UpdateNativeRecognitionTerritoryCombat(playerPed);
+            UpdateNativeFear(playerPed);
             UpdateGangInteraction(playerPed);
             UpdateNativeGangAmbient(playerPed);
         }
@@ -3952,6 +4150,12 @@ namespace cjai
 
         gFindPlayerPed = reinterpret_cast<FindPlayerPedFn>(
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
+        gGetTaskUseGun = reinterpret_cast<GetTaskUseGunFn>(
+            aml->GetSym(gameLibrary, "_ZNK16CPedIntelligence13GetTaskUseGunEv"));
+        gGetFirstAssocGroup = reinterpret_cast<GetFirstAssocGroupFn>(
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager17GetFirstAssocGroupEPKc"));
+        gGetAnimAssociationByName = reinterpret_cast<GetAnimAssociationByNameFn>(
+            aml->GetSym(gameLibrary, "_ZN12CAnimManager17GetAnimAssociationEiPKc"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
         gComputePassengerDoor = reinterpret_cast<ComputePassengerDoorFn>(
@@ -3998,6 +4202,14 @@ namespace cjai
         void* lookBehindPed = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForPedEv"));
         void* lookLeftRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19LookAroundLeftRightEv"));
         void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16LookAroundUpDownEv"));
+        void* weaponFire = reinterpret_cast<void*>(aml->GetSym(
+            gameLibrary, "_ZN7CWeapon4FireEP7CEntityP7CVectorS3_S1_S3_S3_"));
+        if (weaponFire && aml->Hook(weaponFire, reinterpret_cast<void*>(&HookWeaponFire),
+                                    reinterpret_cast<void**>(&gOriginalWeaponFire)) && gOriginalWeaponFire)
+            cjai::LogRuntime("Fear AI: native CWeapon::Fire hook installed for gunshot awareness.");
+        else
+            cjai::LogRuntime("WARNING: Fear AI gunshot hook unavailable. Gunpoint detection remains enabled.");
+
         const bool cameraLookLeftHooked = lookLeft &&
             aml->Hook(lookLeft, reinterpret_cast<void*>(&HookPadGetLookLeft),
                       reinterpret_cast<void**>(&gOriginalPadGetLookLeft)) && gOriginalPadGetLookLeft;
