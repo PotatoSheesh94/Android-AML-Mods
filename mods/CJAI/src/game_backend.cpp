@@ -248,6 +248,7 @@ namespace
     void* gGangGreetingOwnerEvent = nullptr;
     void* gGangGreetingPartnerEvent = nullptr;
     void* gGangFollowTarget = nullptr;
+    bool gGangFollowActive = false;
     void* gGangGroup = nullptr;
     void* gGangGroupLeader = nullptr;
     bool gGangGroupExitPending = false;
@@ -389,6 +390,7 @@ namespace
             gCleanUpOldReference(gGangFollowTarget,
                                  reinterpret_cast<void**>(&gGangFollowTarget));
         gGangFollowTarget = nullptr;
+        gGangFollowActive = false;
     }
 
     void ReleaseGangGroupTracking()
@@ -671,6 +673,7 @@ namespace
         gAllocationWarningLogged = false;
         gTaskRetryFrames = 0;
         gWanderStarted = true;
+        gGangFollowActive = false;
         gTaskRetryWarningLogged = false;
         EnableNativePlayerTaskControl();
         cjai::SetCrashStage(23);
@@ -1096,6 +1099,7 @@ namespace
         gWanderPed = playerPed;
         gWanderStarted = true;
         gWanderSuppressed = false;
+        gGangFollowActive = true;
         EnableNativePlayerTaskControl();
         ReleaseGangGreetingTracking();
         cjai::LogRuntime("FAM2 entered native gang hangout mode and is following a nearby Grove Street member's footsteps.");
@@ -1598,10 +1602,14 @@ namespace
 
         if (gGangFollowTarget)
         {
-            if (!gIsPedPointerValid || !gIsPedPointerValid(gGangFollowTarget) ||
-                ReadField<float>(gGangFollowTarget, kPedHealthOffset) <= 0.0f ||
-                ReadField<void*>(gGangFollowTarget, kPedVehicleOffset) ||
-                DistanceSquared(PedPosition(ped), PedPosition(gGangFollowTarget)) > 324.0f ||
+            const bool targetValid = gIsPedPointerValid &&
+                gIsPedPointerValid(gGangFollowTarget) &&
+                ReadField<float>(gGangFollowTarget, kPedHealthOffset) > 0.0f &&
+                !ReadField<void*>(gGangFollowTarget, kPedVehicleOffset);
+            const float targetDistanceSquared = targetValid
+                ? DistanceSquared(PedPosition(ped), PedPosition(gGangFollowTarget))
+                : 0.0f;
+            if (!targetValid || targetDistanceSquared > 324.0f ||
                 CountNearbyGroveStreetPeds(ped, PedPosition(gGangFollowTarget), 144.0f) < 1)
             {
                 void* taskManager = TaskManager(PedIntelligence(ped));
@@ -1615,9 +1623,38 @@ namespace
                 cjai::LogRuntime("FAM2 hangout group dispersed or left range. Returning CJ to ordinary gang wandering.");
                 return;
             }
-            // Keep the footsteps hangout task as CJ's primary task, but do not
-            // return here. The same interaction scheduler below can then start
-            // fresh paired greetings and conversations while CJ stays nearby.
+
+            void* taskManager = TaskManager(PedIntelligence(ped));
+            if (gGangFollowActive && targetDistanceSquared <= 36.0f)
+            {
+                if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
+                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                if (StartNativeWander(ped))
+                    cjai::LogRuntime("FAM2 regrouped near the Grove Street member. Resumed native gang wandering beside the group.");
+                else
+                    gTaskRetryFrames = 30;
+            }
+            else if (!gGangFollowActive && targetDistanceSquared > 100.0f)
+            {
+                if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
+                    gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                if (StartNativeGangFollow(ped, gGangFollowTarget))
+                    cjai::LogRuntime("FAM2 briefly regrouping with the nearby Grove Street members.");
+                else
+                    gTaskRetryFrames = 30;
+                return;
+            }
+            // Follow is only a short regroup action. At close range CJ resumes
+            // native gang wandering while retaining the group anchor, so he
+            // can move naturally and keep initiating ambient interactions.
         }
 
         if (!gGangWanderConstructor || !gGangWanderVtable ||
