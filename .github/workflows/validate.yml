@@ -64,21 +64,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdkmanager --install "ndk;27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          add-to-path: true
 
       - name: Build FightBlock for ${{ matrix.abi }}
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_NDK_HOME/ndk-build" \
+          ndk-build \
             -C mods/FightBlock \
             NDK_PROJECT_PATH=. \
             APP_BUILD_SCRIPT=Android.mk \
