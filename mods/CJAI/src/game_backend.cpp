@@ -24,6 +24,9 @@ namespace
     using GetPedByRefFn = void* (*)(int pedRef);
     using VehicleIsDriverFn = bool (*)(const void* vehicle, const void* ped);
     using VehicleCanPedLeanOutFn = bool (*)(const void* vehicle, void* ped);
+    using KillPedTaskConstructorFn = void (*)(void* task, void* target, int duration,
+                                               uint32_t duckingConditions, uint32_t timeToDuck,
+                                               uint32_t duckChance, int competence);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -185,7 +188,23 @@ namespace
     constexpr size_t kPartnerEventPedOffset = 0x18;
     constexpr size_t kPartnerEventIsLeaderOffset = 0x20;
     constexpr size_t kPartnerEventMeetDistanceOffset = 0x24;
+    constexpr int kPedTypeBallas = 7;
     constexpr int kPedTypeGroveStreet = 8;
+    constexpr int kPedTypeVagos = 9;
+    constexpr int kPedTypeAztecas = 14;
+    constexpr int kPedTypeGangFirst = 7;
+    constexpr int kPedTypeGangLast = 16;
+    constexpr float kTacticalScanRadiusSquared = 2025.0f;
+    constexpr float kCombatEngageDistanceSquared = 56.25f;
+    constexpr float kCombatGroupEngageDistanceSquared = 196.0f;
+    constexpr float kDefensiveThreatDistanceSquared = 144.0f;
+    constexpr float kDefensiveRetreatDistance = 10.0f;
+    constexpr uint32_t kTacticalScanIntervalFrames = 30;
+    constexpr uint32_t kTacticalLogIntervalFrames = 300;
+    constexpr uint32_t kTacticalRetryFrames = 300;
+    constexpr size_t kKillPedTaskSize = 0x38;
+    constexpr int kKillPedCompetenceAverage = 1;
+    constexpr float kLowHealthRetreatThreshold = 35.0f;
     constexpr int kPedCreatedByGame = 1;
     constexpr int kEventCreatePartnerTaskType = 70;
     constexpr int kTaskComplexPartnerGreet = 1203;
@@ -236,12 +255,26 @@ namespace
     FindPlayerPedFn gFindPlayerPed = nullptr;
     VehicleIsDriverFn gVehicleIsDriver = nullptr;
     VehicleCanPedLeanOutFn gVehicleCanPedLeanOut = nullptr;
+    KillPedTaskConstructorFn gKillPedTaskConstructor = nullptr;
+    void* gKillPedTaskVtable = nullptr;
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     GetPadFn gGetPad = nullptr;
     GetPedByRefFn gGetPedByRef = nullptr;
     void* gPedPoolPointerAddress = nullptr;
     bool gPedPoolLimitWarningLogged = false;
     uint32_t gAwarenessScanFrames = 0;
+    uint32_t gTacticalScanFrames = 0;
+    uint32_t gTacticalLogFrames = 0;
+    uint32_t gTacticalCooldownFrames = 0;
+    int gNearbyBallasCount = 0;
+    int gNearbyVagosCount = 0;
+    int gNearbyAztecasCount = 0;
+    int gNearbyOtherGangCount = 0;
+    int gNearbyHostileGangCount = 0;
+    bool gHomeTerritoryPresence = false;
+    bool gHostileTerritoryPresence = false;
+    void* gCombatTask = nullptr;
+    void* gDefensiveTask = nullptr;
     uint32_t gAwarenessLogFrames = 0;
     int gAwarenessNearbyPedCount = 0;
     int gAwarenessNearbyGroveStreetCount = 0;
@@ -528,6 +561,12 @@ namespace
                 return true;
         }
         return false;
+    }
+
+    bool IsHostileLosSantosGangType(int pedType)
+    {
+        return pedType == kPedTypeBallas || pedType == kPedTypeVagos ||
+               pedType == kPedTypeAztecas;
     }
 
     bool IsValidGroveStreetLeader(void* ped)
@@ -1080,6 +1119,23 @@ namespace
             return;
         }
 
+        void* tacticalTaskManager = TaskManager(PedIntelligence(ped));
+        void* tacticalPrimaryTask = tacticalTaskManager
+            ? CurrentPrimaryTask(tacticalTaskManager) : nullptr;
+        if ((gCombatTask && tacticalPrimaryTask == gCombatTask) ||
+            (gDefensiveTask && tacticalPrimaryTask == gDefensiveTask))
+        {
+            EnableNativePlayerTaskControl();
+            return;
+        }
+        if (gCombatTask || gDefensiveTask)
+        {
+            gCombatTask = nullptr;
+            gDefensiveTask = nullptr;
+            gTacticalCooldownFrames = kTacticalRetryFrames;
+            cjai::LogRuntime("CJ tactical task completed. Returning control to the normal gang-member AI controller.");
+        }
+
         if (gCutscenePaused)
         {
             gCutscenePaused = false;
@@ -1418,6 +1474,197 @@ namespace
                 gAwarenessOccupiedVehicleCount,
                 gAwarenessNearestPedDistance,
                 gAwarenessNearestVehicleDistance);
+        }
+    }
+
+    bool StartNativeDefensiveRetreat(void* playerPed, void* taskManager,
+                                     const Vec3& playerPosition,
+                                     const Vec3& hostileCenter)
+    {
+        if (!gTaskNew || !gSetTask || !gGoToPointConstructor || !gGoToPointVtable)
+            return false;
+        float dx = playerPosition.x - hostileCenter.x;
+        float dy = playerPosition.y - hostileCenter.y;
+        const float length = std::sqrt(dx * dx + dy * dy);
+        if (!std::isfinite(length) || length < 0.01f)
+            return false;
+        dx /= length;
+        dy /= length;
+        Vec3 retreatPoint{
+            playerPosition.x + dx * kDefensiveRetreatDistance,
+            playerPosition.y + dy * kDefensiveRetreatDistance,
+            playerPosition.z
+        };
+        void* current = CurrentPrimaryTask(taskManager);
+        if (current && current != gWanderTask && current != gGangGroupTask)
+            return false;
+        void* task = gTaskNew(kGoToPointTaskSize);
+        if (!task)
+            return false;
+        std::memset(task, 0, kGoToPointTaskSize);
+        gGoToPointConstructor(task, kPedMoveWalk, retreatPoint, 1.5f, 2.5f, false, false);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gGoToPointVtable) + 16;
+        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != task)
+            return false;
+        gDefensiveTask = task;
+        gCombatTask = nullptr;
+        EnableNativePlayerTaskControl();
+        cjai::LogRuntime("Defensive AI: hostile gang pressure triggered a native GTA retreat movement task.");
+        return true;
+    }
+
+    bool StartNativeCombatTask(void* targetPed, void* taskManager)
+    {
+        if (!targetPed || !gTaskNew || !gSetTask ||
+            !gKillPedTaskConstructor || !gKillPedTaskVtable)
+            return false;
+        void* current = CurrentPrimaryTask(taskManager);
+        if (current && current != gWanderTask && current != gGangGroupTask)
+            return false;
+        void* task = gTaskNew(kKillPedTaskSize);
+        if (!task)
+            return false;
+        std::memset(task, 0, kKillPedTaskSize);
+        // GTA's native task selects melee or the currently equipped weapon
+        // and owns the original aiming and firing subtasks.
+        gKillPedTaskConstructor(task, targetPed, -1, 0U, 0U, 0U,
+                                kKillPedCompetenceAverage);
+        *reinterpret_cast<void**>(task) = static_cast<uint8_t*>(gKillPedTaskVtable) + 16;
+        gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
+        if (CurrentPrimaryTask(taskManager) != task)
+            return false;
+        gCombatTask = task;
+        gDefensiveTask = nullptr;
+        EnableNativePlayerTaskControl();
+        cjai::LogRuntime("Combat AI: native GTA kill-ped task assigned against a verified hostile Los Santos gang member.");
+        return true;
+    }
+
+    void UpdateNativeRecognitionTerritoryCombat(void* playerPed)
+    {
+        if (!playerPed || cjai::GetState() != cjai::State::Requested ||
+            ReadField<uint16_t>(playerPed, kPedModelIndexOffset) != kFam2ModelId ||
+            ReadField<void*>(playerPed, kPedVehicleOffset) ||
+            (gCutsceneRunning && *gCutsceneRunning != 0U) ||
+            gGangGreetingTrackingFrames > 0)
+            return;
+
+        if (gTacticalCooldownFrames > 0)
+            --gTacticalCooldownFrames;
+        if (++gTacticalScanFrames < kTacticalScanIntervalFrames)
+            return;
+        gTacticalScanFrames = 0;
+
+        const Vec3 playerPosition = PedPosition(playerPed);
+        if (!std::isfinite(playerPosition.x) || !std::isfinite(playerPosition.y) ||
+            !std::isfinite(playerPosition.z))
+            return;
+
+        int groveCount = 0;
+        int ballasCount = 0;
+        int vagosCount = 0;
+        int aztecasCount = 0;
+        int otherGangCount = 0;
+        int closeHostileCount = 0;
+        float nearestHostileDistanceSquared = kTacticalScanRadiusSquared;
+        Vec3 hostileCenter{};
+        void* nearestHostile = nullptr;
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (candidate == playerPed ||
+                ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
+                ReadField<uint8_t>(candidate, kPedCreatedByOffset) != kPedCreatedByGame ||
+                ReadField<void*>(candidate, kPedVehicleOffset))
+                return;
+            const int type = ReadField<int>(candidate, kPedTypeOffset);
+            if (type < kPedTypeGangFirst || type > kPedTypeGangLast)
+                return;
+            const Vec3 position = PedPosition(candidate);
+            const float distanceSquared = DistanceSquared(playerPosition, position);
+            if (!std::isfinite(distanceSquared) ||
+                distanceSquared > kTacticalScanRadiusSquared)
+                return;
+            if (type == kPedTypeGroveStreet)
+                ++groveCount;
+            else if (type == kPedTypeBallas)
+                ++ballasCount;
+            else if (type == kPedTypeVagos)
+                ++vagosCount;
+            else if (type == kPedTypeAztecas)
+                ++aztecasCount;
+            else
+                ++otherGangCount;
+
+            if (!IsHostileLosSantosGangType(type))
+                return;
+            if (distanceSquared <= kDefensiveThreatDistanceSquared)
+                ++closeHostileCount;
+            if (distanceSquared < nearestHostileDistanceSquared)
+            {
+                nearestHostileDistanceSquared = distanceSquared;
+                nearestHostile = candidate;
+            }
+            hostileCenter.x += position.x;
+            hostileCenter.y += position.y;
+            hostileCenter.z += position.z;
+        });
+
+        const int hostileCount = ballasCount + vagosCount + aztecasCount;
+        gNearbyBallasCount = ballasCount;
+        gNearbyVagosCount = vagosCount;
+        gNearbyAztecasCount = aztecasCount;
+        gNearbyOtherGangCount = otherGangCount;
+        gNearbyHostileGangCount = hostileCount;
+        // Presence-based territory estimate. It does not claim to read GTA's
+        // hidden map-zone ownership data.
+        gHomeTerritoryPresence = groveCount > 0 && groveCount >= hostileCount;
+        gHostileTerritoryPresence = hostileCount > groveCount && hostileCount > 0;
+
+        if (++gTacticalLogFrames >= kTacticalLogIntervalFrames /
+                                       kTacticalScanIntervalFrames)
+        {
+            gTacticalLogFrames = 0;
+            const char* territory = gHostileTerritoryPresence ? "hostile_presence" :
+                (gHomeTerritoryPresence ? "grove_presence" : "contested_or_neutral");
+            cjai::LogRuntimef(
+                "CJ recognition: grove=%d ballas=%d vagos=%d aztecas=%d other_gangs=%d territory=%s.",
+                groveCount, ballasCount, vagosCount, aztecasCount, otherGangCount, territory);
+        }
+
+        if (!nearestHostile || gTacticalCooldownFrames > 0)
+            return;
+        void* taskManager = TaskManager(PedIntelligence(playerPed));
+        if (!taskManager)
+            return;
+        void* activePrimary = CurrentPrimaryTask(taskManager);
+        if (activePrimary && activePrimary != gWanderTask &&
+            activePrimary != gGangGroupTask)
+            return;
+
+        const float playerHealth = ReadField<float>(playerPed, kPedHealthOffset);
+        const bool overwhelmed = closeHostileCount >= 3 ||
+            (playerHealth > 0.0f && playerHealth <= kLowHealthRetreatThreshold &&
+             closeHostileCount >= 1);
+        if (overwhelmed && hostileCount > 0)
+        {
+            hostileCenter.x /= static_cast<float>(hostileCount);
+            hostileCenter.y /= static_cast<float>(hostileCount);
+            hostileCenter.z /= static_cast<float>(hostileCount);
+            if (StartNativeDefensiveRetreat(playerPed, taskManager,
+                                            playerPosition, hostileCenter))
+            {
+                gTacticalCooldownFrames = kTacticalRetryFrames;
+                return;
+            }
+        }
+
+        if (nearestHostileDistanceSquared <= kCombatEngageDistanceSquared ||
+            (hostileCount >= 2 &&
+             nearestHostileDistanceSquared <= kCombatGroupEngageDistanceSquared))
+        {
+            if (StartNativeCombatTask(nearestHostile, taskManager))
+                gTacticalCooldownFrames = kTacticalRetryFrames;
         }
     }
 
@@ -3271,6 +3518,7 @@ namespace
         if (playerPed && gReady.load(std::memory_order_acquire))
         {
             UpdateNativeAwareness(playerPed);
+            UpdateNativeRecognitionTerritoryCombat(playerPed);
             UpdateGangInteraction(playerPed);
             UpdateNativeGangAmbient(playerPed);
         }
@@ -3304,6 +3552,13 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
         gVehicleCanPedLeanOut = reinterpret_cast<VehicleCanPedLeanOutFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle13CanPedLeanOutEP4CPed"));
+        gKillPedTaskConstructor = reinterpret_cast<KillPedTaskConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN25CTaskComplexKillPedOnFootC2EP4CPedijjji"));
+        if (!gKillPedTaskConstructor)
+            gKillPedTaskConstructor = reinterpret_cast<KillPedTaskConstructorFn>(
+                aml->GetSym(gameLibrary, "_ZN25CTaskComplexKillPedOnFootC1EP4CPedijjji"));
+        gKillPedTaskVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV25CTaskComplexKillPedOnFoot"));
         gVehicleDriveWanderConstructor = reinterpret_cast<VehicleDriveWanderConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN26CTaskComplexCarDriveWanderC2EP8CVehicleif"));
         if (!gVehicleDriveWanderConstructor)
@@ -3505,6 +3760,11 @@ namespace cjai
         gAddGroupFollower = reinterpret_cast<AddGroupFollowerFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership11AddFollowerEP4CPed"));
         gRemoveGroupMember = reinterpret_cast<RemoveGroupMemberFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership12RemoveMemberEP4CPed"));
         void* groupProcess = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN9CPedGroup7ProcessEv"));
+        cjai::LogRuntimef("Native tactical AI symbols: kill_ped_ctor=%s kill_ped_vtable=%s retreat_goto_ctor=%s retreat_goto_vtable=%s",
+            gKillPedTaskConstructor ? "OK" : "MISSING",
+            gKillPedTaskVtable ? "OK" : "MISSING",
+            gGoToPointConstructor ? "OK" : "MISSING",
+            gGoToPointVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native vehicle AI symbols: driver_check=%s can_lean_out=%s car_wander_ctor=%s car_wander_vtable=%s task_size=0x%zx cruise_speed=%.1f",
             gVehicleIsDriver ? "OK" : "MISSING",
             gVehicleCanPedLeanOut ? "OK" : "MISSING",
