@@ -30,6 +30,13 @@ jobs:
           test -f mods/FightBlock/main.cpp
           test -f mods/FightBlock/Android.mk
           test -f mods/FightBlock/Application.mk
+          test -f mods/CJAI/README.md
+          test -f mods/CJAI/main.cpp
+          test -f mods/CJAI/Android.mk
+          test -f mods/CJAI/Application.mk
+          test -f mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          test -f mods/CJAI/include/ai_controller.h
+          test -f mods/CJAI/src/ai_controller.cpp
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
           test -f shared/aml/mod/logger.cpp
@@ -42,6 +49,9 @@ jobs:
           set -euo pipefail
           grep -q 'IAML_VER' shared/aml/mod/iaml.h
           grep -q '01050000' mods/FightBlock/main.cpp
+          grep -q '01050000' mods/CJAI/main.cpp
+          grep -q 'InjectSmaliDEX' mods/CJAI/main.cpp
+          grep -q 'onAiButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.2.1)' mods/FightBlock/main.cpp
 
       - name: Check for accidental empty project files
@@ -93,5 +103,75 @@ jobs:
         with:
           name: fightblock-${{ matrix.abi }}
           path: build/libs/${{ matrix.abi }}/libfightblock.so
+          if-no-files-found: error
+          retention-days: 14
+  build-cjai:
+    name: Build CJ AI (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
+          D8="$SDK_ROOT/build-tools/35.0.0/d8"
+          test -f "$ANDROID_JAR"
+          test -f "$D8"
+          mkdir -p build/cjai/classes build/cjai/dex
+          javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
+            -d build/cjai/classes \
+            mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          "$D8" --min-api 21 --output build/cjai/dex \
+            build/cjai/classes/net/potatosheesh/cjai/CJAIOverlay.class
+          xxd -i -n CJAIOverlay_dex build/cjai/dex/classes.dex \
+            > mods/CJAI/include/cj_ai_overlay_dex.h
+          test -s mods/CJAI/include/cj_ai_overlay_dex.h
+
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          add-to-path: true
+
+      - name: Build CJ AI for ${{ matrix.abi }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk-build \
+            -C mods/CJAI \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=Android.mk \
+            NDK_APPLICATION_MK=Application.mk \
+            NDK_OUT="$GITHUB_WORKSPACE/build/cjai/obj" \
+            NDK_LIBS_OUT="$GITHUB_WORKSPACE/build/cjai/libs" \
+            APP_ABI="${{ matrix.abi }}" \
+            V=1
+          test -s "build/cjai/libs/${{ matrix.abi }}/libcjai.so"
+          file "build/cjai/libs/${{ matrix.abi }}/libcjai.so"
+
+      - name: Upload CJ AI native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: cjai-${{ matrix.abi }}
+          path: build/cjai/libs/${{ matrix.abi }}/libcjai.so
           if-no-files-found: error
           retention-days: 14
