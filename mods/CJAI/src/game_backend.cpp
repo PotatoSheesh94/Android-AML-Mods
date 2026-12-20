@@ -3,6 +3,7 @@
 #include "ai_controller.h"
 #include "crash_diagnostics.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -44,7 +45,7 @@ namespace
     bool gCutscenePaused = false;
     bool gAllocationWarningLogged = false;
     uint32_t gTaskRetryFrames = 0;
-    bool gReady = false;
+    std::atomic<bool> gReady{false};
 
     template <typename T>
     T ReadField(const void* object, size_t offset)
@@ -236,7 +237,7 @@ namespace
 
     void OnPedIntelligenceProcess(void* intelligence)
     {
-        if (gReady && intelligence && gFindPlayerPed)
+        if (gReady.load(std::memory_order_acquire) && intelligence && gFindPlayerPed)
         {
             // CPedIntelligence::Process runs on the game thread for each ped.
             // Compare its owner with CJ so this hook does not steer ambient peds.
@@ -257,7 +258,7 @@ namespace cjai
 {
     bool InitializeGameBackend()
     {
-        if (gReady)
+        if (gReady.load(std::memory_order_acquire))
             return true;
 
 #if !defined(__aarch64__)
@@ -305,7 +306,7 @@ namespace cjai
             return false;
         }
 
-        gReady = true;
+        gReady.store(true, std::memory_order_release);
         logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
         return true;
 #endif
@@ -314,6 +315,6 @@ namespace cjai
     void ShutdownGameBackend()
     {
         RequestStop();
-        gReady = false;
+        gReady.store(false, std::memory_order_release);
     }
 }
