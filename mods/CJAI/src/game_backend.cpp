@@ -161,8 +161,10 @@ namespace
     constexpr int kPartnerGreetingNonTempPriority = 2;
     constexpr int kPartnerGreetTypeA = 1;
     constexpr int kPartnerGreetTypeF = 6;
-    constexpr float kGangGreetingMinimumDistanceSquared = 16.0f;
-    constexpr float kGangGreetingMaximumDistanceSquared = 100.0f;
+    // Allow natural interactions when CJ is already standing close to a gang member,
+    // while still discovering nearby members across a small street or sidewalk.
+    constexpr float kGangGreetingMinimumDistanceSquared = 1.0f;
+    constexpr float kGangGreetingMaximumDistanceSquared = 324.0f;
     constexpr uint32_t kGangGreetingCooldownFrames = 1800;
     constexpr uint32_t kGangGreetingRetryFrames = 120;
     constexpr uint32_t kGangGreetingTrackingFrames = 1800;
@@ -941,6 +943,7 @@ namespace
         int gameCreatedGrovePeds = 0;
         int inRangeGrovePeds = 0;
         int busyGrovePeds = 0;
+        float nearestAvailableGroveDistanceSquared = -1.0f;
 
         const bool poolAvailable = ForEachPoolPed([&](void* candidate, int)
         {
@@ -964,10 +967,15 @@ namespace
                 ++groveStreetPeds;
                 if (createdBy == kPedCreatedByGame)
                     ++gameCreatedGrovePeds;
-                if (createdBy == kPedCreatedByGame && health > 0.0f && !inVehicle &&
-                    distanceSquared >= kGangGreetingMinimumDistanceSquared &&
-                    distanceSquared <= kGangGreetingMaximumDistanceSquared)
-                    ++inRangeGrovePeds;
+                if (createdBy == kPedCreatedByGame && health > 0.0f && !inVehicle)
+                {
+                    if (nearestAvailableGroveDistanceSquared < 0.0f ||
+                        distanceSquared < nearestAvailableGroveDistanceSquared)
+                        nearestAvailableGroveDistanceSquared = distanceSquared;
+                    if (distanceSquared >= kGangGreetingMinimumDistanceSquared &&
+                        distanceSquared <= kGangGreetingMaximumDistanceSquared)
+                        ++inRangeGrovePeds;
+                }
             }
 
             void* candidateTaskManager = TaskManager(PedIntelligence(candidate));
@@ -1016,9 +1024,10 @@ namespace
         if (gGangScanDiagnosticCount % 5U == 0U)
         {
             cjai::LogRuntimef(
-                "FAM2 pool scan diagnostics: pool_slots=%d occupied=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d selected=%s",
+                "FAM2 pool scan diagnostics: pool_slots=%d occupied=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d nearest_grove_dist2=%.1f selected=%s",
                 poolSlots, occupiedSlots, validPeds, groveStreetPeds, gameCreatedGrovePeds,
                 inRangeGrovePeds, busyGrovePeds, static_cast<int>(candidateCount),
+                nearestAvailableGroveDistanceSquared,
                 selected >= 0 ? "yes" : "no");
         }
 

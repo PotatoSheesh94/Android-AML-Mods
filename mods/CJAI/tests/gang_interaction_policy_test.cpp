@@ -40,6 +40,17 @@ int main()
     assert(FindClosestGangInteractionCandidate(
         candidates, 10, player, groveStreet, gameCreated, 100.0f, 16.0f) == -1);
 
+    const GangInteractionCandidate rangeBoundaries[] = {
+        {11, groveStreet, gameCreated, 100.0f, false, 1.0f},
+        {12, groveStreet, gameCreated, 100.0f, false, 324.0f},
+        {13, groveStreet, gameCreated, 100.0f, false, 324.1f},
+        {14, groveStreet, gameCreated, 100.0f, false, 0.9f},
+    };
+    assert(FindClosestGangInteractionCandidate(
+        rangeBoundaries, 4, player, groveStreet, gameCreated, 1.0f, 324.0f) == 0);
+    assert(FindClosestGangInteractionCandidate(
+        rangeBoundaries + 1, 3, player, groveStreet, gameCreated, 1.0f, 324.0f) == 0);
+
     const GangInteractionCandidate noEligible[] = {
         {2, 7, gameCreated, 100.0f, false, 20.0f},
         {3, groveStreet, gameCreated, -1.0f, false, 20.0f},
