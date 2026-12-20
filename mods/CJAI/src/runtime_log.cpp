@@ -144,6 +144,13 @@ namespace cjai
 
     void LogRuntime(const char* message)
     {
+        // AML may not have finished publishing its interface or writable paths
+        // when ON_MOD_LOAD first runs. Retry initialization on later events.
+        // InitializeRuntimeLog owns the mutex, so call it before taking the
+        // lock used by WriteLineLocked.
+        if (gRuntimeLogFd < 0)
+            InitializeRuntimeLog();
+
         std::lock_guard<std::mutex> lock(gRuntimeLogMutex);
         WriteLineLocked(message);
     }
