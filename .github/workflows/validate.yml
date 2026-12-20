@@ -73,6 +73,11 @@ jobs:
           grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
+          grep -q 'CVehiclePotentialCollisionScanner38ScanForVehiclePotentialCollisionEvents' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN16CTaskComplexJumpC2Ei' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPhysicalMoveSpeedOffset = 0x68' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad10UpdatePadsEv' mods/CJAI/src/game_backend.cpp
           ! grep -q 'kLeftStickXIndex' mods/CJAI/src/game_backend.cpp
           ! grep -q 'kLeftStickYIndex' mods/CJAI/src/game_backend.cpp
