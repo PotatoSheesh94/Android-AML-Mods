@@ -20,9 +20,9 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 
 ## Implemented gameplay
 
-The initial 2.11.311 gameplay backend resolves the game's exported C++ symbols from `libGame.so` and hooks `CPad::UpdatePads`. After the original pad update, it writes the on-foot left-stick axes to the game's `CPad::NewState` to make CJ walk autonomously.
+The 2.11.311 gameplay backend resolves the game's exported player and pad functions from `libGame.so`. It hooks `CPad::GetPedWalkLeftRight` and `CPad::GetPedWalkUpDown` and supplies autonomous walking values only when the game requests input for the local player's pad. Calls for other pads and normal player input are passed through to the original game functions.
 
-The current movement behavior is a basic wandering prototype with changing steering and short idle periods. It is not yet a complete NPC brain.
+The current movement behavior is a basic wandering prototype with changing steering and short idle periods. It avoids writing guessed offsets into the pad structure, but it is not yet a complete NPC brain.
 
 ## Not implemented yet
 
@@ -38,11 +38,11 @@ Mission automation is out of scope. Until mission-state detection is implemented
 
 ## Compatibility and safety
 
-- The package and version are checked before installing the gameplay hook.
+- The package and version are checked before installing the gameplay hooks.
 - Only exported symbols from the exact 2.11.311 `libGame.so` are resolved.
 - Missing required symbols or a failed hook leaves autonomous movement disabled.
 - No 2.10 address tables or guessed code offsets are used.
-- The controller writes only the two on-foot movement axes after the game's own pad update.
+- The controller overrides only the local player's two walk-axis accessor results while enabled.
 - CI compilation verifies build compatibility, not live gameplay behavior.
 
 ## Regression tests
