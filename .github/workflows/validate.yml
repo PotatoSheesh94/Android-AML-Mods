@@ -146,8 +146,8 @@ jobs:
             mods/CJAI/tests/navigation_math_test.cpp \
             -o build/tests/cjai-navigation-math-test
           ./build/tests/cjai-navigation-math-test
-          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \\
-            mods/CJAI/src/gang_interaction_policy.cpp \\
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+            mods/CJAI/src/gang_interaction_policy.cpp \
             mods/CJAI/tests/gang_interaction_policy_test.cpp \\
             -o build/tests/cjai-gang-interaction-policy-test
           ./build/tests/cjai-gang-interaction-policy-test
