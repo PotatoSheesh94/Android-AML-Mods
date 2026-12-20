@@ -3,6 +3,7 @@
 #include "ai_controller.h"
 #include "vehicle_threat.h"
 #include "navigation_math.h"
+#include "crash_diagnostics.h"
 
 #include <atomic>
 #include <cstddef>
@@ -287,6 +288,7 @@ namespace
         if (!gPathFind || !gFindClosestPedNode || !gPedPathSearch)
             return false;
 
+        SetCrashStage(10);
         NodeAddress start = gFindClosestPedNode(
             gPathFind, origin, kPedestrianPathType, 80.0f,
             false, false, false, false, false);
@@ -365,6 +367,7 @@ namespace
             int16_t count = 0;
             float routeDistance = 0.0f;
             NodeAddress targetHint = candidate.address;
+            SetCrashStage(11);
             gPedPathSearch(
                 gPathFind, kPedestrianPathType, origin, start, candidate.position,
                 routeNodes, &count, static_cast<int>(kMaxPathNodes), &routeDistance,
@@ -465,6 +468,7 @@ namespace
 
     void UpdatePedestrianNavigation(uint64_t now)
     {
+        SetCrashStage(12);
         if (now >= gNavigation.lastUpdateMs
             && now - gNavigation.lastUpdateMs < kNavigationRefreshMs)
             return;
@@ -603,6 +607,7 @@ namespace
 
     bool OnGetSprint(void* pad, int sprintType)
     {
+        SetCrashStage(14);
         if (IsAutonomousPlayerPad(pad))
         {
 #if defined(__aarch64__)
