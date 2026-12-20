@@ -31,7 +31,7 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff);
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff, int moveState);
     using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
     using ComputeSlowJackedPedFn = void* (*)(const void* vehicle, int doorId);
     using PadBoolGetterFn = bool (*)(void* pad);
@@ -268,6 +268,7 @@ namespace
     constexpr uint32_t kVehicleSmokeSuccessCooldownFrames = 1800;
     constexpr float kVehicleCruiseSpeed = 18.0f;
     constexpr int kPedMoveWalk = 4;
+    constexpr int kPedMoveRun = 6;
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
     VehicleIsDriverFn gVehicleIsDriver = nullptr;
@@ -1610,8 +1611,8 @@ namespace
             return false;
         }
 
-        gPassengerEnterConstructor(task, nearestVehicle, targetDoor,
-                                   kPassengerEnterTimeoutMs, true);
+        gPassengerEnterConstructor(task, nearestVehicle, static_cast<uint32_t>(targetDoor),
+                                   kPassengerEnterTimeoutMs, true, kPedMoveRun);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -3902,10 +3903,10 @@ namespace cjai
         gComputeSlowJackedPed = reinterpret_cast<ComputeSlowJackedPedFn>(
             aml->GetSym(gameLibrary, "_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei"));
         gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
-            aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehiclejjb"));
+            aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehiclejjb10eMoveState"));
         if (!gPassengerEnterConstructor)
             gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
-                aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC1EP8CVehiclejjb"));
+                aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC1EP8CVehiclejjb10eMoveState"));
         gPassengerEnterVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV36CTaskComplexEnterCarAsPassengerTimed"));
         gVehicleCanPedLeanOut = reinterpret_cast<VehicleCanPedLeanOutFn>(
