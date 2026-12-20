@@ -97,8 +97,9 @@ jobs:
           grep -q '_ZN4CPad16GetLookLeftRightEv' mods/CJAI/src/game_backend.cpp
           grep -q 'CallCameraInputGetter' mods/CJAI/src/game_backend.cpp
           grep -q 'kTaskComplexPartnerChat = 1204' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPartnerChatTaskSize = 0x88' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN23CTaskComplexPartnerChatC2EPcP4CPedhfihh7CVector' mods/CJAI/src/game_backend.cpp
+          grep -q 'kChatEventOtherPedOffset = 0x18' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN17CEventChatPartnerD2Ev' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV17CEventChatPartner' mods/CJAI/src/game_backend.cpp
           grep -q 'StartNativeGangChat' mods/CJAI/src/game_backend.cpp
           grep -q 'kGangAnimationGroup = 52' mods/CJAI/src/game_backend.cpp
           grep -q 'kGangTalkAnimationFirst = 279' mods/CJAI/src/game_backend.cpp

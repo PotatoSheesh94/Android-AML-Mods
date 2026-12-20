@@ -72,10 +72,6 @@ namespace
         float z;
     };
 
-    using PartnerChatConstructorFn = void (*)(void* task, char* idString, void* partnerPed,
-        uint8_t isLeader, float meetDistance, int numLoops, uint8_t useAudio,
-        uint8_t defaultToNonAudio, Vec3 targetPosition);
-
     struct PartnerTaskEventStorage
     {
         alignas(16) uint8_t bytes[0x28];
@@ -152,9 +148,8 @@ namespace
     constexpr int kEventCreatePartnerTaskType = 70;
     constexpr int kTaskComplexPartnerGreet = 1203;
     constexpr int kTaskComplexPartnerChat = 1204;
-    // CTaskComplexPartner base is 0x80 bytes on Android ARM64. The chat
-    // subclass adds three bool8 fields and rounds to 0x88.
-    constexpr size_t kPartnerChatTaskSize = 0x88;
+    constexpr size_t kChatEventIsLeaderOffset = 0x10;
+    constexpr size_t kChatEventOtherPedOffset = 0x18;
     constexpr uint32_t kGangChatTrackingFrames = 3600;
     constexpr int kPartnerGreetingTempPriority = 1;
     constexpr int kPartnerGreetingNonTempPriority = 2;
@@ -187,7 +182,7 @@ namespace
     GetTaskSecondaryFn gGetTaskSecondary = nullptr;
     RunAnimConstructorFn gRunAnimConstructor = nullptr;
     HandSignalConstructorFn gHandSignalConstructor = nullptr;
-    PartnerChatConstructorFn gPartnerChatConstructor = nullptr;
+    EventDestructorFn gChatEventDestructor = nullptr;
     ModelInfoGetUInt16Fn gModelInfoGetUInt16 = nullptr;
     GiveObjectToPedToHoldFn gGiveObjectToPedToHold = nullptr;
     GetHoldingTaskFn gGetHoldingTask = nullptr;
@@ -222,7 +217,7 @@ namespace
     void* gPartnerEventVtable = nullptr;
     void* gRunAnimVtable = nullptr;
     void* gHandSignalVtable = nullptr;
-    void* gPartnerChatVtable = nullptr;
+    void* gChatEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
     void* gFollowPedFootstepsVtable = nullptr;
@@ -1397,62 +1392,61 @@ namespace
         }
     }
 
+    void* AddPartnerChatEvent(void* recipientPed, void* partnerPed,
+                              bool interactionLeader)
+    {
+        if (!recipientPed || !partnerPed || !gEventConstructor ||
+            !gChatEventDestructor || !gChatEventVtable ||
+            !gEventGroupAdd || !gRegisterReference)
+            return nullptr;
+
+        void* intelligence = PedIntelligence(recipientPed);
+        if (!intelligence)
+            return nullptr;
+        void* eventGroup = static_cast<uint8_t*>(intelligence) +
+                           kPedIntelligenceEventGroupOffset;
+
+        PartnerTaskEventStorage event{};
+        gEventConstructor(event.bytes);
+        *reinterpret_cast<void**>(event.bytes) =
+            static_cast<uint8_t*>(gChatEventVtable) + 16;
+        WriteField<uint8_t>(event.bytes, kChatEventIsLeaderOffset,
+                            interactionLeader ? 1U : 0U);
+        WriteField<void*>(event.bytes, kChatEventOtherPedOffset, partnerPed);
+        gRegisterReference(partnerPed,
+            reinterpret_cast<void**>(event.bytes + kChatEventOtherPedOffset));
+
+        // The original CEventChatPartner is copied by CEventGroup::AddEvent.
+        // Its destructor releases this temporary event's partner reference.
+        void* addedEvent = gEventGroupAdd(eventGroup, event.bytes, false);
+        gChatEventDestructor(event.bytes);
+        return addedEvent;
+    }
+
     bool StartNativeGangChat(void* playerPed, void* gangPed)
     {
-        if (!playerPed || !gangPed || !gTaskNew || !gSetTask || !gFindTaskByType ||
-            !gPartnerChatConstructor || !gPartnerChatVtable || !gRegisterReference)
+        if (!playerPed || !gangPed ||
+            DistanceSquared(PedPosition(playerPed), PedPosition(gangPed)) > 25.0f)
             return false;
 
-        void* playerTaskManager = TaskManager(PedIntelligence(playerPed));
-        void* gangTaskManager = TaskManager(PedIntelligence(gangPed));
-        if (!playerTaskManager || !gangTaskManager)
-            return false;
-
-        // Event-response tasks occupy primary task slots 1 and 2. Do not
-        // replace unrelated events on either pedestrian.
-        const size_t tempSlotOffset =
-            static_cast<size_t>(kPartnerGreetingTempPriority) * sizeof(void*);
-        const size_t nonTempSlotOffset =
-            static_cast<size_t>(kPartnerGreetingNonTempPriority) * sizeof(void*);
-        if (ReadField<void*>(playerTaskManager, tempSlotOffset) ||
-            ReadField<void*>(playerTaskManager, nonTempSlotOffset) ||
-            ReadField<void*>(gangTaskManager, tempSlotOffset) ||
-            ReadField<void*>(gangTaskManager, nonTempSlotOffset))
-            return false;
-
-        void* playerTask = gTaskNew(kPartnerChatTaskSize);
-        void* gangTask = gTaskNew(kPartnerChatTaskSize);
-        if (!playerTask || !gangTask)
-            return false;
-
-        std::memset(playerTask, 0, kPartnerChatTaskSize);
-        std::memset(gangTask, 0, kPartnerChatTaskSize);
-        char taskId[] = "EventChatPartnerResponse";
-        const Vec3 targetPosition{0.0f, 0.0f, 0.0f};
-        gPartnerChatConstructor(playerTask, taskId, gangPed, 1U, 0.5f, 4, 1U, 0U, targetPosition);
-        gPartnerChatConstructor(gangTask, taskId, playerPed, 0U, 0.5f, 4, 1U, 0U, targetPosition);
-        *reinterpret_cast<void**>(playerTask) =
-            static_cast<uint8_t*>(gPartnerChatVtable) + 16;
-        *reinterpret_cast<void**>(gangTask) =
-            static_cast<uint8_t*>(gPartnerChatVtable) + 16;
-
-        gSetTask(gangTaskManager, gangTask, kPartnerGreetingTempPriority, false);
-        void* installedGangTask =
-            gFindTaskByType(gangTaskManager, kPartnerGreetingTempPriority, kTaskComplexPartnerChat);
-        if (installedGangTask != gangTask)
+        void* gangEvent = AddPartnerChatEvent(gangPed, playerPed, false);
+        if (!gangEvent)
         {
-            gSetTask(gangTaskManager, nullptr, kPartnerGreetingTempPriority, false);
-            cjai::LogRuntime("FAM2 native partner-chat task was not accepted by the Grove Street pedestrian.");
+            cjai::LogRuntime("FAM2 native CEventChatPartner dispatch failed for the Grove Street pedestrian.");
             return false;
         }
 
-        gSetTask(playerTaskManager, playerTask, kPartnerGreetingTempPriority, false);
-        void* installedPlayerTask =
-            gFindTaskByType(playerTaskManager, kPartnerGreetingTempPriority, kTaskComplexPartnerChat);
-        if (installedPlayerTask != playerTask)
+        void* playerEvent = AddPartnerChatEvent(playerPed, gangPed, true);
+        if (!playerEvent)
         {
-            gSetTask(gangTaskManager, nullptr, kPartnerGreetingTempPriority, false);
-            cjai::LogRuntime("FAM2 native partner-chat task was not accepted by CJ. The NPC task was rolled back.");
+            void* gangIntelligence = PedIntelligence(gangPed);
+            if (gangIntelligence)
+            {
+                void* gangEventGroup = static_cast<uint8_t*>(gangIntelligence) +
+                                       kPedIntelligenceEventGroupOffset;
+                gEventGroupRemove(gangEventGroup, gangEvent);
+            }
+            cjai::LogRuntime("FAM2 native CEventChatPartner dispatch failed for CJ. The NPC event was rolled back.");
             return false;
         }
 
@@ -1460,10 +1454,12 @@ namespace
         gGangInteractionTaskType = kTaskComplexPartnerChat;
         gGangGreetingOwner = playerPed;
         gGangGreetingPartner = gangPed;
+        gGangGreetingOwnerEvent = playerEvent;
+        gGangGreetingPartnerEvent = gangEvent;
         gRegisterReference(playerPed, reinterpret_cast<void**>(&gGangGreetingOwner));
         gRegisterReference(gangPed, reinterpret_cast<void**>(&gGangGreetingPartner));
         gGangGreetingTrackingFrames = kGangChatTrackingFrames;
-        cjai::LogRuntime("FAM2 native CTaskComplexPartnerChat started on CJ and a Grove Street member. Native conversation loops are active.");
+        cjai::LogRuntime("FAM2 native CEventChatPartner events queued for CJ and a nearby Grove Street member. GTA will create the paired conversation tasks.");
         if (logger)
             logger->Info("CJ started a native paired Grove Street conversation without joining an NPC group.");
         return true;
@@ -1757,10 +1753,10 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf"));
         gHandSignalVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV30CTaskComplexPlayHandSignalAnim"));
-        gPartnerChatConstructor = reinterpret_cast<PartnerChatConstructorFn>(
-            aml->GetSym(gameLibrary, "_ZN23CTaskComplexPartnerChatC2EPcP4CPedhfihh7CVector"));
-        gPartnerChatVtable = reinterpret_cast<void*>(
-            aml->GetSym(gameLibrary, "_ZTV23CTaskComplexPartnerChat"));
+        gChatEventDestructor = reinterpret_cast<EventDestructorFn>(
+            aml->GetSym(gameLibrary, "_ZN17CEventChatPartnerD2Ev"));
+        gChatEventVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV17CEventChatPartner"));
         gModelInfoGetUInt16 = reinterpret_cast<ModelInfoGetUInt16Fn>(
             aml->GetSym(gameLibrary, "_ZN10CModelInfo18GetModelInfoUInt16EPKcPt"));
         gGiveObjectToPedToHold = reinterpret_cast<GiveObjectToPedToHoldFn>(
@@ -1919,11 +1915,11 @@ namespace cjai
             gFollowPedFootstepsConstructor ? "OK" : "MISSING",
             gFollowPedFootstepsVtable ? "OK" : "MISSING");
         cjai::LogRuntimef(
-            "FAM2 native ambient symbols: secondary_set=%s secondary_get=%s talk_anim_ctor=%s talk_anim_vtable=%s hand_signal_ctor=%s hand_signal_vtable=%s partner_chat_ctor=%s partner_chat_vtable=%s model_lookup=%s give_prop=%s holding_task=%s held_entity=%s hold_play_anim=%s drop_prop=%s",
+            "FAM2 native ambient symbols: secondary_set=%s secondary_get=%s talk_anim_ctor=%s talk_anim_vtable=%s hand_signal_ctor=%s hand_signal_vtable=%s chat_event_dtor=%s chat_event_vtable=%s model_lookup=%s give_prop=%s holding_task=%s held_entity=%s hold_play_anim=%s drop_prop=%s",
             gSetTaskSecondary ? "OK" : "MISSING", gGetTaskSecondary ? "OK" : "MISSING",
             gRunAnimConstructor ? "OK" : "MISSING", gRunAnimVtable ? "OK" : "MISSING",
             gHandSignalConstructor ? "OK" : "MISSING", gHandSignalVtable ? "OK" : "MISSING",
-            gPartnerChatConstructor ? "OK" : "MISSING", gPartnerChatVtable ? "OK" : "MISSING",
+            gChatEventDestructor ? "OK" : "MISSING", gChatEventVtable ? "OK" : "MISSING",
             gModelInfoGetUInt16 ? "OK" : "MISSING", gGiveObjectToPedToHold ? "OK" : "MISSING",
             gGetHoldingTask ? "OK" : "MISSING", gGetHeldEntity ? "OK" : "MISSING",
             gHoldEntityPlayAnim ? "OK" : "MISSING", gDropHeldEntity ? "OK" : "MISSING");

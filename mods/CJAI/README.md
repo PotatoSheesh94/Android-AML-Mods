@@ -44,7 +44,7 @@ FAM2 is the Grove Street Families model (ID 106). CJ uses GTA's native `CTaskCom
 The AML mod uses original GTA SA gang interactions and animations:
 
 - Native paired greetings using `CTaskComplexPartnerGreet`.
-- Native paired conversations using directly constructed `CTaskComplexPartnerChat` tasks on CJ and one nearby Grove Street member. The native task handles facing, turn-taking, pauses, and speech animation sequences.
+- Native paired conversations using the original `CEventChatPartner` event. GTA's event handler creates the paired `CTaskComplexPartnerChat` tasks and handles facing, turn-taking, pauses, and speech animation sequences.
 - Original `ANIM_GANG_TALK_A` through `ANIM_GANG_TALK_H` gestures.
 - Original `CTaskComplexPlayHandSignalAnim` for random native hand signals.
 - Original smoking and drinking animations with GTA's `CJ_CIGGY` and `CJ_BEAR_BOTTLE` held props. Props are assigned only while CJ is unarmed and are released when he becomes armed or CJ AI stops.
