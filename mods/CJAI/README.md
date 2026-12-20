@@ -56,7 +56,7 @@ Mission automation is out of scope. Until mission-state detection is implemented
 - Missing required symbols or a failed hook leaves autonomous movement disabled.
 - No 2.10 address tables or guessed code offsets are used.
 - The native wander task is assigned only to CJ's primary task slot.
-- CJ AI uses GTA's native gang wander task for FAM2 (model 106), allowing the game's gang-specific ambient scan and interaction logic to run. Other player skins retain the standard native wander task. The mod does not write camera or controller state.
+- CJ AI uses GTA's native gang wander task for the FAM2 profile, allowing the game's gang-specific ambient scan and interaction logic to run. The mod does not write camera or controller state.
 - Missing native wander task, allocator, task-manager, or cutscene symbols keep the AI disabled.
 - CI compilation verifies build compatibility, not live gameplay behavior.
 
