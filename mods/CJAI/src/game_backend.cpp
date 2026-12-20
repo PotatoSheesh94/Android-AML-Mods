@@ -97,7 +97,7 @@ namespace
     constexpr size_t kWeaponSlotSize = 0x20;
     constexpr int kWeaponTypeUnarmed = 0;
     constexpr size_t kRunAnimTaskSize = 0x30;
-    constexpr size_t kHandSignalTaskSize = 0x20;
+    constexpr size_t kHandSignalTaskSize = 0x28;
     constexpr int kSecondaryPartialAnimSlot = 4;
     constexpr int kGangAnimationGroup = 52;
     constexpr int kGangTalkAnimationFirst = 279;
@@ -1203,6 +1203,11 @@ namespace
             !gGetHoldingTask || !gHoldEntityPlayAnim || !gDropHeldEntity)
             return;
 
+        if (gGetHeldEntity(ped))
+        {
+            gGangPropAssignmentAttempted = true;
+            return;
+        }
         gGangPropAssignmentAttempted = true;
         const uint32_t roll = NextGangAmbientRandom() % 100U;
         if (roll > 65U)
@@ -1413,7 +1418,15 @@ namespace
             }
             else if (--gGangGreetingTrackingFrames == 0)
             {
-                ReleaseGangGreetingTracking();
+                cjai::LogRuntime("FAM2 paired interaction timed out. Clearing its native events and restoring gang wandering.");
+                ClearNativeGangGreeting();
+                gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                if (IsPlayerEligibleForWander(ped))
+                    StartNativeWander(ped);
             }
         }
         else if (gGangGreetingTrackingFrames > 0)
