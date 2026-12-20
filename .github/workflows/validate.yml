@@ -94,7 +94,12 @@ jobs:
           grep -q 'kDisableControlsPedCode = 0x0008' mods/CJAI/src/game_backend.cpp
           grep -q 'EnableNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
           grep -q 'RestoreNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN4CPad16GetLookLeftRightEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad11GetLookLeftEb' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad12GetLookRightEb' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad19LookAroundLeftRightEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad16LookAroundUpDownEv' mods/CJAI/src/game_backend.cpp
+          grep -q 'PadBoolGetterWithArgFn' mods/CJAI/src/game_backend.cpp
+          grep -q 'int32_t HookPadGetLookLeftRight' mods/CJAI/src/game_backend.cpp
           grep -q 'CallCameraInputGetter' mods/CJAI/src/game_backend.cpp
           grep -q 'kTaskComplexPartnerChat = 1204' mods/CJAI/src/game_backend.cpp
           grep -q 'kChatEventOtherPedOffset = 0x18' mods/CJAI/src/game_backend.cpp
