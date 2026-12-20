@@ -3600,6 +3600,23 @@ namespace
             return false;
         }
 
+        // CEventChatPartner creates GTA's own paired conversation tasks.
+        // These tasks can play native chat animations without going through
+        // StartNativeGangTalkAnimation, so dispatch the matching FAM2 dialogue
+        // when both sides of the native chat have been queued successfully.
+        if (gPedSay)
+        {
+            const int16_t playerSpeech = gPedSay(
+                playerPed, kSpeechContextPconvGreetMale, 0U,
+                1.0f, 1U, 1U, 0U);
+            const int16_t partnerSpeech = gPedSay(
+                gangPed, kSpeechContextPconvGreetMale, 1400U,
+                1.0f, 1U, 1U, 0U);
+            cjai::LogRuntimef(
+                "FAM2 native partner-chat voice: CJ result=%d, Grove Street member result=%d.",
+                static_cast<int>(playerSpeech), static_cast<int>(partnerSpeech));
+        }
+
         ReleaseGangGreetingTracking();
         gGangInteractionTaskType = kTaskComplexPartnerChat;
         gGangGreetingOwner = playerPed;
