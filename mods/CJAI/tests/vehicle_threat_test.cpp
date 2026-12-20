@@ -30,6 +30,13 @@ int main()
     assert(!nearMiss.imminent);
     assert(std::fabs(nearMiss.closestDistance - 2.5f) < 0.001f);
 
+    // A diagonal approach chooses the side that increases separation.
+    auto diagonalLeft = EvaluateVehicleThreat({{10.0f, 0.0f}, {-4.0f, 1.0f}, 3.0f, 2.0f});
+    auto diagonalRight = EvaluateVehicleThreat({{10.0f, 0.0f}, {-4.0f, -1.0f}, 3.0f, 2.0f});
+    assert(diagonalLeft.imminent);
+    assert(diagonalRight.imminent);
+    assert(diagonalLeft.dodgeSide == -diagonalRight.dodgeSide);
+
     // Vehicles that cannot reach the predicted closest point within the horizon are ignored.
     auto distant = EvaluateVehicleThreat({{0.0f, 40.0f}, {0.0f, -2.0f}, 3.0f, 2.0f});
     assert(!distant.imminent);
