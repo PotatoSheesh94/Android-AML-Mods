@@ -125,6 +125,7 @@ namespace
     void* gGangGreetingOwnerEvent = nullptr;
     void* gGangGreetingPartnerEvent = nullptr;
     uint32_t gGangGreetingTrackingFrames = 0;
+    uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
 
     template <typename T>
@@ -490,25 +491,27 @@ namespace
 
         cjai::GangInteractionCandidate candidates[16]{};
         size_t candidateCount = 0;
+        int scannedSlots = 0;
+        int validPeds = 0;
+        int groveStreetPeds = 0;
+        int gameCreatedGrovePeds = 0;
+        int inRangeGrovePeds = 0;
+        int busyGrovePeds = 0;
 
         for (size_t i = 0; i < 16; ++i)
         {
             void* candidate = ReadField<void*>(
                 intelligence, kPedScannerEntitiesOffset + i * sizeof(void*));
-            if (!candidate || candidate == ped || !gIsPedPointerValid(candidate))
+            if (!candidate || candidate == ped)
+                continue;
+            ++scannedSlots;
+            if (!gIsPedPointerValid(candidate))
                 continue;
 
             void* candidateIntelligence = PedIntelligence(candidate);
             if (!candidateIntelligence || ReadField<void*>(candidateIntelligence, 0) != candidate)
                 continue;
-
-            void* candidateTaskManager = TaskManager(candidateIntelligence);
-            if (!candidateTaskManager ||
-                gFindTaskByType(candidateTaskManager, kPartnerGreetingTempPriority,
-                                kTaskComplexPartnerGreet) ||
-                gFindTaskByType(candidateTaskManager, kPartnerGreetingNonTempPriority,
-                                kTaskComplexPartnerGreet))
-                continue;
+            ++validPeds;
 
             const int pedType = ReadField<int>(candidate, kPedTypeOffset);
             const int createdBy = ReadField<uint8_t>(candidate, kPedCreatedByOffset);
@@ -520,13 +523,38 @@ namespace
                 !std::isfinite(candidatePosition.z))
                 continue;
 
+            const float distanceSquared = DistanceSquared(playerPosition, candidatePosition);
+            if (pedType == kPedTypeGroveStreet)
+            {
+                ++groveStreetPeds;
+                if (createdBy == kPedCreatedByGame)
+                    ++gameCreatedGrovePeds;
+                if (createdBy == kPedCreatedByGame && health > 0.0f && !inVehicle &&
+                    distanceSquared >= kGangGreetingMinimumDistanceSquared &&
+                    distanceSquared <= kGangGreetingMaximumDistanceSquared)
+                    ++inRangeGrovePeds;
+            }
+
+            void* candidateTaskManager = TaskManager(candidateIntelligence);
+            if (!candidateTaskManager)
+                continue;
+            if (gFindTaskByType(candidateTaskManager, kPartnerGreetingTempPriority,
+                                kTaskComplexPartnerGreet) ||
+                gFindTaskByType(candidateTaskManager, kPartnerGreetingNonTempPriority,
+                                kTaskComplexPartnerGreet))
+            {
+                if (pedType == kPedTypeGroveStreet)
+                    ++busyGrovePeds;
+                continue;
+            }
+
             candidates[candidateCount++] = {
                 reinterpret_cast<uintptr_t>(candidate),
                 pedType,
                 createdBy,
                 health,
                 inVehicle,
-                DistanceSquared(playerPosition, candidatePosition)
+                distanceSquared
             };
         }
 
@@ -538,6 +566,16 @@ namespace
             kPedCreatedByGame,
             kGangGreetingMinimumDistanceSquared,
             kGangGreetingMaximumDistanceSquared);
+
+        ++gGangScanDiagnosticCount;
+        if (gGangScanDiagnosticCount % 5U == 0U)
+        {
+            cjai::LogRuntimef(
+                "FAM2 scan diagnostics: slots=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d selected=%s",
+                scannedSlots, validPeds, groveStreetPeds, gameCreatedGrovePeds,
+                inRangeGrovePeds, busyGrovePeds, static_cast<int>(candidateCount),
+                selected >= 0 ? "yes" : "no");
+        }
 
         if (selected < 0)
             return nullptr;
@@ -568,7 +606,7 @@ namespace
         WriteField<void*>(event.bytes, kPartnerEventPedOffset, partnerPed);
         WriteField<uint8_t>(event.bytes, kPartnerEventIsLeaderOffset,
                             interactionLeader ? 1U : 0U);
-        WriteField<float>(event.bytes, kPartnerEventMeetDistanceOffset, 0.5f);
+        WriteField<float>(event.bytes, kPartnerEventMeetDistanceOffset, 0.0f);
 
         // Match CEventCreatePartnerTask's native REGREF behavior. Add() clones
         // this stack event, and the clone registers its own partner reference.
@@ -597,7 +635,10 @@ namespace
         void* gangEvent = AddPartnerTaskEvent(
             gangPed, playerPed, greetingType, true);
         if (!gangEvent)
+        {
+            cjai::LogRuntime("FAM2 greeting dispatch failed: Grove Street recipient rejected the partner event.");
             return false;
+        }
 
         void* playerEvent = AddPartnerTaskEvent(
             playerPed, gangPed, greetingType, false);
@@ -610,6 +651,7 @@ namespace
                                        kPedIntelligenceEventGroupOffset;
                 gEventGroupRemove(gangEventGroup, gangEvent);
             }
+            cjai::LogRuntime("FAM2 greeting dispatch failed: CJ recipient rejected the partner event.");
             return false;
         }
 
