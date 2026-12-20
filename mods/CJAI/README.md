@@ -75,3 +75,8 @@ The repository validation job compiles and runs `tests/ai_controller_test.cpp` w
 ## Build output
 
 GitHub Actions builds the native library and generates the embedded DEX UI. The artifact names are `cjai-arm64-v8a` and `cjai-armeabi-v7a`.
+
+
+## Runtime logs
+
+CJ AI writes a normal diagnostic log to `cjai.log` in the app-private data directory resolved through AML. This is separate from `cjai_crash.log`, which is reserved for fatal crash reports. The runtime log is append-only and includes timestamped mod startup, target validation, individual required and optional symbol checks, backend and hook initialization, overlay attachment, button actions, native task activation, task allocation or installation failures, task yielding, and shutdown. If the backend is unavailable, the required-symbol summary identifies which GTA function or vtable could not be resolved. The file is created with app-private permissions. If AML cannot resolve an app-private directory or the file cannot be opened, logging continues through AML's normal logger.
