@@ -18,6 +18,7 @@ namespace
     using FindPlayerPedFn = void* (*)(int playerId);
     using GetPadFn = void* (*)(int padNumber);
     using GetWalkAxisFn = int16_t (*)(void* pad);
+    using GetSprintFn = bool (*)(void* pad, int sprintType);
     using TaskNewFn = void* (*)(size_t size);
     using JumpConstructorFn = void (*)(void* task, int forceClimb);
     using FindActiveTaskFn = void* (*)(const void* taskManager, int taskType);
@@ -53,6 +54,14 @@ namespace
     constexpr size_t kMaxPathNodes = 128;
     constexpr size_t kMaxDestinationCandidates = 128;
     constexpr uint64_t kNavigationRefreshMs = 90;
+    constexpr uint64_t kWalkDurationMinMs = 3500;
+    constexpr uint64_t kWalkDurationRangeMs = 4500;
+    constexpr uint64_t kJogDurationMinMs = 2800;
+    constexpr uint64_t kJogDurationRangeMs = 4200;
+    constexpr uint64_t kSprintDurationMinMs = 1500;
+    constexpr uint64_t kSprintDurationRangeMs = 1700;
+    constexpr uint64_t kSprintRecoveryMinMs = 9000;
+    constexpr uint64_t kSprintRecoveryRangeMs = 7000;
     constexpr uint64_t kNavigationReplanMs = 18000;
     constexpr float kDestinationMinDistance = 12.0f;
     constexpr float kDestinationMaxDistance = 42.0f;
@@ -78,6 +87,7 @@ namespace
     GetPadFn gGetPad = nullptr;
     GetWalkAxisFn gOriginalWalkLeftRight = nullptr;
     GetWalkAxisFn gOriginalWalkUpDown = nullptr;
+    GetSprintFn gOriginalGetSprint = nullptr;
     TaskNewFn gTaskNew = nullptr;
     JumpConstructorFn gJumpConstructor = nullptr;
     FindActiveTaskFn gFindActiveTask = nullptr;
@@ -100,11 +110,16 @@ namespace
         uint64_t lastUpdateMs = 0;
         uint64_t idleUntilMs = 0;
         uint64_t lastFailureLogMs = 0;
+        uint64_t locomotionUntilMs = 0;
+        uint64_t sprintCooldownUntilMs = 0;
+        uint8_t locomotionMode = 0; // 0 walk, 1 light jog, 2 sprint
+        float inputMagnitude = 0.5f;
         uint32_t randomState = 0xA341316Cu;
         bool ready = false;
     } gNavigation;
     std::atomic<int16_t> gNavigationLeftRight{0};
     std::atomic<int16_t> gNavigationUpDown{0};
+    std::atomic<bool> gNavigationSprint{false};
 #endif
 
     std::atomic<bool> gReady{false};
@@ -156,6 +171,11 @@ namespace
         gNavigation.lastPlanMs = 0;
         gNavigation.lastAttemptMs = 0;
         gNavigation.idleUntilMs = 0;
+        gNavigation.locomotionUntilMs = 0;
+        gNavigation.sprintCooldownUntilMs = 0;
+        gNavigation.locomotionMode = 0;
+        gNavigation.inputMagnitude = 0.5f;
+        gNavigationSprint.store(false, std::memory_order_release);
         gNavigationLeftRight.store(0, std::memory_order_release);
         gNavigationUpDown.store(0, std::memory_order_release);
     }
@@ -362,6 +382,7 @@ namespace
             gNavigation.next = 0;
             gNavigation.destination = candidate.position;
             gNavigation.lastPlanMs = now;
+            gNavigation.locomotionUntilMs = 0;
             gNavigation.ready = true;
             if (logger)
                 logger->Info("CJ AI pedestrian route planned: %d nodes, %.1f metres.", count, routeDistance);
@@ -369,6 +390,61 @@ namespace
         }
         LogNavigationFailure(now, "Pedestrian nodes are loaded, but GTA could not build a connected route. CJ AI is waiting.");
         return false;
+    }
+
+    void UpdateLocomotion(uint64_t now, float remainingDistance)
+    {
+        if (gNavigation.locomotionMode == 2 && remainingDistance < 8.0f)
+        {
+            gNavigation.locomotionMode = 1;
+            gNavigation.locomotionUntilMs = now + 1800ULL;
+        }
+        else if (gNavigation.locomotionUntilMs == 0 || now >= gNavigation.locomotionUntilMs)
+        {
+            if (gNavigation.locomotionMode == 2)
+                gNavigation.sprintCooldownUntilMs = now + kSprintRecoveryMinMs
+                    + (NextNavigationRandom() % kSprintRecoveryRangeMs);
+
+            const bool canSprint = now >= gNavigation.sprintCooldownUntilMs
+                && remainingDistance >= 18.0f
+                && (NextNavigationRandom() % 100U) < 18U;
+            if (canSprint)
+            {
+                gNavigation.locomotionMode = 2;
+                gNavigation.locomotionUntilMs = now + kSprintDurationMinMs
+                    + (NextNavigationRandom() % kSprintDurationRangeMs);
+            }
+            else if ((NextNavigationRandom() % 100U) < 48U)
+            {
+                gNavigation.locomotionMode = 0;
+                gNavigation.locomotionUntilMs = now + kWalkDurationMinMs
+                    + (NextNavigationRandom() % kWalkDurationRangeMs);
+            }
+            else
+            {
+                gNavigation.locomotionMode = 1;
+                gNavigation.locomotionUntilMs = now + kJogDurationMinMs
+                    + (NextNavigationRandom() % kJogDurationRangeMs);
+            }
+        }
+
+        switch (gNavigation.locomotionMode)
+        {
+            case 2:
+                gNavigation.inputMagnitude = 1.0f;
+                gNavigationSprint.store(remainingDistance >= 8.0f, std::memory_order_release);
+                break;
+            case 1:
+                gNavigation.inputMagnitude = 0.76f
+                    + static_cast<float>(NextNavigationRandom() % 13U) / 100.0f;
+                gNavigationSprint.store(false, std::memory_order_release);
+                break;
+            default:
+                gNavigation.inputMagnitude = 0.43f
+                    + static_cast<float>(NextNavigationRandom() % 16U) / 100.0f;
+                gNavigationSprint.store(false, std::memory_order_release);
+                break;
+        }
     }
 
     void UpdatePedestrianNavigation(uint64_t now)
@@ -428,6 +504,8 @@ namespace
         {
             gNavigation.ready = false;
             gNavigation.idleUntilMs = now + 1200ULL + (NextNavigationRandom() % 2400ULL);
+            gNavigationSprint.store(false, std::memory_order_release);
+            gNavigation.locomotionUntilMs = 0;
             gNavigationLeftRight.store(0, std::memory_order_release);
             gNavigationUpDown.store(0, std::memory_order_release);
             return;
@@ -437,6 +515,7 @@ namespace
         const float dx = waypoint.x - position.x;
         const float dy = waypoint.y - position.y;
         const float length = std::sqrt(dx * dx + dy * dy);
+        UpdateLocomotion(now, length);
         if (!std::isfinite(length) || length < 0.01f)
         {
             gNavigationLeftRight.store(0, std::memory_order_release);
@@ -449,7 +528,8 @@ namespace
         const cjai::NavigationAxes axes = cjai::CalculateNavigationAxes(
             {dx / length, dy / length},
             {cameraRight.x, cameraRight.y},
-            {cameraForward.x, cameraForward.y});
+            {cameraForward.x, cameraForward.y},
+            gNavigation.inputMagnitude);
         gNavigationLeftRight.store(axes.leftRight, std::memory_order_release);
         gNavigationUpDown.store(axes.upDown, std::memory_order_release);
     }
@@ -490,6 +570,19 @@ namespace
         if (IsAutonomousPlayerPad(pad))
             return AutonomousUpDown();
         return gOriginalWalkUpDown ? gOriginalWalkUpDown(pad) : 0;
+    }
+
+    bool OnGetSprint(void* pad, int sprintType)
+    {
+        if (IsAutonomousPlayerPad(pad))
+        {
+#if defined(__aarch64__)
+            return gNavigationSprint.load(std::memory_order_acquire);
+#else
+            return false;
+#endif
+        }
+        return gOriginalGetSprint ? gOriginalGetSprint(pad, sprintType) : false;
     }
 
 #if defined(__aarch64__)
@@ -651,6 +744,8 @@ namespace
             aml->GetSym(gameLibrary, "_ZN4CPad19GetPedWalkLeftRightEv"));
         void* walkUpDown = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN4CPad16GetPedWalkUpDownEv"));
+        void* getSprint = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZN4CPad9GetSprintEi"));
 #if defined(__aarch64__)
         gPathFind = reinterpret_cast<uint8_t*>(aml->GetSym(gameLibrary, "ThePaths"));
         gCamera = reinterpret_cast<uint8_t*>(aml->GetSym(gameLibrary, "TheCamera"));
@@ -667,9 +762,9 @@ namespace
             return false;
         }
 #endif
-        if (!gFindPlayerPed || !gGetPad || !walkLeftRight || !walkUpDown)
+        if (!gFindPlayerPed || !gGetPad || !walkLeftRight || !walkUpDown || !getSprint)
         {
-            logger->Error("2.11.311 gameplay symbols are incomplete. Required player and pad accessors were not exported.");
+            logger->Error("2.11.311 gameplay symbols are incomplete. Required player, pad, or sprint accessors were not exported.");
             return false;
         }
 
@@ -687,7 +782,15 @@ namespace
         }
         if (!gOriginalWalkLeftRight || !gOriginalWalkUpDown)
         {
-            logger->Error("A pad accessor hook is missing its original function. Controller disabled.");
+            logger->Error("A movement pad accessor hook is missing its original function. Controller disabled.");
+            return false;
+        }
+
+        if (!aml->Hook(getSprint, reinterpret_cast<void*>(&OnGetSprint),
+                       reinterpret_cast<void**>(&gOriginalGetSprint))
+            || !gOriginalGetSprint)
+        {
+            logger->Error("Could not hook the 2.11.311 sprint accessor. Natural walk, jog, and run control is unavailable.");
             return false;
         }
 
