@@ -23,7 +23,9 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 
 The 2.11.311 gameplay backend resolves the game's exported player and pad functions from `libGame.so`. It hooks `CPad::GetPedWalkLeftRight` and `CPad::GetPedWalkUpDown` and supplies autonomous walking values only when the game requests input for the local player's pad. Calls for other pads and normal player input are passed through to the original game functions.
 
-The current movement behavior is a basic wandering prototype with changing steering and short idle periods. It avoids writing guessed offsets into the pad structure, but it is not yet a complete NPC brain.
+The ARM64 runtime now uses GTA's native pedestrian path graph instead of timer-based steering. It reads the loaded pedestrian nodes from `ThePaths`, chooses reachable nearby pedestrian-node destinations, asks `CPathFind::DoPathSearch` for a route using pedestrian path type 1, and follows the returned waypoints using camera-relative walk axes. It only uses path-node areas already loaded by the game. It does not take over the shared path-node streaming request, which could conflict with missions or SA:COOP's GPS. When no valid pedestrian route is available, movement input is zero rather than falling back to random steering. Route planning is throttled and refreshed as CJ moves. The AI pauses its walking override while CJ is dead, in a vehicle, or in a cutscene.
+
+The path-node layout and function signatures are based on SA:COOP's own 2.11.311 GPS implementation. Its GPS uses the same `ThePaths` object, node arrays, and native path-search functions, but requests vehicle road nodes. CJ AI uses the pedestrian node range and pedestrian path type instead.
 
 The accessor names and calling signatures are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. The reference is used for symbol and interface verification, not as a substitute game binary.
 
@@ -33,7 +35,7 @@ A standalone, unit-tested prediction component now evaluates relative vehicle po
 
 ## Not implemented yet
 
-- Obstacle and pathfinding awareness
+- Dynamic obstacle avoidance and automatic rerouting around moving pedestrians or vehicles
 - Threat detection and autonomous weapon selection
 - NPC-style combat reactions
 - Defensive blocking and dodging
@@ -50,11 +52,13 @@ Mission automation is out of scope. Until mission-state detection is implemented
 - Missing required symbols or a failed hook leaves autonomous movement disabled.
 - No 2.10 address tables or guessed code offsets are used.
 - The controller overrides only the local player's two walk-axis accessor results while enabled.
+- Pedestrian path searches use loaded path nodes and do not overwrite the game's shared path-node streaming request.
+- Missing pedestrian pathfinding or cutscene symbols keep the AI disabled.
 - CI compilation verifies build compatibility, not live gameplay behavior.
 
 ## Regression tests
 
-The repository validation job compiles and runs `tests/ai_controller_test.cpp` with warnings treated as errors. It checks that the controller cannot start before backend readiness, backend readiness alone does not start it, explicit enable works, STOP AI disables it, and loss of backend readiness fails closed. These host-side tests validate controller state transitions only, not game-memory layout or live gameplay.
+The repository validation job compiles and runs `tests/ai_controller_test.cpp` with warnings treated as errors. It checks that the controller cannot start before backend readiness, backend readiness alone does not start it, explicit enable works, STOP AI disables it, and loss of backend readiness fails closed. The navigation-math tests verify camera-relative steering and fail-closed handling of invalid vectors. These host-side tests do not validate game-memory layout or live gameplay.
 
 ## Build output
 
