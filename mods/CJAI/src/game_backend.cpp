@@ -58,6 +58,7 @@ namespace
     };
 
     Vec3 PedPosition(void* ped);
+    float DistanceSquared(const Vec3& a, const Vec3& b);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
     constexpr size_t kPedModelIndexOffset = 0x32;
