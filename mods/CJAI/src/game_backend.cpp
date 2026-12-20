@@ -149,9 +149,16 @@ namespace
             || cjai::GetState() != cjai::State::Requested
             || !pad || !gFindPlayerPed || !gGetPad)
             return false;
-        if (!gFindPlayerPed(-1))
+        void* ped = gFindPlayerPed(-1);
+        if (!ped || pad != gGetPad(0))
             return false;
-        return pad == gGetPad(0);
+#if defined(__aarch64__)
+        if (ReadField<float>(ped, kPedHealthOffset) <= 0.0f
+            || ReadField<void*>(ped, kPedVehicleOffset)
+            || (gCutsceneRunning && *gCutsceneRunning != 0U))
+            return false;
+#endif
+        return true;
     }
 
 #if defined(__aarch64__)
@@ -216,6 +223,10 @@ namespace
             false, false, false, false, false);
         Vector3 startPosition{};
         if (!IsPedestrianNode(start, startPosition))
+            return false;
+        const float startDx = startPosition.x - origin.x;
+        const float startDy = startPosition.y - origin.y;
+        if (startDx * startDx + startDy * startDy > 6400.0f)
             return false;
 
         struct Candidate
@@ -284,7 +295,8 @@ namespace
                 routeNodes, &count, static_cast<int>(kMaxPathNodes), &routeDistance,
                 999999.0f, &targetHint, 999999.0f, false, kNoNode, false, false);
 
-            if (count < 2 || count > static_cast<int16_t>(kMaxPathNodes))
+            if (count < 2 || count > static_cast<int16_t>(kMaxPathNodes)
+                || !std::isfinite(routeDistance) || routeDistance <= 0.0f)
                 continue;
 
             Vector3 points[kMaxPathNodes]{};
@@ -554,8 +566,6 @@ namespace
             return;
         }
 
-        gCutsceneRunning = reinterpret_cast<const uint8_t*>(
-            aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(aml->GetSym(gameLibrary, "_ZN5CTasknwEm"));
         gJumpConstructor = reinterpret_cast<JumpConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN16CTaskComplexJumpC2Ei"));
@@ -587,6 +597,8 @@ namespace
 
         gFindPlayerPed = reinterpret_cast<FindPlayerPedFn>(
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
+        gCutsceneRunning = reinterpret_cast<const uint8_t*>(
+            aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gGetPad = reinterpret_cast<GetPadFn>(
             aml->GetSym(gameLibrary, "_ZN4CPad6GetPadEi"));
         void* walkLeftRight = reinterpret_cast<void*>(
