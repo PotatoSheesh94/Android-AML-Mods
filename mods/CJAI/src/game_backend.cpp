@@ -18,6 +18,7 @@
 namespace
 {
     using FindPlayerPedFn = void* (*)(int playerId);
+    using GetPadFn = void* (*)(int padNumber);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
@@ -61,6 +62,10 @@ namespace
     float DistanceSquared(const Vec3& a, const Vec3& b);
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
+    // ARM64 CPad layout: DisablePlayerControls is at +0x110.
+    // Only the ped-code bit is managed so the camera-disable bit is untouched.
+    constexpr size_t kPadDisablePlayerControlsOffset = 0x110;
+    constexpr uint16_t kDisableControlsPedCode = 0x0008;
     constexpr size_t kPedModelIndexOffset = 0x32;
     constexpr size_t kGangWanderTaskSize = 0x38;
     // Android 64-bit layout from the Android-matching task definition:
@@ -115,6 +120,9 @@ namespace
     constexpr int kPedMoveWalk = 4;
 
     FindPlayerPedFn gFindPlayerPed = nullptr;
+    GetPadFn gGetPad = nullptr;
+    bool gOwnsPedCodeDisable = false;
+    bool gPlayerTaskControlLogged = false;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
@@ -175,6 +183,44 @@ namespace
             return T{};
         const auto* bytes = static_cast<const uint8_t*>(object);
         return *reinterpret_cast<const T*>(bytes + offset);
+    }
+
+    void EnableNativePlayerTaskControl()
+    {
+        if (!gGetPad)
+            return;
+        void* pad = gGetPad(0);
+        if (!pad)
+            return;
+
+        auto* disableFlags = reinterpret_cast<uint16_t*>(
+            static_cast<uint8_t*>(pad) + kPadDisablePlayerControlsOffset);
+        if ((*disableFlags & kDisableControlsPedCode) != 0)
+            return;
+
+        *disableFlags = static_cast<uint16_t>(*disableFlags | kDisableControlsPedCode);
+        gOwnsPedCodeDisable = true;
+        if (!gPlayerTaskControlLogged)
+        {
+            cjai::LogRuntime("Native player-task control enabled through CPad's ped-code disable flag. Camera-disable flag was left unchanged.");
+            gPlayerTaskControlLogged = true;
+        }
+    }
+
+    void RestoreNativePlayerTaskControl()
+    {
+        if (!gOwnsPedCodeDisable || !gGetPad)
+            return;
+        void* pad = gGetPad(0);
+        if (!pad)
+            return;
+
+        auto* disableFlags = reinterpret_cast<uint16_t*>(
+            static_cast<uint8_t*>(pad) + kPadDisablePlayerControlsOffset);
+        *disableFlags = static_cast<uint16_t>(*disableFlags & ~kDisableControlsPedCode);
+        gOwnsPedCodeDisable = false;
+        gPlayerTaskControlLogged = false;
+        cjai::LogRuntime("Native player-task control released. Manual movement input restored.");
     }
 
     void* PedIntelligence(void* ped)
@@ -429,6 +475,7 @@ namespace
         {
             gWanderTask = nullptr;
             gWanderPed = nullptr;
+            RestoreNativePlayerTaskControl();
             return;
         }
 
@@ -446,6 +493,7 @@ namespace
 
         gWanderTask = nullptr;
         gWanderPed = nullptr;
+        RestoreNativePlayerTaskControl();
     }
 
     bool StartNativeWander(void* ped)
@@ -526,6 +574,7 @@ namespace
         gTaskRetryFrames = 0;
         gWanderStarted = true;
         gTaskRetryWarningLogged = false;
+        EnableNativePlayerTaskControl();
         cjai::SetCrashStage(23);
         cjai::LogRuntime(useGangWander ? "FAM2 native ordinary gang-member wander task installed." : "Native standard pedestrian wander task installed.");
         if (logger)
@@ -565,6 +614,7 @@ namespace
                 ReleaseGangGroupMembership(oldPed, true);
             else
                 ReleaseGangGroupTracking();
+            RestoreNativePlayerTaskControl();
             gWanderTask = nullptr;
             gWanderPed = nullptr;
             gWanderStarted = false;
@@ -576,6 +626,7 @@ namespace
         // the cutscene ends if the wander task was displaced by the cutscene.
         if (gCutsceneRunning && *gCutsceneRunning != 0U)
         {
+            RestoreNativePlayerTaskControl();
             gCutscenePaused = true;
             return;
         }
@@ -614,6 +665,7 @@ namespace
             const bool ownsGroupTask = taskManager && gWanderTask &&
                 CurrentPrimaryTask(taskManager) == gWanderTask;
             ReleaseGangGroupMembership(ped, true);
+            RestoreNativePlayerTaskControl();
             if (ownsGroupTask)
                 gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
             gWanderTask = nullptr;
@@ -627,7 +679,10 @@ namespace
             void* taskManager = TaskManager(PedIntelligence(ped));
             void* currentTask = taskManager ? CurrentPrimaryTask(taskManager) : nullptr;
             if (currentTask == gWanderTask)
+            {
+                EnableNativePlayerTaskControl();
                 return;
+            }
 
             ReleaseGangGroupMembership(ped, true);
             gWanderTask = nullptr;
@@ -636,7 +691,8 @@ namespace
             if (!currentTask)
             {
                 // GTA returned to its default player task, for example after
-                // vehicle use. It is safe to start wandering again on foot.
+                // vehicle use. Release our input lock before retrying the task.
+                RestoreNativePlayerTaskControl();
                 gWanderStarted = false;
                 gWanderSuppressed = false;
             }
@@ -646,6 +702,7 @@ namespace
                 // Respect it instead of repeatedly forcing wandering over it.
                 gWanderSuppressed = true;
                 gWanderStarted = true;
+                RestoreNativePlayerTaskControl();
                 if (logger)
                     logger->Info("CJ AI yielded to a native GTA task that took control of the player.");
                 cjai::LogRuntime("AI yielded to a higher-priority GTA task and will not override it.");
@@ -906,6 +963,7 @@ namespace
         gWanderPed = playerPed;
         gWanderStarted = true;
         gWanderSuppressed = false;
+        EnableNativePlayerTaskControl();
         ReleaseGangGreetingTracking();
         cjai::LogRuntime("FAM2 entered native gang hangout mode and is following a nearby Grove Street member's footsteps.");
         if (logger)
@@ -1059,14 +1117,14 @@ namespace
                     !ReadField<void*>(partner, kPedVehicleOffset) &&
                     CountNearbyGroveStreetPeds(ped, PedPosition(partner), 144.0f) >= 2)
                 {
-                    if (StartNativeGangGroup(ped))
+                    if (StartNativeGangFollow(ped, partner))
+                    {
                         gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
-                    else if (!gOriginalGroupProcess && StartNativeGangFollow(ped, partner))
-                        gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
+                    }
                     else
                     {
                         gGangGreetingCooldownFrames = 600;
-                        cjai::LogRuntime("FAM2 greeting completed, but no suitable existing ambient Grove Street group was available. CJ remains on ordinary gang wandering.");
+                        cjai::LogRuntime("FAM2 greeting completed, but the native hangout-follow task could not be started. CJ remains on ordinary gang wandering without joining an NPC group.");
                     }
                 }
                 ReleaseGangGreetingTracking();
@@ -1255,6 +1313,8 @@ namespace cjai
 
         gFindPlayerPed = reinterpret_cast<FindPlayerPedFn>(
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
+        gGetPad = reinterpret_cast<GetPadFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPad6GetPadEi"));
         gCutsceneRunning = reinterpret_cast<const uint8_t*>(
             aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(
@@ -1379,8 +1439,8 @@ namespace cjai
         void* intelligenceProcess = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
-        cjai::LogRuntimef("Required symbols: player=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
-            gFindPlayerPed ? "OK" : "MISSING", gTaskNew ? "OK" : "MISSING",
+        cjai::LogRuntimef("Required symbols: player=%s pad_getter=%s allocator=%s wander_ctor=%s wander_vtable=%s set_task=%s intelligence_process=%s",
+            gFindPlayerPed ? "OK" : "MISSING", gGetPad ? "OK" : "MISSING", gTaskNew ? "OK" : "MISSING",
             gWanderStandardConstructor ? "OK" : "MISSING", gWanderStandardVtable ? "OK" : "MISSING",
             gSetTask ? "OK" : "MISSING", intelligenceProcess ? "OK" : "MISSING");
         cjai::LogRuntimef("Optional safety symbol: cutscene_state=%s",
@@ -1422,7 +1482,7 @@ namespace cjai
         const bool standardWanderAvailable =
             gWanderStandardConstructor && gWanderStandardVtable;
 
-        if (!gFindPlayerPed || !gTaskNew || !gSetTask || !intelligenceProcess ||
+        if (!gFindPlayerPed || !gGetPad || !gTaskNew || !gSetTask || !intelligenceProcess ||
             (!standardWanderAvailable && !fam2TaskAvailable))
         {
             logger->Error("Required native pedestrian task symbols are incomplete. CJ AI remains disabled.");
@@ -1468,14 +1528,14 @@ namespace cjai
         }
 
         gReady.store(true, std::memory_order_release);
-        logger->Info("GTA 2.11.311 native pedestrian task backend initialized. CPedIntelligence hook avoids SA:COOP's CPlayerPed controller hook.");
+        logger->Info("GTA 2.11.311 native pedestrian task backend initialized. Native task control uses CPad's ped-code flag without hooking SA:COOP's CPlayerPed controller.");
         cjai::LogRuntime("Backend ready. CPedIntelligence::Process hook installed for local CJ only.");
         if (gOriginalGroupProcess)
             cjai::LogRuntime("CPedGroup::Process safety hook installed to prevent CJ from becoming a gang leader.");
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Native ambient group follower behavior is enabled when a suitable Grove Street group is nearby.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. Paired greetings can transition to native hangout-follow behavior without changing CJ's gang-group membership.");
         }
         else if (standardWanderAvailable)
         {
