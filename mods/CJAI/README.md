@@ -23,7 +23,9 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 
 The 2.11.311 gameplay backend resolves the game's exported player and pad functions from `libGame.so`. It hooks `CPad::GetPedWalkLeftRight` and `CPad::GetPedWalkUpDown` and supplies autonomous walking values only when the game requests input for the local player's pad. Calls for other pads and normal player input are passed through to the original game functions.
 
-The current movement behavior is a basic wandering prototype with changing steering and short idle periods. It avoids writing guessed offsets into the pad structure, but it is not yet a complete NPC brain.
+The live game backend still runs the previously validated basic wandering prototype. A new standalone navigation and behavior core has now been added and is compiled into the plugin. It includes A* route planning over a supplied pedestrian-node graph, nearest-node lookup, waypoint arrival checks, obstacle-avoidance states, and stuck-recovery decisions. Host-side tests cover route selection, unreachable destinations, invalid positions, obstacle response, arrival, and recovery.
+
+**Important integration boundary:** the standalone planner is not yet connected to GTA's live pedestrian path-node database or obstacle sensors. The exact 2.11.311 native interfaces and their calling conventions still need verification before the planner can safely drive CJ in-game. Until that adapter exists, the live AI remains basic wandering. No unverified pathfinding symbols, game-memory offsets, or native task injection have been added to the active runtime path.
 
 The accessor names and calling signatures are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. The reference is used for symbol and interface verification, not as a substitute game binary.
 
@@ -37,7 +39,7 @@ The user has reported that CJ AI no longer crashes after testing the build with 
 
 ## Not implemented yet
 
-- Obstacle and pathfinding awareness
+- Live GTA path-node and obstacle-sensor adapter for the new tested navigation core
 - Threat detection and autonomous weapon selection
 - NPC-style combat reactions
 - Defensive blocking and dodging
@@ -59,7 +61,7 @@ Mission automation is out of scope. Until mission-state detection is implemented
 
 ## Regression tests
 
-The repository validation job compiles and runs the controller and vehicle-threat tests with warnings treated as errors. Controller tests check backend readiness, explicit enable, STOP AI, and fail-closed behavior. Vehicle-threat tests exercise the standalone prediction logic. Host-side tests do not validate game-memory layout, hook ABI, or live gameplay.
+The repository validation job compiles and runs controller, vehicle-threat, navigation, and behavior tests with warnings treated as errors. The navigation tests exercise A* route selection and nearest-node lookup. Behavior tests cover walking, obstacle avoidance, stuck recovery, and waypoint arrival. Host-side tests do not validate GTA path-node extraction, game-memory layout, hook ABI, or live gameplay.
 
 ## Build output
 
