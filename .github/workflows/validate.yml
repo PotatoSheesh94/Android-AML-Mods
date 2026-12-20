@@ -123,16 +123,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android platform and build tools
+      - name: Install Android SDK command-line tools and platform
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$SDK_ROOT"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          fi
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
           D8="$SDK_ROOT/build-tools/35.0.0/d8"
           test -f "$ANDROID_JAR"
