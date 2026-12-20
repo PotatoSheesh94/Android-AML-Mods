@@ -4134,8 +4134,10 @@ namespace
         if (playerPed && gReady.load(std::memory_order_acquire))
         {
             UpdateNativeAwareness(playerPed);
-            UpdateNativeRecognitionTerritoryCombat(playerPed);
+            // Evaluate immediate weapon threats before the gang combat AI so
+            // unarmed CJ can surrender or flee instead of initiating a fight.
             UpdateNativeFear(playerPed);
+            UpdateNativeRecognitionTerritoryCombat(playerPed);
             UpdateGangInteraction(playerPed);
             UpdateNativeGangAmbient(playerPed);
         }
