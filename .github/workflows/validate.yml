@@ -53,6 +53,7 @@ jobs:
           grep -q 'InjectSmaliDEX' mods/CJAI/main.cpp
           grep -q 'onAiButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.2.1)' mods/FightBlock/main.cpp
+          grep -q 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/CJAI/main.cpp
 
       - name: Check for accidental empty project files
         shell: bash
