@@ -78,6 +78,9 @@ jobs:
           grep -q 'WriteCrashReport' mods/CJAI/main.cpp
           grep -q 'cjai_crash.log' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'fault_address' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q 'native-pedestrian-path-search' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q 'SetCrashStage(11)' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
