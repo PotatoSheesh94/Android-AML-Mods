@@ -57,6 +57,7 @@ namespace
                                   int blendTime, float cullDistance);
     using IkAbortPointArmFn = void (*)(void* manager, int armId,
                                        void* ped, int blendTime);
+    using IkIsArmPointingFn = bool (*)(void* manager, int armId, void* ped);
     using AnimBlockIndexFn = int (*)(const char* blockName);
     using AnimBlockGetFn = void* (*)(const char* blockName);
     using AnimBlockRefFn = void (*)(int blockIndex);
@@ -256,6 +257,7 @@ namespace
     void* gIkChainManager = nullptr;
     IkPointArmFn gIkPointArm = nullptr;
     IkAbortPointArmFn gIkAbortPointArm = nullptr;
+    IkIsArmPointingFn gIkIsArmPointing = nullptr;
     void* gChatEventVtable = nullptr;
     void* gWanderStandardVtable = nullptr;
     void* gGangWanderVtable = nullptr;
@@ -1642,7 +1644,9 @@ namespace
     void CancelGangPropPass()
     {
         if (gGangPassIkActive && gIkChainManager && gIkAbortPointArm &&
-            gGangPassGiver && gIsPedPointerValid && gIsPedPointerValid(gGangPassGiver))
+            gIkIsArmPointing && gGangPassGiver && gIsPedPointerValid &&
+            gIsPedPointerValid(gGangPassGiver) &&
+            gIkIsArmPointing(gIkChainManager, 0, gGangPassGiver))
         {
             gIkAbortPointArm(gIkChainManager, 0, gGangPassGiver, 500);
         }
@@ -2903,6 +2907,8 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN16IKChainManager_c8PointArmEPciP4CPedP7CEntityiP5RwV3dfif"));
         gIkAbortPointArm = reinterpret_cast<IkAbortPointArmFn>(
             aml->GetSym(gameLibrary, "_ZN16IKChainManager_c13AbortPointArmEiP4CPedi"));
+        gIkIsArmPointing = reinterpret_cast<IkIsArmPointingFn>(
+            aml->GetSym(gameLibrary, "_ZN16IKChainManager_c13IsArmPointingEiP4CPed"));
         gChatEventDestructor = reinterpret_cast<PartnerEventDestructorFn>(
             aml->GetSym(gameLibrary, "_ZN17CEventChatPartnerD2Ev"));
         gChatEventVtable = reinterpret_cast<void*>(
@@ -3055,9 +3061,9 @@ namespace cjai
         cjai::LogRuntimef("FAM2 ordinary gang-wander symbols: ctor=%s vtable=%s",
             gGangWanderConstructor ? "OK" : "MISSING",
             gGangWanderVtable ? "OK" : "MISSING");
-        cjai::LogRuntimef("FAM2 native pass-object IK symbols: manager=%s point_arm=%s abort_point_arm=%s",
+        cjai::LogRuntimef("FAM2 native pass-object IK symbols: manager=%s point_arm=%s is_arm_pointing=%s abort_point_arm=%s",
             gIkChainManager ? "OK" : "MISSING", gIkPointArm ? "OK" : "MISSING",
-            gIkAbortPointArm ? "OK" : "MISSING");
+            gIkIsArmPointing ? "OK" : "MISSING", gIkAbortPointArm ? "OK" : "MISSING");
         cjai::LogRuntimef(
             "FAM2 native ambient symbols: secondary_set=%s secondary_get=%s talk_anim_ctor=%s talk_anim_vtable=%s hand_signal_ctor=%s hand_signal_vtable=%s chat_event_dtor=%s chat_event_vtable=%s model_lookup=%s give_prop=%s holding_task=%s held_entity=%s hold_play_anim=%s drop_prop=%s",
             gSetTaskSecondary ? "OK" : "MISSING", gGetTaskSecondary ? "OK" : "MISSING",
