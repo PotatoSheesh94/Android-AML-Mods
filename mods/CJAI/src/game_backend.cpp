@@ -20,6 +20,9 @@ namespace
     using FindPlayerPedFn = void* (*)(int playerId);
     using GetPadFn = void* (*)(int padNumber);
     using GetPedByRefFn = void* (*)(int pedRef);
+    using PadBoolGetterFn = bool (*)(void* pad);
+    using PadByteGetterFn = uint8_t (*)(void* pad);
+    using PadAxisGetterFn = int16_t (*)(void* pad);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
     using WanderStandardConstructorFn = void (*)(void* task, int moveState,
@@ -131,6 +134,11 @@ namespace
     bool gPedPoolLimitWarningLogged = false;
     bool gOwnsPedCodeDisable = false;
     bool gPlayerTaskControlLogged = false;
+    PadBoolGetterFn gOriginalPadGetLookLeft = nullptr;
+    PadBoolGetterFn gOriginalPadGetLookRight = nullptr;
+    PadBoolGetterFn gOriginalPadGetLookBehindCar = nullptr;
+    PadByteGetterFn gOriginalPadGetLookBehindPed = nullptr;
+    PadAxisGetterFn gOriginalPadGetLookLeftRight = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
     WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
@@ -229,6 +237,48 @@ namespace
         gOwnsPedCodeDisable = false;
         gPlayerTaskControlLogged = false;
         cjai::LogRuntime("Native player-task control released. Manual movement input restored.");
+    }
+
+    template <typename Result, typename Function>
+    Result CallCameraInputGetter(void* pad, Function original)
+    {
+        if (!original)
+            return Result{};
+        if (!gOwnsPedCodeDisable || !gGetPad || pad != gGetPad(0))
+            return original(pad);
+
+        auto* disableFlags = reinterpret_cast<uint16_t*>(
+            static_cast<uint8_t*>(pad) + kPadDisablePlayerControlsOffset);
+        const uint16_t savedFlags = *disableFlags;
+        *disableFlags = static_cast<uint16_t>(savedFlags & ~kDisableControlsPedCode);
+        const Result result = original(pad);
+        *disableFlags = savedFlags;
+        return result;
+    }
+
+    bool HookPadGetLookLeft(void* pad)
+    {
+        return CallCameraInputGetter<bool>(pad, gOriginalPadGetLookLeft);
+    }
+
+    bool HookPadGetLookRight(void* pad)
+    {
+        return CallCameraInputGetter<bool>(pad, gOriginalPadGetLookRight);
+    }
+
+    bool HookPadGetLookBehindCar(void* pad)
+    {
+        return CallCameraInputGetter<bool>(pad, gOriginalPadGetLookBehindCar);
+    }
+
+    uint8_t HookPadGetLookBehindPed(void* pad)
+    {
+        return CallCameraInputGetter<uint8_t>(pad, gOriginalPadGetLookBehindPed);
+    }
+
+    int16_t HookPadGetLookLeftRight(void* pad)
+    {
+        return CallCameraInputGetter<int16_t>(pad, gOriginalPadGetLookLeftRight);
     }
 
     void* PedIntelligence(void* ped)
@@ -1232,6 +1282,32 @@ namespace cjai
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
         gGetPad = reinterpret_cast<GetPadFn>(
             aml->GetSym(gameLibrary, "_ZN4CPad6GetPadEi"));
+        void* lookLeft = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad11GetLookLeftEv"));
+        void* lookRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad12GetLookRightEv"));
+        void* lookBehindCar = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForCarEv"));
+        void* lookBehindPed = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad19GetLookBehindForPedEv"));
+        void* lookLeftRight = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16GetLookLeftRightEv"));
+        const bool cameraLookLeftHooked = lookLeft &&
+            aml->Hook(lookLeft, reinterpret_cast<void*>(&HookPadGetLookLeft),
+                      reinterpret_cast<void**>(&gOriginalPadGetLookLeft)) && gOriginalPadGetLookLeft;
+        const bool cameraLookRightHooked = lookRight &&
+            aml->Hook(lookRight, reinterpret_cast<void*>(&HookPadGetLookRight),
+                      reinterpret_cast<void**>(&gOriginalPadGetLookRight)) && gOriginalPadGetLookRight;
+        const bool cameraLookBehindCarHooked = lookBehindCar &&
+            aml->Hook(lookBehindCar, reinterpret_cast<void*>(&HookPadGetLookBehindCar),
+                      reinterpret_cast<void**>(&gOriginalPadGetLookBehindCar)) && gOriginalPadGetLookBehindCar;
+        const bool cameraLookBehindPedHooked = lookBehindPed &&
+            aml->Hook(lookBehindPed, reinterpret_cast<void*>(&HookPadGetLookBehindPed),
+                      reinterpret_cast<void**>(&gOriginalPadGetLookBehindPed)) && gOriginalPadGetLookBehindPed;
+        const bool cameraLookAxisHooked = lookLeftRight &&
+            aml->Hook(lookLeftRight, reinterpret_cast<void*>(&HookPadGetLookLeftRight),
+                      reinterpret_cast<void**>(&gOriginalPadGetLookLeftRight)) && gOriginalPadGetLookLeftRight;
+        cjai::LogRuntimef("Camera input passthrough hooks: look_left=%s look_right=%s look_behind_car=%s look_behind_ped=%s look_axis=%s",
+            cameraLookLeftHooked ? "OK" : "MISSING",
+            cameraLookRightHooked ? "OK" : "MISSING",
+            cameraLookBehindCarHooked ? "OK" : "MISSING",
+            cameraLookBehindPedHooked ? "OK" : "MISSING",
+            cameraLookAxisHooked ? "OK" : "MISSING");
         gGetPedByRef = reinterpret_cast<GetPedByRefFn>(
             aml->GetSym(gameLibrary, "_ZN6CPools6GetPedEi"));
         gPedPoolPointerAddress = reinterpret_cast<void*>(
