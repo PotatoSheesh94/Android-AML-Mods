@@ -48,7 +48,7 @@ namespace
     using AnimBlockRefFn = void (*)(int blockIndex);
     using StreamingRequestModelFn = void (*)(int modelId, int flags);
     using EventConstructorFn = void (*)(void* event);
-    using PartnerEventDestructorFn = void (*)(void* event);
+    using PartnerPartnerEventDestructorFn = void (*)(void* event);
     using EventGroupAddFn = void* (*)(void* eventGroup, void* event, bool forcePersistence);
     using EventGroupRemoveFn = void (*)(void* eventGroup, void* event);
     using RegisterReferenceFn = void (*)(void* entity, void** address);
@@ -182,7 +182,7 @@ namespace
     GetTaskSecondaryFn gGetTaskSecondary = nullptr;
     RunAnimConstructorFn gRunAnimConstructor = nullptr;
     HandSignalConstructorFn gHandSignalConstructor = nullptr;
-    EventDestructorFn gChatEventDestructor = nullptr;
+    PartnerEventDestructorFn gChatEventDestructor = nullptr;
     ModelInfoGetUInt16Fn gModelInfoGetUInt16 = nullptr;
     GiveObjectToPedToHoldFn gGiveObjectToPedToHold = nullptr;
     GetHoldingTaskFn gGetHoldingTask = nullptr;
@@ -206,7 +206,7 @@ namespace
     BeInGroupConstructorFn gBeInGroupConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
     EventConstructorFn gEventConstructor = nullptr;
-    PartnerEventDestructorFn gPartnerEventDestructor = nullptr;
+    PartnerPartnerEventDestructorFn gPartnerEventDestructor = nullptr;
     EventGroupAddFn gEventGroupAdd = nullptr;
     EventGroupRemoveFn gEventGroupRemove = nullptr;
     RegisterReferenceFn gRegisterReference = nullptr;
@@ -1753,7 +1753,7 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf"));
         gHandSignalVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV30CTaskComplexPlayHandSignalAnim"));
-        gChatEventDestructor = reinterpret_cast<EventDestructorFn>(
+        gChatEventDestructor = reinterpret_cast<PartnerEventDestructorFn>(
             aml->GetSym(gameLibrary, "_ZN17CEventChatPartnerD2Ev"));
         gChatEventVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV17CEventChatPartner"));
@@ -1811,7 +1811,7 @@ namespace cjai
         // symbols never disable the already-working wander backend.
         gEventConstructor = reinterpret_cast<EventConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN6CEventC2Ev"));
-        gPartnerEventDestructor = reinterpret_cast<PartnerEventDestructorFn>(
+        gPartnerEventDestructor = reinterpret_cast<PartnerPartnerEventDestructorFn>(
             aml->GetSym(gameLibrary, "_ZN23CEventCreatePartnerTaskD2Ev"));
         gPartnerEventVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV23CEventCreatePartnerTask"));
