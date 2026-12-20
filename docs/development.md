@@ -34,7 +34,7 @@ Each mod must check its own target package and version before installing game-sp
 
 CJ AI uses AML's documented `InjectSmaliDEX` API to load a small Java class into the game process. The class attaches two Android buttons to the current Activity. The buttons call a registered native callback. AML's text overlay is not used as a button because overlay text is touch-through.
 
-The first milestone only verifies UI injection and callback delivery. It deliberately does not control CJ. The controller remains disabled until movement, task, combat, vehicle, mission-state, and player-input functions are verified for the exact 2.11.311 binary. Never substitute guessed offsets.
+The first milestone verifies UI injection and callback delivery. A touchscreen touch outside the two mod buttons requests an immediate stop and is passed through to the game. This listener still needs in-game testing and does not detect physical controller or keyboard input. The mod deliberately does not control CJ yet. The controller remains disabled until movement, task, combat, vehicle, mission-state, and player-input functions are verified for the exact 2.11.311 binary. Never substitute guessed offsets.
 
 ## 5. Mod isolation
 
