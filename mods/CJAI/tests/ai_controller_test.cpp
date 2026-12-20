@@ -21,7 +21,7 @@ int main()
     cjai::RequestEnable();
     assert(cjai::GetState() == State::Requested);
 
-    // Manual input and STOP AI share the same immediate stop transition.
+    // The explicit STOP AI control disables autonomous movement immediately.
     cjai::RequestStop();
     assert(cjai::GetState() == State::Disabled);
 
