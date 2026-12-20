@@ -80,6 +80,10 @@ jobs:
           grep -q 'WriteCrashReport' mods/CJAI/main.cpp
           grep -q 'cjai_crash.log' mods/CJAI/src/crash_diagnostics.cpp
           grep -q 'cjai.log' mods/CJAI/src/runtime_log.cpp
+          grep -q 'AdoptRuntimeLogFd' mods/CJAI/src/runtime_log.cpp
+          grep -q 'openLogFile' mods/CJAI/main.cpp
+          grep -q 'MediaStore.Downloads' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'RELATIVE_PATH' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'InitializeRuntimeLog' mods/CJAI/main.cpp
           grep -q 'Required symbols:' mods/CJAI/src/game_backend.cpp
           grep -q 'Optional FAM2 symbols:' mods/CJAI/src/game_backend.cpp
