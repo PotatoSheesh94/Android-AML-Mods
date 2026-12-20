@@ -43,7 +43,7 @@ namespace
 
     struct PartnerTaskEventStorage
     {
-        alignas(16) uint8_t bytes[kPartnerEventSize];
+        alignas(16) uint8_t bytes[0x28];
     };
 
     constexpr size_t kPedIntelligenceOffset = 0x538;
@@ -66,7 +66,6 @@ namespace
     constexpr size_t kPartnerEventPedOffset = 0x18;
     constexpr size_t kPartnerEventIsLeaderOffset = 0x20;
     constexpr size_t kPartnerEventMeetDistanceOffset = 0x24;
-    constexpr size_t kPartnerEventSize = 0x28;
     constexpr int kPedTypeGroveStreet = 8;
     constexpr int kPartnerGreetTypeA = 1;
     constexpr int kPartnerGreetTypeF = 6;
