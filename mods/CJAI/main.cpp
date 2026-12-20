@@ -156,20 +156,6 @@ ON_MOD_LOAD()
     }
     cjai::LogRuntime("Target game validated: GTA SA Classic 2.11.311.");
 
-    cjai::SetCrashStage(3);
-    if (!cjai::InitializeGameBackend())
-    {
-        cjai::SetGameplayBackendReady(false);
-        cjai::LogRuntime("ERROR: Gameplay backend initialization failed. See backend diagnostics above.");
-        logger->Print(LogP_Warn, "CJ AI UI will load, but autonomous control is unavailable.");
-    }
-    else
-    {
-        cjai::SetGameplayBackendReady(true);
-        cjai::LogRuntime("Gameplay backend initialized successfully and is ready.");
-        cjai::SetCrashStage(7);
-    }
-
     cjai::SetCrashStage(4);
     JNIEnv* env = aml->GetJNIEnvironment();
     if (!env)
@@ -251,6 +237,30 @@ ON_MOD_LOAD()
     {
         if (env->ExceptionCheck()) env->ExceptionClear();
         cjai::LogRuntime("WARNING: Download log helper is unavailable. Private log remains active.");
+    }
+
+    // Connect the shared Downloads log before gameplay initialization so
+    // symbol-resolution and ABI failures are visible in /Download/cjai.log.
+#if defined(__aarch64__)
+    cjai::LogRuntimef("Native process ABI: arm64-v8a (%zu-bit).", sizeof(void*) * 8U);
+#elif defined(__arm__)
+    cjai::LogRuntimef("Native process ABI: armeabi-v7a (%zu-bit).", sizeof(void*) * 8U);
+#else
+    cjai::LogRuntimef("Native process ABI: unknown (%zu-bit).", sizeof(void*) * 8U);
+#endif
+
+    cjai::SetCrashStage(3);
+    if (!cjai::InitializeGameBackend())
+    {
+        cjai::SetGameplayBackendReady(false);
+        cjai::LogRuntime("ERROR: Gameplay backend initialization failed. See backend diagnostics above.");
+        logger->Print(LogP_Warn, "CJ AI UI will load, but autonomous control is unavailable.");
+    }
+    else
+    {
+        cjai::SetGameplayBackendReady(true);
+        cjai::LogRuntime("Gameplay backend initialized successfully and is ready.");
+        cjai::SetCrashStage(7);
     }
 
     gOverlay = env->NewGlobalRef(overlayLocal);
