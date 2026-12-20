@@ -29,6 +29,10 @@ The path-node layout and function signatures are based on SA:COOP's own 2.11.311
 
 The accessor names and calling signatures are cross-checked against the public [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android), which documents its target as GTA SA 2.11.311 for arm64. The reference is used for symbol and interface verification, not as a substitute game binary.
 
+### SA:COOP launcher compatibility
+
+SA:COOP's copy-player hooks intercept the same walk-axis functions through its own ELF relocation interposer. AML's `Hook` API installs an inline hook at the function entry. CJ AI only substitutes the local `GetPad(0)` axes. SA:COOP's remote-copy hook returns synchronized input directly for its active copy, so those remote-copy axes do not need to pass through CJ AI's local-player override. This design is based on both projects' source code. It still needs a live online-session test to confirm the hook order and behavior in the launcher.
+
 ## Vehicle threat prediction core
 
 A standalone, unit-tested prediction component now evaluates relative vehicle position and velocity, predicts the closest point of approach, checks a configurable time horizon and safety radius, and selects a lateral escape side. It rejects invalid observations and vehicles that are stationary, receding, too distant, or predicted to miss CJ. This is currently a tested decision component only. The ARM64 backend optionally hooks the game's own vehicle potential-collision scanner. When that hook and the required player/pad functions resolve, it evaluates the nearby vehicle list, applies a brief lateral walking input, and attempts a native `CTaskComplexJump` through the player's physical-response task slot. The task symbols are optional. If they are missing, lateral evasion remains available. If the collision scanner is not exported or cannot be hooked, pedestrian path navigation remains available without vehicle evasion. This path has passed compilation and static regression checks, but still requires live 2.11.311 gameplay testing to confirm the scanner is invoked for CJ and that the evasive task behaves correctly.
