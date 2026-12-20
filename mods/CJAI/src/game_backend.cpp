@@ -422,12 +422,17 @@ namespace
 
     void ReleaseGangGroupTracking()
     {
+        CancelGangPropPass();
         if (gGangGroupLeader && gCleanUpOldReference)
             gCleanUpOldReference(gGangGroupLeader,
                                  reinterpret_cast<void**>(&gGangGroupLeader));
         gGangGroup = nullptr;
         gGangGroupLeader = nullptr;
         gGangGroupExitPending = false;
+        gGangGroupPropSeedFrames = 0;
+        gGangGroupPassRetryFrames = 0;
+        gGangGroupSpeechRetryFrames = 0;
+        gGangPlayerPropRetryFrames = 0;
     }
 
     void* GroupMembership(void* group)
