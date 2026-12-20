@@ -8,7 +8,7 @@ RusJJ/AndroidModLoader@69451dcf99c00b25a666e40cebf990551bb6d145
 
 The snapshot is stored under shared/aml/. Its iaml.h declares IAML_VER 01050000 (AML 1.5.0 API headers). This follows the current upstream main branch documentation and avoids silently compiling against an old or moving header set.
 
-Important release distinction: the upstream GitHub Releases page currently identifies 1.2.1 as its latest published release, while the current main-branch documentation and headers identify the 1.5.0 API. We pin the source snapshot and API explicitly. Do not assume the 1.5.0 API header level is the same thing as the latest published binary release. Runtime behavior must be checked with the AML version actually installed by the user.
+Important release distinction: the upstream GitHub Releases page currently identifies 1.2.1 as its latest published release, while the current main-branch documentation and headers identify the 1.5.0 API. We pin the source snapshot and API explicitly. Do not assume the 1.5.0 API header level is the same thing as the latest published binary release. FightBlock declares AML 1.2.1 as its minimum runtime dependency. To avoid calling the newer GetAppVersionName vtable entry, it reads the installed package version through Android PackageManager using GetJNIEnvironment and GetAppContextObject, which are present in the 1.2.1 interface. The 1.5.0 header's older virtual-method prefix is retained for the methods used by this scaffold.
 
 Official sources:
 - https://github.com/RusJJ/AndroidModLoader
