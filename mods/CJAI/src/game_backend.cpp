@@ -97,6 +97,7 @@ namespace
         uint64_t lastAttemptMs = 0;
         uint64_t lastUpdateMs = 0;
         uint64_t idleUntilMs = 0;
+        uint64_t lastFailureLogMs = 0;
         uint32_t randomState = 0xA341316Cu;
         bool ready = false;
     } gNavigation;
@@ -194,6 +195,17 @@ namespace
         x ^= x << 5;
         gNavigation.randomState = x ? x : 0xA341316Cu;
         return gNavigation.randomState;
+    }
+
+    void LogNavigationFailure(uint64_t now, const char* message)
+    {
+        if (logger && (gNavigation.lastFailureLogMs == 0
+            || now < gNavigation.lastFailureLogMs
+            || now - gNavigation.lastFailureLogMs >= 10000))
+        {
+            logger->Print(LogP_Warn, "%s", message);
+            gNavigation.lastFailureLogMs = now;
+        }
     }
 
     uint8_t* PathAreaNodes(uint32_t area)
@@ -308,7 +320,10 @@ namespace
         }
 
         if (candidateCount == 0)
+        {
+            LogNavigationFailure(now, "No loaded pedestrian nodes are available near CJ. Waiting for the game to load a route area.");
             return false;
+        }
 
         NodeAddress routeNodes[kMaxPathNodes]{};
         for (size_t attempt = 0; attempt < 12; ++attempt)
@@ -346,8 +361,11 @@ namespace
             gNavigation.destination = candidate.position;
             gNavigation.lastPlanMs = now;
             gNavigation.ready = true;
+            if (logger)
+                logger->Info("CJ AI pedestrian route planned: %d nodes, %.1f metres.", count, routeDistance);
             return true;
         }
+        LogNavigationFailure(now, "Pedestrian nodes are loaded, but GTA could not build a connected route. CJ AI is waiting.");
         return false;
     }
 
