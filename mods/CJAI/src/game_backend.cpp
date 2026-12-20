@@ -1425,7 +1425,7 @@ namespace
 
     bool StartNativeGangChat(void* playerPed, void* gangPed)
     {
-        if (!playerPed || !gangPed ||
+        if (!playerPed || !gangPed || !gEventGroupRemove ||
             DistanceSquared(PedPosition(playerPed), PedPosition(gangPed)) > 25.0f)
             return false;
 
