@@ -15,8 +15,8 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 ## Controls
 
 - **CJ AI** enables autonomous movement.
-- **STOP AI** immediately disables the controller.
-- Native game touch-start and gamepad input callbacks request an immediate stop. The overlay also detects touches outside its buttons and passes them through to the game.
+- **STOP AI** is the only control that disables autonomous movement.
+- Touching or clicking elsewhere in the game does not stop CJ AI. Gamepad input also does not automatically stop it.
 
 ## Implemented gameplay
 
@@ -34,7 +34,7 @@ The current movement behavior is a basic wandering prototype with changing steer
 - Mission-state detection and automatic mission safety gating
 - Keyboard manual-input override
 
-Mission automation is out of scope. Until mission-state detection is implemented, use STOP AI before starting or during missions. Touchscreen and gamepad override are wired through the game's native input callbacks and still require in-game device testing.
+Mission automation is out of scope. Until mission-state detection is implemented, use STOP AI before starting or during missions. Touchscreen and gamepad input do not automatically disable CJ AI. Press STOP AI whenever you want to return full control to the player.
 
 ## Compatibility and safety
 
