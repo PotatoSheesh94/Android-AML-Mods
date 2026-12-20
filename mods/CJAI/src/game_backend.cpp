@@ -42,6 +42,7 @@ namespace
     using GetHeldEntityFn = void* (*)(void* ped);
     using HoldEntityPlayAnimFn = void (*)(void* task, int animId, int animGroup);
     using DropHeldEntityFn = void (*)(void* ped, uint8_t deleteEntity);
+    using IsPlayingHandSignalFn = bool (*)(void* ped);
     using AnimBlockIndexFn = int (*)(const char* blockName);
     using AnimBlockGetFn = void* (*)(const char* blockName);
     using AnimBlockRefFn = void (*)(int blockIndex);
@@ -186,6 +187,7 @@ namespace
     GetHeldEntityFn gGetHeldEntity = nullptr;
     HoldEntityPlayAnimFn gHoldEntityPlayAnim = nullptr;
     DropHeldEntityFn gDropHeldEntity = nullptr;
+    IsPlayingHandSignalFn gIsPlayingHandSignal = nullptr;
     AnimBlockIndexFn gAnimBlockIndex = nullptr;
     AnimBlockGetFn gAnimBlockGet = nullptr;
     AnimBlockRefFn gAddAnimBlockRef = nullptr;
@@ -244,7 +246,6 @@ namespace
     int gGangInteractionTaskType = kTaskComplexPartnerGreet;
     uint32_t gGangInteractionCycle = 0;
     uint32_t gGangAmbientRandomState = 0xC0FFEEU;
-    uint32_t gGangAmbientRetryFrames = 0;
     uint16_t gGangSmokeModelId = 0xFFFFU;
     uint16_t gGangDrinkModelId = 0xFFFFU;
     int gGangAnimBlockIndex = -2;
@@ -1256,7 +1257,8 @@ namespace
     bool StartNativeGangHandSignal(void* ped)
     {
         if (!ped || !gTaskNew || !gHandSignalConstructor || !gHandSignalVtable ||
-            !gSetTaskSecondary || !gGetTaskSecondary)
+            !gSetTaskSecondary || !gGetTaskSecondary ||
+            (gIsPlayingHandSignal && gIsPlayingHandSignal(ped)))
             return false;
         void* taskManager = TaskManager(PedIntelligence(ped));
         if (!taskManager || gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
@@ -1278,7 +1280,6 @@ namespace
         {
             if (ped && (gGangHeldObjectOwner == ped || gGangAnimBlockReferenced))
                 ReleaseOwnedGangProp(ped);
-            gGangAmbientRetryFrames = 0;
             return;
         }
         if (!gWanderTask || gWanderPed != ped)
@@ -1296,13 +1297,6 @@ namespace
         if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask ||
             !IsPlayerEligibleForWander(ped) || (gCutsceneRunning && *gCutsceneRunning != 0U))
             return;
-        if (gGangAmbientRetryFrames > 0)
-        {
-            --gGangAmbientRetryFrames;
-            return;
-        }
-        gGangAmbientRetryFrames = 12U;
-
         const bool gangAnimationsLoaded = EnsureGangAnimationBlock();
         TryAssignNativeGangProp(ped);
         void* heldEntity = gGetHeldEntity ? gGetHeldEntity(ped) : nullptr;
@@ -1332,7 +1326,8 @@ namespace
             return;
         }
 
-        if (!gGetTaskSecondary || gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
+        if ((gIsPlayingHandSignal && gIsPlayingHandSignal(ped)) ||
+            !gGetTaskSecondary || gGetTaskSecondary(taskManager, kSecondaryPartialAnimSlot))
             return;
         const uint32_t roll = NextGangAmbientRandom() % 500U;
         if (roll > 50U && roll < 56U && gangAnimationsLoaded)
@@ -1686,6 +1681,8 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN21CTaskSimpleHoldEntity8PlayAnimE11AnimationId12AssocGroupId"));
         gDropHeldEntity = reinterpret_cast<DropHeldEntityFn>(
             aml->GetSym(gameLibrary, "_ZN4CPed30DropEntityThatThisPedIsHoldingEh"));
+        gIsPlayingHandSignal = reinterpret_cast<IsPlayingHandSignalFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed19IsPlayingHandSignalEv"));
         gAnimBlockIndex = reinterpret_cast<AnimBlockIndexFn>(
             aml->GetSym(gameLibrary, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
         gAnimBlockGet = reinterpret_cast<AnimBlockGetFn>(
