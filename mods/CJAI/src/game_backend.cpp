@@ -66,6 +66,8 @@ namespace
 
     struct Vector3 { float x, y, z; };
 #if defined(__aarch64__)
+    static_assert(sizeof(NodeAddress) == 4, "GTA CNodeAddress must remain two 16-bit fields");
+    static_assert(sizeof(Vector3) == 12, "GTA CVector must remain three 32-bit floats");
     using FindClosestPedNodeFn = NodeAddress (*)(void*, Vector3, uint8_t, float, bool, bool, bool, bool, bool);
     using PedPathSearchFn = void (*)(void*, uint8_t, Vector3, NodeAddress, Vector3,
                                      NodeAddress*, int16_t*, int, float*, float,
