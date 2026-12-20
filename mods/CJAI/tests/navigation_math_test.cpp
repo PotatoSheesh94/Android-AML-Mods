@@ -37,6 +37,16 @@ int main()
     assert(walking.leftRight == 0);
     assert(walking.upDown == -63);
 
+    // Light jogging uses a stronger analog input than walking.
+    auto jogging = CalculateNavigationAxes(
+        {0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, 0.82f);
+    assert(jogging.upDown == -104);
+
+    // Sprint uses the full analog input. The native sprint button is handled by the game backend.
+    auto sprinting = CalculateNavigationAxes(
+        {0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, 1.0f);
+    assert(sprinting.upDown == -127);
+
     // Input magnitude is clamped to the physical stick range.
     auto clamped = CalculateNavigationAxes(
         {0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, 2.0f);
