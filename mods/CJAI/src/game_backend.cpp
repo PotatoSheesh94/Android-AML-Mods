@@ -493,6 +493,10 @@ namespace
         }
 
         gGangGroupTask = nullptr;
+        gGangGroupPropSeedFrames = 0;
+        gGangGroupPassRetryFrames = 0;
+        gGangGroupSpeechRetryFrames = 0;
+        gGangPlayerPropRetryFrames = 0;
         ReleaseGangGroupTracking();
     }
 
@@ -1513,6 +1517,7 @@ namespace
         if (roll > 65U)
         {
             gGangPropAssignmentAttempted = true;
+            gGangPlayerPropRetryFrames = 1800U;
             return;
         }
 
@@ -1529,6 +1534,7 @@ namespace
         gGangPropAssignmentAttempted = true;
         if (!CreateGangPropForPed(ped, modelId, true))
         {
+            gGangPlayerPropRetryFrames = 900U;
             cjai::LogRuntimef("WARNING: GTA did not create the native FAM2 prop %s.", modelName);
             return;
         }
@@ -1686,11 +1692,30 @@ namespace
         const uint16_t playerProp = GetHeldGangPropModel(playerPed);
         if (IsGangPropModel(playerProp))
         {
-            void* target = FindNearbyGangGroupMember(playerPed, 4.0f);
-            if (!target || gGetHeldEntity(target) || !IsPedUnarmedForGangAmbient(target))
+            void* membership = GroupMembership(gGangGroup);
+            if (!membership)
+                return false;
+            void* nearest = nullptr;
+            float nearestDistanceSquared = 4.0f;
+            const Vec3 playerPosition = PedPosition(playerPed);
+            for (int i = 0; i < kMaximumGroupMembers; ++i)
+            {
+                void* member = ReadField<void*>(
+                    membership, sizeof(void*) + static_cast<size_t>(i) * sizeof(void*));
+                if (!member || member == playerPed || !IsEligibleGroveStreetPed(member) ||
+                    gGetHeldEntity(member) || !IsPedUnarmedForGangAmbient(member))
+                    continue;
+                const float distanceSquared = DistanceSquared(playerPosition, PedPosition(member));
+                if (distanceSquared < nearestDistanceSquared)
+                {
+                    nearestDistanceSquared = distanceSquared;
+                    nearest = member;
+                }
+            }
+            if (!nearest)
                 return false;
             *giverOut = playerPed;
-            *receiverOut = target;
+            *receiverOut = nearest;
             *modelOut = playerProp;
             return true;
         }
@@ -1871,17 +1896,20 @@ namespace
             SeedGangAmbientRandom(ped);
         }
 
+        bool allowPlayerPropAssignment = true;
         if (gGangPlayerPropRetryFrames > 0)
-            --gGangPlayerPropRetryFrames;
-        if (!gGetHeldEntity || !gGetHeldEntity(ped))
         {
-            if (gGangPropAssignmentAttempted && gGangPlayerPropRetryFrames == 0)
-            {
-                gGangPropAssignmentAttempted = false;
-                gGangPlayerPropRetryFrames = 1800U;
-            }
-            TryAssignNativeGangProp(ped);
+            --gGangPlayerPropRetryFrames;
+            allowPlayerPropAssignment = false;
         }
+        else if (gGangPropAssignmentAttempted &&
+                 (!gGetHeldEntity || !gGetHeldEntity(ped)))
+        {
+            gGangPropAssignmentAttempted = false;
+        }
+        if (allowPlayerPropAssignment &&
+            (!gGetHeldEntity || !gGetHeldEntity(ped)))
+            TryAssignNativeGangProp(ped);
 
         if (gGangGroupPropSeedFrames > 0)
             --gGangGroupPropSeedFrames;
@@ -2262,6 +2290,10 @@ namespace
         gTaskRetryFrames = 0;
         gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
         gGangGreetingRetryFrames = kGangGreetingRetryFrames;
+        gGangPlayerPropRetryFrames = 0;
+        gGangGroupPropSeedFrames = 600U;
+        gGangGroupPassRetryFrames = 900U;
+        gGangGroupSpeechRetryFrames = 600U;
 
         // Track the prop created by CPedGroupMembership::AddFollower so STOP AI
         // can release it safely rather than leaving a cigarette or bottle held.
