@@ -9,6 +9,7 @@
 #include "ai_controller.h"
 #include "game_backend.h"
 #include "crash_diagnostics.h"
+#include "runtime_log.h"
 #include "cj_ai_overlay_dex.h"
 
 #if !defined(IAML_VER) || IAML_VER < 01050000
@@ -38,6 +39,7 @@ namespace
             cjai::SetCrashAiEnabled(true);
             cjai::SetCrashStage(5);
             cjai::RequestEnable();
+            cjai::LogRuntime("AI enable requested from the in-game overlay.");
             if (cjai::IsGameplayBackendReady())
             {
                 logger->Info("CJ AI enabled. Autonomous wandering is active.");
@@ -54,6 +56,7 @@ namespace
             cjai::SetCrashAiEnabled(false);
             cjai::SetCrashStage(6);
             cjai::RequestStop();
+            cjai::LogRuntime("AI stop requested from the in-game overlay.");
             logger->Info("CJ AI stopped. Manual control requested.");
             aml->ShowToast(false, "CJ AI stopped.");
         }
@@ -65,6 +68,7 @@ namespace
         if (!env || !gOverlay || !gActivity)
         {
             logger->Error("Could not attach CJ AI controls. JNI references are unavailable.");
+            cjai::LogRuntime("ERROR: Overlay attach failed because JNI references are unavailable.");
             return;
         }
 
@@ -98,6 +102,7 @@ namespace
         else
         {
             logger->Info("CJ AI control buttons attached.");
+            cjai::LogRuntime("In-game CJ AI controls attached successfully.");
         }
 
         env->DeleteLocalRef(overlayClass);
@@ -109,6 +114,7 @@ namespace
         if (!packageName || std::strcmp(packageName, kGamePackage) != 0)
         {
             logger->Error("Unsupported package. CJ AI supports only GTA SA Classic 2.11.311.");
+            cjai::LogRuntimef("ERROR: Unsupported package: %s", packageName ? packageName : "<unknown>");
             return false;
         }
 
@@ -124,6 +130,7 @@ namespace
         if (!aml->GetLib("libGame.so"))
         {
             logger->Error("GTA SA 2.11.311 libGame.so was not found.");
+            cjai::LogRuntime("ERROR: GTA SA 2.11.311 libGame.so was not found.");
             return false;
         }
 
@@ -135,21 +142,29 @@ ON_MOD_LOAD()
 {
     logger->SetTag("CJ AI");
     cjai::SetCrashStage(1);
+    cjai::InitializeRuntimeLog();
+    cjai::LogRuntime("CJ AI mod load callback entered.");
     cjai::InitializeCrashDiagnostics();
     cjai::SetCrashStage(2);
 
     if (!ValidateTargetGame())
+    {
+        cjai::LogRuntime("ERROR: Target game validation failed. Gameplay initialization aborted.");
         return;
+    }
+    cjai::LogRuntime("Target game validated: GTA SA Classic 2.11.311.");
 
     cjai::SetCrashStage(3);
     if (!cjai::InitializeGameBackend())
     {
         cjai::SetGameplayBackendReady(false);
+        cjai::LogRuntime("ERROR: Gameplay backend initialization failed. See backend diagnostics above.");
         logger->Print(LogP_Warn, "CJ AI UI will load, but autonomous control is unavailable.");
     }
     else
     {
         cjai::SetGameplayBackendReady(true);
+        cjai::LogRuntime("Gameplay backend initialized successfully and is ready.");
         cjai::SetCrashStage(7);
     }
 
@@ -225,10 +240,12 @@ ON_MOD_LOAD()
     }
 
     logger->Info("CJ AI initialized for GTA SA Classic 2.11.311.");
+    cjai::LogRuntime("CJ AI initialization completed.");
 }
 
 ON_MOD_UNLOAD()
 {
+    cjai::LogRuntime("CJ AI mod unload callback entered.");
     cjai::ShutdownGameBackend();
 
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
@@ -260,6 +277,8 @@ ON_MOD_UNLOAD()
 
     gOverlay = nullptr;
     gActivity = nullptr;
+    cjai::LogRuntime("Overlay detached and mod unload cleanup completed.");
+    cjai::ShutdownRuntimeLog();
 }
 
 ON_GAME_CRASH()
