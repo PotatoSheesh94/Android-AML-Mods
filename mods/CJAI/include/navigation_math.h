@@ -19,5 +19,6 @@ namespace cjai
     NavigationAxes CalculateNavigationAxes(
         NavigationVector2 direction,
         NavigationVector2 cameraRight,
-        NavigationVector2 cameraForward);
+        NavigationVector2 cameraForward,
+        float inputMagnitude = 1.0f);
 }
