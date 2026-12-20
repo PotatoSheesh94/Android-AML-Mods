@@ -240,6 +240,7 @@ namespace
     uint32_t gTaskRetryFrames = 0;
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
+    uint32_t gGangGroupJoinRetryFrames = 0;
     int gNextGangGreetingType = kPartnerGreetTypeA;
     void* gGangGreetingOwner = nullptr;
     void* gGangGreetingPartner = nullptr;
@@ -998,10 +999,15 @@ namespace
             !std::isfinite(playerPosition.z))
             return false;
 
-        constexpr float kNativeGangGroupJoinRadiusSquared = 196.0f;
+        constexpr float kNativeGangGroupJoinRadiusSquared = 400.0f;
         float closestDistanceSquared = kNativeGangGroupJoinRadiusSquared;
         void* selectedGroup = nullptr;
         void* selectedLeader = nullptr;
+        int nearbyGrovePeds = 0;
+        int groupedGrovePeds = 0;
+        int randomGroups = 0;
+        int validLeaders = 0;
+        int eligibleGroups = 0;
 
         ForEachPoolPed([&](void* candidate, int)
         {
@@ -1014,25 +1020,35 @@ namespace
                 !std::isfinite(candidatePosition.z))
                 return;
             const float distanceSquared = DistanceSquared(playerPosition, candidatePosition);
-            if (distanceSquared > closestDistanceSquared)
+            if (distanceSquared > kNativeGangGroupJoinRadiusSquared)
                 return;
+            ++nearbyGrovePeds;
 
             void* group = gGetPedsGroup(candidate);
-            if (!group || gGetGroupId(group) <= 0 ||
-                ReadField<int8_t>(group, kGroupCreatedByOffset) != kRandomGroup ||
+            if (!group || gGetGroupId(group) <= 0)
+                return;
+            ++groupedGrovePeds;
+            if (ReadField<int8_t>(group, kGroupCreatedByOffset) != kRandomGroup ||
                 GroupDefaultTaskAllocatorType(group) != kRandomGroupTaskAllocator)
                 return;
+            ++randomGroups;
 
             void* leader = ReadField<void*>(group, kGroupLeaderOffset);
             if (!IsValidGroveStreetLeader(leader) || leader == playerPed)
                 return;
+            ++validLeaders;
 
             int emptySlots = 0;
             int groveStreetMembers = 0;
             const int memberCount = CountGroupMembers(
                 group, &emptySlots, &groveStreetMembers);
-            if (memberCount < 2 || emptySlots < 1 || groveStreetMembers < 2 ||
+            // A valid Grove Street-led random group can start with only its
+            // leader. Do not require a second Grove member before CJ can join.
+            if (memberCount < 1 || emptySlots < 1 || groveStreetMembers < 1 ||
                 IsGroupMember(group, playerPed))
+                return;
+            ++eligibleGroups;
+            if (distanceSquared >= closestDistanceSquared)
                 return;
 
             closestDistanceSquared = distanceSquared;
@@ -1041,7 +1057,18 @@ namespace
         });
 
         if (!selectedGroup || !selectedLeader)
+        {
+            if ((gGangScanDiagnosticCount++ % 5U) == 0U)
+                cjai::LogRuntimef(
+                    "FAM2 group-join scan: nearby_grove=%d grouped=%d random_allocator_groups=%d valid_leaders=%d eligible_groups=%d radius=20.",
+                    nearbyGrovePeds, groupedGrovePeds, randomGroups,
+                    validLeaders, eligibleGroups);
             return false;
+        }
+        cjai::LogRuntimef(
+            "FAM2 group-join candidate found: group_id=%d distance_squared=%.1f members=%d.",
+            gGetGroupId(selectedGroup), closestDistanceSquared,
+            CountGroupMembers(selectedGroup));
         *groupOut = selectedGroup;
         *leaderOut = selectedLeader;
         return true;
@@ -1824,11 +1851,18 @@ namespace
         if (HasAnyPartnerInteraction(ped))
             return;
 
-        // Let CJ complete the native paired greeting and conversation cycle
-        // before attaching him to an ambient random gang group. This preserves
-        // the longer CEventChatPartner interaction instead of bypassing it.
-        if (gGangInteractionCycle >= 3U && TryJoinNearbyNativeGangGroup(ped))
-            return;
+        // Try native group membership before scheduling another greeting.
+        // Requiring three completed interactions delayed joining indefinitely
+        // for players who restarted AI or only had one or two nearby encounters.
+        // Retry at a low frequency so pool scanning does not run every frame.
+        if (gGangGroupJoinRetryFrames > 0)
+            --gGangGroupJoinRetryFrames;
+        else
+        {
+            gGangGroupJoinRetryFrames = 120U;
+            if (TryJoinNearbyNativeGangGroup(ped))
+                return;
+        }
 
         if (gGangGreetingCooldownFrames > 0)
         {
