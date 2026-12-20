@@ -212,6 +212,9 @@ namespace
     // creates GTA's own CTaskSimpleCarDrive subtask for steering animations.
     constexpr size_t kVehicleDriveWanderTaskSize = 0x38;
     constexpr int kVehicleDrivingStyleNormal = 0;
+    // TASK_SIMPLE_CAR_DRIVE from the matching Android task enum. This is the
+    // ordinary in-car task that may already occupy CJ's primary task slot.
+    constexpr int kTaskSimpleCarDrive = 709;
     constexpr float kVehicleCruiseSpeed = 18.0f;
     constexpr int kPedMoveWalk = 4;
 
@@ -703,7 +706,16 @@ namespace
             ClearNativeVehicleDriveTask(ped);
         currentTask = CurrentPrimaryTask(taskManager);
         if (currentTask)
-            return false;
+        {
+            // Replace only GTA's ordinary car-drive task. Preserve mission,
+            // cutscene, enter/exit, and every other task that owns this slot.
+            void* defaultCarDriveTask = gFindTaskByType
+                ? gFindTaskByType(taskManager, static_cast<int>(kPrimaryTaskSlot),
+                                  kTaskSimpleCarDrive)
+                : nullptr;
+            if (currentTask != defaultCarDriveTask)
+                return false;
+        }
 
         void* task = gTaskNew(kVehicleDriveWanderTaskSize);
         if (!task)
@@ -872,6 +884,19 @@ namespace
 
         cjai::SetCrashAiEnabled(true);
 
+        if (gVehicleDrivePed && gVehicleDrivePed != ped)
+        {
+            if (gIsPedPointerValid && gIsPedPointerValid(gVehicleDrivePed))
+                ClearNativeVehicleDriveTask(gVehicleDrivePed);
+            else
+            {
+                gVehicleDriveTask = nullptr;
+                gVehicleDrivePed = nullptr;
+                gVehicleDriveVehicle = nullptr;
+                RestoreNativePlayerTaskControl();
+            }
+        }
+
         if (gWanderPed && gWanderPed != ped)
         {
             // A respawn or player-ped replacement invalidates the old task owner.
@@ -897,6 +922,8 @@ namespace
         // the cutscene ends if the wander task was displaced by the cutscene.
         if (gCutsceneRunning && *gCutsceneRunning != 0U)
         {
+            if (gVehicleDriveTask)
+                ClearNativeVehicleDriveTask(ped);
             RestoreNativePlayerTaskControl();
             gCutscenePaused = true;
             return;
