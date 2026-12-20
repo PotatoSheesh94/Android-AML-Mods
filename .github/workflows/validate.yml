@@ -153,7 +153,7 @@ jobs:
             -d build/cjai/classes \
             mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           mapfile -t CLASS_FILES < <(find build/cjai/classes -name '*.class' -print)
-          "$D8" --min-api 21 --output build/cjai/dex "${CLASS_FILES[@]}"
+          "$D8" --min-api 21 --lib "$ANDROID_JAR" --output build/cjai/dex "${CLASS_FILES[@]}"
           xxd -i -n CJAIOverlay_dex build/cjai/dex/classes.dex \
             > mods/CJAI/include/cj_ai_overlay_dex.h
           test -s mods/CJAI/include/cj_ai_overlay_dex.h
