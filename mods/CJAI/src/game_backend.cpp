@@ -54,7 +54,7 @@ namespace
     constexpr size_t kPedModelIndexOffset = 0x32;
     constexpr size_t kGangWanderTaskSize = 0x38;
     // ARM64 CTaskComplexFollowPedFootsteps layout.
-    constexpr size_t kFollowPedFootstepsTaskSize = 0x30;
+    constexpr size_t kFollowPedFootstepsTaskSize = 0x38;
     constexpr uint16_t kFam2ModelId = 106;
 
     constexpr size_t kTaskManagerOffset = 0x08;
@@ -268,6 +268,7 @@ namespace
     void ClearOurWanderTask(void* ped)
     {
         ClearNativeGangGreeting();
+        ReleaseGangFollowTarget();
         if (!ped || !gWanderTask || gWanderPed != ped || !gSetTask)
         {
             gWanderTask = nullptr;
