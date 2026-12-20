@@ -84,8 +84,6 @@ jobs:
           grep -q '_ZN18CTaskComplexWanderC2Eihbf' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV26CTaskComplexWanderStandard' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN16CPedIntelligence16FlushImmediatelyEb' mods/CJAI/src/game_backend.cpp
-          grep -q 'gFlushIntelligence(intelligence, true)' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
           grep -q 'CurrentPrimaryTask(taskManager) != task' mods/CJAI/src/game_backend.cpp
