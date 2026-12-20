@@ -16,9 +16,8 @@ namespace
     using FindPlayerPedFn = void* (*)(int playerId);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using TaskNewFn = void* (*)(size_t size);
-    using WanderGangConstructorFn = void (*)(void* task, int moveState,
-                                             uint8_t direction, int scanTime,
-                                             bool wanderSensibly, float targetRadius);
+    using WanderStandardConstructorFn = void (*)(void* task, int moveState,
+                                                 uint8_t direction, bool wanderSensibly);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
 
@@ -33,9 +32,9 @@ namespace
     FindPlayerPedFn gFindPlayerPed = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     TaskNewFn gTaskNew = nullptr;
-    WanderGangConstructorFn gWanderGangConstructor = nullptr;
+    WanderStandardConstructorFn gWanderStandardConstructor = nullptr;
     SetTaskFn gSetTask = nullptr;
-    void* gWanderGangVtable = nullptr;
+    void* gWanderStandardVtable = nullptr;
     const uint8_t* gCutsceneRunning = nullptr;
 
     void* gWanderTask = nullptr;
@@ -108,7 +107,7 @@ namespace
 
     bool StartNativeWander(void* ped)
     {
-        if (!ped || !gTaskNew || !gWanderGangConstructor || !gWanderGangVtable || !gSetTask)
+        if (!ped || !gTaskNew || !gWanderStandardConstructor || !gWanderStandardVtable || !gSetTask)
             return false;
 
         void* intelligence = PedIntelligence(ped);
@@ -128,12 +127,12 @@ namespace
 
         std::memset(task, 0, kWanderTaskSize);
         cjai::SetCrashStage(21);
-        // The selected FAM2 profile uses GTA's native gang wander task.
-        // The game owns gang-aware ambient scanning and its associated
-        // interactions instead of relying on custom animation timing.
-        gWanderGangConstructor(task, kPedMoveWalk, 0, 5000, true, 0.5f);
+        // GTA's standard wander task runs its native ambient scan.
+        // The task performs nearby gang-member awareness and native
+        // chat-partner checks, with gang chat rules left to GTA.
+        gWanderStandardConstructor(task, kPedMoveWalk, 0, true);
         *reinterpret_cast<void**>(task) =
-            static_cast<uint8_t*>(gWanderGangVtable) + 16;
+            static_cast<uint8_t*>(gWanderStandardVtable) + 16;
 
         cjai::SetCrashStage(22);
         gSetTask(taskManager, task, static_cast<int>(kPrimaryTaskSlot), false);
@@ -155,7 +154,7 @@ namespace
         gWanderStarted = true;
         cjai::SetCrashStage(23);
         if (logger)
-            logger->Info("CJ AI started GTA's native gang wander task. Camera and player movement input are untouched.");
+            logger->Info("CJ AI started GTA's native standard wander task. Camera and player movement input are untouched.");
         return true;
     }
 
@@ -300,10 +299,10 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CCutsceneMgr10ms_runningE"));
         gTaskNew = reinterpret_cast<TaskNewFn>(
             aml->GetSym(gameLibrary, "_ZN5CTasknwEm"));
-        gWanderGangConstructor = reinterpret_cast<WanderGangConstructorFn>(
-            aml->GetSym(gameLibrary, "_ZN23CTaskComplexWanderGangC2Eihibf"));
-        gWanderGangVtable = reinterpret_cast<void*>(
-            aml->GetSym(gameLibrary, "_ZTV23CTaskComplexWanderGang"));
+        gWanderStandardConstructor = reinterpret_cast<WanderStandardConstructorFn>(
+            aml->GetSym(gameLibrary, "_ZN26CTaskComplexWanderStandardC2Eihb"));
+        gWanderStandardVtable = reinterpret_cast<void*>(
+            aml->GetSym(gameLibrary, "_ZTV26CTaskComplexWanderStandard"));
         gSetTask = reinterpret_cast<SetTaskFn>(
             aml->GetSym(gameLibrary, "_ZN12CTaskManager7SetTaskEP5CTaskib"));
 
@@ -311,7 +310,7 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN16CPedIntelligence7ProcessEv"));
 
         if (!gFindPlayerPed || !gCutsceneRunning || !gTaskNew
-            || !gWanderGangConstructor || !gWanderGangVtable || !gSetTask
+            || !gWanderStandardConstructor || !gWanderStandardVtable || !gSetTask
             || !intelligenceProcess)
         {
             logger->Error("Required 2.11.311 native pedestrian task symbols are incomplete. CJ AI remains disabled.");
