@@ -31,8 +31,9 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native timed passenger constructor order is (vehicle, targetDoor, timeMs, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, targetSeatIndex, timeMs, carryOn).
+    // The seat index is not a door ID. Seat index 0 means any passenger seat.
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int32_t targetSeatIndex, int32_t timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -498,6 +499,7 @@ namespace
     void* gVehicleDrivePed = nullptr;
     void* gVehicleDriveVehicle = nullptr;
     bool gVehicleDriveStatusLogged = false;
+    bool gVehicleOccupancyMismatchLogged = false;
     void* gVehicleAmbientPed = nullptr;
     void* gVehicleAmbientVehicle = nullptr;
     Vec3 gVehicleAmbientLastPosition{};
@@ -726,11 +728,14 @@ namespace
         return ReadField<void*>(taskManager, kPrimaryTaskSlot * sizeof(void*));
     }
 
+    bool IsPedActuallyInVehicle(void* ped, void* vehicle);
+
     bool IsPlayerEligibleForWander(void* ped)
     {
         if (!ped || ReadField<float>(ped, kPedHealthOffset) <= 0.0f)
             return false;
-        if (ReadField<void*>(ped, kPedVehicleOffset))
+        void* vehicle = ReadField<void*>(ped, kPedVehicleOffset);
+        if (vehicle && IsPedActuallyInVehicle(ped, vehicle))
             return false;
         return true;
     }
@@ -812,18 +817,22 @@ namespace
             static_cast<size_t>(passengerIndex) * sizeof(void*));
     }
 
-    int GetVehiclePassengerDoorForSeat(int passengerIndex)
+    bool IsPedActuallyInVehicle(void* ped, void* vehicle)
     {
-        // GTA's CCarEnterExit::ComputeTargetDoorToEnterAsPassenger mapping
-        // for ordinary cars: passenger slot 0 -> door 8, slot 1 -> door 11,
-        // and slot 2 -> door 9. These are door IDs, not passenger-array indices.
-        switch (passengerIndex)
+        if (!ped || !vehicle)
+            return false;
+        if (gVehicleIsDriver && gVehicleIsDriver(vehicle, ped))
+            return true;
+
+        const int passengerCount = ReadField<uint8_t>(vehicle, kVehicleMaxPassengersOffset);
+        const int safeCount = passengerCount < kMaximumVehiclePassengerSlots
+            ? passengerCount : kMaximumVehiclePassengerSlots;
+        for (int seat = 0; seat < safeCount; ++seat)
         {
-        case 0: return 8;  // TARGET_DOOR_FRONT_RIGHT
-        case 1: return 11; // TARGET_DOOR_REAR_LEFT
-        case 2: return 9;  // TARGET_DOOR_REAR_RIGHT
-        default: return -1;
+            if (GetVehiclePassengerFromLayout(vehicle, seat) == ped)
+                return true;
         }
+        return false;
     }
 
     bool IsEligibleGroveStreetPed(void* ped)
@@ -1458,8 +1467,28 @@ namespace
         // road-system car AI. Only take over the wheel when CJ is the actual
         // driver. Passenger seats and mission-owned vehicle tasks are untouched.
         void* currentVehicle = ReadField<void*>(ped, kPedVehicleOffset);
-        if (currentVehicle)
+        if (currentVehicle && !IsPedActuallyInVehicle(ped, currentVehicle))
         {
+            void* exitTaskManager = TaskManager(PedIntelligence(ped));
+            void* exitTask = exitTaskManager ? CurrentPrimaryTask(exitTaskManager) : nullptr;
+            const int exitTaskType = exitTask ? NativeTaskType(exitTask) : -1;
+            if (!gVehicleOccupancyMismatchLogged)
+            {
+                cjai::LogRuntimef(
+                    "CJ vehicle pointer no longer matches vehicle occupancy. Treating CJ as on foot while GTA finishes its exit task. vehicle=%p task=%p task_type=%d.",
+                    currentVehicle, exitTask, exitTaskType);
+                gVehicleOccupancyMismatchLogged = true;
+            }
+            // GTA has already removed CJ from the driver's seat and every
+            // passenger slot. Keep the exit task intact and let the normal
+            // vehicle-exit recovery path finish before starting pedestrian AI.
+            currentVehicle = nullptr;
+            gWanderSuppressed = true;
+            gWanderStarted = true;
+        }
+        else if (currentVehicle)
+        {
+            gVehicleOccupancyMismatchLogged = false;
             // A vehicle task replaces pedestrian wandering. Reset the on-foot
             // start latch on every in-vehicle frame so exiting the vehicle always
             // creates a fresh native pedestrian task instead of waiting forever.
@@ -1582,6 +1611,13 @@ namespace
                 }
             }
 
+            void* staleVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+            if (staleVehicle && !IsPedActuallyInVehicle(ped, staleVehicle))
+            {
+                WriteField<void*>(ped, kPedVehicleOffset, nullptr);
+                cjai::LogRuntime("CJ AI recovery: cleared CJ's stale vehicle pointer after GTA removed CJ from all vehicle seats.");
+            }
+            gVehicleOccupancyMismatchLogged = false;
             gVehicleExitRecoveryFrames = 0;
             gWanderSuppressed = false;
             gWanderStarted = false;
@@ -2248,12 +2284,10 @@ namespace
             nearestPassengerIndex);
 
         const int targetPassengerIndex = nearestPassengerIndex;
-        const int targetPassengerDoor = GetVehiclePassengerDoorForSeat(targetPassengerIndex);
-        if (targetPassengerIndex < 0 || targetPassengerIndex >= 3 ||
-            (targetPassengerDoor != 8 && targetPassengerDoor != 11 && targetPassengerDoor != 9))
+        if (targetPassengerIndex < 0 || targetPassengerIndex >= 3)
         {
-            cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat. seat_index=%d door=%d.",
-                targetPassengerIndex, targetPassengerDoor);
+            cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat index=%d.",
+                targetPassengerIndex);
             return false;
         }
 
@@ -2285,12 +2319,12 @@ namespace
             return false;
         }
 
-        // Native constructor order: (vehicle, targetDoor, timeMs, carryOn).
-        // Pass the passenger door ID resolved from the m_apPassengers slot.
-        // Passing slot 0 directly would mean door 0 (front-left driver door).
+        // Native constructor order: (vehicle, targetSeatIndex, timeMs, carryOn).
+        // This argument is the passenger-array slot, not a vehicle door ID.
+        // Seat index 0 is GTA's "any passenger seat" selector.
         gPassengerEnterConstructor(task, nearestVehicle,
-                                   static_cast<uint32_t>(targetPassengerDoor),
-                                   static_cast<uint32_t>(kPassengerEnterTimeoutMs), true);
+                                   static_cast<int32_t>(targetPassengerIndex),
+                                   static_cast<int32_t>(kPassengerEnterTimeoutMs), true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -2309,9 +2343,9 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d target_door=%d timeout=%dms",
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d timeout=%dms",
             std::sqrt(nearestDistanceSquared), targetPassengerIndex,
-            targetPassengerDoor, kPassengerEnterTimeoutMs);
+            kPassengerEnterTimeoutMs);
         return true;
     }
 
