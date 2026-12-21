@@ -31,7 +31,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 - **POLICE AI** enables or disables the LAPD1 officer support behavior.
 - **STOP AI** removes officers created by this mod.
-- **CALL BACKUP** first plays the original `COP_AMBIENT` `Coplook_watch` radio-style gesture on the player when on foot, then sends a native GTA police vehicle with 2, 3, or 4 LAPD1 officers. Nearby criminal-type pedestrians determine the initial response size. Zero or one nearby criminal requests two officers, two request three, and three or more request four. The same original four-seat LSPD cruiser (model 596) carries all response sizes. Vehicle backup is requested outdoors.
+- **CALL BACKUP** sends a native GTA police vehicle with 2, 3, or 4 LAPD1 officers. Nearby criminal-type pedestrians determine the initial response size. Zero or one nearby criminal requests two officers, two request three, and three or more request four. The same original four-seat LSPD cruiser (model 596) carries all response sizes. Vehicle backup is requested outdoors.
 - **JOIN TEAM** asks the officers to stay with your position. When you drive a vehicle, officers on foot automatically use GTA's native passenger-entry task to board available seats. Passenger entry uses the native timeout-then-seat-index argument order. The timeout is 10 seconds and each officer receives a reserved available passenger seat, preventing two officers from trying to use the same seat. When an NPC nearby is shooting or has damaged the player, assigned officers switch to GTA's native on-foot combat task and engage that attacker.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
@@ -49,5 +49,5 @@ Diagnostics are written to `Download/policeai.log` when Android permits access. 
 
 ## Backup call animation and voice
 
-- Pressing **CALL BACKUP** while on foot starts the original `Coplook_watch` animation from `COP_AMBIENT` before the dispatch request is queued. It does not change the player's ped type or take over movement, camera, aiming, shooting, or driving controls.
-- The exact requested spoken phrase, “Officer need a backup,” has not been verified as a standalone native GTA San Andreas LAPD1 speech line or audio-table entry. The existing `VOICE_EMG_LAPD1` model voice group alone does not identify a specific phrase. No unrelated speech table, dispatcher recording, synthesized voice, or custom audio is substituted. A matching original clip or verified speech-table ID is still needed before that voice line can be safely triggered.
+- The original GTA San Andreas `COP_AMBIENT` animations do not contain a dedicated radio-call gesture. `Coplook_watch` is a watch-checking animation, so it is not used as a fake radio animation.
+- The requested LSPD line “Officer in need of backup” exists in the original game audio. Its exact native trigger or speech-table mapping for a player-controlled LAPD1 ped has not yet been verified. No unrelated audio-table entry, synthesized speech, or custom audio is substituted.
