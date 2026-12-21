@@ -1008,15 +1008,46 @@ namespace
 
     int GetPedVehicleHandle(int pedHandle)
     {
+        static uint32_t diagnosticQueries = 0;
+        const bool trace = g_backupArrivalHandled && diagnosticQueries < 48;
+        const uint32_t query = trace ? ++diagnosticQueries : 0;
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u ped_handle=%d before validation.", query, pedHandle);
+
         if (pedHandle < 0 || !g_getPed || !g_getVehicleRef)
+        {
+            if (trace)
+                WriteLog("INFO", "VEHICLE-QUERY id=%u rejected invalid handle or missing symbol.", query);
             return -1;
+        }
 
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u before CPools::GetPed.", query);
         void* ped = g_getPed(pedHandle);
-        if (!IsInVehicle(ped))
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u after CPools::GetPed ped=%p.", query, ped);
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u before IsInVehicle.", query);
+        const bool inVehicle = IsInVehicle(ped);
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u after IsInVehicle result=%d.", query, inVehicle ? 1 : 0);
+        if (!inVehicle)
             return -1;
 
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u before reading CPed vehicle pointer.", query);
         void* vehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-        return vehicle ? g_getVehicleRef(vehicle) : -1;
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u after reading CPed vehicle pointer=%p.", query, vehicle);
+        if (!vehicle)
+            return -1;
+
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u before CPools::GetVehicleRef.", query);
+        const int vehicleHandle = g_getVehicleRef(vehicle);
+        if (trace)
+            WriteLog("INFO", "VEHICLE-QUERY id=%u after CPools::GetVehicleRef result=%d.", query, vehicleHandle);
+        return vehicleHandle;
     }
 
     int GetVehicleDriverHandle(int vehicleHandle)
