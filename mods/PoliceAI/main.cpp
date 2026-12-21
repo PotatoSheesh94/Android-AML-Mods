@@ -1008,9 +1008,15 @@ namespace
 
     int GetPedVehicleHandle(int pedHandle)
     {
-        int vehicleHandle = -1;
-        ScriptCommand(0x03C0).I(pedHandle).Out(&vehicleHandle).Run();
-        return vehicleHandle;
+        if (pedHandle < 0 || !g_getPed || !g_getVehicleRef)
+            return -1;
+
+        void* ped = g_getPed(pedHandle);
+        if (!IsInVehicle(ped))
+            return -1;
+
+        void* vehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
+        return vehicle ? g_getVehicleRef(vehicle) : -1;
     }
 
     int GetVehicleDriverHandle(int vehicleHandle)
