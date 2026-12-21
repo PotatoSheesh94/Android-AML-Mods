@@ -116,8 +116,11 @@ jobs:
           grep -q '_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity' mods/PoliceAI/main.cpp
           grep -q 'reinterpret_cast<uint8_t\*>(ped) + 0x340' mods/PoliceAI/main.cpp
           grep -q 'speech\[0xB8\]' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x01B2).I(-1).I(3).I(999999).Run()' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x01B2).I(-1).I(22).I(999999).Run()' mods/PoliceAI/main.cpp
+          grep -q 'g_getPedRef(player)' mods/PoliceAI/main.cpp
+          grep -q 'g_getPed(playerHandle)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B2).I(playerHandle).I(3).I(999999).Run()' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B2).I(playerHandle).I(22).I(999999).Run()' mods/PoliceAI/main.cpp
+          ! grep -q 'ScriptCommand(0x01B2).I(-1)' mods/PoliceAI/main.cpp
           grep -q 'CALL BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'JOIN TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'LEAVE TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
