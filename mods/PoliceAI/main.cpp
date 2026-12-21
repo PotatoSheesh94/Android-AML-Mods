@@ -1135,31 +1135,13 @@ namespace
                     continue;
                 }
 
+                // Ground backup vehicle exits are owned exclusively by
+                // IssueBackupArrivalExitTasks(). Do not issue TASK_LEAVE_CAR
+                // here because this runs on the 2.5-second ride-along poll and
+                // would bypass the staggered TASK_LEAVE_ANY_CAR sequence.
                 if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
-                    occupiedVehicleHandle == g_backupVehicleHandle &&
-                    std::find(g_rideAlongExitIssuedHandles.begin(),
-                        g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
-                {
-                    int freeSeat = -1;
-                    for (int seat = 0; seat < maxPassengers; ++seat)
-                    {
-                        if (!reserved[seat])
-                        {
-                            freeSeat = seat;
-                            reserved[seat] = true;
-                            break;
-                        }
-                    }
-                    if (freeSeat >= 0)
-                    {
-                        ScriptCommand(0x05CD).I(handle).I(occupiedVehicleHandle).Run();
-                        g_rideAlongExitIssuedHandles.push_back(handle);
-                        if (std::find(g_backupArrivalExitIssuedHandles.begin(),
-                            g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
-                            g_backupArrivalExitIssuedHandles.push_back(handle);
-                        ++exitOrdered;
-                    }
-                }
+                    occupiedVehicleHandle == g_backupVehicleHandle)
+                    continue;
                 continue;
             }
 
@@ -1292,31 +1274,13 @@ namespace
                     continue;
                 }
 
+                // Ground backup vehicle exits are owned exclusively by
+                // IssueBackupArrivalExitTasks(). Do not issue TASK_LEAVE_CAR
+                // here because this runs on the 2.5-second ride-along poll and
+                // would bypass the staggered TASK_LEAVE_ANY_CAR sequence.
                 if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
-                    occupiedVehicleHandle == g_backupVehicleHandle &&
-                    std::find(g_rideAlongExitIssuedHandles.begin(),
-                        g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
-                {
-                    int freeSeat = -1;
-                    for (int seat = 0; seat < maxPassengers; ++seat)
-                    {
-                        if (!reserved[seat])
-                        {
-                            freeSeat = seat;
-                            reserved[seat] = true;
-                            break;
-                        }
-                    }
-                    if (freeSeat >= 0)
-                    {
-                        ScriptCommand(0x05CD).I(handle).I(occupiedVehicleHandle).Run();
-                        g_rideAlongExitIssuedHandles.push_back(handle);
-                        if (std::find(g_backupArrivalExitIssuedHandles.begin(),
-                            g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
-                            g_backupArrivalExitIssuedHandles.push_back(handle);
-                        ++exitOrdered;
-                    }
-                }
+                    occupiedVehicleHandle == g_backupVehicleHandle)
+                    continue;
                 continue;
             }
 
