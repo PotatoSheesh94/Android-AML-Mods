@@ -1,6 +1,7 @@
 #include "ride_along_timing.h"
 #include "officer_combat_policy.h"
 #include "backup_arrival_policy.h"
+#include "backup_request_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -9,6 +10,14 @@
 int main()
 {
     using policeai::HasTimedOut;
+
+    // Multiple dispatch requests are accepted, but no more than one per five seconds.
+    using policeai::IsBackupRequestOnCooldown;
+    assert(!IsBackupRequestOnCooldown(10000, 0));
+    assert(IsBackupRequestOnCooldown(10001, 10000));
+    assert(IsBackupRequestOnCooldown(14999, 10000));
+    assert(!IsBackupRequestOnCooldown(15000, 10000));
+    assert(IsBackupRequestOnCooldown(9999, 10000));
 
     // A pending timestamp slightly newer than the current tick must not
     // underflow into an immediate timeout.
