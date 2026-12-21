@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.2, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.3, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1074,6 +1074,14 @@ namespace
         if (!car || g_backupVehicleHandle < 0 || NowMs() < g_backupNextExitTaskAtMs)
             return;
 
+        // Arrival is a transport-choice checkpoint. Never eject the crew before
+        // the player chooses a transport mode. If the player is driving the
+        // response vehicle itself, its officers are already riding with them.
+        if (g_backupTransportMode == BackupTransportMode::AwaitingChoice ||
+            (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+             g_rideAlongVehicleHandle == g_backupVehicleHandle))
+            return;
+
         for (int handle : g_backupOfficerHandles)
         {
             if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
@@ -1149,6 +1157,13 @@ namespace
             g_rideAlongPendingSinceMs.clear();
             g_rideAlongBoardedHandles.clear();
         }
+
+        // If the player chose a different vehicle, let the crew leave the
+        // response cruiser first. If the player is already driving that same
+        // cruiser, IssueBackupArrivalExitTasks deliberately leaves them seated.
+        if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
+            vehicleHandle != g_backupVehicleHandle)
+            IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
 
         bool reserved[8] = {};
         for (int seat = 0; seat < maxPassengers; ++seat)
@@ -1363,26 +1378,22 @@ namespace
                 if (reserved[seat] || !IsVehiclePassengerSeatFree(vehicleHandle, seat))
                     continue;
 
-                const bool taskAccepted = ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(12000).I(seat).Run();
-                if (taskAccepted)
-                {
-                    reserved[seat] = true;
-                    g_rideAlongPendingHandles.push_back(handle);
-                    g_rideAlongPendingSeats.push_back(seat);
-                    g_rideAlongPendingSinceMs.push_back(now);
-                    ++ordered;
-                    if (rideAlongStateDiagnostics < 32)
-                    {
-                        ++rideAlongStateDiagnostics;
-                        WriteLog("INFO", "RIDE-ALONG passenger entry issued. officer=%d vehicle=%d seat=%d.",
-                            handle, vehicleHandle, seat);
-                    }
-                }
-                else if (rideAlongStateDiagnostics < 32)
+                // TASK_ENTER_CAR_AS_PASSENGER uses an indefinite task timeout.
+                // ScriptCommand::Run returns the SCM condition flag, not a
+                // reliable task-creation result for this opcode. Reserve the
+                // seat once the command is issued so another officer cannot
+                // be assigned the same seat in this update.
+                ScriptCommand(0x05CA)
+                    .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
+                reserved[seat] = true;
+                g_rideAlongPendingHandles.push_back(handle);
+                g_rideAlongPendingSeats.push_back(seat);
+                g_rideAlongPendingSinceMs.push_back(now);
+                ++ordered;
+                if (rideAlongStateDiagnostics < 32)
                 {
                     ++rideAlongStateDiagnostics;
-                    WriteLog("WARN", "RIDE-ALONG passenger entry task was rejected. officer=%d vehicle=%d seat=%d.",
+                    WriteLog("INFO", "RIDE-ALONG passenger entry issued. officer=%d vehicle=%d seat=%d.",
                         handle, vehicleHandle, seat);
                 }
                 break;
@@ -1814,12 +1825,21 @@ namespace
                         arrivalTraceTicks, g_backupVehicleHandle, (int)g_backupOfficerHandles.size());
 
                 if (traceArrival)
-                    WriteLog("INFO", "Arrival-exit trace tick=%d before exit-task scheduler.", arrivalTraceTicks);
+                    WriteLog("INFO", "Arrival-exit trace tick=%d before exit-task scheduler. transport=%d ride_vehicle=%d backup_vehicle=%d.",
+                        arrivalTraceTicks, (int)g_backupTransportMode, g_rideAlongVehicleHandle, g_backupVehicleHandle);
                 IssueBackupArrivalExitTasks(car);
                 if (traceArrival)
                     WriteLog("INFO", "Arrival-exit trace tick=%d after exit-task scheduler.", arrivalTraceTicks);
 
-                bool everyoneOut = true;
+                // Keep the response vehicle and crew registered until the player
+                // has chosen. For Ride With Me in the response vehicle, officers
+                // remain seated and must not be treated as people who should exit.
+                const bool awaitingTransportChoice =
+                    g_backupTransportMode == BackupTransportMode::AwaitingChoice;
+                const bool ridingInResponseVehicle =
+                    g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+                    g_rideAlongVehicleHandle == g_backupVehicleHandle;
+                bool everyoneOut = !awaitingTransportChoice && !ridingInResponseVehicle;
                 for (int handle : g_backupOfficerHandles)
                 {
                     if (handle < 0)
@@ -2327,18 +2347,8 @@ namespace
         if (g_backupArrivalHandled && !g_backupIsHelicopter && g_backupVehicleHandle >= 0)
             return;
 
-        // Detect active attackers before the normal task-order cooldown. This prevents
-        // officers from spending several seconds on a flee/follow task before defending.
-        if (g_mode != OfficerMode::Protect)
-        {
-            const int attacker = FindNearestAttacker(player, 55.0f);
-            if (attacker >= 0)
-            {
-                SetMode(OfficerMode::Protect, attacker);
-                Toast("Police backup engaging an attacker.");
-            }
-        }
-
+        // Combat is an explicit player command. Do not autonomously acquire
+        // nearby criminals or switch the backup team into a kill task.
         const uint64_t interval =
             g_mode == OfficerMode::Pursuit ? 2500 :
             g_mode == OfficerMode::Protect ? 1800 :
@@ -3595,8 +3605,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.2 initialized. Ride-along passenger state is reconciled and retried. Ground backup exit tasks use TASK_LEAVE_ANY_CAR, officer pruning uses native dead checks, and follow tasks wait until the exit sequence completes.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.2 native backend ready.");
+    logger->Info("Police AI 0.7.3 initialized. Backup transport choice, ride-along seat reservation, and manual combat control are active. Ground backup exit tasks use TASK_LEAVE_ANY_CAR, officer pruning uses native dead checks, and follow tasks wait until the exit sequence completes.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.3 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
