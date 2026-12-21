@@ -32,7 +32,7 @@ namespace
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     // Native timed passenger constructor order is (vehicle, targetSeat, timeMs, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff);
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetSeat, uint32_t timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -808,18 +808,11 @@ namespace
             static_cast<size_t>(passengerIndex) * sizeof(void*));
     }
 
-    int GetVehiclePassengerDoorForSeat(int passengerIndex)
+    bool IsSupportedPassengerSeatIndex(int passengerIndex)
     {
-        // GTA's CCarEnterExit::ComputeTargetDoorToEnterAsPassenger mapping
-        // for ordinary cars: passenger slot 0 -> door 8, slot 1 -> door 11,
-        // and slot 2 -> door 9. These are door IDs, not passenger-array indices.
-        switch (passengerIndex)
-        {
-        case 0: return 8;  // TARGET_DOOR_FRONT_RIGHT
-        case 1: return 11; // TARGET_DOOR_REAR_LEFT
-        case 2: return 9;  // TARGET_DOOR_REAR_RIGHT
-        default: return -1;
-        }
+        // CTaskComplexEnterCarAsPassengerTimed expects a passenger-array
+        // seat index (0..2). GTA resolves the matching door internally.
+        return passengerIndex >= 0 && passengerIndex < 3;
     }
 
     bool IsEligibleGroveStreetPed(void* ped)
@@ -2244,12 +2237,10 @@ namespace
             nearestPassengerIndex);
 
         const int targetPassengerIndex = nearestPassengerIndex;
-        const int targetPassengerDoor = GetVehiclePassengerDoorForSeat(targetPassengerIndex);
-        if (targetPassengerIndex < 0 || targetPassengerIndex >= 3 ||
-            (targetPassengerDoor != 8 && targetPassengerDoor != 11 && targetPassengerDoor != 9))
+        if (!IsSupportedPassengerSeatIndex(targetPassengerIndex))
         {
-            cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat. seat_index=%d door=%d.",
-                targetPassengerIndex, targetPassengerDoor);
+            cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat index. seat_index=%d.",
+                targetPassengerIndex);
             return false;
         }
 
@@ -2281,11 +2272,12 @@ namespace
             return false;
         }
 
-        // Native constructor order: (vehicle, targetDoor, timeMs, carryOn).
-        // Pass the passenger door ID resolved from the m_apPassengers slot.
-        // Passing slot 0 directly would mean door 0 (front-left driver door).
+        // Native constructor order: (vehicle, targetSeat, timeMs, carryOn).
+        // Pass the passenger-array index. GTA resolves the correct door itself.
+        // Passing a door ID such as 8 here is invalid because this parameter
+        // is the seat index, not the door enum.
         gPassengerEnterConstructor(task, nearestVehicle,
-                                   static_cast<uint32_t>(targetPassengerDoor),
+                                   static_cast<uint32_t>(targetPassengerIndex),
                                    static_cast<uint32_t>(kPassengerEnterTimeoutMs), true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
@@ -2305,9 +2297,9 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d target_door=%d timeout=%dms",
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d constructor_target_seat=%d timeout=%dms",
             std::sqrt(nearestDistanceSquared), targetPassengerIndex,
-            targetPassengerDoor, kPassengerEnterTimeoutMs);
+            targetPassengerIndex, kPassengerEnterTimeoutMs);
         return true;
     }
 
