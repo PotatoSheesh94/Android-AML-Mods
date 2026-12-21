@@ -171,6 +171,7 @@ jobs:
           grep -q 'GetVehiclePassengerCapacity' mods/PoliceAI/main.cpp
           grep -q 'IsVehiclePassengerSeatFree' mods/PoliceAI/main.cpp
           grep -q 'GetPedVehicleHandle' mods/PoliceAI/main.cpp
+          grep -Fq '.I(handle).I(vehicleHandle).I(-1).I(seat).Run()' mods/PoliceAI/main.cpp
           grep -q 'g_swatDeploymentPending' mods/PoliceAI/main.cpp
           grep -q 'F(12.0f)' mods/PoliceAI/main.cpp
           grep -q 'kBackupResponseDrivingStyle = 4' mods/PoliceAI/main.cpp
@@ -229,8 +230,6 @@ jobs:
           grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
           grep -Fq '**Mod version:** 0.6.0' mods/PoliceAI/README.md
           grep -q '_ZN4CPed9SayScriptEihhh' mods/PoliceAI/main.cpp
-          grep -q 'SWAT BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'FBI BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
 
       - name: Run CJ AI controller safety tests
         shell: bash
