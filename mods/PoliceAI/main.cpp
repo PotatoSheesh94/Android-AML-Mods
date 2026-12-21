@@ -989,7 +989,7 @@ namespace
 
         // Script-created cars can inherit a locked-door state. Unlock before
         // officers begin their normal door-opening and enter-car tasks.
-        ScriptCommand(0x020A).I(carHandle).I(0).Run();
+        ScriptCommand(0x020A).I(carHandle).I(3).Run(); // unlocked for NPCs
         ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
         g_backupOfficerHandles.clear();
         const float heading = spawnHeading * 0.01745329252f;
@@ -1299,7 +1299,8 @@ namespace
             g_mode == OfficerMode::Arrest ? 2200 :
             g_mode == OfficerMode::Hold ? 2600 :
             g_mode == OfficerMode::Guard ? 2200 :
-            g_mode == OfficerMode::Investigate ? 2200 : 1800;
+            g_mode == OfficerMode::Investigate ? 2200 :
+            g_mode == OfficerMode::Follow ? 4000 : 1800;
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
 
@@ -1309,21 +1310,18 @@ namespace
 
         if (g_mode == OfficerMode::Follow)
         {
-            for (size_t i = 0; i < g_officers.size(); ++i)
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            if (playerHandle >= 0)
             {
-                const float angle = heading + 3.14159265f + ((float)i - 0.5f) * 0.55f;
-                Vec3 target{
-                    playerPosition.x + std::cos(angle) * 3.8f,
-                    playerPosition.y + std::sin(angle) * 3.8f,
-                    playerPosition.z
-                };
-                GoTo(g_officers[i], target, 4, 1800);
-                if (g_findPlayerPed && g_getPedRef)
+                for (int handle : g_officers)
                 {
-                    void* currentPlayer = g_findPlayerPed(-1);
-                    const int playerHandle = currentPlayer ? g_getPedRef(currentPlayer) : -1;
-                    if (playerHandle >= 0)
-                        LookAt(g_officers[i], playerHandle);
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (!officer || officer == player || IsInVehicle(officer))
+                        continue;
+
+                    // Use GTA's native pedestrian follow task instead of
+                    // repeatedly resetting short point-to-point movement.
+                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
                 }
             }
         }
