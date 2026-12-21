@@ -1617,6 +1617,7 @@ namespace
             else if (env->ExceptionCheck())
                 env->ExceptionClear();
             logger->Info("Police AI control panel attached.");
+            WriteLog("INFO", "Android overlay successfully attached.");
         }
         env->DeleteLocalRef(overlayClass);
     }
@@ -1678,6 +1679,7 @@ namespace
         }
 
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
+        WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
         return true;
     }
 }
@@ -1774,7 +1776,7 @@ ON_MOD_LOAD()
     }
 
     logger->Info("Police AI 0.2.0 initialized. Gameplay actions only target mod-created officers, never the player ped.");
-    WriteLog("INFO", "Police AI overlay attached and native backend ready.");
+    WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
 ON_MOD_UNLOAD()
