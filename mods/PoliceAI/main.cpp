@@ -978,6 +978,11 @@ namespace
         }
         else
         {
+            jmethodID voiceMethod = env->GetMethodID(overlayClass, "isVoiceEnabled", "()Z");
+            if (voiceMethod)
+                g_voiceEnabled = env->CallBooleanMethod(g_overlay, voiceMethod) == JNI_TRUE;
+            else if (env->ExceptionCheck())
+                env->ExceptionClear();
             logger->Info("Police AI control panel attached.");
         }
         env->DeleteLocalRef(overlayClass);
