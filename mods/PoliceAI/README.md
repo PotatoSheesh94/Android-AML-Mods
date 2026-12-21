@@ -1,6 +1,13 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.2
+**Mod version:** 0.8.3
+
+### 0.8.3 backup behavior and dispatch update
+- Default follow movement now stays within a 14-metre regroup radius. Officers move independently between short native walking destinations roughly 4 to 8 metres around the player instead of using unrestricted wandering.
+- SWAT deployment uses the native hover-above-actor task to hold the Police Maverick at a stable 35 to 45 metre deployment height. Three SWAT officers are created sequentially with native SCM opcode 0503 and its original SWAT rope descent task. The pilot remains aboard.
+- After all living rappellers are confirmed on the ground, the Maverick receives the native CAutomobile::TellHeliToGoToCoors flight command to move away from the player. The helicopter is removed only after it clears the deployment area.
+- Backup requests have a five-second global cooldown. Accepted calls are queued and dispatched one unit at a time after the current ground or SWAT vehicle releases its dispatch slot. The queue holds up to eight waiting requests.
+- LAPD backup officers receive the Colt .45, SWAT rappellers receive the Micro SMG, and FBI agents receive the SMG.
 
 ### 0.8.2 group behavior and vehicle exit correction
 - Ground backup officers begin the staggered native exit sequence immediately when the response cruiser reaches its stopped arrival point.
@@ -48,7 +55,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 ## Native police loadout and animation
 
-- The player and backup LAPD1 officers receive the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22) with a very large ammunition reserve. The player keeps the previously selected weapon and manually chooses when to equip either police weapon. The game handles weapon selection, aiming, firing, and weapon animations.
+- The player receives the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22). Backup officers receive agency-specific weapons: LAPD uses the Colt .45 (22), SWAT uses the Micro SMG (28), and FBI uses the SMG (29). The player keeps the previously selected weapon and manually chooses when to equip either police weapon.
 - LAPD1 uses the game's SWAT animation group from its original model definition. No replacement aiming or firing animation is injected.
 - While model 280 is active, a narrow hook on `CPed::GetWeaponSkill` returns GTA's hidden COP skill level (3) only when the local LAPD1 player requests the Colt .45 weapon skill. The mod requests the original `COLT45` animation block and waits until GTA confirms it is loaded before enabling the override. The weapon task then receives the native COP `CWeaponInfo` and selects the original `colt_cop` aiming and firing animations. This does not modify player statistics, play scripted animations over the player's controls, change the player's ped type, or affect other weapons.
 - LAPD backup uses model 280 officers in the native LSPD cruiser (model 596). FBI backup uses model 286 agents in the FBI Rancher (model 490), with both vehicle colors set to black. SWAT backup uses model 285 officers and the Police Maverick helicopter (model 497). The helicopter receives GTA's native police-helicopter follow command. When it reaches the player's area at a low overhead height of 10 to 14 metres, two SWAT officers are created with native SCM opcode `0503` (`CREATE_SWAT_ROPE`), using the mission ped type 27 required by the original `0503` rope opcode and SWAT model 285. The command assigns GTA's original `CTaskComplexUseSwatRope` and `CTaskSimpleAbseil` descent behavior. The helicopter pilot remains aboard. The rappellers are held out of the normal follow-task loop during their 18-second descent window, then join the Police AI team. Deployment is skipped if the helicopter cannot reach a safe overhead position within 60 seconds. Ground vehicles use native `TASK_CAR_DRIVE_TO_COORD` with GTA's `DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS` style (4) and a 28.0 cruise speed. This replaces the previous plough-through behavior, which ignored traffic. The native driver handles traffic reactions rather than having the mod take over vehicle controls. Ground vehicles are routed to a nearby road node, and the driver is not ordered to move until every created officer is seated. The siren is enabled during response and disabled after ground arrival. The mod does not teleport officers or take over the player's vehicle.
@@ -57,11 +64,11 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 - **POLICE AI** enables or disables the LAPD1 officer support behavior.
 - **STOP AI** removes officers created by this mod. A backup or patrol vehicle is preserved if the player or another non-mod pedestrian is occupying it.
-- **CALL BACKUP** sends 2 to 4 LAPD1 officers in an LSPD cruiser.
-- **SWAT BACKUP** sends a Police Maverick with a SWAT pilot and two model 285 officers. The helicopter approaches using GTA's native police-helicopter behavior, then the two officers rappel down using the original SWAT rope task. After landing, they join the officer team.
+- **CALL BACKUP** requests 2 to 4 LAPD1 officers in an LSPD cruiser. All backup types share a five-second cooldown, and accepted requests wait in a queue until the active dispatch vehicle clears.
+- **SWAT BACKUP** sends a Police Maverick with a pilot and three model 285 SWAT officers. The helicopter holds a stable deployment height, the three officers rappel down one at a time, and the Maverick flies away after they land.
 - **FBI BACKUP** sends FBI model 286 agents in a black FBI Rancher.
 - All three dispatch types use original GTA vehicle and pedestrian models. Vehicle backup is requested outdoors.
-- **JOIN TEAM** keeps officers operating independently around your group. They use GTA's native ambient path wandering nearby and regroup only when they drift too far away. They do not hunt criminals or gang members on their own. They defend a teammate only after GTA confirms that a pedestrian damaged that officer, and nearby officers assist against the confirmed attacker. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
+- **JOIN TEAM** keeps officers operating independently close to you. They walk between nearby destinations within roughly 8 metres and regroup when they drift beyond 14 metres. They do not hunt criminals or gang members on their own. They defend a teammate only after GTA confirms that a pedestrian damaged that officer, and nearby officers assist against the confirmed attacker. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
