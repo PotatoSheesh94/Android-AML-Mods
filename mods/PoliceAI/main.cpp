@@ -39,7 +39,7 @@ namespace
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
-    constexpr int kOfficerModels[] = {280, 284};
+    constexpr int kOfficerModels[] = {280, 280};
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -142,6 +142,7 @@ namespace
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
     bool g_unloading = false;
+    bool g_poolWarning = false;
 
     uint64_t NowMs()
     {
@@ -503,7 +504,7 @@ namespace
                 continue;
             if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
                 continue;
-            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped))
                 continue;
             if (*(int8_t*)((uint8_t*)ped + kPedArea) != area)
                 continue;
@@ -567,11 +568,18 @@ namespace
 
     bool SpawnOfficer(int model, const Vec3& position)
     {
+        if (g_officers.size() >= 4)
+            return false;
         if (!PedPoolHasRoom())
         {
-            Toast("Police AI: pedestrian pool is nearly full.");
+            if (!g_poolWarning)
+            {
+                Toast("Police AI: pedestrian pool is nearly full.");
+                g_poolWarning = true;
+            }
             return false;
         }
+        g_poolWarning = false;
 
         if (!ScriptCommand(0x0248).I(model).Run())
         {
@@ -602,7 +610,14 @@ namespace
 
     void RequestBackup(int count)
     {
-        g_pendingBackup = std::min(4, g_pendingBackup + count);
+        const int remaining = std::max(0, 4 - (int)g_officers.size() - g_pendingBackup);
+        const int requested = std::min(count, remaining);
+        if (requested <= 0)
+        {
+            Toast("Your officer team is already at its four-unit limit.");
+            return;
+        }
+        g_pendingBackup += requested;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
         QueueSpeech("Dispatch, requesting additional units to my location.");
@@ -1047,11 +1062,21 @@ namespace
         }
     }
 
+    void PruneOfficers()
+    {
+        g_officers.erase(std::remove_if(g_officers.begin(), g_officers.end(),
+            [](int handle) {
+                void* ped = g_getPed ? g_getPed(handle) : nullptr;
+                return !ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f;
+            }), g_officers.end());
+    }
+
     void UpdatePoliceAI(uint64_t now)
     {
         if (!g_enabled)
             return;
 
+        PruneOfficers();
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         if (!player)
         {
