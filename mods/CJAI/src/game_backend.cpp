@@ -1965,7 +1965,7 @@ namespace
         int confirmedDrivers = 0;
         int nearbyEligibleDrivers = 0;
         int vehiclesWithFreeSeats = 0;
-        const bool scanned = ForEachPoolPed(
+        const bool scanned = ForEachNativeScannedPed(ped, 
             [&](void* candidate, int)
             {
                 if (candidate == ped)
@@ -2799,7 +2799,7 @@ namespace
         int validLeaders = 0;
         int eligibleGroups = 0;
 
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
         {
             if (candidate == playerPed || !IsEligibleGroveStreetPed(candidate))
                 return;
@@ -2871,7 +2871,7 @@ namespace
             return 0;
 
         int count = 0;
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(scannerPed, [&](void* candidate, int)
         {
             if (candidate == scannerPed || !IsEligibleGroveStreetPed(candidate))
                 return;
@@ -4168,7 +4168,7 @@ namespace
         const Vec3 playerPosition = PedPosition(playerPed);
         Vec3 anchor{};
         float nearestDistanceSquared = kGangHangoutScanRadiusSquared;
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
         {
             if (candidate == playerPed || !IsEligibleGroveStreetPed(candidate))
                 return;
