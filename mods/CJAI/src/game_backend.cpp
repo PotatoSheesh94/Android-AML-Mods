@@ -40,6 +40,8 @@ namespace
     using PadAxisGetterFn = int16_t (*)(void* pad);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using WeaponFireFn = bool (*)(void*, void*, void*, void*, void*, void*, void*);
+    using PedVehicleWeaponFn = void (*)(void*, int);
+    using PedRestoreVehicleWeaponFn = void (*)(void*);
     using CrimeReportFn = void (*)(int crimeType, void* victim, void* committedBy);
     using SetWantedLevelNoDropFn = void (*)(void* wanted, uint32_t level);
     using GetTaskUseGunFn = void* (*)(void*);
@@ -337,6 +339,8 @@ namespace
     // ordinary in-car task that may already occupy CJ's primary task slot.
     constexpr int kTaskSimpleCarDrive = 709;
     constexpr int kTaskComplexCarDriveWander = 711;
+    // GTA's permanent default player-control task after a manual vehicle exit.
+    constexpr int kTaskSimplePlayerOnFoot = 0;
     // Original GTA animation enum values from AnimManagerData.h.
     constexpr int kVehicleRelaxedArmAnimationLeft = 162;
     constexpr int kVehicleCigaretteAnimation = 169;
@@ -424,6 +428,8 @@ namespace
     PadAxisGetterFn gOriginalPadGetLookUpDown = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     WeaponFireFn gOriginalWeaponFire = nullptr;
+    PedVehicleWeaponFn gRemoveWeaponWhenEnteringVehicle = nullptr;
+    PedRestoreVehicleWeaponFn gReplaceWeaponWhenExitingVehicle = nullptr;
     CrimeReportFn gOriginalCrimeReport = nullptr;
     SetWantedLevelNoDropFn gOriginalSetWantedLevelNoDrop = nullptr;
     GetTaskUseGunFn gGetTaskUseGun = nullptr;
@@ -512,6 +518,8 @@ namespace
     uint32_t gVehicleExitRecoveryFrames = 0;
     void* gIgnoredStaleVehiclePed = nullptr;
     void* gIgnoredStaleVehicle = nullptr;
+    void* gVehicleWeaponHiddenPed = nullptr;
+    void* gVehicleWeaponHiddenVehicle = nullptr;
     uint32_t gWanderBlockDiagnosticFrames = 0;
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
@@ -1150,6 +1158,25 @@ namespace
             EnableNativePlayerTaskControl();
             return true;
         }
+        if (gVehicleWeaponHiddenPed == ped)
+        {
+            void* weaponTaskManager = TaskManager(PedIntelligence(ped));
+            void* weaponTask = weaponTaskManager
+                ? CurrentPrimaryTask(weaponTaskManager) : nullptr;
+            const int weaponTaskType = weaponTask ? NativeTaskType(weaponTask) : -1;
+            const bool exitingVehicle = weaponTaskType == 704 || weaponTaskType == 705 ||
+                weaponTaskType == 706 || weaponTaskType == 707 || weaponTaskType == 708 ||
+                weaponTaskType == 714 || weaponTaskType == 716 || weaponTaskType == 730 ||
+                (weaponTaskType >= 813 && weaponTaskType <= 825) ||
+                weaponTaskType == 834;
+            if (!exitingVehicle && gReplaceWeaponWhenExitingVehicle)
+            {
+                gReplaceWeaponWhenExitingVehicle(ped);
+                cjai::LogRuntime("CJ AI restored the saved weapon after the vehicle-exit task completed.");
+                gVehicleWeaponHiddenPed = nullptr;
+                gVehicleWeaponHiddenVehicle = nullptr;
+            }
+        }
         if (gVehicleDriveTask)
             ClearNativeVehicleDriveTask(ped);
         currentTask = CurrentPrimaryTask(taskManager);
@@ -1361,6 +1388,30 @@ namespace
         }
         if (state != cjai::State::Requested)
         {
+            // If CJ AI is disabled while driving, restore GTA's saved weapon
+            // only after the native vehicle-exit task has completed.
+            if (gVehicleWeaponHiddenPed == ped)
+            {
+                void* weaponTaskManager = TaskManager(PedIntelligence(ped));
+                void* weaponTask = weaponTaskManager
+                    ? CurrentPrimaryTask(weaponTaskManager) : nullptr;
+                const int weaponTaskType = weaponTask ? NativeTaskType(weaponTask) : -1;
+                void* weaponVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+                const bool stillInVehicle = weaponVehicle &&
+                    IsPedActuallyInVehicle(ped, weaponVehicle);
+                const bool exitingVehicle = weaponTaskType == 704 || weaponTaskType == 705 ||
+                    weaponTaskType == 706 || weaponTaskType == 707 || weaponTaskType == 708 ||
+                    weaponTaskType == 714 || weaponTaskType == 716 || weaponTaskType == 730 ||
+                    (weaponTaskType >= 813 && weaponTaskType <= 825) ||
+                    weaponTaskType == 834;
+                if (!stillInVehicle && !exitingVehicle && gReplaceWeaponWhenExitingVehicle)
+                {
+                    gReplaceWeaponWhenExitingVehicle(ped);
+                    cjai::LogRuntime("Restored CJ's saved weapon after leaving a vehicle while CJ AI was disabled.");
+                    gVehicleWeaponHiddenPed = nullptr;
+                    gVehicleWeaponHiddenVehicle = nullptr;
+                }
+            }
             void* fearTaskManager = TaskManager(PedIntelligence(ped));
             if (fearTaskManager && gSetTask)
             {
@@ -1513,6 +1564,16 @@ namespace
             gTaskRetryFrames = 0;
             gVehicleExitRecoveryFrames = 0;
             gWanderBlockDiagnosticFrames = 0;
+            if (gVehicleIsDriver && gVehicleIsDriver(currentVehicle) &&
+                gVehicleWeaponHiddenPed != ped && gRemoveWeaponWhenEnteringVehicle)
+            {
+                // Use GTA's native save-and-hide routine so weapon ammo and
+                // the selected weapon are preserved and restored on exit.
+                gRemoveWeaponWhenEnteringVehicle(ped, 0);
+                gVehicleWeaponHiddenPed = ped;
+                gVehicleWeaponHiddenVehicle = currentVehicle;
+                cjai::LogRuntime("CJ AI hid the equipped weapon using GTA's native vehicle weapon handling.");
+            }
             if (gPassengerRideTask && gPassengerRidePed == ped)
             {
                 gPassengerRideTask = nullptr;
@@ -1582,14 +1643,17 @@ namespace
             void* retryPrimaryTask = retryTaskManager
                 ? CurrentPrimaryTask(retryTaskManager) : nullptr;
             const void* trackedVehicle = ReadField<void*>(ped, kPedVehicleOffset);
-            if (retryPrimaryTask)
+            const int retryTaskType = retryPrimaryTask
+                ? NativeTaskType(retryPrimaryTask) : -1;
+            // TASK_SIMPLE_PLAYER_ON_FOOT (0) is GTA's normal default task after
+            // a manual exit. It must not be mistaken for an active transition.
+            if (retryPrimaryTask && retryTaskType != kTaskSimplePlayerOnFoot)
             {
-                const int taskType = NativeTaskType(retryPrimaryTask);
                 if (gWanderBlockDiagnosticFrames == 0U)
                 {
                     cjai::LogRuntimef(
-                        "CJ AI is safely yielding to GTA's active vehicle transition. task=%p type=%d vehicle_pointer=%p. No task is aborted and no vehicle field is modified.",
-                        retryPrimaryTask, taskType, trackedVehicle);
+                        "CJ AI is safely yielding to GTA's active task during vehicle recovery. task=%p type=%d vehicle_pointer=%p. No task is aborted and no vehicle field is modified.",
+                        retryPrimaryTask, retryTaskType, trackedVehicle);
                     gWanderBlockDiagnosticFrames = 120U;
                 }
                 else
@@ -1751,10 +1815,13 @@ namespace
             void* startTaskManager = TaskManager(PedIntelligence(ped));
             void* blockingTask = startTaskManager
                 ? CurrentPrimaryTask(startTaskManager) : nullptr;
-            if (!startTaskManager || blockingTask != nullptr)
+            const int blockingTaskType = blockingTask ? NativeTaskType(blockingTask) : -1;
+            const bool isDefaultPlayerOnFootTask =
+                blockingTask && blockingTaskType == kTaskSimplePlayerOnFoot;
+            if (!startTaskManager || (blockingTask != nullptr && !isDefaultPlayerOnFootTask))
             {
                 // Never mark a transient GTA task as a permanent suppression.
-                // The recovery block above will retry when the slot becomes free.
+                // The default player-on-foot task is intentionally replaced by CJ AI.
                 if (gWanderBlockDiagnosticFrames == 0U)
                 {
                     cjai::LogRuntimef(
@@ -5075,6 +5142,13 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CAnimManager18GetAnimAssociationEiPKc"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
+        gRemoveWeaponWhenEnteringVehicle = reinterpret_cast<PedVehicleWeaponFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed31RemoveWeaponWhenEnteringVehicleEi"));
+        gReplaceWeaponWhenExitingVehicle = reinterpret_cast<PedRestoreVehicleWeaponFn>(
+            aml->GetSym(gameLibrary, "_ZN4CPed31ReplaceWeaponWhenExitingVehicleEv"));
+        cjai::LogRuntimef("Native vehicle weapon handling: hide=%s restore=%s.",
+            gRemoveWeaponWhenEnteringVehicle ? "OK" : "MISSING",
+            gReplaceWeaponWhenExitingVehicle ? "OK" : "MISSING");
         // Native constructor order is (CVehicle*, uint32 targetDoor, uint32 timeMs, bool).
         gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib"));
