@@ -102,6 +102,8 @@ jobs:
           grep -q 'LAPD_TRAFFIC_001' mods/PoliceAI/VOICE_LINES.md
           grep -q 'IsLAPD1Player' mods/PoliceAI/main.cpp
           grep -q 'UpdateLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
+          grep -q 'g_lastIdentityTickMs' mods/PoliceAI/main.cpp
+          grep -q 'now - g_lastIdentityTickMs >= 16' mods/PoliceAI/main.cpp
           grep -q 'RestoreLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x01F7).I(0).I(1).Run()' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0110).I(0).Run()' mods/PoliceAI/main.cpp
