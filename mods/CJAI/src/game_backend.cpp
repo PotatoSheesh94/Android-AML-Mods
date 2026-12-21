@@ -1570,7 +1570,7 @@ namespace
             gTaskRetryFrames = 0;
             gVehicleExitRecoveryFrames = 0;
             gWanderBlockDiagnosticFrames = 0;
-            if (gVehicleIsDriver && gVehicleIsDriver(currentVehicle) &&
+            if (gVehicleIsDriver && gVehicleIsDriver(currentVehicle, ped) &&
                 gVehicleWeaponHiddenPed != ped && gRemoveWeaponWhenEnteringVehicle)
             {
                 // Use GTA's native save-and-hide routine so weapon ammo and
