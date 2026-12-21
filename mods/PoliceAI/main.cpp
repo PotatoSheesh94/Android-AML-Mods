@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.4, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.5, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -123,7 +123,6 @@ namespace
     using GetPedTypeFlagFn = uint32_t (*)(int);
     using GetAcquaintancesFn = uint32_t (*)(const void*, int);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
-    using SetPedWeaponSkillFn = void (*)(void*, int, int8_t);
 
     struct PedRecognitionSnapshot
     {
@@ -146,11 +145,8 @@ namespace
     GetPedTypeFlagFn g_getPedTypeFlag = nullptr;
     GetAcquaintancesFn g_getAcquaintances = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
-    SetPedWeaponSkillFn g_setPedWeaponSkill = nullptr;
-    void* g_coltCopSkillPed = nullptr;
-    int g_coltCopSkillPedHandle = -1;
-    int8_t g_originalColt45Skill = -1;
-    bool g_coltCopSkillApplied = false;
+    GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
+    bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillWarningLogged = false;
 
     alignas(16) RunningScript g_script{};
@@ -966,7 +962,7 @@ namespace
                 if (occupant || reserved[seat])
                     continue;
 
-                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
+                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1072,7 +1068,7 @@ namespace
                 if (reserved[seat])
                     continue;
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
+                    .I(handle).I(vehicleHandle).I(seat).I(10000).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1410,7 +1406,7 @@ namespace
                 {
                     ScriptCommand(0x05CA)
                         .I(handle).I(g_backupVehicleHandle)
-                        .I(12000).I(g_backupPassengerSeats[i - 1]).Run();
+                        .I(g_backupPassengerSeats[i - 1]).I(12000).Run();
                     WriteLog("WARN", "Passenger seat was not registered after native in-car creation. Retrying seat entry. officer=%d seat=%d.",
                         handle, g_backupPassengerSeats[i - 1]);
                 }
@@ -1890,90 +1886,29 @@ namespace
         WriteLog("INFO", "Granted player LAPD1 nightstick and Colt .45 while restoring selected weapon %d.", selectedWeapon);
     }
 
-    void RestoreLAPD1ColtWeaponSkill(void* currentPlayer)
+    int8_t HookGetPedWeaponSkill(void* ped, int weaponType)
     {
-        if (!g_coltCopSkillApplied)
-            return;
+        const int8_t originalSkill = g_originalGetPedWeaponSkill
+            ? g_originalGetPedWeaponSkill(ped, weaponType)
+            : 0;
 
-        void* target = nullptr;
-        if (currentPlayer == g_coltCopSkillPed)
-            target = currentPlayer;
-        else if (g_getPed && g_coltCopSkillPedHandle >= 0)
-        {
-            void* resolved = g_getPed(g_coltCopSkillPedHandle);
-            if (resolved == g_coltCopSkillPed)
-                target = resolved;
-        }
+        // The player weapon skill is normally read from CStats when the gun task
+        // captures its CWeaponInfo. Override only LAPD1's Colt .45 lookup so the
+        // task receives the game's native COP weapon info and colt_cop animations.
+        if (ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
+            IsLAPD1Player(ped) && weaponType == kColt45WeaponType)
+            return kColt45CopWeaponSkill;
 
-        if (target && g_setPedWeaponSkill)
-        {
-            g_setPedWeaponSkill(target, kColt45WeaponType, g_originalColt45Skill);
-            WriteLog("INFO", "Restored LAPD1 player's original Colt .45 weapon skill %d.", (int)g_originalColt45Skill);
-        }
-        else
-        {
-            WriteLog("WARN", "Could not restore Colt .45 skill because the original player ped is no longer valid.");
-        }
-
-        g_coltCopSkillPed = nullptr;
-        g_coltCopSkillPedHandle = -1;
-        g_originalColt45Skill = -1;
-        g_coltCopSkillApplied = false;
+        return originalSkill;
     }
 
-    void UpdateLAPD1ColtWeaponSkill(void* player)
+    void UpdateLAPD1ColtWeaponSkill(void*)
     {
-        if (!player || !IsLAPD1Player(player))
+        if (!g_coltCopWeaponSkillHookInstalled && !g_coltCopSkillWarningLogged)
         {
-            RestoreLAPD1ColtWeaponSkill(player);
-            return;
+            WriteLog("WARN", "Native CPed::GetWeaponSkill hook is unavailable. LAPD1 Colt COP animations cannot be selected.");
+            g_coltCopSkillWarningLogged = true;
         }
-
-        if (!g_getPedWeaponSkill || !g_setPedWeaponSkill)
-        {
-            if (!g_coltCopSkillWarningLogged)
-            {
-                WriteLog("WARN", "Native CPed Colt weapon-skill methods are unavailable. LAPD1 Colt animation override was not applied.");
-                g_coltCopSkillWarningLogged = true;
-            }
-            return;
-        }
-
-        if (g_coltCopSkillApplied && g_coltCopSkillPed == player)
-            return;
-
-        // If the player ped was recreated, restore the old instance only if its
-        // handle still resolves to the exact same pointer. Never write to a stale ped.
-        if (g_coltCopSkillApplied)
-            RestoreLAPD1ColtWeaponSkill(nullptr);
-
-        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        if (playerHandle < 0)
-            return;
-
-        const int8_t originalSkill = g_getPedWeaponSkill(player, kColt45WeaponType);
-        if (originalSkill < 0 || originalSkill > 3)
-        {
-            WriteLog("WARN", "Unexpected original Colt .45 weapon skill %d. Leaving the player's weapon settings unchanged.", (int)originalSkill);
-            return;
-        }
-
-        // GTA SA has a hidden fourth pistol skill level reserved for cops.
-        // It selects the original colt_cop animation set for aiming and firing.
-        g_setPedWeaponSkill(player, kColt45WeaponType, kColt45CopWeaponSkill);
-        const int8_t appliedSkill = g_getPedWeaponSkill(player, kColt45WeaponType);
-        if (appliedSkill != kColt45CopWeaponSkill)
-        {
-            g_setPedWeaponSkill(player, kColt45WeaponType, originalSkill);
-            WriteLog("WARN", "Native Colt .45 COP skill could not be applied. Restored original skill %d.", (int)originalSkill);
-            return;
-        }
-
-        g_coltCopSkillPed = player;
-        g_coltCopSkillPedHandle = playerHandle;
-        g_originalColt45Skill = originalSkill;
-        g_coltCopSkillApplied = true;
-        WriteLog("INFO", "Applied native COP weapon skill to LAPD1 player's Colt .45. Original skill %d will be restored when LAPD1 is no longer active.", (int)originalSkill);
     }
 
     void UpdateNeverWanted(void* player)
@@ -2674,7 +2609,6 @@ namespace
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
-        UpdateLAPD1ColtWeaponSkill(player);
         ProcessActionQueue(player);
         UpdateBackupVoiceLine(now);
         UpdatePoliceAI(now);
@@ -2778,7 +2712,17 @@ namespace
     g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
     g_getAcquaintances = Resolve<GetAcquaintancesFn>("_ZNK13CAcquaintance16GetAcquaintancesEi");
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
-        g_setPedWeaponSkill = Resolve<SetPedWeaponSkillFn>("_ZN4CPed14SetWeaponSkillE11eWeaponTypea");
+        if (g_getPedWeaponSkill &&
+            aml->Hook((void*)g_getPedWeaponSkill, (void*)HookGetPedWeaponSkill,
+                      (void**)&g_originalGetPedWeaponSkill))
+        {
+            g_coltCopWeaponSkillHookInstalled = true;
+            WriteLog("INFO", "Native CPed::GetWeaponSkill override installed for LAPD1 Colt .45 COP animations.");
+        }
+        else
+        {
+            WriteLog("WARN", "Could not hook CPed::GetWeaponSkill. LAPD1 Colt .45 will retain the game's default animation skill.");
+        }
         g_processOneCommand = Resolve<ProcessOneCommandFn>("_ZN14CRunningScript17ProcessOneCommandEv");
         g_findPlayerPed = Resolve<FindPlayerPedFn>("_Z13FindPlayerPedi");
         g_getPed = Resolve<GetPedFn>("_ZN6CPools6GetPedEi");
@@ -2805,9 +2749,8 @@ namespace
             return false;
         }
 
-        WriteLog("INFO", "Native Colt weapon-skill methods: get=%s set=%s.",
-            g_getPedWeaponSkill ? "OK" : "MISSING",
-            g_setPedWeaponSkill ? "OK" : "MISSING");
+        WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
+            g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
         WriteLog("INFO", "Relationship symbols: pedTypeFlag=%s acquaintances=%s mobileAcquaintanceOffset=0x%zx.",
             g_getPedTypeFlag ? "OK" : "MISSING",
             g_getAcquaintances ? "OK" : "MISSING",
@@ -2910,7 +2853,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.4 initialized. Native LAPD1 Colt COP animations, player-type recognition, emergency backup driving, passenger boarding, and the original on-foot backup-call animation are enabled.");
+    logger->Info("Police AI 0.5.5 initialized. Native LAPD1 Colt COP animations, player-type recognition, emergency backup driving, passenger boarding, and the original on-foot backup-call animation are enabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
@@ -2919,7 +2862,6 @@ ON_MOD_UNLOAD()
     WriteLog("INFO", "Mod unload callback started.");
     RestoreAllPedRecognition();
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-    RestoreLAPD1ColtWeaponSkill(player);
     g_unloading = true;
     g_enabled = false;
     if (g_neverWantedApplied)
