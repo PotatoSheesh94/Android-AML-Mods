@@ -4737,6 +4737,8 @@ namespace cjai
     void ShutdownGameBackend()
     {
         gRideWithGroveEnabled.store(false, std::memory_order_release);
+        gGangCigaretteEnabled.store(false, std::memory_order_release);
+        gGangBeerEnabled.store(false, std::memory_order_release);
         RequestStop();
         gReady.store(false, std::memory_order_release);
     }
