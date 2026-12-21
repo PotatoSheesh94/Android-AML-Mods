@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.5.2
+**Mod version:** 0.5.3
 
 An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The goal is to keep police behavior, weapons, animations, and speech inside the original GTA SA systems.
 
@@ -31,7 +31,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 - **POLICE AI** enables or disables the LAPD1 officer support behavior.
 - **STOP AI** removes officers created by this mod.
-- **CALL BACKUP** sends a native GTA police vehicle with 2, 3, or 4 LAPD1 officers. Nearby criminal-type pedestrians determine the initial response size. Zero or one nearby criminal requests two officers, two request three, and three or more request four. The same original four-seat LSPD cruiser (model 596) carries all response sizes. Vehicle backup is requested outdoors.
+- **CALL BACKUP** first plays the original `COP_AMBIENT` `Coplook_watch` radio-style gesture on the player when on foot, then sends a native GTA police vehicle with 2, 3, or 4 LAPD1 officers. Nearby criminal-type pedestrians determine the initial response size. Zero or one nearby criminal requests two officers, two request three, and three or more request four. The same original four-seat LSPD cruiser (model 596) carries all response sizes. Vehicle backup is requested outdoors.
 - **JOIN TEAM** asks the officers to stay with your position. When you drive a vehicle, officers on foot automatically use GTA's native passenger-entry task to board available seats. Passenger entry uses the native timeout-then-seat-index argument order. The timeout is 10 seconds and each officer receives a reserved available passenger seat, preventing two officers from trying to use the same seat. When an NPC nearby is shooting or has damaged the player, assigned officers switch to GTA's native on-foot combat task and engage that attacker.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
@@ -45,3 +45,9 @@ The mod does not use Android TextToSpeech or custom written dialogue. The local 
 ## Diagnostics and build
 
 Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The `CRunningScript::Process` update hook has a re-entry guard. Relationship snapshots use the AML PSDK's Android ARM64 acquaintance layout at offset `0x63C`, while relationship changes themselves go through GTA's native script opcodes. The PSDK layout is documented for Android 2.10, so the acquaintance offset still needs runtime confirmation on the exact 2.11.311 build. The emergency driving style and passenger task argument order are native GTA behavior. Device testing and a fresh log are still required.
+
+
+## Backup call animation and voice
+
+- Pressing **CALL BACKUP** while on foot starts the original `Coplook_watch` animation from `COP_AMBIENT` before the dispatch request is queued. It does not change the player's ped type or take over movement, camera, aiming, shooting, or driving controls.
+- The exact requested spoken phrase, “Officer need a backup,” has not been verified as a standalone native GTA San Andreas LAPD1 speech line or audio-table entry. The existing `VOICE_EMG_LAPD1` model voice group alone does not identify a specific phrase. No unrelated speech table, dispatcher recording, synthesized voice, or custom audio is substituted. A matching original clip or verified speech-table ID is still needed before that voice line can be safely triggered.
