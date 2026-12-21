@@ -31,8 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native timed passenger constructor order is (vehicle, timeMs, targetPassengerIndex, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int targetPassengerIndex, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, timeMs, targetDoorId, carryOn).
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int targetDoorId, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -326,6 +326,7 @@ namespace
     constexpr size_t kVehiclePassengersOffset = 0x5B0;
     constexpr size_t kVehicleMaxPassengersOffset = 0x5F4;
     constexpr int kMaximumVehiclePassengerSlots = 8;
+    constexpr int kMaximumMappedPassengerEntrySlots = 3;
     constexpr bool kVehiclePassengerLayoutAvailable = sizeof(void*) == 8;
     static_assert(sizeof(void*) != 8 ||
                   kVehicleMaxPassengersOffset == kVehiclePassengersOffset +
@@ -789,8 +790,25 @@ namespace
         if (!vehicle || !kVehiclePassengerLayoutAvailable)
             return 0;
         const int count = ReadField<uint8_t>(vehicle, kVehicleMaxPassengersOffset);
-        return count < kMaximumVehiclePassengerSlots
-            ? count : kMaximumVehiclePassengerSlots;
+        // The native passenger-entry task takes a GTA door ID, not a passenger
+        // array index. Only the three ordinary car passenger slots have a
+        // verified door mapping here.
+        return count < kMaximumMappedPassengerEntrySlots
+            ? count : kMaximumMappedPassengerEntrySlots;
+    }
+
+    int GetVehiclePassengerEntryDoorId(int passengerIndex)
+    {
+        // CCarEnterExit::ComputeTargetDoorToEnterAsPassenger mapping.
+        // passenger[0] -> RF door 8, [1] -> LR door 11, [2] -> RR door 9.
+        // Door 0 is the driver's LF door and must never be passed here.
+        switch (passengerIndex)
+        {
+        case 0: return 8;
+        case 1: return 11;
+        case 2: return 9;
+        default: return -1;
+        }
     }
 
     void* GetVehiclePassengerFromLayout(const void* vehicle, int passengerIndex)
@@ -2096,7 +2114,7 @@ namespace
         float nearestDistanceSquared = kPassengerRideRadiusSquared;
         void* nearestVehicle = nullptr;
         void* nearestDriver = nullptr;
-        int nearestPassengerIndex = -1;
+        int nearestPassengerDoorId = -1;
         int scannedPeds = 0;
         int groveDrivers = 0;
         int groveDriversInVehicles = 0;
@@ -2130,25 +2148,26 @@ namespace
 
                 // Only consider cars with an actually empty passenger seat.
                 // Skip a closer full car and keep looking for a usable seat.
-                int availablePassengerIndex = -1;
+                int availablePassengerDoorId = -1;
                 const int passengerSeatCount = GetVehiclePassengerSeatCount(vehicle);
                 for (int passengerIndex = 0; passengerIndex < passengerSeatCount; ++passengerIndex)
                 {
-                    // The native timed passenger task accepts targetSeat=0 as
-                    // "any passenger seat" and performs its own door selection.
                     if (GetVehiclePassengerFromLayout(vehicle, passengerIndex) != nullptr)
                         continue;
-                    availablePassengerIndex = passengerIndex;
+                    const int entryDoorId = GetVehiclePassengerEntryDoorId(passengerIndex);
+                    if (entryDoorId < 0)
+                        continue;
+                    availablePassengerDoorId = entryDoorId;
                     break;
                 }
-                if (availablePassengerIndex < 0)
+                if (availablePassengerDoorId < 0)
                     return;
                 ++vehiclesWithFreeSeats;
 
                 nearestDistanceSquared = distanceSquared;
                 nearestVehicle = vehicle;
                 nearestDriver = candidate;
-                nearestPassengerIndex = availablePassengerIndex;
+                nearestPassengerDoorId = availablePassengerDoorId;
             });
 
         if (!scanned || !nearestVehicle || !nearestDriver)
@@ -2173,13 +2192,14 @@ namespace
         cjai::LogRuntimef(
             "Ride with Grove selected driver=%p vehicle=%p distance=%.1fm free_seat_index=%d.",
             nearestDriver, nearestVehicle, std::sqrt(nearestDistanceSquared),
-            nearestPassengerIndex);
+            nearestPassengerDoorId);
 
-        const int targetPassengerIndex = nearestPassengerIndex;
-        if (targetPassengerIndex < 0)
+        const int targetPassengerDoorId = nearestPassengerDoorId;
+        if (targetPassengerDoorId != 8 && targetPassengerDoorId != 11 &&
+            targetPassengerDoorId != 9)
         {
-            cjai::LogRuntimef("Ride with Grove rejected selected passenger seat. free_seat_index=%d.",
-                targetPassengerIndex);
+            cjai::LogRuntimef("Ride with Grove rejected unmapped passenger entry door. door_id=%d.",
+                targetPassengerDoorId);
             return false;
         }
 
@@ -2211,10 +2231,10 @@ namespace
             return false;
         }
 
-        // Native timed passenger constructor: vehicle, timeout, target passenger index, carry-on.
-        // Use the exact free passenger index found in CVehicle's passenger array.
+        // Native timed passenger constructor: vehicle, timeout, target door ID, carry-on.
+        // Passing passenger-array index 0 directly would select door 0, the driver's door.
         gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,
-                                   targetPassengerIndex, true);
+                                   targetPassengerDoorId, true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -2234,7 +2254,7 @@ namespace
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
         cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm target_seat=%d timeout=%dms",
-            std::sqrt(nearestDistanceSquared), targetPassengerIndex, kPassengerEnterTimeoutMs);
+            std::sqrt(nearestDistanceSquared), targetPassengerDoorId, kPassengerEnterTimeoutMs);
         return true;
     }
 
