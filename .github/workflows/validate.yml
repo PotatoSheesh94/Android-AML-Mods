@@ -223,7 +223,7 @@ jobs:
           grep -Fq 'vehicle occupancy. Treating CJ as on foot' mods/CJAI/src/game_backend.cpp
           grep -Fq 'cleared CJ\x27s stale vehicle pointer' mods/CJAI/src/game_backend.cpp
           if grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp; then echo 'Passenger task expects a seat index, not a door ID'; exit 1; fi
-          grep -Fq 'static_cast<uint32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'static_cast<int32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
           grep -q 'targetPassengerIndex >= 3' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehiclePassengersOffset = 0x5B0' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehicleMaxPassengersOffset = 0x5F4' mods/CJAI/src/game_backend.cpp
