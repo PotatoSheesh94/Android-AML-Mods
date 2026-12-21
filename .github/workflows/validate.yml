@@ -274,6 +274,8 @@ jobs:
           grep -q 'SetManualControlEnabled' mods/CJAI/include/game_backend.h
           grep -q 'SetManualControlEnabled' mods/CJAI/src/game_backend.cpp
           grep -q 'MANUAL CONTROL: ON' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'setManualControlMode(false)' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'gManualControlEnabled.store(false' mods/CJAI/src/game_backend.cpp
           grep -q 'RequestGangGroupJoin' mods/CJAI/include/game_backend.h
           grep -q 'RequestGangGroupLeave' mods/CJAI/include/game_backend.h
           grep -q 'GangAction::Smoke' mods/CJAI/src/game_backend.cpp
