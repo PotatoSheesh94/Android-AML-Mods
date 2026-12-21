@@ -15,8 +15,8 @@ int main()
 
     // Normal elapsed-time boundaries.
     assert(!HasTimedOut(1000, 1000, 12000));
-    assert(!HasTimedOut(12999, 1000, 12000));
-    assert(HasTimedOut(13000, 1000, 12000));
-    assert(HasTimedOut(25000, 1000, 12000));
+    assert(!HasTimedOut(14999, 1000, policeai::kRideAlongMonitorTimeoutMs));
+    assert(HasTimedOut(15000, 1000, policeai::kRideAlongMonitorTimeoutMs));
+    assert(HasTimedOut(25000, 1000, policeai::kRideAlongMonitorTimeoutMs));
     return 0;
 }
