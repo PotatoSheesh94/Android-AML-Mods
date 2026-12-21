@@ -31,9 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int passengerIndex, bool carryOnAfterFallingOff);
-    using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
-    using ComputeSlowJackedPedFn = void* (*)(const void* vehicle, int doorId);
+    // Native constructor order is (vehicle, targetSeat, timeoutMs, carryOn).
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetSeat, int timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -330,8 +329,6 @@ namespace
     void* gDuckTaskVtable = nullptr;
     VehicleDriveWanderConstructorFn gVehicleDriveWanderConstructor = nullptr;
     PassengerEnterConstructorFn gPassengerEnterConstructor = nullptr;
-    ComputePassengerDoorFn gComputePassengerDoor = nullptr;
-    ComputeSlowJackedPedFn gComputeSlowJackedPed = nullptr;
     void* gPassengerEnterVtable = nullptr;
     std::atomic<bool> gRideWithGroveEnabled{false};
     std::atomic<bool> gGangCigaretteEnabled{false};
@@ -1807,7 +1804,6 @@ namespace
         float nearestDistanceSquared = kPassengerRideRadiusSquared;
         void* nearestVehicle = nullptr;
         void* nearestDriver = nullptr;
-        int nearestTargetDoor = -1;
         int nearestPassengerIndex = -1;
         int scannedPeds = 0;
         int groveDrivers = 0;
@@ -1842,28 +1838,14 @@ namespace
 
                 // Only consider cars with an actually empty passenger seat.
                 // Skip a closer full car and keep looking for a usable seat.
-                int availableDoor = -1;
                 int availablePassengerIndex = -1;
                 const int passengerSeatCount = GetVehiclePassengerSeatCount(vehicle);
                 for (int passengerIndex = 0; passengerIndex < passengerSeatCount; ++passengerIndex)
                 {
-                    int candidateDoor = -1;
-                    bool seatOccupied = false;
-                    // Read the target build's verified inline passenger array.
-                    // This avoids depending on optional, non-exported CVehicle getters.
-                    seatOccupied = GetVehiclePassengerFromLayout(vehicle, passengerIndex) != nullptr;
-                    if (gComputePassengerDoor)
-                    {
-                        candidateDoor = gComputePassengerDoor(vehicle, passengerIndex);
-                        if (candidateDoor < 0)
-                            continue;
-                        if (gComputeSlowJackedPed &&
-                            gComputeSlowJackedPed(vehicle, candidateDoor) != nullptr)
-                            continue;
-                    }
-                    if (seatOccupied)
+                    // The native timed passenger task accepts targetSeat=0 as
+                    // "any passenger seat" and performs its own door selection.
+                    if (GetVehiclePassengerFromLayout(vehicle, passengerIndex) != nullptr)
                         continue;
-                    availableDoor = candidateDoor;
                     availablePassengerIndex = passengerIndex;
                     break;
                 }
@@ -1874,7 +1856,6 @@ namespace
                 nearestDistanceSquared = distanceSquared;
                 nearestVehicle = vehicle;
                 nearestDriver = candidate;
-                nearestTargetDoor = availableDoor;
                 nearestPassengerIndex = availablePassengerIndex;
             });
 
@@ -1898,16 +1879,15 @@ namespace
         }
         gPassengerRideDiagnosticFrames = 0;
         cjai::LogRuntimef(
-            "Ride with Grove selected driver=%p vehicle=%p distance=%.1fm passenger_index=%d door=%d.",
+            "Ride with Grove selected driver=%p vehicle=%p distance=%.1fm free_seat_index=%d.",
             nearestDriver, nearestVehicle, std::sqrt(nearestDistanceSquared),
-            nearestPassengerIndex, nearestTargetDoor);
+            nearestPassengerIndex);
 
-        const int targetDoor = nearestTargetDoor;
         const int targetPassengerIndex = nearestPassengerIndex;
         if (targetPassengerIndex < 0)
         {
-            cjai::LogRuntimef("Ride with Grove rejected selected passenger seat. door=%d passenger_index=%d.",
-                targetDoor, targetPassengerIndex);
+            cjai::LogRuntimef("Ride with Grove rejected selected passenger seat. free_seat_index=%d.",
+                targetPassengerIndex);
             return false;
         }
 
@@ -1939,9 +1919,10 @@ namespace
             return false;
         }
 
-        // Native timed passenger constructor: vehicle, timeout, passenger index, carry-on flag.
-        gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,
-                                   targetPassengerIndex, true);
+        // Native timed passenger constructor: vehicle, target seat, timeout, carry-on.
+        // Seat 0 means "any passenger seat", so GTA selects the usable door itself.
+        gPassengerEnterConstructor(task, nearestVehicle, 0,
+                                   kPassengerEnterTimeoutMs, true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -1960,8 +1941,8 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm seat=%d door=%d timeout=%dms",
-            std::sqrt(nearestDistanceSquared), targetPassengerIndex, targetDoor, kPassengerEnterTimeoutMs);
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter through GTA's automatic passenger-seat selection. Distance=%.1fm free_seat_index=%d timeout=%dms",
+            std::sqrt(nearestDistanceSquared), targetPassengerIndex, kPassengerEnterTimeoutMs);
         return true;
     }
 
@@ -4566,10 +4547,6 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN12CAnimManager18GetAnimAssociationEiPKc"));
         gVehicleIsDriver = reinterpret_cast<VehicleIsDriverFn>(
             aml->GetSym(gameLibrary, "_ZNK8CVehicle8IsDriverEPK4CPed"));
-        gComputePassengerDoor = reinterpret_cast<ComputePassengerDoorFn>(
-            aml->GetSym(gameLibrary, "_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei"));
-        gComputeSlowJackedPed = reinterpret_cast<ComputeSlowJackedPedFn>(
-            aml->GetSym(gameLibrary, "_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei"));
         // Correct native signature is (CVehicle*, int timeout, int passengerIndex, bool).
         gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib"));
@@ -4827,10 +4804,8 @@ namespace cjai
             gDuckTaskVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native territory lookup: CTheZones::GetZoneInfo=%s. Local gang-presence fallback remains enabled.",
             gGetZoneInfo ? "OK" : "MISSING");
-        cjai::LogRuntimef("Native passenger ride symbols: passenger_array=OK@0x%zx max_seats=0x%zx passenger_door=%s slow_jack_check=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
+        cjai::LogRuntimef("Native passenger ride symbols: passenger_array=OK@0x%zx max_seats=0x%zx enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
             kVehiclePassengersOffset, kVehicleMaxPassengersOffset,
-            gComputePassengerDoor ? "OK" : "MISSING",
-            gComputeSlowJackedPed ? "OK" : "MISSING",
             gPassengerEnterConstructor ? "OK" : "MISSING",
             gPassengerEnterVtable ? "OK" : "MISSING",
             kPassengerEnterTaskSize);
