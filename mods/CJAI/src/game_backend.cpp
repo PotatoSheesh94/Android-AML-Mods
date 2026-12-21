@@ -564,6 +564,7 @@ namespace
     std::atomic<int> gPendingGangAction{0};
     std::atomic<int> gPendingGangMoveStyle{-1};
     std::atomic<int> gGangMoveState{kPedMoveWalk};
+    std::atomic<bool> gManualControlEnabled{true};
     std::atomic<bool> gGangGroupJoinRequested{false};
     std::atomic<bool> gGangGroupLeaveRequested{false};
 
@@ -1705,6 +1706,29 @@ namespace
             gWanderBlockDiagnosticFrames = 0;
             RestoreNativePlayerTaskControl();
             cjai::LogRuntime("CJ AI recovery: GTA completed the vehicle-exit transition and cleared the vehicle pointer. Restarting pedestrian AI.");
+        }
+
+        // Manual mode leaves the player in full control while keeping the
+        // FAM2 social-action and group systems alive. Only our own wander task
+        // is removed. Paired GTA greetings and group membership are preserved.
+        if (gManualControlEnabled.load(std::memory_order_acquire))
+        {
+            if (gGangGreetingTrackingFrames > 0 && gGangGreetingOwner == ped)
+            {
+                RestoreNativePlayerTaskControl();
+                return;
+            }
+            void* manualTaskManager = TaskManager(PedIntelligence(ped));
+            if (manualTaskManager && gWanderTask && gWanderPed == ped &&
+                CurrentPrimaryTask(manualTaskManager) == gWanderTask && gSetTask)
+                gSetTask(manualTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+            gWanderTask = nullptr;
+            gWanderPed = gGangGroup ? ped : nullptr;
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+            gTaskRetryFrames = 0;
+            RestoreNativePlayerTaskControl();
+            return;
         }
 
         // Movement presets update the existing native gang-wander task. They
@@ -5686,6 +5710,12 @@ namespace cjai
     {
         gGangBeerEnabled.store(enabled, std::memory_order_release);
         LogRuntimef("CJ FAM2 beer prop: %s", enabled ? "ENABLED" : "DISABLED");
+    }
+
+    void SetManualControlEnabled(bool enabled)
+    {
+        gManualControlEnabled.store(enabled, std::memory_order_release);
+        LogRuntimef("FAM2 manual player control: %s", enabled ? "ENABLED" : "DISABLED");
     }
 
     void RequestGangAction(GangAction action)
