@@ -32,7 +32,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.1, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -347,8 +347,7 @@ namespace
                 return *this;
             }
             const size_t length = std::min<size_t>(std::strlen(value), 23);
-            const uint8_t type[2] = {0x0E, (uint8_t)length};            Put(type, sizeof(type));
-            Put(value, length);            return *this;
+            const uint8_t type[2] = {0x0E, (uint8_t)length};            Put(type, sizeof(type));            Put(value, length);            return *this;
         }
 
         ScriptCommand& Out(int32_t* value)
@@ -698,7 +697,6 @@ namespace
                 continue;
             const float distance = DistanceSquared(origin, PedPosition(ped));            if (distance >= bestDistance)
                 continue;
-
             // Nearby gunfire is not proof that the player is being attacked.
             // Require GTA's direct damage attribution before officers retaliate.
             const bool damagedPlayer = ScriptCommand(0x051A).I(playerHandle).I(handle).Run();
@@ -1047,8 +1045,7 @@ namespace
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
             return false;
         const auto isManagedPed = [](int handle) {            return handle == g_backupDriverHandle ||
-                handle == g_cruiserDriverHandle ||
-                std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
+                handle == g_cruiserDriverHandle ||                std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
                 std::find(g_backupOfficerHandles.begin(), g_backupOfficerHandles.end(), handle) != g_backupOfficerHandles.end() ||
                 std::find(g_backupRappelHandles.begin(), g_backupRappelHandles.end(), handle) != g_backupRappelHandles.end();
         };
@@ -1397,8 +1394,7 @@ namespace
             {
                 if (occupiedVehicleHandle == vehicleHandle)                {
                     // Arrival may already have issued TASK_LEAVE_ANY_CAR before
-                    // the player selected Ride With Me. Do not mistake the
-                    // still-seated ped for a completed passenger. Let the exit
+                    // the player selected Ride With Me. Do not mistake the                    // still-seated ped for a completed passenger. Let the exit
                     // task finish, then the automatic scheduler can board them.
                     const bool exitAlreadyIssued = std::find(
                         g_backupArrivalExitIssuedHandles.begin(),
@@ -1747,8 +1743,7 @@ namespace
             playerPosition.y + std::sin(awayAngle) * 260.0f,            playerPosition.z + 55.0f
         };
         if (g_backupDriverHandle >= 0)
-        {
-            ScriptCommand(0x05D1)
+        {            ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle).I(g_backupVehicleHandle)
                 .F(g_swatHelicopterLeaveTarget.x)
                 .F(g_swatHelicopterLeaveTarget.y)
@@ -2097,7 +2092,6 @@ namespace
                     .Run(); // native POLICE_HELI_CHASE_ENTITY, target altitude for rope deployment
                 g_backupDriveTaskIssued = true;                WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior before SWAT rope deployment.");
             }
-
             Vec3 helicopterPosition{};
             ScriptCommand(0x00AA)
                 .I(g_backupVehicleHandle)
@@ -2448,7 +2442,6 @@ namespace
         }
         return played;
     }
-
     void RequestPoliceAnimations()
     {
         ScriptCommand(0x04ED).S("COP_AMBIENT").Run();
@@ -2797,8 +2790,7 @@ namespace
         {
             const int requestedTarget = g_cruiserTargetHandle;
             DeleteCruiser();
-            g_cruiserTargetHandle = requestedTarget;
-        }
+            g_cruiserTargetHandle = requestedTarget;        }
 
         if (g_pendingCruiserSpawn)
         {
@@ -3147,8 +3139,7 @@ namespace
             case 9:
             {
                 const int suspect = FindNearestCriminal(player, 90.0f);
-                if (suspect < 0)
-                {
+                if (suspect < 0)                {
                     Toast("No nearby criminal ped found for pursuit.");
                 }
                 else                {
@@ -3497,8 +3488,7 @@ namespace
             return false;
         }
 
-        if (!aml->Hook((void*)processAddress, (void*)HookRunningScriptProcess,
-                       (void**)&g_originalScriptProcess))
+        if (!aml->Hook((void*)processAddress, (void*)HookRunningScriptProcess,                       (void**)&g_originalScriptProcess))
         {
             logger->Error("Police AI could not install its game-thread update hook.");            return false;
         }
@@ -3606,8 +3596,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.0 initialized. Backup officers ignore ambient criminal targets and defend only against confirmed attacks on the player.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.0 native backend ready.");
+    logger->Info("Police AI 0.8.1 initialized. Backup officers ignore ambient criminal targets and defend only against confirmed attacks on the player.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.1 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
