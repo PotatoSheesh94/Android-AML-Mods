@@ -4242,7 +4242,8 @@ namespace
     {
         if (!ped || !gGangGroup || gWanderPed != ped ||
             !IsGroupMember(gGangGroup, ped) || !IsPlayerEligibleForWander(ped) ||
-            (gCutsceneRunning && *gCutsceneRunning != 0U))
+            (gCutsceneRunning && *gCutsceneRunning != 0U) ||
+            (gGangGreetingTrackingFrames > 0 && gGangGreetingOwner == ped))
             return;
 
         SeedGangAmbientRandom(ped);
@@ -4976,7 +4977,10 @@ namespace
         // Group ambient behavior is handled by UpdateNativeGangGroupAmbient.
         // Manual social and gesture requests above remain available while joined.
         if (gGangGroup)
+        {
+            gGangGroupJoinRequested.store(false, std::memory_order_release);
             return;
+        }
 
         if (!gGangWanderConstructor || !gGangWanderVtable ||
             !gWanderTask || gWanderPed != ped ||
@@ -5725,7 +5729,6 @@ namespace cjai
         }
         gGangGroupLeaveRequested.store(false, std::memory_order_release);
         gGangGroupJoinRequested.store(true, std::memory_order_release);
-        gGangGroupJoinRetryFrames = 0;
         LogRuntime("FAM2 JOIN GROUP requested. Searching for a nearby NPC-led Grove Street group.");
     }
 
