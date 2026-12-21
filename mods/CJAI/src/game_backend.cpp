@@ -1868,9 +1868,7 @@ namespace
         const float decisionRadius = ReadField<float>(gangIntelligence,
             kPedIntelligenceDecisionRadiusOffset);
         if (!std::isfinite(hearing) || hearing <= 0.0f ||
-            !std::isfinite(seeing) || seeing <= 0.0f ||
-            pedsToScan == 0U || pedsToScan > 64U ||
-            !std::isfinite(decisionRadius) || decisionRadius <= 0.0f)
+            !std::isfinite(seeing) || seeing <= 0.0f)
             return;
 
         void* playerIntelligence = PedIntelligence(playerPed);
@@ -1878,8 +1876,13 @@ namespace
             return;
         WriteField<float>(playerIntelligence, kPedIntelligenceHearingRangeOffset, hearing);
         WriteField<float>(playerIntelligence, kPedIntelligenceSeeingRangeOffset, seeing);
-        WriteField<uint32_t>(playerIntelligence, kPedIntelligencePedsToScanOffset, pedsToScan);
-        WriteField<float>(playerIntelligence, kPedIntelligenceDecisionRadiusOffset, decisionRadius);
+        // These decision-maker scan settings are copied only when the live
+        // Grove Street profile exposes sane values. Hearing and seeing are
+        // the native scanner's essential range controls.
+        if (pedsToScan > 0U && pedsToScan <= 64U)
+            WriteField<uint32_t>(playerIntelligence, kPedIntelligencePedsToScanOffset, pedsToScan);
+        if (std::isfinite(decisionRadius) && decisionRadius > 0.0f)
+            WriteField<float>(playerIntelligence, kPedIntelligenceDecisionRadiusOffset, decisionRadius);
         if (!gNativeAwarenessProfileLogged)
         {
             gNativeAwarenessProfileLogged = true;
