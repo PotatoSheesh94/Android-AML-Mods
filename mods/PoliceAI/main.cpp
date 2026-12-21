@@ -33,7 +33,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.3, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.4, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -215,6 +215,7 @@ namespace
     int g_swatLastRappelHandle = -1;
     int g_swatRappellersCreated = 0;
     bool g_swatHelicopterLeaving = false;
+    bool g_swatWantedDispatchTriggered = false;
     Vec3 g_swatHelicopterLeaveTarget{};
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
@@ -296,7 +297,7 @@ namespace
     uint64_t g_rideAlongNextExitTaskAtMs = 0;
     int g_rideAlongVehicleHandle = -1;
     bool g_rideAlongPlayerExited = false;
-    std::vector<int> g_groupWanderIssuedHandles;
+    std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<int> g_protectTaskIssuedHandles;
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
@@ -957,7 +958,7 @@ namespace
         g_rideAlongVehicleHandle = -1;
         g_rideAlongPlayerExited = false;
         g_rideAlongNextExitTaskAtMs = 0;
-        g_groupWanderIssuedHandles.clear();
+        g_followFootstepsIssuedHandles.clear();
         g_lastRideAlongOrderMs = 0;
     }
 
@@ -1708,7 +1709,7 @@ namespace
             g_rideAlongVehicleHandle = -1;
             g_rideAlongPlayerExited = false;
             g_rideAlongNextExitTaskAtMs = 0;
-            g_groupWanderIssuedHandles.clear();
+            g_followFootstepsIssuedHandles.clear();
             g_lastRideAlongOrderMs = 0;
             g_swatNextRappelAtMs = 0;
             g_swatLastRappelAtMs = 0;
@@ -2479,7 +2480,7 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect)
     {
-        g_groupWanderIssuedHandles.clear();
+        g_followFootstepsIssuedHandles.clear();
         g_protectTaskIssuedHandles.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
@@ -2736,12 +2737,12 @@ namespace
                     // 0850 is GTA's native TASK_FOLLOW_FOOTSTEPS. It tracks the
                     // moving leader through the ped task system. Do not repeatedly
                     // replace it with short coordinate tasks that make movement snap.
-                    if (std::find(g_groupWanderIssuedHandles.begin(),
-                                  g_groupWanderIssuedHandles.end(), handle) ==
-                        g_groupWanderIssuedHandles.end())
+                    if (std::find(g_followFootstepsIssuedHandles.begin(),
+                                  g_followFootstepsIssuedHandles.end(), handle) ==
+                        g_followFootstepsIssuedHandles.end())
                     {
                         ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
-                        g_groupWanderIssuedHandles.push_back(handle);
+                        g_followFootstepsIssuedHandles.push_back(handle);
                         WriteLog("INFO", "Assigned native TASK_FOLLOW_FOOTSTEPS to backup officer %d.", handle);
                     }
                 }
@@ -2987,6 +2988,52 @@ namespace
     }
 
 
+    void UpdateWantedLevelSwatDispatch(void* player)
+    {
+        if (!player)
+            return;
+
+        int wantedLevel = 0;
+        if (!ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run())
+            return;
+
+        if (wantedLevel < 4)
+        {
+            g_swatWantedDispatchTriggered = false;
+            return;
+        }
+
+        // LAPD1's intentional never-wanted mode must not dispatch SWAT.
+        if (g_neverWantedApplied || g_swatWantedDispatchTriggered)
+            return;
+
+        bool swatAlreadyQueued = g_backupIsHelicopter &&
+            (g_pendingBackup > 0 || g_backupVehicleHandle >= 0);
+        for (const BackupRequest& request : g_backupRequestQueue)
+            if (request.agency == BackupAgency::SWAT)
+            {
+                swatAlreadyQueued = true;
+                break;
+            }
+
+        if (swatAlreadyQueued)
+        {
+            g_swatWantedDispatchTriggered = true;
+            return;
+        }
+
+        const uint64_t now = NowMs();
+        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
+            return;
+
+        const size_t queueSizeBefore = g_backupRequestQueue.size();
+        RequestBackup(player, BackupAgency::SWAT);
+        if (g_backupRequestQueue.size() > queueSizeBefore)
+        {
+            g_swatWantedDispatchTriggered = true;
+            WriteLog("INFO", "Native wanted-level response: dispatched SWAT backup at %d wanted stars.", wantedLevel);
+        }
+    }
 
     void DeleteCruiser()
     {
@@ -3595,6 +3642,7 @@ namespace
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
+        UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
         // Actions can create timed tasks using NowMs(). Refresh the tick time
         // after processing them so every scheduler sees a timestamp that is
@@ -3730,9 +3778,9 @@ namespace
         g_findSwatPositionRelativeToHeli =
             Resolve<FindSwatPositionRelativeToHeliFn>("_ZN5CHeli30FindSwatPositionRelativeToHeliEi");
         if (g_findSwatPositionRelativeToHeli)
-            WriteLog("INFO", "Native CHeli::FindSwatPositionRelativeToHeli resolved for exact SWAT rope-anchor positions.");
+            WriteLog("INFO", "Native CHeli::FindSwatPositionRelativeToHeli resolved. Local rope anchors will be transformed through the helicopter CMatrix.");
         else
-            WriteLog("WARN", "Native CHeli::FindSwatPositionRelativeToHeli unavailable. SWAT rappel will use fallback rope coordinates.");
+            WriteLog("ERROR", "Native CHeli::FindSwatPositionRelativeToHeli unavailable. SWAT rappelling is disabled rather than using guessed coordinates.");
         if (g_tellHeliToGoToCoors)
             WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
         else
