@@ -3407,6 +3407,8 @@ ON_MOD_LOAD()
         return;
     }
     WriteLog("INFO", "Target package, version, library, and ARM64 build identity validated.");
+    const size_t mappedModules = RefreshPoliceCrashLoggerModuleRanges();
+    WriteLog("INFO", "Crash logger refreshed ELF module ranges after libGame.so validation. modules=%zu game_base=0x%zx.", mappedModules, (size_t)g_gameBase);
 
     if (!BindGameplayBackend())
     {
