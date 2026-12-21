@@ -18,7 +18,7 @@ namespace
 
     int g_crashLogFd = -1;
     struct sigaction g_previousActions[NSIG]{};
-    bool g_installed[NSIG]{};
+    volatile sig_atomic_t g_installed[NSIG]{};
 
     void AppendText(char* output, size_t capacity, size_t& length, const char* value)
     {
@@ -92,6 +92,10 @@ namespace
 
             if (previous.sa_handler == SIG_IGN || previous.sa_handler == SIG_DFL)
             {
+                sigset_t unblocked;
+                sigemptyset(&unblocked);
+                sigaddset(&unblocked, signalNumber);
+                sigprocmask(SIG_UNBLOCK, &unblocked, nullptr);
                 raise(signalNumber);
                 _exit(128 + signalNumber);
             }
