@@ -808,11 +808,18 @@ namespace
             static_cast<size_t>(passengerIndex) * sizeof(void*));
     }
 
-    bool IsSupportedPassengerSeatIndex(int passengerIndex)
+    int GetVehiclePassengerDoorForSeat(int passengerIndex)
     {
-        // CTaskComplexEnterCarAsPassengerTimed expects a passenger-array
-        // seat index (0..2). GTA resolves the matching door internally.
-        return passengerIndex >= 0 && passengerIndex < 3;
+        // GTA's CCarEnterExit::ComputeTargetDoorToEnterAsPassenger mapping
+        // for ordinary cars: passenger slot 0 -> door 8, slot 1 -> door 11,
+        // and slot 2 -> door 9. These are door IDs, not passenger-array indices.
+        switch (passengerIndex)
+        {
+        case 0: return 8;  // TARGET_DOOR_FRONT_RIGHT
+        case 1: return 11; // TARGET_DOOR_REAR_LEFT
+        case 2: return 9;  // TARGET_DOOR_REAR_RIGHT
+        default: return -1;
+        }
     }
 
     bool IsEligibleGroveStreetPed(void* ped)
@@ -2237,10 +2244,12 @@ namespace
             nearestPassengerIndex);
 
         const int targetPassengerIndex = nearestPassengerIndex;
-        if (!IsSupportedPassengerSeatIndex(targetPassengerIndex))
+        const int targetPassengerDoor = GetVehiclePassengerDoorForSeat(targetPassengerIndex);
+        if (targetPassengerIndex < 0 || targetPassengerIndex >= 3 ||
+            (targetPassengerDoor != 8 && targetPassengerDoor != 11 && targetPassengerDoor != 9))
         {
-            cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat index. seat_index=%d.",
-                targetPassengerIndex);
+            cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat. seat_index=%d door=%d.",
+                targetPassengerIndex, targetPassengerDoor);
             return false;
         }
 
@@ -2272,12 +2281,11 @@ namespace
             return false;
         }
 
-        // Native constructor order: (vehicle, targetSeat, timeMs, carryOn).
-        // Pass the passenger-array index. GTA resolves the correct door itself.
-        // Passing a door ID such as 8 here is invalid because this parameter
-        // is the seat index, not the door enum.
+        // Native constructor order: (vehicle, targetDoor, timeMs, carryOn).
+        // Pass the passenger door ID resolved from the m_apPassengers slot.
+        // Passing slot 0 directly would mean door 0 (front-left driver door).
         gPassengerEnterConstructor(task, nearestVehicle,
-                                   static_cast<uint32_t>(targetPassengerIndex),
+                                   static_cast<uint32_t>(targetPassengerDoor),
                                    static_cast<uint32_t>(kPassengerEnterTimeoutMs), true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
@@ -2297,9 +2305,9 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d constructor_target_seat=%d timeout=%dms",
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d target_door=%d timeout=%dms",
             std::sqrt(nearestDistanceSquared), targetPassengerIndex,
-            targetPassengerIndex, kPassengerEnterTimeoutMs);
+            targetPassengerDoor, kPassengerEnterTimeoutMs);
         return true;
     }
 
