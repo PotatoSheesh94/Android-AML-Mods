@@ -33,7 +33,6 @@ These are original dialogue lines for the Police AI overlay. The current prototy
 - LAPD_TRAFFIC_004: "Traffic, move along."
 - LAPD_CRUISER_001: "Dispatch, send a patrol cruiser to my location."
 - LAPD_CRUISER_002: "Dispatch, redirecting the patrol cruiser to my location."
-- LAPD_CRUISER_003: "Patrol cruiser is on scene. Unit standing by."
 - LAPD_PURSUIT_001: "Dispatch, suspect vehicle fleeing. Patrol cruiser in pursuit."
 - LAPD_PURSUIT_002: "Suspect vehicle is no longer visible. Returning to my position."
 
