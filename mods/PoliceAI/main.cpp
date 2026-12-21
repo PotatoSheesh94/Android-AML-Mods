@@ -1123,14 +1123,18 @@ namespace
 
     void RestoreLAPD1PoliceIdentity(void* player)
     {
-        if (g_lapd1IdentityActive && player && player == g_lapd1IdentityPed)
+        if (g_lapd1IdentityActive)
         {
-            int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-            if (*pedType == kCopPedType)
-                *pedType = g_originalPlayerPedType;
+            if (player && player == g_lapd1IdentityPed)
+            {
+                int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
+                if (*pedType == kCopPedType)
+                    *pedType = g_originalPlayerPedType;
+            }
 
+            // The ignore flag belongs to the local player slot, not the CPed allocation.
             ScriptCommand(0x01F7).I(0).I(0).Run(); // SET_POLICE_IGNORE_PLAYER off
-            WriteLog("INFO", "Restored player pedestrian type %d and disabled police-ignore state.", g_originalPlayerPedType);
+            WriteLog("INFO", "Restored player pedestrian type when safe and disabled police-ignore state.");
         }
 
         g_lapd1IdentityActive = false;
