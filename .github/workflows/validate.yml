@@ -98,6 +98,17 @@ jobs:
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/PoliceAI/main.cpp
           grep -q 'The local player remains directly controlled' mods/PoliceAI/README.md
           grep -q 'VOICE_EMG_LAPD1' mods/PoliceAI/VOICE_LINES.md
+          grep -Fq '_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv' mods/PoliceAI/main.cpp
+          grep -Fq '_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity' mods/PoliceAI/main.cpp
+          grep -Fq 'reinterpret_cast<uint8_t*>(ped) + 0x340' mods/PoliceAI/main.cpp
+          grep -Fq 'speech[0xB8]' mods/PoliceAI/main.cpp
+          grep -q 'CountNearbyCriminals' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x00A5)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x072A)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05D1)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
+          grep -q 'g_backupVehicleModel = requested == 2 ? 596 : 427' mods/PoliceAI/main.cpp
           grep -q '_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv' mods/PoliceAI/main.cpp
           grep -q '_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity' mods/PoliceAI/main.cpp
           grep -q 'reinterpret_cast<uint8_t\*>(ped) + 0x340' mods/PoliceAI/main.cpp
