@@ -994,11 +994,20 @@ namespace
                 void* occupiedVehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
                 if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
                     occupiedVehicle == (g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr) &&
-                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                    g_rideAlongPendingHandles.empty() && g_rideAlongExitIssuedHandles.empty())
                 {
-                    const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
-                    ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
-                    g_rideAlongExitIssuedHandles.push_back(handle);
+                    for (int seat = 0; seat < maxPassengers; ++seat)
+                    {
+                        void* occupant = *reinterpret_cast<void**>(
+                            (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
+                        if (occupant || reserved[seat])
+                            continue;
+                        reserved[seat] = true;
+                        const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
+                        ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
+                        g_rideAlongExitIssuedHandles.push_back(handle);
+                        break;
+                    }
                 }
                 continue;
             }
@@ -1118,11 +1127,18 @@ namespace
                 void* backupCar = g_backupVehicleHandle >= 0 && g_getVehicle
                     ? g_getVehicle(g_backupVehicleHandle) : nullptr;
                 if (g_backupArrivalHandled && backupCar && occupiedVehicle == backupCar &&
-                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                    g_rideAlongPendingHandles.empty() && g_rideAlongExitIssuedHandles.empty())
                 {
-                    const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
-                    ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
-                    g_rideAlongExitIssuedHandles.push_back(handle);
+                    for (int seat = 0; seat < maxPassengers; ++seat)
+                    {
+                        if (reserved[seat])
+                            continue;
+                        reserved[seat] = true;
+                        const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
+                        ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
+                        g_rideAlongExitIssuedHandles.push_back(handle);
+                        break;
+                    }
                 }
                 continue;
             }
