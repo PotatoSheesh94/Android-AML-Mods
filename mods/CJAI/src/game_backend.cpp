@@ -34,7 +34,6 @@ namespace
     using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int passengerIndex, bool carryOnAfterFallingOff);
     using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
     using ComputeSlowJackedPedFn = void* (*)(const void* vehicle, int doorId);
-    using GetVehiclePassengerFn = void* (*)(const void* vehicle, uint8_t passengerIndex);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -285,6 +284,12 @@ namespace
     // Reserve a padded ARM64 task block so pointer-sized base/reference fields
     // cannot overrun the constructor's object when ported from 32-bit layouts.
     constexpr size_t kPassengerEnterTaskSize = 0x40;
+    // Android 2.11.311 ARM64 CVehicleGTA layout. The matching reverse-engineered
+    // structure has CPhysical=0x198 and CVehicleGTA=0x758. Its eight passenger
+    // pointers begin at +0x5B0 and m_nMaxPassengers is at +0x5F4.
+    constexpr size_t kVehiclePassengersOffset = 0x5B0;
+    constexpr size_t kVehicleMaxPassengersOffset = 0x5F4;
+    constexpr int kMaximumVehiclePassengerSlots = 8;
     constexpr float kPassengerRideRadiusSquared = 2500.0f;
     constexpr uint32_t kPassengerRideRetryFrames = 90;
     constexpr int kPassengerEnterTimeoutMs = 25000;
@@ -319,7 +324,6 @@ namespace
     PassengerEnterConstructorFn gPassengerEnterConstructor = nullptr;
     ComputePassengerDoorFn gComputePassengerDoor = nullptr;
     ComputeSlowJackedPedFn gComputeSlowJackedPed = nullptr;
-    GetVehiclePassengerFn gGetVehiclePassenger = nullptr;
     void* gPassengerEnterVtable = nullptr;
     std::atomic<bool> gRideWithGroveEnabled{false};
     std::atomic<bool> gGangCigaretteEnabled{false};
@@ -714,6 +718,24 @@ namespace
         return ped && gIsPedPointerValid && gIsPedPointerValid(ped) &&
                ReadField<int>(ped, kPedTypeOffset) == kPedTypeGroveStreet &&
                ReadField<float>(ped, kPedHealthOffset) > 0.0f;
+    }
+
+    int GetVehiclePassengerSeatCount(const void* vehicle)
+    {
+        if (!vehicle)
+            return 0;
+        const int count = ReadField<uint8_t>(vehicle, kVehicleMaxPassengersOffset);
+        return count < kMaximumVehiclePassengerSlots
+            ? count : kMaximumVehiclePassengerSlots;
+    }
+
+    void* GetVehiclePassengerFromLayout(const void* vehicle, int passengerIndex)
+    {
+        if (!vehicle || passengerIndex < 0 ||
+            passengerIndex >= kMaximumVehiclePassengerSlots)
+            return nullptr;
+        return ReadField<void*>(vehicle, kVehiclePassengersOffset +
+            static_cast<size_t>(passengerIndex) * sizeof(void*));
     }
 
     bool IsEligibleGroveStreetPed(void* ped)
@@ -1716,8 +1738,7 @@ namespace
         }
 
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
-            !gPassengerEnterVtable || !gVehicleIsDriver ||
-            (!gGetVehiclePassenger && (!gComputePassengerDoor || !gComputeSlowJackedPed)))
+            !gPassengerEnterVtable || !gVehicleIsDriver)
         {
             if (!gPassengerSymbolsWarningLogged)
             {
@@ -1725,7 +1746,6 @@ namespace
                     gTaskNew ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
                     gPassengerEnterConstructor ? "OK" : "MISSING",
                     gPassengerEnterVtable ? "OK" : "MISSING",
-                    gGetVehiclePassenger ? "OK" : "MISSING",
                     gComputePassengerDoor ? "OK" : "MISSING",
                     gComputeSlowJackedPed ? "OK" : "MISSING",
                     gVehicleIsDriver ? "OK" : "MISSING");
@@ -1816,23 +1836,22 @@ namespace
                 // Skip a closer full car and keep looking for a usable seat.
                 int availableDoor = -1;
                 int availablePassengerIndex = -1;
-                for (int passengerIndex = 0; passengerIndex < 3; ++passengerIndex)
+                const int passengerSeatCount = GetVehiclePassengerSeatCount(vehicle);
+                for (int passengerIndex = 0; passengerIndex < passengerSeatCount; ++passengerIndex)
                 {
                     int candidateDoor = -1;
                     bool seatOccupied = false;
-                    if (gGetVehiclePassenger)
-                    {
-                        seatOccupied = gGetVehiclePassenger(
-                            vehicle, static_cast<uint8_t>(passengerIndex)) != nullptr;
-                        if (gComputePassengerDoor)
-                            candidateDoor = gComputePassengerDoor(vehicle, passengerIndex);
-                    }
-                    else
+                    // Read the target build's verified inline passenger array.
+                    // This avoids depending on optional, non-exported CVehicle getters.
+                    seatOccupied = GetVehiclePassengerFromLayout(vehicle, passengerIndex) != nullptr;
+                    if (gComputePassengerDoor)
                     {
                         candidateDoor = gComputePassengerDoor(vehicle, passengerIndex);
                         if (candidateDoor < 0)
                             continue;
-                        seatOccupied = gComputeSlowJackedPed(vehicle, candidateDoor) != nullptr;
+                        if (gComputeSlowJackedPed &&
+                            gComputeSlowJackedPed(vehicle, candidateDoor) != nullptr)
+                            continue;
                     }
                     if (seatOccupied)
                         continue;
@@ -1877,7 +1896,7 @@ namespace
 
         const int targetDoor = nearestTargetDoor;
         const int targetPassengerIndex = nearestPassengerIndex;
-        if (targetPassengerIndex < 0 || (!gGetVehiclePassenger && targetDoor < 0))
+        if (targetPassengerIndex < 0)
         {
             cjai::LogRuntimef("Ride with Grove rejected selected passenger seat. door=%d passenger_index=%d.",
                 targetDoor, targetPassengerIndex);
@@ -4541,11 +4560,6 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei"));
         gComputeSlowJackedPed = reinterpret_cast<ComputeSlowJackedPedFn>(
             aml->GetSym(gameLibrary, "_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei"));
-        gGetVehiclePassenger = reinterpret_cast<GetVehiclePassengerFn>(
-            aml->GetSym(gameLibrary, "_ZNK8CVehicle12GetPassengerEh"));
-        if (!gGetVehiclePassenger)
-            gGetVehiclePassenger = reinterpret_cast<GetVehiclePassengerFn>(
-                aml->GetSym(gameLibrary, "_ZN8CVehicle12GetPassengerEh"));
         // Correct native signature is (CVehicle*, int timeout, int passengerIndex, bool).
         gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
             aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib"));
@@ -4803,9 +4817,10 @@ namespace cjai
             gDuckTaskVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native territory lookup: CTheZones::GetZoneInfo=%s. Local gang-presence fallback remains enabled.",
             gGetZoneInfo ? "OK" : "MISSING");
-        cjai::LogRuntimef("Native passenger ride symbols: passenger_door=%s seat_occupant=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
+        cjai::LogRuntimef("Native passenger ride symbols: passenger_array=OK@0x%zx max_seats=0x%zx passenger_door=%s slow_jack_check=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
+            kVehiclePassengersOffset, kVehicleMaxPassengersOffset,
             gComputePassengerDoor ? "OK" : "MISSING",
-            (gGetVehiclePassenger || gComputeSlowJackedPed) ? "OK" : "MISSING",
+            gComputeSlowJackedPed ? "OK" : "MISSING",
             gPassengerEnterConstructor ? "OK" : "MISSING",
             gPassengerEnterVtable ? "OK" : "MISSING",
             kPassengerEnterTaskSize);
