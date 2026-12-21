@@ -208,6 +208,12 @@ jobs:
           grep -q 'agency == BackupAgency::SWAT ? 285' mods/PoliceAI/main.cpp
           grep -q 'agency == BackupAgency::FBI ? 286' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0727)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0503)' mods/PoliceAI/main.cpp
+          grep -q 'g_backupRappelHandles' mods/PoliceAI/main.cpp
+          grep -q 'g_backupRappelReleaseAtMs' mods/PoliceAI/main.cpp
+          grep -q 'altitudeAbovePlayer >= 18.0f' mods/PoliceAI/main.cpp
+          grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
+          grep -Fq '**Mod version:** 0.5.7' mods/PoliceAI/README.md
           grep -q '_ZN4CPed9SayScriptEihhh' mods/PoliceAI/main.cpp
           grep -q 'SWAT BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'FBI BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
