@@ -491,6 +491,8 @@ namespace
 
     void* gWanderTask = nullptr;
     void* gWanderPed = nullptr;
+    void* gGangHangoutTask = nullptr;
+    void* gGangHangoutPed = nullptr;
     void* gVehicleDriveTask = nullptr;
     void* gVehicleDrivePed = nullptr;
     void* gVehicleDriveVehicle = nullptr;
@@ -1228,6 +1230,8 @@ namespace
     {
         ClearNativeVehicleDriveTask(ped);
         ClearNativeGangGreeting();
+        gGangHangoutTask = nullptr;
+        gGangHangoutPed = nullptr;
         CancelGangPropPass();
         if (!preserveGangProp)
             ReleaseOwnedGangProp(ped);
@@ -1713,14 +1717,28 @@ namespace
         // is removed. Paired GTA greetings and group membership are preserved.
         if (gManualControlEnabled.load(std::memory_order_acquire))
         {
+            void* manualTaskManager = TaskManager(PedIntelligence(ped));
+            void* manualCurrentTask = manualTaskManager
+                ? CurrentPrimaryTask(manualTaskManager) : nullptr;
+            if (gGangHangoutTask && gGangHangoutPed == ped)
+            {
+                if (manualCurrentTask == gGangHangoutTask)
+                {
+                    RestoreNativePlayerTaskControl();
+                    return;
+                }
+                if (gWanderTask == gGangHangoutTask)
+                    gWanderTask = nullptr;
+                gGangHangoutTask = nullptr;
+                gGangHangoutPed = nullptr;
+            }
             if (gGangGreetingTrackingFrames > 0 && gGangGreetingOwner == ped)
             {
                 RestoreNativePlayerTaskControl();
                 return;
             }
-            void* manualTaskManager = TaskManager(PedIntelligence(ped));
             if (manualTaskManager && gWanderTask && gWanderPed == ped &&
-                CurrentPrimaryTask(manualTaskManager) == gWanderTask && gSetTask)
+                manualCurrentTask == gWanderTask && gSetTask)
                 gSetTask(manualTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
             gWanderTask = nullptr;
             gWanderPed = gGangGroup ? ped : nullptr;
@@ -4667,12 +4685,24 @@ namespace
 
     bool StartNativeGangHangoutApproach(void* ped, const Vec3& groupCenter, int memberCount)
     {
+        const bool manualControl = gManualControlEnabled.load(std::memory_order_acquire);
         if (!ped || !gGoToPointConstructor || !gGoToPointVtable ||
-            !gTaskNew || !gSetTask || !gWanderTask || gWanderPed != ped)
+            !gTaskNew || !gSetTask ||
+            (!manualControl && (!gWanderTask || gWanderPed != ped)))
             return false;
         void* taskManager = TaskManager(PedIntelligence(ped));
-        if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask)
+        if (!taskManager)
             return false;
+        void* currentTask = CurrentPrimaryTask(taskManager);
+        if (manualControl)
+        {
+            if (currentTask && NativeTaskType(currentTask) != kTaskSimplePlayerOnFoot)
+                return false;
+        }
+        else if (currentTask != gWanderTask)
+        {
+            return false;
+        }
 
         const Vec3 playerPosition = PedPosition(ped);
         float dx = playerPosition.x - groupCenter.x;
@@ -4713,9 +4743,14 @@ namespace
         }
         gWanderTask = task;
         gWanderPed = ped;
+        gGangHangoutTask = task;
+        gGangHangoutPed = ped;
         gWanderStarted = true;
         gWanderSuppressed = false;
-        EnableNativePlayerTaskControl();
+        if (manualControl)
+            RestoreNativePlayerTaskControl();
+        else
+            EnableNativePlayerTaskControl();
         gGangHangoutCooldownFrames = 720U;
         cjai::LogRuntimef(
             "FAM2 hangout approach: moving beside a nearby Grove Street cluster. members=%d center=(%.1f,%.1f) target=(%.1f,%.1f) offset=sideways.",
