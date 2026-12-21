@@ -26,7 +26,7 @@ namespace
     void AppendUnsigned(char* output, size_t capacity, size_t& length, uint64_t value, unsigned base);
 
     struct ModuleRange { uintptr_t start=0; uintptr_t end=0; uintptr_t imageBase=0; char name[96]{}; };
-    ModuleRange g_modules[128]{};
+    ModuleRange g_modules[1024]{};
     size_t g_moduleCount=0;
 
     int CollectModuleRanges(dl_phdr_info* info, size_t, void*)
