@@ -1094,6 +1094,11 @@ namespace
                 std::find(g_backupRappelHandles.begin(), g_backupRappelHandles.end(), handle) != g_backupRappelHandles.end();
         };
 
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle >= 0 && GetPedVehicleHandle(playerHandle) == vehicleHandle)
+            return true;
+
         const int driverHandle = GetVehicleDriverHandle(vehicleHandle);
         if (driverHandle >= 0 && !isManagedPed(driverHandle))
             return true;
