@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.7.8
+**Mod version:** 0.7.9
 
 ### 0.7.8 stability changes
 - Passenger-entry tasks now expire after 12 seconds. The monitor waits 14 seconds before allowing a manual retry, preventing an old task from overlapping a new attempt.
@@ -9,6 +9,7 @@
 - The mod relinquishes a backup vehicle if another driver takes control and preserves any backup, patrol, or SWAT vehicle occupied by a player or another non-mod pedestrian.
 - The Colt .45 COP skill override waits for the COLT45 animation block to load.
 - Removed high-volume per-frame diagnostics and added a CI regression test for unsigned timer underflow.
+- Backup seat-recovery retries now refuse to pull an officer back into the response cruiser after Ride With Me has assigned that officer to the player's vehicle. Manual vehicle-exit orders also preserve ride-along passengers.
 
 
 An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The goal is to keep police behavior, weapons, animations, and speech inside the original GTA SA systems.
