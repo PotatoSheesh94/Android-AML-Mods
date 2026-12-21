@@ -130,7 +130,7 @@ jobs:
           ! grep -q 'joining you on foot' mods/PoliceAI/main.cpp
           grep -q 'if (!allInside)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x020A).I(carHandle).I(1)' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000)' mods/PoliceAI/main.cpp
+          grep -Fq '.I(handle).I(vehicleHandle).I(10000).I(seat).Run()' mods/PoliceAI/main.cpp
           grep -q 'UpdateAutomaticRideAlong(player, now)' mods/PoliceAI/main.cpp
           grep -q 'g_rideAlongPendingSeats' mods/PoliceAI/main.cpp
           ! grep -q 'playerPedType = kCopPedType' mods/PoliceAI/main.cpp
@@ -167,7 +167,7 @@ jobs:
           grep -q 'g_coltCopWeaponSkillHookInstalled = true' mods/PoliceAI/main.cpp
           grep -q 'return kColt45CopWeaponSkill' mods/PoliceAI/main.cpp
           grep -q 'LAPD1 player' mods/PoliceAI/main.cpp
-          grep -Fq '**Mod version:** 0.5.8' mods/PoliceAI/README.md
+          grep -Fq '**Mod version:** 0.5.9' mods/PoliceAI/README.md
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
@@ -202,7 +202,7 @@ jobs:
           grep -q 'kBackupResponseDrivingStyle = 1' mods/PoliceAI/main.cpp
           grep -q 'kBackupResponseCruiseSpeed = 18.0f' mods/PoliceAI/main.cpp
           grep -q 'I(kBackupResponseDrivingStyle)' mods/PoliceAI/main.cpp
-          grep -Fq '.I(g_backupPassengerSeats[i - 1]).I(12000)' mods/PoliceAI/main.cpp
+          grep -Fq '.I(12000).I(g_backupPassengerSeats[i - 1]).Run()' mods/PoliceAI/main.cpp
           grep -q 'agency == BackupAgency::SWAT ? 497' mods/PoliceAI/main.cpp
           grep -q 'agency == BackupAgency::FBI ? 490' mods/PoliceAI/main.cpp
           grep -q 'agency == BackupAgency::SWAT ? 285' mods/PoliceAI/main.cpp
@@ -216,10 +216,11 @@ jobs:
           grep -q 'IssueBackupArrivalExitTasks' mods/PoliceAI/main.cpp
           grep -q 'g_backupArrivalExitIssuedHandles' mods/PoliceAI/main.cpp
           grep -q 'g_backupRequestedCount = agency == BackupAgency::SWAT ? 3' mods/PoliceAI/main.cpp
-          grep -q '.I(kCopPedType) // SWAT model 285' mods/PoliceAI/main.cpp
+          grep -q 'kSwatRopeMissionPedType = 27' mods/PoliceAI/main.cpp
+          grep -q '.I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27' mods/PoliceAI/main.cpp
           grep -q 'Backup transport set to parked patrol cruiser' mods/PoliceAI/main.cpp
           grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
-          grep -Fq '**Mod version:** 0.5.8' mods/PoliceAI/README.md
+          grep -Fq '**Mod version:** 0.5.9' mods/PoliceAI/README.md
           grep -q '_ZN4CPed9SayScriptEihhh' mods/PoliceAI/main.cpp
           grep -q 'SWAT BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'FBI BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
