@@ -2221,6 +2221,57 @@ namespace
             }
         });
 
+        // Detect an actual Grove Street gun engagement rather than treating
+        // simple proximity as a fight. Ambient Grove peds can be RANDOM-created,
+        // so classify them by their live gang type and current gun-task target.
+        void* nearbyGrovePeds[64]{};
+        int nearbyGrovePedCount = 0;
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (candidate == playerPed ||
+                ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
+                ReadField<int>(candidate, kPedTypeOffset) != kPedTypeGroveStreet ||
+                ReadField<void*>(candidate, kPedVehicleOffset))
+                return;
+            if (nearbyGrovePedCount < 64)
+                nearbyGrovePeds[nearbyGrovePedCount++] = candidate;
+        });
+
+        void* alliedBallasTarget = nullptr;
+        float alliedBallasDistanceSquared = kTacticalScanRadiusSquared;
+        if (gGetTaskUseGun && nearbyGrovePedCount > 0)
+        {
+            ForEachPoolPed([&](void* candidate, int)
+            {
+                if (ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
+                    ReadField<int>(candidate, kPedTypeOffset) != kPedTypeBallas ||
+                    ReadField<void*>(candidate, kPedVehicleOffset))
+                    return;
+                const float playerDistanceSquared =
+                    DistanceSquared(playerPosition, PedPosition(candidate));
+                if (!std::isfinite(playerDistanceSquared) ||
+                    playerDistanceSquared >= alliedBallasDistanceSquared)
+                    return;
+
+                for (int i = 0; i < nearbyGrovePedCount; ++i)
+                {
+                    void* grovePed = nearbyGrovePeds[i];
+                    if (DistanceSquared(PedPosition(grovePed), PedPosition(candidate)) >
+                        kDefensiveThreatDistanceSquared)
+                        continue;
+                    void* intelligence = PedIntelligence(grovePed);
+                    void* useGunTask = intelligence ? gGetTaskUseGun(intelligence) : nullptr;
+                    if (useGunTask &&
+                        ReadField<void*>(useGunTask, kGunTaskTargetOffset) == candidate)
+                    {
+                        alliedBallasTarget = candidate;
+                        alliedBallasDistanceSquared = playerDistanceSquared;
+                        break;
+                    }
+                }
+            });
+        }
+
         const int hostileCount = ballasCount + vagosCount + aztecasCount;
         gNearbyBallasCount = ballasCount;
         gNearbyVagosCount = vagosCount;
@@ -2308,18 +2359,23 @@ namespace
         const float groupEngageDistanceSquared = gHomeTerritoryPresence
             ? 256.0f : (gHostileTerritoryPresence ? 100.0f :
                         kCombatGroupEngageDistanceSquared);
-        const bool personalThreat = nearestHostileDistanceSquared <= engageDistanceSquared ||
+        const bool groveAllyEngagingBallas = alliedBallasTarget != nullptr;
+        const bool personalThreat = groveAllyEngagingBallas ||
+            nearestHostileDistanceSquared <= engageDistanceSquared ||
             (hostileCount >= 2 &&
              nearestHostileDistanceSquared <= groupEngageDistanceSquared);
         const bool groupProtectionThreat = nearestGroupThreat && threatenedGroupMembers > 0;
         if (groupProtectionThreat || personalThreat)
         {
-            void* target = groupProtectionThreat ? nearestGroupThreat : nearestHostile;
+            void* target = groupProtectionThreat ? nearestGroupThreat :
+                (groveAllyEngagingBallas ? alliedBallasTarget : nearestHostile);
             if (StartNativeCombatTask(target, taskManager))
             {
                 gTacticalCooldownFrames = kTacticalRetryFrames;
                 if (groupProtectionThreat)
                     cjai::LogRuntime("Defensive AI: CJ is protecting a nearby Grove Street group member from a close rival.");
+                else if (groveAllyEngagingBallas)
+                    cjai::LogRuntime("Combat AI: CJ is assisting a nearby Grove Street member actively targeting a Ballas.");
             }
         }
     }
