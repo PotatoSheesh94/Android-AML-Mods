@@ -7,6 +7,7 @@
 - Ride With Me remains available after officers have exited. If the player leaves the ride-along vehicle, seated managed officers exit one at a time and regroup on foot.
 - Follow behavior uses GTA's native ambient path-wandering task while officers remain near the group. Officers briefly regroup only after drifting beyond the group radius, then resume independent movement.
 - Damage-confirmed self-defense checks each managed officer. When an enemy damages one officer, nearby managed officers assist against that same attacker.
+- If the player exits before passenger-entry tasks finish, those pending officers remain tracked until they enter and exit or the native boarding task times out.
 - Existing passenger task ownership and anti-reentry protections remain in place.
 
 
