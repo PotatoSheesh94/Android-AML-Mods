@@ -93,6 +93,11 @@ namespace
     {
         if (action < 1 || action > 3)
             return;
+        if (cjai::GetState() != cjai::State::Requested)
+        {
+            aml->ShowToast(false, "Enable CJ AI first.");
+            return;
+        }
         cjai::RequestGangAction(static_cast<cjai::GangAction>(action));
         aml->ShowToast(false, action == 1
             ? "Greet a nearby Grove Street member."
@@ -104,6 +109,11 @@ namespace
     {
         if (movement < 0 || movement > 2)
             return;
+        if (cjai::GetState() != cjai::State::Requested)
+        {
+            aml->ShowToast(false, "Enable CJ AI first.");
+            return;
+        }
         cjai::RequestGangMovement(static_cast<cjai::GangMovement>(movement));
         aml->ShowToast(false, movement == 1
             ? "FAM2 movement set to run."
@@ -113,6 +123,11 @@ namespace
 
     void JNICALL OnJoinGroupButtonPressed(JNIEnv*, jclass)
     {
+        if (cjai::GetState() != cjai::State::Requested)
+        {
+            aml->ShowToast(false, "Enable CJ AI first.");
+            return;
+        }
         cjai::RequestGangGroupJoin();
         aml->ShowToast(false, "Searching for a nearby Grove Street group.");
     }
