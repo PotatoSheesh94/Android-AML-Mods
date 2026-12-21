@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.4, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.5, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -172,6 +172,8 @@ namespace
     std::vector<int> g_rideAlongPendingHandles;
     std::vector<int> g_rideAlongPendingSeats;
     std::vector<int> g_rideAlongBoardedHandles;
+    // Prevent automatic passenger-entry retries from fighting GTA/SA:COOP tasks.
+    std::vector<int> g_rideAlongAttemptedHandles;
     std::vector<uint64_t> g_rideAlongPendingSinceMs;
     std::vector<int> g_rideAlongExitIssuedHandles;
     std::vector<int> g_guardAnimated;
@@ -884,6 +886,7 @@ namespace
         g_rideAlongPendingSeats.clear();
         g_rideAlongPendingSinceMs.clear();
         g_rideAlongBoardedHandles.clear();
+        g_rideAlongAttemptedHandles.clear();
         g_rideAlongVehicleHandle = -1;
         g_lastRideAlongOrderMs = 0;
     }
@@ -977,6 +980,7 @@ namespace
         g_rideAlongPendingSeats.clear();
         g_rideAlongPendingSinceMs.clear();
         g_rideAlongBoardedHandles.clear();
+        g_rideAlongAttemptedHandles.clear();
         g_rideAlongVehicleHandle = -1;
         g_lastRideAlongOrderMs = 0;
         g_mode = OfficerMode::Follow;
@@ -1148,6 +1152,15 @@ namespace
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
             g_rideAlongBoardedHandles.clear();
+            g_rideAlongAttemptedHandles.clear();
+        }
+        // A new explicit Ride With Me press may retry only officers that have
+        // neither boarded nor got a task currently in progress.
+        for (int handle : g_officers)
+        {
+            if (std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end() &&
+                std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) == g_rideAlongPendingHandles.end())
+                g_rideAlongAttemptedHandles.erase(std::remove(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle), g_rideAlongAttemptedHandles.end());
         }
 
         // If the player chose a different vehicle, let the crew leave the
@@ -1207,6 +1220,8 @@ namespace
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
                 g_rideAlongPendingSinceMs.push_back(NowMs());
+                if (std::find(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle) == g_rideAlongAttemptedHandles.end())
+                    g_rideAlongAttemptedHandles.push_back(handle);
                 ++ordered;
                 break;
             }
@@ -1250,7 +1265,7 @@ namespace
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
-            g_rideAlongBoardedHandles.clear();
+            // Keep completed/attempted markers through transient driver-query changes.
             return;
         }
 
@@ -1262,6 +1277,7 @@ namespace
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
             g_rideAlongBoardedHandles.clear();
+            g_rideAlongAttemptedHandles.clear();
         }
         if (now - g_lastRideAlongOrderMs < 2500)
             return;
@@ -1291,12 +1307,14 @@ namespace
                 if (expired && officer && !seated && rideAlongStateDiagnostics < 32)
                 {
                     ++rideAlongStateDiagnostics;
-                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d current_vehicle=%d. Retrying.",
+                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d current_vehicle=%d. Automatic retry disabled to prevent enter/exit loops. Tap RIDE WITH ME to retry.",
                         handle, vehicleHandle, occupiedVehicleHandle);
                 }
                 g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
                 g_rideAlongPendingSeats.erase(g_rideAlongPendingSeats.begin() + i);
                 g_rideAlongPendingSinceMs.erase(g_rideAlongPendingSinceMs.begin() + i);
+                if (expired && officer && std::find(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle) == g_rideAlongAttemptedHandles.end())
+                    g_rideAlongAttemptedHandles.push_back(handle);
             }
         }
 
@@ -1340,7 +1358,8 @@ namespace
             if (std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end() ||
                 std::find(g_rideAlongPendingHandles.begin(),
-                g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
+                g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
+                std::find(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle) != g_rideAlongAttemptedHandles.end())
                 continue;
 
             for (int seat = 0; seat < maxPassengers; ++seat)
@@ -1359,6 +1378,7 @@ namespace
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
                 g_rideAlongPendingSinceMs.push_back(now);
+                g_rideAlongAttemptedHandles.push_back(handle);
                 ++ordered;
                 if (rideAlongStateDiagnostics < 32)
                 {
@@ -3560,8 +3580,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.4 initialized. Backup transport choice, stable ride-along assignments, and post-arrival officer follow behavior are active.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.4 native backend ready.");
+    logger->Info("Police AI 0.7.5 initialized. Passenger-entry attempts are locked per officer to prevent repeated enter/exit tasks.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.5 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
