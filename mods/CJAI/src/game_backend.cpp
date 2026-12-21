@@ -34,6 +34,7 @@ namespace
     using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff, int moveState);
     using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
     using ComputeSlowJackedPedFn = void* (*)(const void* vehicle, int doorId);
+    using GetVehiclePassengerFn = void* (*)(const void* vehicle, uint8_t passengerIndex);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -297,6 +298,7 @@ namespace
     PassengerEnterConstructorFn gPassengerEnterConstructor = nullptr;
     ComputePassengerDoorFn gComputePassengerDoor = nullptr;
     ComputeSlowJackedPedFn gComputeSlowJackedPed = nullptr;
+    GetVehiclePassengerFn gGetVehiclePassenger = nullptr;
     void* gPassengerEnterVtable = nullptr;
     std::atomic<bool> gRideWithGroveEnabled{false};
     std::atomic<bool> gGangCigaretteEnabled{false};
@@ -1573,15 +1575,16 @@ namespace
         }
 
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
-            !gPassengerEnterVtable || !gComputePassengerDoor ||
-            !gComputeSlowJackedPed || !gVehicleIsDriver)
+            !gPassengerEnterVtable || !gVehicleIsDriver ||
+            (!gGetVehiclePassenger && (!gComputePassengerDoor || !gComputeSlowJackedPed)))
         {
             if (!gPassengerSymbolsWarningLogged)
             {
-                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_door=%s slow_jack_check=%s vehicle_driver=%s",
+                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_getter=%s passenger_door=%s slow_jack_check=%s vehicle_driver=%s",
                     gTaskNew ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
                     gPassengerEnterConstructor ? "OK" : "MISSING",
                     gPassengerEnterVtable ? "OK" : "MISSING",
+                    gGetVehiclePassenger ? "OK" : "MISSING",
                     gComputePassengerDoor ? "OK" : "MISSING",
                     gComputeSlowJackedPed ? "OK" : "MISSING",
                     gVehicleIsDriver ? "OK" : "MISSING");
@@ -1674,10 +1677,23 @@ namespace
                 int availablePassengerIndex = -1;
                 for (int passengerIndex = 0; passengerIndex < 3; ++passengerIndex)
                 {
-                    const int candidateDoor =
-                        gComputePassengerDoor(vehicle, passengerIndex);
-                    if (candidateDoor < 0 ||
-                        gComputeSlowJackedPed(vehicle, candidateDoor))
+                    int candidateDoor = -1;
+                    bool seatOccupied = false;
+                    if (gGetVehiclePassenger)
+                    {
+                        seatOccupied = gGetVehiclePassenger(
+                            vehicle, static_cast<uint8_t>(passengerIndex)) != nullptr;
+                        if (gComputePassengerDoor)
+                            candidateDoor = gComputePassengerDoor(vehicle, passengerIndex);
+                    }
+                    else
+                    {
+                        candidateDoor = gComputePassengerDoor(vehicle, passengerIndex);
+                        if (candidateDoor < 0)
+                            continue;
+                        seatOccupied = gComputeSlowJackedPed(vehicle, candidateDoor) != nullptr;
+                    }
+                    if (seatOccupied)
                         continue;
                     availableDoor = candidateDoor;
                     availablePassengerIndex = passengerIndex;
@@ -1755,8 +1771,9 @@ namespace
             return false;
         }
 
-        gPassengerEnterConstructor(task, nearestVehicle, static_cast<uint32_t>(targetDoor),
-                                   kPassengerEnterTimeoutMs, true, kPedMoveRun);
+        // Native timed passenger constructor: vehicle, timeout, passenger index, carry-on flag.
+        gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,
+                                   targetPassengerIndex, true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -2939,6 +2956,8 @@ namespace
             gGangPlayerPropRetryFrames = 0;
         }
 
+        if (heldPropDisabled)
+            cjai::LogRuntime("CJ FAM2 prop disabled by its overlay toggle and removed.");
         if (gGangPropAssignmentAttempted || !IsPedUnarmedForGangAmbient(ped))
             return;
         if (gGetHeldEntity(ped))
@@ -3211,6 +3230,9 @@ namespace
             const uint16_t heldModel = GetHeldGangPropModel(member);
             if (!IsGangPropModel(heldModel))
                 continue;
+            if ((heldModel == gGangSmokeModelId && !gGangCigaretteEnabled.load(std::memory_order_acquire)) ||
+                (heldModel == gGangDrinkModelId && !gGangBeerEnabled.load(std::memory_order_acquire)))
+                continue;
             const float distanceSquared = DistanceSquared(playerPosition, PedPosition(member));
             if (distanceSquared < nearestDistanceSquared)
             {
@@ -3234,6 +3256,10 @@ namespace
             !gGetHeldEntity || !gGiveObjectToPedToHold || !gDropHeldEntity ||
             !gRegisterReference || gGetHeldEntity(receiver) ||
             GetHeldGangPropModel(giver) != modelId)
+            return false;
+        if ((receiver == gWanderPed || giver == gWanderPed) &&
+            ((modelId == gGangSmokeModelId && !gGangCigaretteEnabled.load(std::memory_order_acquire)) ||
+             (modelId == gGangDrinkModelId && !gGangBeerEnabled.load(std::memory_order_acquire))))
             return false;
 
         gGangPassGiver = giver;
@@ -3458,8 +3484,8 @@ namespace
         {
             gGangPropAssignmentAttempted = false;
         }
-        if (allowPlayerPropAssignment &&
-            (!gGetHeldEntity || !gGetHeldEntity(ped)))
+        // Check the policy even when CJ already holds a prop so OFF drops it immediately.
+        if (allowPlayerPropAssignment)
             TryAssignNativeGangProp(ped);
 
         if (gGangGroupPropSeedFrames > 0)
@@ -3470,6 +3496,15 @@ namespace
             TrySeedGangGroupMemberProp(ped);
         }
 
+        if (gGangPassRemainingFrames > 0 &&
+            (gGangPassGiver == ped || gGangPassReceiver == ped))
+        {
+            const bool cigarettePass = gGangPassModelId == gGangSmokeModelId;
+            const bool beerPass = gGangPassModelId == gGangDrinkModelId;
+            if ((cigarettePass && !gGangCigaretteEnabled.load(std::memory_order_acquire)) ||
+                (beerPass && !gGangBeerEnabled.load(std::memory_order_acquire)))
+                CancelGangPropPass();
+        }
         UpdateGangPropPass();
 
         // The native GangFollower controller normally schedules these exact
@@ -4319,11 +4354,17 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei"));
         gComputeSlowJackedPed = reinterpret_cast<ComputeSlowJackedPedFn>(
             aml->GetSym(gameLibrary, "_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei"));
+        gGetVehiclePassenger = reinterpret_cast<GetVehiclePassengerFn>(
+            aml->GetSym(gameLibrary, "_ZNK8CVehicle12GetPassengerEh"));
+        if (!gGetVehiclePassenger)
+            gGetVehiclePassenger = reinterpret_cast<GetVehiclePassengerFn>(
+                aml->GetSym(gameLibrary, "_ZN8CVehicle12GetPassengerEh"));
+        // Correct native signature is (CVehicle*, int timeout, int passengerIndex, bool).
         gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
-            aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehiclejjb10eMoveState"));
+            aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib"));
         if (!gPassengerEnterConstructor)
             gPassengerEnterConstructor = reinterpret_cast<PassengerEnterConstructorFn>(
-                aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC1EP8CVehiclejjb10eMoveState"));
+                aml->GetSym(gameLibrary, "_ZN36CTaskComplexEnterCarAsPassengerTimedC1EP8CVehicleiib"));
         gPassengerEnterVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV36CTaskComplexEnterCarAsPassengerTimed"));
         gVehicleCanPedLeanOut = reinterpret_cast<VehicleCanPedLeanOutFn>(
