@@ -623,9 +623,21 @@ namespace
 
     void ApplyMode(void* player, uint64_t now)
     {
-        if (!player || g_officers.empty() || now - g_lastOrderMs < 1300)
+        if (!player || g_officers.empty())
             return;
 
+        if (g_mode == OfficerMode::Patrol && g_lastOrderMs != 0)
+            return;
+
+        const uint64_t interval =
+            g_mode == OfficerMode::Pursuit ? 2500 :
+            g_mode == OfficerMode::Arrest ? 2200 :
+            g_mode == OfficerMode::Hold ? 2600 :
+            g_mode == OfficerMode::Investigate ? 2200 : 1800;
+        if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
+            return;
+
+        const bool firstOrder = g_lastOrderMs == 0;
         const Vec3 playerPosition = PedPosition(player);
         const float heading = *(float*)((uint8_t*)player + 0x6C4);
 
@@ -701,7 +713,8 @@ namespace
             }
 
             const Vec3 suspectPosition = PedPosition(suspect);
-            ScriptCommand(0x05C4).I(g_suspectHandle).I(15000).Run(); // TASK_HANDS_UP
+            if (firstOrder)
+                ScriptCommand(0x05C4).I(g_suspectHandle).I(15000).Run(); // TASK_HANDS_UP
             for (size_t i = 0; i < g_officers.size(); ++i)
             {
                 const float side = (i % 2 == 0) ? -1.8f : 1.8f;
