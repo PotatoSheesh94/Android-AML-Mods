@@ -1487,7 +1487,7 @@ namespace
 
         // Original GTA SA phone conversation animation. Keep this brief and
         // on-foot only so the backup request never changes vehicle controls.
-        const bool played = ScriptCommand(0x0605)
+        ScriptCommand(0x0605)
             .I(playerHandle)
             .S("phone_talk")
             .S("PED")
@@ -1499,11 +1499,8 @@ namespace
             .I(2200)
             .Run();
 
-        if (played)
-            WriteLog("INFO", "Played original PED/phone_talk animation for the backup request.");
-        else
-            WriteLog("WARN", "Could not start original PED/phone_talk animation for the backup request.");
-        return played;
+        WriteLog("INFO", "Issued original PED/phone_talk animation task for the backup request.");
+        return true;
     }
 
     bool PlayAnimation(int handle, const char* animation, const char* block, bool loop, int duration)
@@ -1546,6 +1543,7 @@ namespace
     {
         ScriptCommand(0x04ED).S("COP_AMBIENT").Run();
         ScriptCommand(0x04ED).S("POLICE").Run();
+        ScriptCommand(0x04ED).S("PED").Run();
     }
 
     void ApplyMode(void* player, uint64_t now)
