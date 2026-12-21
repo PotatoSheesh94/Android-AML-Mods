@@ -4,7 +4,7 @@ LAPD1 (ped model 280) uses the original GTA SA `VOICE_EMG_LAPD1` emergency voice
 
 The mod does not synthesize replacement dialogue. Android TextToSpeech, custom dialogue strings, and bundled Rockstar audio are not used. Native pedestrian speech and AI events select the original clips from each ped's assigned voice group.
 
-The local player ped is initialized once by the game, so changing its model alone can leave CJ's original speech entity attached. The mod now refreshes the player's speech entity using the Android 2.11.311 native symbols:
+The local player ped is initialized once by the game, so changing its model alone can leave CJ's original speech entity attached. The mod refreshes the player's speech entity using the Android 2.11.311 native symbols:
 
 - `CAEPedSpeechAudioEntity::StopCurrentSpeech`
 - `CAEPedSpeechAudioEntity::Initialise(CEntity*)`
