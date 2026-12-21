@@ -27,7 +27,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.2.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.3.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1910,7 +1910,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.2.0 initialized. Gameplay actions only target mod-created officers, never the player ped.");
+    logger->Info("Police AI 0.3.0 initialized. Gameplay actions only target mod-created officers, never the player ped.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
