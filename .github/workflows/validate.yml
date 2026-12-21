@@ -145,6 +145,14 @@ jobs:
           ! grep -q 'DistanceSquared(PedPosition(car), PedPosition(player))' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f)' mods/PoliceAI/main.cpp
           grep -q 'FindNearestAttacker' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          apply_mode = source.index("void ApplyMode(void* player, uint64_t now)")
+          attacker_scan = source.index("FindNearestAttacker(player, 55.0f)", apply_mode)
+          task_cooldown = source.index("if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)", apply_mode)
+          assert attacker_scan < task_cooldown, "attacker detection must run before the task-order cooldown"
+          PY
           grep -q 'ScriptCommand(0x02E0)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x051A)' mods/PoliceAI/main.cpp
           grep -q 'OfficerMode::Protect' mods/PoliceAI/main.cpp
