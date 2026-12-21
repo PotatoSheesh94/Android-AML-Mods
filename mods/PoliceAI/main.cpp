@@ -27,7 +27,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.3.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.4.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -145,6 +145,10 @@ namespace
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
     bool g_voiceEnabled = true;
+    bool g_lapd1IdentityActive = false;
+    bool g_copRespectConfigured = false;
+    void* g_lapd1IdentityPed = nullptr;
+    int32_t g_originalPlayerPedType = 0;
     int g_pendingBackup = 0;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
@@ -1114,6 +1118,68 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void RestoreLAPD1PoliceIdentity(void* player)
+    {
+        if (g_lapd1IdentityActive && player && player == g_lapd1IdentityPed)
+        {
+            int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
+            if (*pedType == 6)
+                *pedType = g_originalPlayerPedType;
+
+            ScriptCommand(0x01F7).I(0).I(0).Run(); // SET_POLICE_IGNORE_PLAYER off
+            WriteLog("INFO", "Restored player pedestrian type %d and disabled police-ignore state.", g_originalPlayerPedType);
+        }
+
+        g_lapd1IdentityActive = false;
+        g_lapd1IdentityPed = nullptr;
+        g_copRespectConfigured = false;
+    }
+
+    void UpdateLAPD1PoliceIdentity(void* player)
+    {
+        if (!player)
+            return;
+
+        if (!IsLAPD1Player(player))
+        {
+            RestoreLAPD1PoliceIdentity(player);
+            return;
+        }
+
+        if (!g_lapd1IdentityActive || g_lapd1IdentityPed != player)
+        {
+            if (g_lapd1IdentityActive && g_lapd1IdentityPed != player)
+            {
+                // A respawn can replace the player-ped allocation. Never dereference the old pointer.
+                ScriptCommand(0x01F7).I(0).I(0).Run();
+                g_lapd1IdentityActive = false;
+            }
+
+            g_originalPlayerPedType = *reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
+            g_lapd1IdentityPed = player;
+            g_lapd1IdentityActive = true;
+            g_copRespectConfigured = false;
+            WriteLog("INFO", "LAPD1 identity activated. Original player ped type=%d.", g_originalPlayerPedType);
+        }
+
+        // Treat LAPD1 as a real COP ped so native police-to-police reactions apply.
+        int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
+        if (*pedType != 6)
+            *pedType = 6;
+
+        // Keep police relationship behavior aligned with ordinary COP pedestrians.
+        if (!g_copRespectConfigured)
+        {
+            ScriptCommand(0x0746).I(0).I(6).I(6).Run(); // COP respects COP
+            g_copRespectConfigured = true;
+            WriteLog("INFO", "Configured COP-to-COP respect relationship.");
+        }
+
+        // The ignore flag prevents police response even if other game systems report a crime.
+        ScriptCommand(0x01F7).I(0).I(1).Run(); // SET_POLICE_IGNORE_PLAYER on
+        ScriptCommand(0x0110).I(0).Run();     // CLEAR_PLAYER_WANTED_LEVEL
+    }
+
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
@@ -1692,6 +1758,7 @@ namespace
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        UpdateLAPD1PoliceIdentity(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
@@ -1910,7 +1977,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.3.0 initialized. Gameplay actions only target mod-created officers, never the player ped.");
+    logger->Info("Police AI 0.4.0 initialized. LAPD1 identity protection is automatic while model 280 is active.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
