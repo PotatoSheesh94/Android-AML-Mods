@@ -44,14 +44,6 @@ namespace
 
     constexpr int kLAPD1Model = 280;
     constexpr int kCopPedType = 6;
-    constexpr int kPedTypePlayer = 0;
-    constexpr size_t kPedAcquaintanceOffset = 0x640;
-    constexpr int kAcquaintanceRespect = 0;
-    constexpr int kAcquaintanceLike = 1;
-    constexpr int kAcquaintanceTypeCount = 5;
-    constexpr int kMaximumPedPoolSlots = 512;
-    constexpr uint8_t kPoolFlagIsFree = 0x80;
-    constexpr uint32_t kPedRecognitionScanIntervalTicks = 12;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -115,19 +107,6 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using ScriptProcessFn = void (*)(void*);
-    using GetPedTypeFlagFn = uint32_t (*)(int);
-    using GetAcquaintancesFn = uint32_t (*)(const void*, int);
-    using SetAsAcquaintanceFn = void (*)(void*, int, uint32_t);
-    using ClearAsAcquaintanceFn = void (*)(void*, int, uint32_t);
-
-    struct PedRecognitionSnapshot
-    {
-        void* ped = nullptr;
-        int handle = -1;
-        uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
-        uint32_t originalCopRelations[kAcquaintanceTypeCount]{};
-    };
-
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
@@ -140,10 +119,6 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
-    GetPedTypeFlagFn g_getPedTypeFlag = nullptr;
-    GetAcquaintancesFn g_getAcquaintances = nullptr;
-    SetAsAcquaintanceFn g_setAsAcquaintance = nullptr;
-    ClearAsAcquaintanceFn g_clearAsAcquaintance = nullptr;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -177,11 +152,6 @@ namespace
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
     bool g_neverWantedApplied = false;
-    PedRecognitionSnapshot g_pedRecognitionSnapshots[kMaximumPedPoolSlots]{};
-    uint32_t g_pedRecognitionScanTicks = 0;
-    bool g_pedRecognitionLogged = false;
-    bool g_pedRecognitionWarningLogged = false;
-    bool g_pedRecognitionPoolWarningLogged = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -1770,176 +1740,6 @@ namespace
         ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
     }
 
-    void RestorePedRecognitionForPed(PedRecognitionSnapshot& snapshot)
-    {
-        if (!snapshot.ped)
-            return;
-
-        // Resolve the handle again before touching the saved pointer. A deleted
-        // pedestrian may have had its pool slot reused since the last scan.
-        void* currentPed = g_getPed && snapshot.handle >= 0
-            ? g_getPed(snapshot.handle) : nullptr;
-        if (currentPed == snapshot.ped && g_getPedTypeFlag &&
-            g_setAsAcquaintance && g_clearAsAcquaintance)
-        {
-            const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
-            const uint32_t copFlag = g_getPedTypeFlag(kCopPedType);
-            if (playerFlag)
-            {
-                void* acquaintance = static_cast<uint8_t*>(currentPed) +
-                    kPedAcquaintanceOffset;
-                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                    g_clearAsAcquaintance(acquaintance, relation, playerFlag);
-                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                {
-                    if (snapshot.originalPlayerRelations[relation])
-                        g_setAsAcquaintance(acquaintance, relation, playerFlag);
-                }
-            }
-            if (copFlag)
-            {
-                void* acquaintance = static_cast<uint8_t*>(currentPed) + kPedAcquaintanceOffset;
-                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                    g_clearAsAcquaintance(acquaintance, relation, copFlag);
-                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                {
-                    if (snapshot.originalCopRelations[relation])
-                        g_setAsAcquaintance(acquaintance, relation, copFlag);
-                }
-            }
-        }
-        snapshot = {};
-    }
-
-    void RestoreAllPedRecognition()
-    {
-        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
-            RestorePedRecognitionForPed(g_pedRecognitionSnapshots[slot]);
-        g_pedRecognitionScanTicks = 0;
-        g_pedRecognitionLogged = false;
-    }
-
-    void UpdateNativePedRecognition(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            RestoreAllPedRecognition();
-            return;
-        }
-
-        if (!g_getPed || !g_pedPoolSlotAddress || !g_getPedTypeFlag ||
-            !g_getAcquaintances || !g_setAsAcquaintance ||
-            !g_clearAsAcquaintance)
-        {
-            if (!g_pedRecognitionWarningLogged)
-            {
-                WriteLog("WARN", "Native LAPD1 recognition is unavailable because one or more acquaintance symbols are missing.");
-                g_pedRecognitionWarningLogged = true;
-            }
-            return;
-        }
-
-        if (++g_pedRecognitionScanTicks < kPedRecognitionScanIntervalTicks)
-            return;
-        g_pedRecognitionScanTicks = 0;
-
-        const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
-        const uint32_t copFlag = g_getPedTypeFlag(kCopPedType);
-        if (!playerFlag || !copFlag)
-            return;
-
-        void* pool = *reinterpret_cast<void**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return;
-
-        uint8_t* byteMap = *reinterpret_cast<uint8_t**>(
-            static_cast<uint8_t*>(pool) + 0x08);
-        const int32_t poolSize = *reinterpret_cast<int32_t*>(
-            static_cast<uint8_t*>(pool) + 0x10);
-        if (!byteMap || poolSize <= 0 || poolSize > kMaximumPedPoolSlots)
-        {
-            if (!g_pedRecognitionPoolWarningLogged)
-            {
-                WriteLog("WARN", "Native LAPD1 recognition paused because the pedestrian pool layout or size was invalid.");
-                g_pedRecognitionPoolWarningLogged = true;
-            }
-            return;
-        }
-        g_pedRecognitionPoolWarningLogged = false;
-
-        bool seen[kMaximumPedPoolSlots]{};
-        int recognizedPeds = 0;
-        for (int slot = 0; slot < poolSize; ++slot)
-        {
-            const uint8_t flags = byteMap[slot];
-            if ((flags & kPoolFlagIsFree) != 0)
-                continue;
-
-            const int handle = (slot << 8) | flags;
-            void* candidate = g_getPed(handle);
-            if (!candidate)
-                continue;
-            seen[slot] = true;
-
-            PedRecognitionSnapshot& snapshot = g_pedRecognitionSnapshots[slot];
-            if (snapshot.ped && snapshot.ped != candidate)
-                snapshot = {};
-
-            const bool livingPed = candidate != player &&
-                *reinterpret_cast<float*>(
-                    static_cast<uint8_t*>(candidate) + kPedHealth) > 0.0f;
-
-            if (!livingPed)
-            {
-                if (snapshot.ped == candidate)
-                    RestorePedRecognitionForPed(snapshot);
-                continue;
-            }
-
-            if (!snapshot.ped)
-            {
-                snapshot.ped = candidate;
-                snapshot.handle = handle;
-                const void* acquaintance = static_cast<uint8_t*>(candidate) +
-                    kPedAcquaintanceOffset;
-                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                {
-                    snapshot.originalPlayerRelations[relation] =
-                        g_getAcquaintances(acquaintance, relation) & playerFlag;
-                    snapshot.originalCopRelations[relation] =
-                        g_getAcquaintances(acquaintance, relation) & copFlag;
-                }
-            }
-
-            void* acquaintance = static_cast<uint8_t*>(candidate) +
-                kPedAcquaintanceOffset;
-            // Match the proven CJ AI method. Change only how this pedestrian
-            // regards PEDTYPE_PLAYER. Never change the local player's ped type.
-            for (int relation = kAcquaintanceLike;
-                 relation < kAcquaintanceTypeCount; ++relation)
-                g_clearAsAcquaintance(acquaintance, relation, playerFlag);
-            g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, playerFlag);
-            // Also make every pedestrian's native COP relationship respectful.
-            // The local player remains PEDTYPE_PLAYER for controller safety.
-            for (int relation = kAcquaintanceLike; relation < kAcquaintanceTypeCount; ++relation)
-                g_clearAsAcquaintance(acquaintance, relation, copFlag);
-            g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, copFlag);
-            ++recognizedPeds;
-        }
-
-        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
-        {
-            if (!seen[slot] && g_pedRecognitionSnapshots[slot].ped)
-                g_pedRecognitionSnapshots[slot] = {};
-        }
-
-        if (!g_pedRecognitionLogged && recognizedPeds > 0)
-        {
-            g_pedRecognitionLogged = true;
-            WriteLog("INFO", "Native LAPD1 recognition active. %d living pedestrians now respect PEDTYPE_PLAYER. Player ped type, weapons, speech entity, and controls were left untouched.", recognizedPeds);
-        }
-    }
-
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
@@ -2476,21 +2276,13 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
         // Preserve the local player's selected weapon and native player type.
-        // LAPD1 recognition is applied to all living pedestrians through acquaintance data.
+        // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
-        UpdateNativePedRecognition(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
 
-    void HookRunningScriptProcess(void* script)
-    {
-        if (g_originalScriptProcess)
-            g_originalScriptProcess(script);
 
-        if (!g_unloading)
-            GameThreadTick();
-    }
 
     void JNICALL OnPoliceAction(JNIEnv*, jclass, jint action)
     {
@@ -2576,10 +2368,6 @@ namespace
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
-        g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
-        g_getAcquaintances = Resolve<GetAcquaintancesFn>("_ZNK13CAcquaintance16GetAcquaintancesEi");
-        g_setAsAcquaintance = Resolve<SetAsAcquaintanceFn>("_ZN13CAcquaintance17SetAsAcquaintanceEij");
-        g_clearAsAcquaintance = Resolve<ClearAsAcquaintanceFn>("_ZN13CAcquaintance19ClearAsAcquaintanceEij");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
@@ -2600,12 +2388,6 @@ namespace
         }
 
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
-        WriteLog("INFO", "Native acquaintance symbols: ped_flag=%s get=%s set=%s clear=%s offset=0x%zx.",
-            g_getPedTypeFlag ? "OK" : "MISSING",
-            g_getAcquaintances ? "OK" : "MISSING",
-            g_setAsAcquaintance ? "OK" : "MISSING",
-            g_clearAsAcquaintance ? "OK" : "MISSING",
-            kPedAcquaintanceOffset);
         WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
         return true;
     }
