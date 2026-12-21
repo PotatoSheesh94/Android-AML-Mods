@@ -829,8 +829,12 @@ namespace
         ScriptCommand(0x05BF).I(officer).I(target).I(2500).Run();
     }
 
+    bool HasExternalVehicleOccupant(int vehicleHandle);
+
     void DeleteOfficers()
     {
+        const bool preserveBackupVehicle =
+            g_backupVehicleHandle >= 0 && HasExternalVehicleOccupant(g_backupVehicleHandle);
         for (int handle : g_officers)
         {
             void* ped = g_getPed ? g_getPed(handle) : nullptr;
@@ -859,7 +863,18 @@ namespace
         g_swatRappellersCreated = 0;
         g_swatHelicopterLeaving = false;
         if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
-            ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+        {
+            if (preserveBackupVehicle)
+            {
+                if (!g_backupIsHelicopter)
+                    ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
+                WriteLog("INFO", "Preserving occupied backup vehicle during STOP AI. vehicle=%d.", g_backupVehicleHandle);
+            }
+            else
+            {
+                ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+            }
+        }
         g_backupVehicleHandle = -1;
         g_backupDriverHandle = -1;
         g_backupVehicleModel = 0;
@@ -1065,6 +1080,33 @@ namespace
     bool IsVehiclePassengerSeatFree(int vehicleHandle, int seat)
     {
         return ScriptCommand(0x0431).I(vehicleHandle).I(seat).Run();
+    }
+
+    bool HasExternalVehicleOccupant(int vehicleHandle)
+    {
+        if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
+            return false;
+
+        const auto isManagedPed = [](int handle) {
+            return handle == g_backupDriverHandle ||
+                handle == g_cruiserDriverHandle ||
+                std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
+                std::find(g_backupRappelHandles.begin(), g_backupRappelHandles.end(), handle) != g_backupRappelHandles.end();
+        };
+
+        const int driverHandle = GetVehicleDriverHandle(vehicleHandle);
+        if (driverHandle >= 0 && !isManagedPed(driverHandle))
+            return true;
+
+        const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
+        for (int seat = 0; seat < passengerCapacity; ++seat)
+        {
+            int passengerHandle = -1;
+            ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run();
+            if (passengerHandle >= 0 && !isManagedPed(passengerHandle))
+                return true;
+        }
+        return false;
     }
 
     void IssueBackupArrivalExitTasks(void* car)
@@ -2793,13 +2835,19 @@ namespace
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
+        const bool preserveCruiserVehicle =
+            g_cruiserHandle >= 0 && HasExternalVehicleOccupant(g_cruiserHandle);
+        if (g_cruiserSirenActive && g_cruiserHandle >= 0 &&
+            g_getVehicle && g_getVehicle(g_cruiserHandle))
+            ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
         if (g_cruiserDriverHandle >= 0 && g_getPed && g_getPed(g_cruiserDriverHandle))
             ScriptCommand(0x009B).I(g_cruiserDriverHandle).Run(); // DELETE_CHAR
         if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
         {
-            if (g_cruiserSirenActive)
-                ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
-            ScriptCommand(0x00A6).I(g_cruiserHandle).Run(); // DELETE_CAR
+            if (preserveCruiserVehicle)
+                WriteLog("INFO", "Preserving occupied patrol cruiser during cleanup. vehicle=%d.", g_cruiserHandle);
+            else
+                ScriptCommand(0x00A6).I(g_cruiserHandle).Run(); // DELETE_CAR
         }
         g_cruiserDriverHandle = -1;
         g_cruiserHandle = -1;
