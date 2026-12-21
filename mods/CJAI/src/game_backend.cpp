@@ -4562,11 +4562,13 @@ namespace cjai
                 aml->GetSym(gameLibrary, "_ZN25CTaskComplexKillPedOnFootC1EP4CPedijjji"));
         gKillPedTaskVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV25CTaskComplexKillPedOnFoot"));
+        // The enum's actual type name is eDuckControlTypes (plural) and its
+        // underlying ABI type is uint8_t. The old singular symbol never resolves.
         gDuckTaskConstructor = reinterpret_cast<DuckTaskConstructorFn>(
-            aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC2E16eDuckControlTypets"));
+            aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC2E17eDuckControlTypests"));
         if (!gDuckTaskConstructor)
             gDuckTaskConstructor = reinterpret_cast<DuckTaskConstructorFn>(
-                aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC1E16eDuckControlTypets"));
+                aml->GetSym(gameLibrary, "_ZN15CTaskSimpleDuckC1E17eDuckControlTypests"));
         gDuckTaskVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV15CTaskSimpleDuck"));
         gGetZoneInfo = reinterpret_cast<GetZoneInfoFn>(
@@ -4645,8 +4647,13 @@ namespace cjai
             aml->GetSym(gameLibrary, "_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf"));
         gHandSignalVtable = reinterpret_cast<void*>(
             aml->GetSym(gameLibrary, "_ZTV30CTaskComplexPlayHandSignalAnim"));
+        // g_ikChainMan is an unmangled global object in the game library.
+        // Keep the mangled lookup as a fallback for toolchain variants.
         gIkChainManager = reinterpret_cast<void*>(
-            aml->GetSym(gameLibrary, "_Z12g_ikChainMan"));
+            aml->GetSym(gameLibrary, "g_ikChainMan"));
+        if (!gIkChainManager)
+            gIkChainManager = reinterpret_cast<void*>(
+                aml->GetSym(gameLibrary, "_Z12g_ikChainMan"));
         gIkPointArm = reinterpret_cast<IkPointArmFn>(
             aml->GetSym(gameLibrary, "_ZN16IKChainManager_c8PointArmEPciP4CPedP7CEntityiP5RwV3dfif"));
         gIkAbortPointArm = reinterpret_cast<IkAbortPointArmFn>(
