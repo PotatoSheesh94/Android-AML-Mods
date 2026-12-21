@@ -2727,7 +2727,7 @@ namespace
 
             PedRecognitionSnapshot& snapshot = g_pedRecognitionSnapshots[slot];
             if (snapshot.ped && snapshot.ped != candidate)
-                snapshot = {};
+                RestorePedRecognitionForPed(snapshot);
 
             const bool livingPed = candidate != player &&
                 *reinterpret_cast<float*>(static_cast<uint8_t*>(candidate) + kPedHealth) > 0.0f;
@@ -2755,7 +2755,7 @@ namespace
         for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
         {
             if (!seen[slot] && g_pedRecognitionSnapshots[slot].ped)
-                g_pedRecognitionSnapshots[slot] = {};
+                RestorePedRecognitionForPed(g_pedRecognitionSnapshots[slot]);
         }
 
         if (!g_pedRecognitionLogged && recognizedPeds > 0)
