@@ -1632,7 +1632,7 @@ namespace
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
             const bool helicopterOverhead =
                 DistanceSquared(helicopterPosition, playerPosition) <= 3600.0f &&
-                altitudeAbovePlayer >= 18.0f;
+                altitudeAbovePlayer >= 18.0f && altitudeAbovePlayer <= 22.0f;
 
             if (helicopterOverhead)
             {
@@ -1671,7 +1671,7 @@ namespace
 
                 if (!g_backupRappelHandles.empty())
                 {
-                    g_backupRappelReleaseAtMs = now + 12000;
+                    g_backupRappelReleaseAtMs = now + 18000;
                     g_backupArrivalHandled = true;
                     Toast("SWAT officers are rappelling from the Police Maverick.");
                     WriteLog("INFO", "SWAT rappel deployment started. rappellers=%zu altitude=%.2f.",
