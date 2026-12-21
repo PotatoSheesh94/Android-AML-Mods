@@ -935,6 +935,13 @@ namespace
             return;
         }
 
+        if (action != 2 && action != 3 && action != 11 &&
+            g_officers.empty() && g_pendingBackup <= 0)
+        {
+            Toast("Call backup first to assign officers to your team.");
+            return;
+        }
+
         switch (action)
         {
             case 2:
