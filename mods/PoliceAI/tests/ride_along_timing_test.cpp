@@ -1,5 +1,6 @@
 #include "ride_along_timing.h"
 #include "officer_combat_policy.h"
+#include "backup_arrival_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -28,6 +29,15 @@ int main()
     assert(ShouldRetryBackupVehicleEntry(-1, 10, false, -1, false));
     assert(ShouldRetryBackupVehicleEntry(-1, 10, true, 20, false));
     assert(!ShouldRetryBackupVehicleEntry(-1, 10, true, 20, true));
+    // Backup officers should not remain trapped in the cruiser when the
+    // player ignores the transport prompt. The grace period is deadline-based.
+    using policeai::ShouldDefaultToPatrolCruiser;
+    assert(!ShouldDefaultToPatrolCruiser(false, 7000, 6000));
+    assert(!ShouldDefaultToPatrolCruiser(true, 5999, 6000));
+    assert(ShouldDefaultToPatrolCruiser(true, 6000, 6000));
+    assert(ShouldDefaultToPatrolCruiser(true, 9000, 6000));
+    assert(!ShouldDefaultToPatrolCruiser(true, 9000, 0));
+
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
     assert(!ShouldRetaliateToPed(false, false, false));
