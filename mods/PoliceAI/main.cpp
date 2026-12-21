@@ -1781,6 +1781,21 @@ namespace
                 g_swatDeploymentPending = false;
                 WriteLog("WARN", "SWAT helicopter pilot became unavailable. Deployment aborted without ejecting any helicopter occupants.");
                 Toast("SWAT helicopter crew unavailable. No one was ordered to jump from the aircraft.");
+                if (g_backupRappelHandles.empty())
+                {
+                    ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+                    g_backupVehicleHandle = -1;
+                    g_backupDriverHandle = -1;
+                    g_backupVehicleModel = 0;
+                    g_backupPedModel = kLAPD1Model;
+                    g_backupIsHelicopter = false;
+                    g_backupAgency = BackupAgency::LAPD;
+                    g_backupRequestedCount = 0;
+                    g_backupSpawnedAtMs = 0;
+                    g_backupArrivalHandled = false;
+                    g_backupOfficerHandles.clear();
+                    g_backupPassengerSeats.clear();
+                }
                 return;
             }
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
