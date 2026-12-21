@@ -168,6 +168,13 @@ jobs:
           grep -q 'return kColt45CopWeaponSkill' mods/PoliceAI/main.cpp
           grep -q 'LAPD1 player' mods/PoliceAI/main.cpp
           grep -Fq '**Mod version:** 0.6.0' mods/PoliceAI/README.md
+          grep -q 'GetVehiclePassengerCapacity' mods/PoliceAI/main.cpp
+          grep -q 'IsVehiclePassengerSeatFree' mods/PoliceAI/main.cpp
+          grep -q 'GetPedVehicleHandle' mods/PoliceAI/main.cpp
+          grep -q 'g_swatDeploymentPending' mods/PoliceAI/main.cpp
+          grep -q 'F(12.0f)' mods/PoliceAI/main.cpp
+          grep -q 'kBackupResponseDrivingStyle = 4' mods/PoliceAI/main.cpp
+          grep -q 'without ejecting any helicopter occupants' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
@@ -495,10 +502,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-          grep -q 'GetVehiclePassengerCapacity' mods/PoliceAI/main.cpp
-          grep -q 'IsVehiclePassengerSeatFree' mods/PoliceAI/main.cpp
-          grep -q 'GetPedVehicleHandle' mods/PoliceAI/main.cpp
-          grep -q 'g_swatDeploymentPending' mods/PoliceAI/main.cpp
-          grep -q 'F(12.0f)' mods/PoliceAI/main.cpp
-          grep -q 'DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS' mods/PoliceAI/main.cpp
-          grep -q 'without ejecting any helicopter occupants' mods/PoliceAI/main.cpp
