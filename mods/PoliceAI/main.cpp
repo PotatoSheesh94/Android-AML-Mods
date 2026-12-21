@@ -142,6 +142,8 @@ namespace
     PedSayScriptFn g_pedSayScript = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
+    bool g_colt45AnimationLoaded = false;
+    uint64_t g_lastColt45AnimationCheckMs = 0;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -2374,6 +2376,12 @@ namespace
         ScriptCommand(0x04ED).S("COP_AMBIENT").Run();
         ScriptCommand(0x04ED).S("POLICE").Run();
         ScriptCommand(0x04ED).S("PED").Run();
+        // The native colt_cop association group is backed by the COLT45 IFP
+        // block. Request it before allowing the COP weapon-skill override.
+        ScriptCommand(0x04ED).S("COLT45").Run();
+        g_colt45AnimationLoaded = false;
+        g_lastColt45AnimationCheckMs = 0;
+        WriteLog("INFO", "Requested COLT45 animation block for native LAPD1 COP weapon animations.");
     }
 
     void ApplyMode(void* player, uint64_t now)
@@ -2615,7 +2623,8 @@ namespace
         // The player weapon skill is normally read from CStats when the gun task
         // captures its CWeaponInfo. Override only LAPD1's Colt .45 lookup so the
         // task receives the game's native COP weapon info and colt_cop animations.
-        if (ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
+        if (g_enabled && g_colt45AnimationLoaded &&
+            ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
             IsLAPD1Player(ped) && weaponType == kColt45WeaponType)
         {
             if (!g_coltCopSkillUseLogged)
@@ -3044,6 +3053,8 @@ namespace
     {
         RestoreAllPedRecognition();
         g_enabled = false;
+        g_colt45AnimationLoaded = false;
+        g_lastColt45AnimationCheckMs = 0;
         g_pendingBackup = 0;
         g_suspectHandle = -1;
         SetMode(OfficerMode::Off);
@@ -3309,6 +3320,20 @@ namespace
     {
         if (!g_enabled)
             return;
+
+        // Do not return COP weapon skill until its backing COLT45 animation
+        // block is actually loaded. This avoids selecting an unavailable
+        // animation association while RenderWare updates the ped hierarchy.
+        if (!g_colt45AnimationLoaded &&
+            (!g_lastColt45AnimationCheckMs || now - g_lastColt45AnimationCheckMs >= 500))
+        {
+            g_lastColt45AnimationCheckMs = now;
+            if (ScriptCommand(0x04EE).S("COLT45").Run())
+            {
+                g_colt45AnimationLoaded = true;
+                WriteLog("INFO", "COLT45 animation block confirmed loaded. Native COP weapon skill is now enabled for LAPD1.");
+            }
+        }
 
         PruneOfficers();
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
