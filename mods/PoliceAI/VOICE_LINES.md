@@ -31,5 +31,6 @@ These are original dialogue lines for the Police AI overlay. The current prototy
 ## Voice behavior
 - Lines are queued through Android TextToSpeech.
 - Voice can be disabled from the overlay.
+- Voice volume is adjustable from 0 to 100 percent and saved on the device.
 - No line is played when voice is disabled.
 - This is not a replacement for in-game ped speech and is not a recorded LAPD voice pack.
