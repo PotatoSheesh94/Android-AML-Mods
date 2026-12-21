@@ -50,7 +50,7 @@ namespace
         for (const char* p=path; *p; ++p) if (*p=='/') name=p+1;
         size_t n=0;
         while (name[n] && n+1<sizeof(m.name)) { m.name[n]=name[n]; ++n; }
-        m.name[n]='\\0';
+        m.name[n]='\0';
         return 0;
     }
 
