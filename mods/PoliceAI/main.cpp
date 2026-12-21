@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.8, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.9, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -46,6 +46,7 @@ namespace
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kCopPedType = 6;
+    constexpr int kSwatRopeMissionPedType = 27;
     constexpr int kPedTypePlayer = 0;
     // Mobile ARM64 CPed layout: m_acquaintance begins at 0x63C.
     constexpr size_t kPedAcquaintanceOffset = 0x63C;
@@ -1103,7 +1104,7 @@ namespace
                 if (occupant || reserved[seat])
                     continue;
 
-                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1242,7 +1243,7 @@ namespace
                 if (reserved[seat])
                     continue;
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                    .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1605,7 +1606,7 @@ namespace
                 {
                     ScriptCommand(0x05CA)
                         .I(handle).I(g_backupVehicleHandle)
-                        .I(g_backupPassengerSeats[i - 1]).I(12000).Run();
+                        .I(12000).I(g_backupPassengerSeats[i - 1]).Run();
                     WriteLog("WARN", "Passenger seat was not registered after native in-car creation. Retrying seat entry. officer=%d seat=%d.",
                         handle, g_backupPassengerSeats[i - 1]);
                 }
@@ -1671,7 +1672,7 @@ namespace
                     // Native SCM 0503 CREATE_SWAT_ROPE creates a SWAT ped with
                     // GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task.
                     ScriptCommand(0x0503)
-                        .I(kCopPedType) // SWAT model 285 uses the native police ped type
+                        .I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27
                         .I(285)
                         .F(helicopterPosition.x + sideOffset)
                         .F(helicopterPosition.y)
@@ -3194,7 +3195,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.8 initialized. Backup officers exit on arrival, ride-along releases every officer, patrol cruisers stay parked, and SWAT rappellers use the native cop ped type.");
+    logger->Info("Police AI 0.5.9 initialized. Passenger-entry opcode arguments match GTA SCM order, and SWAT rope deployment uses the native mission ped type required by opcode 0503.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
