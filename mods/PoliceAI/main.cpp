@@ -183,6 +183,11 @@ namespace
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
     int g_pendingBackup = 0;
+    int g_backupVoiceSlot = -1;
+    int g_backupVoicePhase = 0; // 0 idle, 1 waiting for load, 2 playing
+    uint64_t g_backupVoiceRequestedAtMs = 0;
+    uint64_t g_backupVoiceLoadAtMs = 0;
+    uint64_t g_backupVoicePlayAtMs = 0;
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
     int g_backupVehicleModel = 0;
@@ -842,6 +847,7 @@ namespace
     }
 
     bool PlayPlayerPhoneCallAnimation(void* player);
+    void RequestBackupVoiceLine();
 
     void RequestBackup(void* player)
     {
@@ -871,6 +877,7 @@ namespace
 
         // Do not interrupt the player's manually controlled vehicle.
         PlayPlayerPhoneCallAnimation(player);
+        RequestBackupVoiceLine();
 
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
@@ -1501,6 +1508,82 @@ namespace
 
         WriteLog("INFO", "Issued original PED/phone_talk animation task for the backup request.");
         return true;
+    }
+
+    void RequestBackupVoiceLine()
+    {
+        if (g_backupVoicePhase != 0)
+            return;
+
+        g_backupVoicePhase = 1;
+        g_backupVoiceSlot = -1;
+        g_backupVoiceRequestedAtMs = NowMs();
+        g_backupVoiceLoadAtMs = 0;
+        g_backupVoicePlayAtMs = 0;
+        WriteLog("INFO", "Queued original GTA SA 'Officer in need of backup' mission audio (ID 36000).");
+    }
+
+    void UpdateBackupVoiceLine(uint64_t now)
+    {
+        if (g_backupVoicePhase == 0)
+            return;
+
+        // Mission-audio slots 1 through 4 are used by the original game's scripts.
+        // Never clear or replace a slot that already contains another script's audio.
+        if (g_backupVoiceSlot < 0)
+        {
+            if (now - g_backupVoiceRequestedAtMs > 12000)
+            {
+                WriteLog("WARN", "Backup voice line skipped because all native mission-audio slots remained occupied.");
+                g_backupVoicePhase = 0;
+                return;
+            }
+
+            for (int slot = 1; slot <= 4; ++slot)
+            {
+                if (ScriptCommand(0x03D0).I(slot).Run())
+                    continue;
+
+                g_backupVoiceSlot = slot;
+                ScriptCommand(0x03CF).I(36000).I(slot).Run();
+                g_backupVoiceLoadAtMs = now;
+                WriteLog("INFO", "Requested native backup voice audio ID 36000 in available mission-audio slot %d.", slot);
+                return;
+            }
+            return;
+        }
+
+        if (g_backupVoicePhase == 1)
+        {
+            if (ScriptCommand(0x03D0).I(g_backupVoiceSlot).Run())
+            {
+                ScriptCommand(0x03D1).I(g_backupVoiceSlot).Run();
+                g_backupVoicePhase = 2;
+                g_backupVoicePlayAtMs = now;
+                WriteLog("INFO", "Playing original GTA SA 'Officer in need of backup' voice line.");
+                return;
+            }
+
+            if (now - g_backupVoiceLoadAtMs > 8000)
+            {
+                // We only unload the slot reserved by this request.
+                ScriptCommand(0x040D).I(g_backupVoiceSlot).Run();
+                WriteLog("WARN", "Native backup voice audio did not finish loading. Released reserved slot %d.", g_backupVoiceSlot);
+                g_backupVoiceSlot = -1;
+                g_backupVoicePhase = 0;
+            }
+            return;
+        }
+
+        if (g_backupVoicePhase == 2 &&
+            (ScriptCommand(0x03D2).I(g_backupVoiceSlot).Run() ||
+             now - g_backupVoicePlayAtMs > 10000))
+        {
+            ScriptCommand(0x040D).I(g_backupVoiceSlot).Run();
+            WriteLog("INFO", "Finished and released native backup voice audio slot %d.", g_backupVoiceSlot);
+            g_backupVoiceSlot = -1;
+            g_backupVoicePhase = 0;
+        }
     }
 
     bool PlayAnimation(int handle, const char* animation, const char* block, bool loop, int duration)
@@ -2467,6 +2550,7 @@ namespace
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
         ProcessActionQueue(player);
+        UpdateBackupVoiceLine(now);
         UpdatePoliceAI(now);
     }
  
