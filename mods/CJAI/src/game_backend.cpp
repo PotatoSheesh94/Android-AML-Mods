@@ -40,6 +40,7 @@ namespace
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using WeaponFireFn = bool (*)(void*, void*, void*, void*, void*, void*, void*);
     using CrimeReportFn = void (*)(int crimeType, void* victim, void* committedBy);
+    using SetWantedLevelNoDropFn = void (*)(void* wanted, uint32_t level);
     using GetTaskUseGunFn = void* (*)(void*);
     using GetFirstAssocGroupFn = int (*)(const char*);
     using GetAnimAssociationByNameFn = void* (*)(int, const char*);
@@ -430,6 +431,7 @@ namespace
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     WeaponFireFn gOriginalWeaponFire = nullptr;
     CrimeReportFn gOriginalCrimeReport = nullptr;
+    SetWantedLevelNoDropFn gOriginalSetWantedLevelNoDrop = nullptr;
     GetTaskUseGunFn gGetTaskUseGun = nullptr;
     GetFirstAssocGroupFn gGetFirstAssocGroup = nullptr;
     GetAnimAssociationByNameFn gGetAnimAssociationByName = nullptr;
@@ -2538,6 +2540,34 @@ namespace
 
         // Always preserve GTA's original crime processing.
         gOriginalCrimeReport(crimeType, victim, committedBy);
+    }
+
+    void HookSetWantedLevelNoDrop(void* wanted, uint32_t level)
+    {
+        if (!gOriginalSetWantedLevelNoDrop)
+            return;
+
+        if (level > 0U && gFindPlayerPed)
+        {
+            void* playerPed = gFindPlayerPed(-1);
+            if (playerPed)
+            {
+                void* vehicle = ReadField<void*>(playerPed, kPedVehicleOffset);
+                const bool isDriver = vehicle && gVehicleIsDriver &&
+                    gVehicleIsDriver(vehicle, playerPed);
+                const bool passengerEntryActive =
+                    gPassengerRideTask && gPassengerRidePed == playerPed;
+                cjai::LogRuntimef(
+                    "GTA wanted-level increase requested: level=%u wanted=%p player_vehicle=%p in_vehicle=%s driver=%s passenger_entry_task=%s tracked_vehicle_match=%s.",
+                    level, wanted, vehicle, vehicle ? "YES" : "NO",
+                    isDriver ? "YES" : (vehicle ? "NO" : "N/A"),
+                    passengerEntryActive ? "YES" : "NO",
+                    vehicle && vehicle == gPassengerRideVehicle ? "YES" : "NO");
+            }
+        }
+
+        // Always preserve GTA's original wanted-level processing.
+        gOriginalSetWantedLevelNoDrop(wanted, level);
     }
 
     bool StartNativeFearAnimation(void* playerPed, void* taskManager,
@@ -5017,6 +5047,14 @@ namespace cjai
                       reinterpret_cast<void**>(&gOriginalCrimeReport)) && gOriginalCrimeReport;
         cjai::LogRuntimef("Native crime-report diagnostics: %s. Passenger-related wanted-level reports can now be identified by crime_type.",
             crimeReportHooked ? "HOOK INSTALLED" : "UNAVAILABLE");
+        void* setWantedLevelNoDrop = reinterpret_cast<void*>(aml->GetSym(
+            gameLibrary, "_ZN7CWanted20SetWantedLevelNoDropE12eWantedLevel"));
+        const bool wantedLevelHooked = setWantedLevelNoDrop &&
+            aml->Hook(setWantedLevelNoDrop, reinterpret_cast<void*>(&HookSetWantedLevelNoDrop),
+                      reinterpret_cast<void**>(&gOriginalSetWantedLevelNoDrop)) &&
+            gOriginalSetWantedLevelNoDrop;
+        cjai::LogRuntimef("Native wanted-level diagnostics: %s. Every GTA wanted-level increase request is logged with CJ's vehicle seat state.",
+            wantedLevelHooked ? "HOOK INSTALLED" : "UNAVAILABLE");
         if (weaponFire && aml->Hook(weaponFire, reinterpret_cast<void*>(&HookWeaponFire),
                                     reinterpret_cast<void**>(&gOriginalWeaponFire)) && gOriginalWeaponFire)
             cjai::LogRuntime("Fear AI: native CWeapon::Fire hook installed for gunshot awareness.");
