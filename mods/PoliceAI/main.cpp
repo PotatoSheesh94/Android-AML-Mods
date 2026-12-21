@@ -175,6 +175,9 @@ namespace
     bool g_copRecognitionLogged = false;
     bool g_copRecognitionWarningLogged = false;
     bool g_copRecognitionPoolWarningLogged = false;
+    void* g_lapd1LoadoutPed = nullptr;
+    int g_lapd1LoadoutHandle = -1;
+    bool g_lapd1LoadoutWarningLogged = false;
     int g_pendingBackup = 0;
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
@@ -1361,6 +1364,57 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void EnsureLAPD1PlayerLoadout(void* player)
+    {
+        if (!player || !IsLAPD1Player(player))
+        {
+            g_lapd1LoadoutPed = nullptr;
+            g_lapd1LoadoutHandle = -1;
+            g_lapd1LoadoutWarningLogged = false;
+            return;
+        }
+
+        // Grant the original police weapons once per player-ped allocation.
+        // Keep PEDTYPE_PLAYER unchanged so missions, touch controls, and normal
+        // player task processing continue to use the native player path.
+        if (g_lapd1LoadoutPed == player)
+            return;
+
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        void* resolvedPlayer = playerHandle >= 0 && g_getPed
+            ? g_getPed(playerHandle) : nullptr;
+        if (resolvedPlayer != player)
+        {
+            if (!g_lapd1LoadoutWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 loadout skipped because the player ped handle did not resolve safely.");
+                g_lapd1LoadoutWarningLogged = true;
+            }
+            return;
+        }
+
+        const bool nightstickGranted = ScriptCommand(0x01B2)
+            .I(playerHandle).I(3).I(999999).Run();
+        const bool coltGranted = ScriptCommand(0x01B2)
+            .I(playerHandle).I(22).I(999999).Run();
+        if (!nightstickGranted || !coltGranted)
+        {
+            if (!g_lapd1LoadoutWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 native weapon grant was incomplete. nightstick=%d colt45=%d.",
+                    nightstickGranted ? 1 : 0, coltGranted ? 1 : 0);
+                g_lapd1LoadoutWarningLogged = true;
+            }
+            return;
+        }
+
+        g_lapd1LoadoutPed = player;
+        g_lapd1LoadoutHandle = playerHandle;
+        g_lapd1LoadoutWarningLogged = false;
+        WriteLog("INFO", "Granted native LAPD1 nightstick and Colt .45 using validated player ped handle=%d. Player ped type remains unchanged.",
+            playerHandle);
+    }
+
     void RestoreCopRecognitionForPed(CopRecognitionSnapshot& snapshot)
     {
         if (!snapshot.ped)
@@ -2045,7 +2099,8 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
         // Preserve the local player's native player type. LAPD1 recognition is
-        // applied to nearby COP pedestrians through their native acquaintance data.
+        // applied to COP pedestrians through their native acquaintance data.
+        EnsureLAPD1PlayerLoadout(player);
         UpdateNativeCopRecognition(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
