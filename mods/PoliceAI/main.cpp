@@ -174,6 +174,7 @@ namespace
     uint32_t g_copRecognitionScanTicks = 0;
     bool g_copRecognitionLogged = false;
     bool g_copRecognitionWarningLogged = false;
+    bool g_copRecognitionPoolWarningLogged = false;
     int g_pendingBackup = 0;
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
@@ -1435,14 +1436,14 @@ namespace
             static_cast<uint8_t*>(pool) + 0x10);
         if (!byteMap || poolSize <= 0 || poolSize > kMaximumPedPoolSlots)
         {
-            if (!g_poolWarning)
+            if (!g_copRecognitionPoolWarningLogged)
             {
                 WriteLog("WARN", "Native LAPD1 recognition paused because the pedestrian pool layout or size was invalid.");
-                g_poolWarning = true;
+                g_copRecognitionPoolWarningLogged = true;
             }
             return;
         }
-        g_poolWarning = false;
+        g_copRecognitionPoolWarningLogged = false;
 
         bool seen[kMaximumPedPoolSlots]{};
         int recognizedCops = 0;
