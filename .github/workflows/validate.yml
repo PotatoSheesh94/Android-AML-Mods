@@ -112,6 +112,8 @@ jobs:
           grep -q '0x072A' mods/PoliceAI/main.cpp
           grep -q 'DISPATCH CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'DISMISS CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'VEHICLE PURSUIT' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'FindNearestVehicleCriminal' mods/PoliceAI/main.cpp
           grep -q 'RIDE ALONG' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'VOICE VOLUME' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'TRAFFIC CONTROL' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
