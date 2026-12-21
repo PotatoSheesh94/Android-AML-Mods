@@ -2210,9 +2210,8 @@ namespace
             return false;
         }
 
-        // Native timed passenger constructor order is vehicle, target seat index,
-        // timeout in milliseconds, then carry-on. The seat index is resolved by
-        // GTA's CCarEnterExit code into the correct passenger-side door.
+        // Constructor arguments after vehicle: target seat index, timeout in milliseconds, then carry-on.
+        // GTA's CCarEnterExit code resolves the seat index into the correct passenger-side door.
         gPassengerEnterConstructor(task, nearestVehicle,
                                    static_cast<uint32_t>(targetPassengerIndex),
                                    static_cast<uint32_t>(kPassengerEnterTimeoutMs), true);
