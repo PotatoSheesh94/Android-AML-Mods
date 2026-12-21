@@ -850,6 +850,8 @@ namespace
         Toast(ordered > 0 ? "Officers are leaving their vehicles." : "No officers are currently in vehicles.");
     }
 
+    void SetMode(OfficerMode mode, int suspect = -1);
+
     void UpdateBackupSpawning(void* player, uint64_t now)
     {
         if (g_pendingBackup <= 0 || !player || g_backupVehicleHandle >= 0)
@@ -1086,7 +1088,7 @@ namespace
         }
     }
 
-    void SetMode(OfficerMode mode, int suspect = -1)
+    void SetMode(OfficerMode mode, int suspect)
     {
         g_mode = mode;
         g_suspectHandle = suspect;
