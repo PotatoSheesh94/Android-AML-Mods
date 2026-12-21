@@ -53,6 +53,7 @@ namespace
                                              bool mustOvershoot, bool stopExactly);
     using SetTaskFn = void (*)(void* taskManager, void* task,
                                int priority, bool forceNewTask);
+    using TaskGetTypeFn = int (*)(void* task);
     using SetTaskSecondaryFn = void (*)(void* taskManager, void* task, int type);
     using GetTaskSecondaryFn = void* (*)(void* taskManager, int type);
     using RunAnimConstructorFn = void (*)(void* task, int animGroup, int animId, float blendDelta, bool holdLastFrame);
@@ -279,6 +280,12 @@ namespace
     constexpr uint32_t kGangGreetingRetryFrames = 120;
     constexpr uint32_t kGangGreetingTrackingFrames = 1800;
     constexpr size_t kPrimaryTaskSlot = 3;
+    constexpr int kTaskComplexLeaveCar = 704;
+    constexpr int kTaskComplexLeaveCarAndWander = 707;
+    constexpr int kTaskComplexLeaveAnyCar = 714;
+    constexpr int kTaskComplexLeaveBoat = 716;
+    constexpr uint32_t kVehicleExitTaskRecoveryFrames = 180;
+    constexpr size_t kTaskGetTypeVtableIndex = 4;
     constexpr size_t kWanderTaskSize = 0x40;
     // CTaskComplexCarDriveWander uses the native road-system autopilot and
     // creates GTA's own CTaskSimpleCarDrive subtask for steering animations.
@@ -469,6 +476,7 @@ namespace
     bool gPlayerProcessLogged = false;
     bool gTaskRetryWarningLogged = false;
     uint32_t gTaskRetryFrames = 0;
+    uint32_t gVehicleExitRecoveryFrames = 0;
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
     uint32_t gGangGroupJoinRetryFrames = 0;
@@ -520,6 +528,26 @@ namespace
             return T{};
         const auto* bytes = static_cast<const uint8_t*>(object);
         return *reinterpret_cast<const T*>(bytes + offset);
+    }
+
+    int NativeTaskType(void* task)
+    {
+        if (!task)
+            return -1;
+        void* vtable = ReadField<void*>(task, 0);
+        if (!vtable)
+            return -1;
+        auto getTaskType = reinterpret_cast<TaskGetTypeFn>(
+            ReadField<void*>(vtable, kTaskGetTypeVtableIndex * sizeof(void*)));
+        return getTaskType ? getTaskType(task) : -1;
+    }
+
+    bool IsVehicleExitTaskType(int taskType)
+    {
+        return taskType == kTaskComplexLeaveCar ||
+               taskType == kTaskComplexLeaveCarAndWander ||
+               taskType == kTaskComplexLeaveAnyCar ||
+               taskType == kTaskComplexLeaveBoat;
     }
 
     void EnableNativePlayerTaskControl()
@@ -1357,6 +1385,7 @@ namespace
             gWanderStarted = false;
             gWanderSuppressed = false;
             gTaskRetryFrames = 0;
+            gVehicleExitRecoveryFrames = 0;
             if (gPassengerRideTask && gPassengerRidePed == ped)
             {
                 gPassengerRideTask = nullptr;
@@ -1412,6 +1441,60 @@ namespace
             gWanderPed = nullptr;
             gWanderStarted = false;
             gWanderSuppressed = false;
+        }
+
+        // Vehicle-exit tasks can remain in GTA's primary slot after the ped's
+        // vehicle pointer becomes null. Never clear arbitrary mission or combat
+        // tasks. If one of GTA's ordinary exit tasks gets stuck on foot, allow
+        // its normal animation time to finish, then abort only that known task.
+        if (gWanderSuppressed)
+        {
+            void* retryTaskManager = TaskManager(PedIntelligence(ped));
+            void* retryPrimaryTask = retryTaskManager
+                ? CurrentPrimaryTask(retryTaskManager) : nullptr;
+            if (retryPrimaryTask)
+            {
+                const int taskType = NativeTaskType(retryPrimaryTask);
+                if (IsVehicleExitTaskType(taskType))
+                {
+                    if (++gVehicleExitRecoveryFrames < kVehicleExitTaskRecoveryFrames)
+                    {
+                        gWanderStarted = true;
+                        return;
+                    }
+
+                    cjai::LogRuntimef(
+                        "CJ AI recovery: vehicle-exit task type %d remained active for %u frames after CJ was on foot. Aborting only this stale GTA exit task.",
+                        taskType, gVehicleExitRecoveryFrames);
+                    if (gSetTask)
+                        gSetTask(retryTaskManager, nullptr,
+                                 static_cast<int>(kPrimaryTaskSlot), true);
+                    retryPrimaryTask = CurrentPrimaryTask(retryTaskManager);
+                    if (retryPrimaryTask)
+                    {
+                        cjai::LogRuntimef(
+                            "WARNING: GTA retained primary task %p after the safe vehicle-exit abort attempt. CJ AI will continue yielding.",
+                            retryPrimaryTask);
+                        gWanderStarted = true;
+                        return;
+                    }
+                }
+                else
+                {
+                    // Unknown tasks may belong to a mission, combat response,
+                    // or scripted interaction. Preserve them and keep yielding.
+                    gVehicleExitRecoveryFrames = 0;
+                    gWanderStarted = true;
+                    return;
+                }
+            }
+
+            gVehicleExitRecoveryFrames = 0;
+            gWanderSuppressed = false;
+            gWanderStarted = false;
+            gTaskRetryFrames = 0;
+            RestoreNativePlayerTaskControl();
+            cjai::LogRuntime("CJ AI recovery: the blocking vehicle-exit task ended or was safely aborted. Restarting pedestrian AI.");
         }
 
         // Keep CJ in the selected native Grove Street group for as long as
@@ -1487,25 +1570,6 @@ namespace
                 }
                 return;
             }
-        }
-
-        if (gWanderSuppressed)
-        {
-            void* retryTaskManager = TaskManager(PedIntelligence(ped));
-            void* retryPrimaryTask = retryTaskManager
-                ? CurrentPrimaryTask(retryTaskManager) : nullptr;
-            if (retryPrimaryTask)
-            {
-                // GTA still owns the primary slot. Keep yielding, but re-check
-                // every frame so AI resumes as soon as that task actually ends.
-                gWanderStarted = true;
-                return;
-            }
-            gWanderSuppressed = false;
-            gWanderStarted = false;
-            gTaskRetryFrames = 0;
-            RestoreNativePlayerTaskControl();
-            cjai::LogRuntime("CJ AI recovery: the previous GTA-owned task ended. Clearing the stale suppression latch and restarting pedestrian AI.");
         }
 
         if (gWanderTask && gWanderPed == ped)
