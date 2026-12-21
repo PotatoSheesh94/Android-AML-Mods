@@ -1451,6 +1451,17 @@ namespace
 
         cjai::SetCrashAiEnabled(true);
 
+        if (gGangGroup &&
+            ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId)
+        {
+            ReleaseGangGroupMembership(ped, true);
+            gWanderTask = nullptr;
+            gWanderPed = nullptr;
+            gWanderStarted = false;
+            gWanderSuppressed = false;
+            cjai::LogRuntime("FAM2 group membership released because the player no longer uses model 106.");
+        }
+
         if (gVehicleDrivePed && gVehicleDrivePed != ped)
         {
             if (gIsPedPointerValid && gIsPedPointerValid(gVehicleDrivePed))
@@ -1499,10 +1510,25 @@ namespace
         void* tacticalTaskManager = TaskManager(PedIntelligence(ped));
         void* tacticalPrimaryTask = tacticalTaskManager
             ? CurrentPrimaryTask(tacticalTaskManager) : nullptr;
+        const bool manualControl = gManualControlEnabled.load(std::memory_order_acquire);
         if ((gCombatTask && tacticalPrimaryTask == gCombatTask) ||
             (gDefensiveTask && tacticalPrimaryTask == gDefensiveTask) ||
             (gFearTask && gFearTaskPed == ped && tacticalPrimaryTask == gFearTask))
         {
+            if (manualControl)
+            {
+                if (tacticalTaskManager && gSetTask)
+                    gSetTask(tacticalTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), true);
+                gCombatTask = nullptr;
+                gDefensiveTask = nullptr;
+                gFearTask = nullptr;
+                gFearTaskPed = nullptr;
+                gFearTaskFrames = 0U;
+                gTacticalCooldownFrames = kTacticalRetryFrames;
+                RestoreNativePlayerTaskControl();
+                cjai::LogRuntime("Manual FAM2 control cleared only CJ AI-owned tactical tasks.");
+                return;
+            }
             EnableNativePlayerTaskControl();
             return;
         }
