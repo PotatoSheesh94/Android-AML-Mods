@@ -115,7 +115,9 @@ jobs:
           grep -q 'kPedAcquaintanceOffset = 0x640' mods/PoliceAI/main.cpp
           grep -q 'UpdateNativeCopRecognition(player)' mods/PoliceAI/main.cpp
           ! grep -q '\*pedType = kCopPedType' mods/PoliceAI/main.cpp
-          ! grep -q 'ScriptCommand(0x01B2).I(playerHandle)' mods/PoliceAI/main.cpp
+          grep -q 'EnsureLAPD1PlayerLoadout(player)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B2)' mods/PoliceAI/main.cpp
+          grep -q 'g_lapd1LoadoutPed == player' mods/PoliceAI/main.cpp
           ! grep -q 'ScriptCommand(0x01B2).I(-1)' mods/PoliceAI/main.cpp
           grep -q 'CALL BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'JOIN TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
