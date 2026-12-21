@@ -5822,6 +5822,7 @@ namespace cjai
             LogRuntime("FAM2 movement preset ignored because CJ AI is not enabled.");
             return;
         }
+        gManualControlEnabled.store(false, std::memory_order_release);
         gPendingGangMoveStyle.store(value, std::memory_order_release);
     }
 
