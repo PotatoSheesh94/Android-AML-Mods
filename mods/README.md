@@ -3,7 +3,8 @@
 Current projects:
 
 - [FightBlock](FightBlock/README.md) - defensive combat behavior prototype.
-- [CJ AI](CJAI/README.md) - in-game CJ AI controls and future autonomous free-roam controller.
+- [CJ AI](CJAI/README.md) - in-game CJ AI controls and autonomous free-roam controller prototype.
+- [Police AI](PoliceAI/README.md) - LAPD1 player-safe police behavior, officer teamwork, dispatch, and contextual voice systems.
 
 Each immediate subdirectory in this folder represents one independent AML mod.
 
