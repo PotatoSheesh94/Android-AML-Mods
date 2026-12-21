@@ -181,7 +181,7 @@ jobs:
           grep -q 'kVehicleMaxPassengersOffset = 0x5F4' mods/CJAI/src/game_backend.cpp
           grep -q 'GetVehiclePassengerFromLayout' mods/CJAI/src/game_backend.cpp
           grep -q 'GetVehiclePassengerSeatCount' mods/CJAI/src/game_backend.cpp
-          grep -q 'CJ AI recovery: the previous GTA-owned task ended' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ AI recovery: the blocking vehicle-exit task ended or was safely aborted' mods/CJAI/src/game_backend.cpp
           grep -q 'gWanderSuppressed = false' mods/CJAI/src/game_backend.cpp
           grep -q 'kJoinNativeGangGroups = false' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN15CTaskSimpleDuckC2E17eDuckControlTypests' mods/CJAI/src/game_backend.cpp
