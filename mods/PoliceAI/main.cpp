@@ -1131,11 +1131,12 @@ namespace
             }
 
             ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run(); // SET_CAR_HEADING
-            ScriptCommand(0x036A).I(driverHandle).I(carHandle).Run(); // WARP_CHAR_INTO_CAR
+            ScriptCommand(0x072A).I(driverHandle).I(carHandle).Run(); // PUT_CHAR_INTO_CAR_DRIVER_SEAT
 
             void* driverPed = g_getPed ? g_getPed(driverHandle) : nullptr;
             if (!driverPed || !IsInVehicle(driverPed) ||
-                *reinterpret_cast<void**>((uint8_t*)driverPed + kPedVehicle) != g_getVehicle(carHandle))
+                *reinterpret_cast<void**>((uint8_t*)driverPed + kPedVehicle) != g_getVehicle(carHandle) ||
+                *reinterpret_cast<void**>((uint8_t*)g_getVehicle(carHandle) + kVehicleDriver) != driverPed)
             {
                 ScriptCommand(0x009B).I(driverHandle).Run();
                 ScriptCommand(0x00A6).I(carHandle).Run();
