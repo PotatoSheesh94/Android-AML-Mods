@@ -45,6 +45,7 @@ namespace
     constexpr int kLAPD1Model = 280;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
+    constexpr int kLAPDCruiserModel = 596;
     constexpr int kCopPedType = 6;
     constexpr int kSwatRopeMissionPedType = 27;
     constexpr int kPedTypePlayer = 0;
@@ -258,6 +259,7 @@ namespace
     int g_cruiserHandle = -1;
     int g_cruiserDriverHandle = -1;
     int g_cruiserTargetHandle = -1;
+    bool g_cruiserSirenActive = false;
     uint64_t g_lastCruiserOrderMs = 0;
     uint64_t g_lastCruiserModelRequestMs = 0;
 
@@ -2794,10 +2796,15 @@ namespace
         if (g_cruiserDriverHandle >= 0 && g_getPed && g_getPed(g_cruiserDriverHandle))
             ScriptCommand(0x009B).I(g_cruiserDriverHandle).Run(); // DELETE_CHAR
         if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
+        {
+            if (g_cruiserSirenActive)
+                ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
             ScriptCommand(0x00A6).I(g_cruiserHandle).Run(); // DELETE_CAR
+        }
         g_cruiserDriverHandle = -1;
         g_cruiserHandle = -1;
         g_cruiserTargetHandle = -1;
+        g_cruiserSirenActive = false;
         g_lastCruiserOrderMs = 0;
         g_lastCruiserModelRequestMs = 0;
     }
@@ -2850,11 +2857,11 @@ namespace
 
         if (g_pendingCruiserSpawn)
         {
-            if (!ScriptCommand(0x0248).I(596).Run())
+            if (!ScriptCommand(0x0248).I(kLAPDCruiserModel).Run())
             {
                 if (now - g_lastCruiserModelRequestMs > 1000)
                 {
-                    ScriptCommand(0x0247).I(596).Run();
+                    ScriptCommand(0x0247).I(kLAPDCruiserModel).Run();
                     g_lastCruiserModelRequestMs = now;
                 }
                 return;
@@ -2892,7 +2899,7 @@ namespace
 
             int carHandle = -1;
             ScriptCommand(0x00A5)
-                .I(596)
+                .I(kLAPDCruiserModel)
                 .F(spawn.x)
                 .F(spawn.y)
                 .F(spawn.z)
@@ -2981,6 +2988,12 @@ namespace
         }
 
         const bool pursuing = suspect != nullptr;
+        if (g_cruiserSirenActive != pursuing)
+        {
+            ScriptCommand(0x0397).I(g_cruiserHandle).I(pursuing ? 1 : 0).Run();
+            g_cruiserSirenActive = pursuing;
+            WriteLog("INFO", "Patrol cruiser siren %s.", pursuing ? "enabled for vehicle pursuit" : "disabled after pursuit");
+        }
         const uint64_t orderInterval = pursuing ? 3500 : 5000;
         if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < orderInterval)
             return;
@@ -3019,8 +3032,8 @@ namespace
             .F(target.z)
             .F(speed)
             .I(0)
-            .I(0)
-            .I(0)
+            .I(kLAPDCruiserModel)
+            .I(kBackupResponseDrivingStyle)
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
     }
