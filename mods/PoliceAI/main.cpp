@@ -51,7 +51,7 @@ namespace
     constexpr int kAcquaintanceTypeCount = 5;
     constexpr int kMaximumPedPoolSlots = 512;
     constexpr uint8_t kPoolFlagIsFree = 0x80;
-    constexpr uint32_t kCopRecognitionScanIntervalTicks = 12;
+    constexpr uint32_t kPedRecognitionScanIntervalTicks = 12;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -194,6 +194,7 @@ namespace
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
+    uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
@@ -1660,6 +1661,7 @@ namespace
             {
                 ScriptCommand(0x01F0).I(6).Run();
                 g_neverWantedApplied = false;
+                g_lastWantedProtectionMs = 0;
                 WriteLog("INFO", "LAPD1 never-wanted protection ended. Restored the normal six-star ceiling.");
             }
             return;
@@ -1667,12 +1669,18 @@ namespace
 
         if (!g_neverWantedApplied)
         {
-            ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL 0
             g_neverWantedApplied = true;
             WriteLog("INFO", "LAPD1 never-wanted protection active. Maximum wanted level is zero.");
         }
 
-        // Keep crime reports from producing or retaining a wanted star.
+        const uint64_t now = NowMs();
+        if (now - g_lastWantedProtectionMs < 500)
+            return;
+        g_lastWantedProtectionMs = now;
+
+        // Reapply the zero-star ceiling in case another game script changes it.
+        // Clear both a current level and queued crime escalation every half-second.
+        ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL 0
         ScriptCommand(0x010D).I(0).I(0).Run(); // ALTER_WANTED_LEVEL player 0 to level 0
         ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
     }
@@ -1734,7 +1742,7 @@ namespace
             return;
         }
 
-        if (++g_pedRecognitionScanTicks < kCopRecognitionScanIntervalTicks)
+        if (++g_pedRecognitionScanTicks < kPedRecognitionScanIntervalTicks)
             return;
         g_pedRecognitionScanTicks = 0;
 
@@ -2600,6 +2608,7 @@ ON_MOD_UNLOAD()
     {
         ScriptCommand(0x01F0).I(6).Run();
         g_neverWantedApplied = false;
+        g_lastWantedProtectionMs = 0;
     }
 
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
