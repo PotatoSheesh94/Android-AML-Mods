@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.1, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2485,7 +2485,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.0 initialized. LAPD1 recognition uses native pedestrian acquaintance relationships without changing the player ped type.");
+    logger->Info("Police AI 0.5.1 initialized. Player control is preserved. Unverified pedestrian acquaintance memory access is disabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
