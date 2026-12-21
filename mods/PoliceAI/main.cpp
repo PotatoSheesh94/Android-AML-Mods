@@ -129,6 +129,7 @@ namespace
     FILE* g_logFile = nullptr;
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
+    std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_guardAnimated;
 
     enum class OfficerMode
@@ -677,6 +678,7 @@ namespace
                 ScriptCommand(0x009B).I(handle).Run();
         }
         g_officers.clear();
+        g_backupOfficerHandles.clear();
         if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
             ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
         g_backupVehicleHandle = -1;
@@ -918,6 +920,7 @@ namespace
         }
 
         ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run();
+        g_backupOfficerHandles.clear();
         int driverHandle = -1;
         ScriptCommand(0x009A)
             .I(kCopPedType)
@@ -950,18 +953,26 @@ namespace
         ScriptCommand(0x01B2).I(driverHandle).I(3).I(999999).Run();  // native nightstick loadout
         ScriptCommand(0x01B2).I(driverHandle).I(22).I(999999).Run(); // native Colt .45 loadout
         g_officers.push_back(driverHandle);
+        g_backupOfficerHandles.push_back(driverHandle);
         int created = 1;
         const int passengerCount = std::min(g_pendingBackup - 1,
             std::min<int>(*(uint8_t*)((uint8_t*)car + kVehicleMaxPassengers), 3));
         for (int seat = 0; seat < passengerCount; ++seat)
         {
-            const float side = (seat % 2 == 0) ? -1.2f : 1.2f;
+            const float side = (seat % 2 == 0) ? -2.5f : 2.5f;
+            const float rear = seat >= 2 ? -2.5f : 0.0f;
+            const float rightX = std::cos(heading + 1.57079633f);
+            const float rightY = std::sin(heading + 1.57079633f);
+            const float forwardX = std::cos(heading);
+            const float forwardY = std::sin(heading);
+            const float passengerX = spawn.x + rightX * side - forwardX * rear;
+            const float passengerY = spawn.y + rightY * side - forwardY * rear;
             int passengerHandle = -1;
             ScriptCommand(0x009A)
                 .I(kCopPedType)
                 .I(kLAPD1Model)
-                .F(spawn.x + side)
-                .F(spawn.y)
+                .F(passengerX)
+                .F(passengerY)
                 .F(spawn.z - 1.0f)
                 .Out(&passengerHandle)
                 .Run();
@@ -972,6 +983,7 @@ namespace
             ScriptCommand(0x01B2).I(passengerHandle).I(22).I(999999).Run(); // native Colt .45 loadout
             ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(12000).I(seat).Run();
             g_officers.push_back(passengerHandle);
+            g_backupOfficerHandles.push_back(passengerHandle);
             ++created;
         }
 
@@ -1012,7 +1024,7 @@ namespace
         if (g_backupArrivalHandled)
         {
             bool anyoneStillInside = false;
-            for (int handle : g_officers)
+            for (int handle : g_backupOfficerHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && IsInVehicle(officer) &&
@@ -1026,6 +1038,7 @@ namespace
                 g_backupRequestedCount = 0;
                 g_backupSpawnedAtMs = 0;
                 g_backupArrivalHandled = false;
+                g_backupOfficerHandles.clear();
                 WriteLog("INFO", "Backup officers disembarked. Native police vehicle left in the world.");
             }
             return;
@@ -1037,7 +1050,7 @@ namespace
         if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 100.0f)
         {
             int ordered = 0;
-            for (int handle : g_officers)
+            for (int handle : g_backupOfficerHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || !IsInVehicle(officer) ||
@@ -1057,7 +1070,7 @@ namespace
 
         // Let all requested passengers finish the game's native enter-car task before the driver moves.
         bool allInside = true;
-        for (int handle : g_officers)
+        for (int handle : g_backupOfficerHandles)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             if (!officer || !IsInVehicle(officer) ||
@@ -1067,7 +1080,7 @@ namespace
                 break;
             }
         }
-        if (!allInside && now - g_backupSpawnedAtMs < 7000)
+        if (!allInside && now - g_backupSpawnedAtMs < 12500)
             return;
 
         if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 3500)
