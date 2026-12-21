@@ -1038,23 +1038,28 @@ namespace
 
         for (int handle : g_backupOfficerHandles)
         {
-            void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+            if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
+                continue;
+            if (GetPedVehicleHandle(handle) != g_backupVehicleHandle)
                 continue;
 
             if (std::find(g_backupArrivalExitIssuedHandles.begin(),
                 g_backupArrivalExitIssuedHandles.end(), handle) != g_backupArrivalExitIssuedHandles.end())
                 continue;
 
-            ScriptCommand(0x05CD).I(handle).I(g_backupVehicleHandle).Run();
+            // TASK_LEAVE_ANY_CAR (SCM 0633) needs only the ped handle.
+            // Avoid passing the backup vehicle handle to TASK_LEAVE_CAR here.
+            WriteLog("INFO", "Issuing native TASK_LEAVE_ANY_CAR for backup officer. ped=%d vehicle=%d.",
+                handle, g_backupVehicleHandle);
+            ScriptCommand(0x0633).I(handle).Run();
             g_backupArrivalExitIssuedHandles.push_back(handle);
-            g_backupNextExitTaskAtMs = NowMs() + 850;
+            g_backupNextExitTaskAtMs = NowMs() + 1200;
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
                 g_rideAlongExitIssuedHandles.push_back(handle);
-            WriteLog("INFO", "Backup officer ordered to exit arrived response vehicle. ped=%d transport=%d. Exit tasks are staggered.",
+            WriteLog("INFO", "Native TASK_LEAVE_ANY_CAR accepted for backup officer. ped=%d transport=%d.",
                 handle, (int)g_backupTransportMode);
-            break;
+            return;
         }
     }
 
@@ -1756,20 +1761,14 @@ namespace
             {
                 IssueBackupArrivalExitTasks(car);
                 bool everyoneOut = true;
-                bool allExitTasksIssued = true;
                 for (int handle : g_backupOfficerHandles)
                 {
-                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                    if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                         continue;
                     if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
-                    {
                         everyoneOut = false;
-                        if (std::find(g_backupArrivalExitIssuedHandles.begin(), g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
-                            allExitTasksIssued = false;
-                    }
                 }
-                if (everyoneOut && allExitTasksIssued)
+                if (everyoneOut)
                 {
                     WriteLog("INFO", "All living ground backup officers exited. Dispatch slot released for another backup call.");
                     g_backupVehicleHandle = -1; // leave the response cruiser parked in the world
