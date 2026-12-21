@@ -215,6 +215,15 @@ namespace
     // Android ARM64 CPedIntelligence layout: event group at 0xC8.
     // Ped discovery uses CPools::ms_pPedPool, not the unverified scanner offset.
     constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
+    // CPedIntelligence scanner layouts from the AML PSDK Android ARM64 headers.
+    // CEntityScanner is 0x98 bytes on ARM64 with count at +0x08, 16 entity
+    // pointers at +0x10, and closest entity at +0x90.
+    constexpr size_t kPedIntelligenceVehicleScannerOffset = 0x180;
+    constexpr size_t kPedIntelligencePedScannerOffset = 0x218;
+    constexpr size_t kEntityScannerCountOffset = 0x08;
+    constexpr size_t kEntityScannerEntitiesOffset = 0x10;
+    constexpr size_t kEntityScannerClosestEntityOffset = 0x90;
+    constexpr int kNativeEntityScannerCapacity = 16;
     constexpr size_t kPedTypeOffset = 0x720;
     // Android 2.11.311 ARM64 CPed layout from AML PSDK Ped.h. The
     // CPedAcquaintance member is at +0x640, before the weapon/render fields.
@@ -353,6 +362,7 @@ namespace
     bool gGangRecognitionLogged = false;
     GangRecognitionSnapshot gGangRecognitionSnapshots[kMaximumPedPoolSlots]{};
     uint32_t gAwarenessScanFrames = 0;
+    bool gAwarenessScannerWarningLogged = false;
     uint32_t gTacticalScanFrames = 0;
     uint32_t gTacticalLogFrames = 0;
     uint32_t gTacticalCooldownFrames = 0;
@@ -1697,6 +1707,52 @@ namespace
         return true;
     }
 
+    template <typename Callback>
+    bool ForEachNativeScannedPed(void* ownerPed, Callback&& callback)
+    {
+        if (!ownerPed || !gIsPedPointerValid)
+            return false;
+        void* intelligence = PedIntelligence(ownerPed);
+        if (!intelligence)
+            return false;
+        const uint8_t* scanner = static_cast<const uint8_t*>(intelligence) +
+            kPedIntelligencePedScannerOffset;
+        const uint32_t count = ReadField<uint32_t>(scanner, kEntityScannerCountOffset);
+        if (count > static_cast<uint32_t>(kNativeEntityScannerCapacity))
+            return false;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            void* candidate = ReadField<void*>(scanner,
+                kEntityScannerEntitiesOffset + static_cast<size_t>(i) * sizeof(void*));
+            if (candidate && candidate != ownerPed && gIsPedPointerValid(candidate))
+                callback(candidate, static_cast<int>(i));
+        }
+        return true;
+    }
+
+    template <typename Callback>
+    bool ForEachNativeScannedVehicle(void* ownerPed, Callback&& callback)
+    {
+        if (!ownerPed)
+            return false;
+        void* intelligence = PedIntelligence(ownerPed);
+        if (!intelligence)
+            return false;
+        const uint8_t* scanner = static_cast<const uint8_t*>(intelligence) +
+            kPedIntelligenceVehicleScannerOffset;
+        const uint32_t count = ReadField<uint32_t>(scanner, kEntityScannerCountOffset);
+        if (count > static_cast<uint32_t>(kNativeEntityScannerCapacity))
+            return false;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            void* vehicle = ReadField<void*>(scanner,
+                kEntityScannerEntitiesOffset + static_cast<size_t>(i) * sizeof(void*));
+            if (vehicle)
+                callback(vehicle, static_cast<int>(i));
+        }
+        return true;
+    }
+
     void RestoreGangRecognitionForPed(GangRecognitionSnapshot& snapshot)
     {
         if (!snapshot.ped || !gClearAsAcquaintance || !gSetAsAcquaintance)
@@ -2046,68 +2102,90 @@ namespace
     // civilians or mission actors from being mistaken for enemies.
     void UpdateNativeAwareness(void* playerPed)
     {
-        constexpr uint32_t kAwarenessScanIntervalFrames = 30;
+        constexpr uint32_t kAwarenessScanIntervalFrames = 15;
         constexpr uint32_t kAwarenessLogIntervalFrames = 300;
-        constexpr float kAwarenessRadiusSquared = 2025.0f;
-
         if (!playerPed)
             return;
         if (++gAwarenessScanFrames < kAwarenessScanIntervalFrames)
             return;
         gAwarenessScanFrames = 0;
 
-        const Vec3 playerPosition = PedPosition(playerPed);
+        // Use the exact nearby-ped and nearby-vehicle lists maintained by
+        // GTA's own CPedIntelligence scanners. These are the same perception
+        // inputs used by ordinary pedestrians and native gang members.
         int nearbyPeds = 0;
         int groveStreetPeds = 0;
-        int unclassifiedPeds = 0;
+        int hostileGangPeds = 0;
+        int policePeds = 0;
+        int otherPeds = 0;
+        int armedPeds = 0;
         int occupiedVehicles = 0;
-        float nearestPedSquared = kAwarenessRadiusSquared;
-        float nearestVehicleSquared = kAwarenessRadiusSquared;
+        float nearestPedSquared = 0.0f;
+        float nearestVehicleSquared = 0.0f;
+        const Vec3 playerPosition = PedPosition(playerPed);
 
-        const bool scanned = ForEachPoolPed(
+        const bool pedScanValid = ForEachNativeScannedPed(playerPed,
             [&](void* candidate, int)
             {
-                if (candidate == playerPed ||
-                    ReadField<float>(candidate, kPedHealthOffset) <= 0.0f)
+                if (ReadField<float>(candidate, kPedHealthOffset) <= 0.0f)
                     return;
-
-                const float distanceSquared =
-                    DistanceSquared(playerPosition, PedPosition(candidate));
-                if (!std::isfinite(distanceSquared) ||
-                    distanceSquared > kAwarenessRadiusSquared)
+                const Vec3 position = PedPosition(candidate);
+                const float distanceSquared = DistanceSquared(playerPosition, position);
+                if (!std::isfinite(distanceSquared))
                     return;
-
                 ++nearbyPeds;
-                if (distanceSquared < nearestPedSquared)
+                if (nearbyPeds == 1 || distanceSquared < nearestPedSquared)
                     nearestPedSquared = distanceSquared;
 
-                const int pedType = ReadField<int>(candidate, kPedTypeOffset);
-                if (pedType == kPedTypeGroveStreet)
+                const int type = ReadField<int>(candidate, kPedTypeOffset);
+                if (type == kPedTypeGroveStreet)
                     ++groveStreetPeds;
+                else if (IsHostileLosSantosGangType(type))
+                    ++hostileGangPeds;
+                else if (type == 6)
+                    ++policePeds;
                 else
-                    ++unclassifiedPeds;
+                    ++otherPeds;
 
-                // Pedestrian pool scanning safely reveals vehicles currently
-                // occupied by nearby peds. Unoccupied traffic is deliberately
-                // not inferred from an unverified vehicle-pool layout.
+                void* intelligence = PedIntelligence(candidate);
+                void* gunTask = intelligence && gGetTaskUseGun
+                    ? gGetTaskUseGun(intelligence) : nullptr;
+                if (gunTask)
+                    ++armedPeds;
+
                 void* vehicle = ReadField<void*>(candidate, kPedVehicleOffset);
                 if (vehicle)
-                {
                     ++occupiedVehicles;
-                    const float vehicleDistanceSquared =
-                        DistanceSquared(playerPosition, PedPosition(vehicle));
-                    if (std::isfinite(vehicleDistanceSquared) &&
-                        vehicleDistanceSquared < nearestVehicleSquared)
-                        nearestVehicleSquared = vehicleDistanceSquared;
-                }
             });
 
-        if (!scanned)
+        const bool vehicleScanValid = ForEachNativeScannedVehicle(playerPed,
+            [&](void* vehicle, int)
+            {
+                const Vec3 position = PedPosition(vehicle);
+                const float distanceSquared = DistanceSquared(playerPosition, position);
+                if (!std::isfinite(distanceSquared))
+                    return;
+                if (occupiedVehicles == 0 || distanceSquared < nearestVehicleSquared)
+                    nearestVehicleSquared = distanceSquared;
+            });
+
+        if (!pedScanValid || !vehicleScanValid)
+        {
+            if (!gAwarenessScannerWarningLogged)
+            {
+                gAwarenessScannerWarningLogged = true;
+                cjai::LogRuntimef(
+                    "WARNING: Native awareness scanner unavailable or invalid. ped_scanner=%s vehicle_scanner=%s. Awareness will wait for GTA's scanner data instead of substituting a world-wide pool scan.",
+                    pedScanValid ? "OK" : "UNAVAILABLE",
+                    vehicleScanValid ? "OK" : "UNAVAILABLE");
+            }
             return;
+        }
+        gAwarenessScannerWarningLogged = false;
 
         gAwarenessNearbyPedCount = nearbyPeds;
         gAwarenessNearbyGroveStreetCount = groveStreetPeds;
-        gAwarenessNearbyUnclassifiedCount = unclassifiedPeds;
+        gAwarenessNearbyUnclassifiedCount = otherPeds;
         gAwarenessOccupiedVehicleCount = occupiedVehicles;
         gAwarenessNearestPedDistance = nearbyPeds > 0
             ? std::sqrt(nearestPedSquared) : 0.0f;
@@ -2119,13 +2197,10 @@ namespace
         {
             gAwarenessLogFrames = 0;
             cjai::LogRuntimef(
-                "CJ awareness: nearby_peds=%d grove_street_friendly=%d unclassified=%d occupied_vehicles=%d nearest_ped=%.1f nearest_vehicle=%.1f",
-                gAwarenessNearbyPedCount,
-                gAwarenessNearbyGroveStreetCount,
-                gAwarenessNearbyUnclassifiedCount,
-                gAwarenessOccupiedVehicleCount,
-                gAwarenessNearestPedDistance,
-                gAwarenessNearestVehicleDistance);
+                "CJ native awareness: scanned_peds=%d grove_friendly=%d hostile_gangs=%d police=%d other=%d armed=%d scanned_vehicles=%d occupied_vehicles=%d nearest_ped=%.1f nearest_vehicle=%.1f",
+                nearbyPeds, groveStreetPeds, hostileGangPeds, policePeds,
+                otherPeds, armedPeds, occupiedVehicles, occupiedVehicles,
+                gAwarenessNearestPedDistance, gAwarenessNearestVehicleDistance);
         }
     }
 
@@ -2296,7 +2371,7 @@ namespace
 
         const Vec3 playerPosition = PedPosition(playerPed);
         bool aimedAtCJ = false;
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
         {
             if (!candidate || candidate == playerPed ||
                 ReadField<float>(candidate, kPedHealthOffset) <= 0.0f || !gGetTaskUseGun)
@@ -2411,7 +2486,7 @@ namespace
         void* nearestGroupThreat = nullptr;
         float nearestGroupThreatDistanceSquared = 900.0f;
         int threatenedGroupMembers = 0;
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
         {
             if (candidate == playerPed ||
                 ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
@@ -2486,7 +2561,7 @@ namespace
         // so classify them by their live gang type and current gun-task target.
         void* nearbyGrovePeds[64]{};
         int nearbyGrovePedCount = 0;
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
         {
             if (candidate == playerPed ||
                 ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
@@ -2501,7 +2576,7 @@ namespace
         float alliedBallasDistanceSquared = kTacticalScanRadiusSquared;
         if (gGetTaskUseGun && nearbyGrovePedCount > 0)
         {
-            ForEachPoolPed([&](void* candidate, int)
+            ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
             {
                 if (ReadField<float>(candidate, kPedHealthOffset) <= 0.0f ||
                     ReadField<int>(candidate, kPedTypeOffset) != kPedTypeBallas ||
