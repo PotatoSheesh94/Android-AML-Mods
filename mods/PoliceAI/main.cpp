@@ -347,8 +347,7 @@ namespace
                 return *this;
             }
             const size_t length = std::min<size_t>(std::strlen(value), 23);
-            const uint8_t type[2] = {0x0E, (uint8_t)length};
-            Put(type, sizeof(type));
+            const uint8_t type[2] = {0x0E, (uint8_t)length};            Put(type, sizeof(type));
             Put(value, length);            return *this;
         }
 
@@ -697,7 +696,6 @@ namespace
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             if (pedType <= 1 || pedType == kCopPedType)
                 continue;
-
             const float distance = DistanceSquared(origin, PedPosition(ped));            if (distance >= bestDistance)
                 continue;
 
@@ -981,6 +979,7 @@ namespace
         g_backupSpawnedAtMs = 0;
         g_backupArrivalHandled = false;
         g_backupTransportMode = BackupTransportMode::AwaitingChoice;
+        g_backupChoiceDeadlineAtMs = 0;
         g_backupPatrolWanderIssued = false;
         g_backupArrivalExitIssuedHandles.clear();
         g_rideAlongExitIssuedHandles.clear();
@@ -1047,7 +1046,6 @@ namespace
     {
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
             return false;
-
         const auto isManagedPed = [](int handle) {            return handle == g_backupDriverHandle ||
                 handle == g_cruiserDriverHandle ||
                 std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
@@ -1397,8 +1395,7 @@ namespace
             const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
             if (occupiedVehicleHandle >= 0)
             {
-                if (occupiedVehicleHandle == vehicleHandle)
-                {
+                if (occupiedVehicleHandle == vehicleHandle)                {
                     // Arrival may already have issued TASK_LEAVE_ANY_CAR before
                     // the player selected Ride With Me. Do not mistake the
                     // still-seated ped for a completed passenger. Let the exit
@@ -1747,8 +1744,7 @@ namespace
         const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
         g_swatHelicopterLeaveTarget = {
             playerPosition.x + std::cos(awayAngle) * 260.0f,
-            playerPosition.y + std::sin(awayAngle) * 260.0f,
-            playerPosition.z + 55.0f
+            playerPosition.y + std::sin(awayAngle) * 260.0f,            playerPosition.z + 55.0f
         };
         if (g_backupDriverHandle >= 0)
         {
@@ -1950,6 +1946,7 @@ namespace
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
+            g_backupChoiceDeadlineAtMs = now + policeai::kBackupTransportChoiceTimeoutMs;
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
             g_backupLastDriveTarget = {};
@@ -2006,6 +2003,7 @@ namespace
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
+            g_backupChoiceDeadlineAtMs = now + policeai::kBackupTransportChoiceTimeoutMs;
             IssueBackupArrivalExitTasks(car);
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
@@ -2097,8 +2095,7 @@ namespace
                     .I(-1)
                     .F(12.0f)
                     .Run(); // native POLICE_HELI_CHASE_ENTITY, target altitude for rope deployment
-                g_backupDriveTaskIssued = true;
-                WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior before SWAT rope deployment.");
+                g_backupDriveTaskIssued = true;                WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior before SWAT rope deployment.");
             }
 
             Vec3 helicopterPosition{};
@@ -2447,8 +2444,7 @@ namespace
             {
                 ++played;
                 if (g_mode == OfficerMode::Guard)
-                    g_guardAnimated.push_back(handle);
-            }
+                    g_guardAnimated.push_back(handle);            }
         }
         return played;
     }
@@ -2797,7 +2793,6 @@ namespace
             Toast("Patrol cruiser redirected.");
             return;
         }
-
         if (g_cruiserHandle >= 0 || g_cruiserDriverHandle >= 0)
         {
             const int requestedTarget = g_cruiserTargetHandle;
@@ -3147,8 +3142,7 @@ namespace
                 {
                     SetMode(OfficerMode::Investigate, suspect);
                     Toast("Officers investigating the nearest criminal ped.");
-                }
-                break;
+                }                break;
             }
             case 9:
             {
@@ -3497,8 +3491,7 @@ namespace
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
-            !g_findPlayerVehicle || !g_getVehicleRef || !g_getVehicle || !g_pedPoolSlotAddress ||
-            !g_vehiclePoolSlotAddress || !processAddress)
+            !g_findPlayerVehicle || !g_getVehicleRef || !g_getVehicle || !g_pedPoolSlotAddress ||            !g_vehiclePoolSlotAddress || !processAddress)
         {
             logger->Error("Police AI could not resolve every required 2.11.311 game symbol.");
             return false;
