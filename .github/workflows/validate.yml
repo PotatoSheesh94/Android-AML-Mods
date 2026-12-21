@@ -172,7 +172,10 @@ jobs:
           grep -q '_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZNK8CVehicle12GetPassengerEh' mods/CJAI/src/game_backend.cpp
+          grep -q 'kVehiclePassengersOffset = 0x5B0' mods/CJAI/src/game_backend.cpp
+          grep -q 'kVehicleMaxPassengersOffset = 0x5F4' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetVehiclePassengerFromLayout' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetVehiclePassengerSeatCount' mods/CJAI/src/game_backend.cpp
           grep -q 'RemoveDisabledPlayerGangProp' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
           grep -q 'SetRideWithGroveEnabled' mods/CJAI/include/game_backend.h
