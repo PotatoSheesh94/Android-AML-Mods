@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.5, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.6, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3065,7 +3065,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.5 initialized. Native LAPD1 Colt COP animations, player-type recognition, emergency backup driving, passenger boarding, and the original on-foot backup-call animation are enabled.");
+    logger->Info("Police AI 0.5.6 initialized. Native LAPD1 Colt COP animations, player-type recognition, emergency backup driving, passenger boarding, and the original on-foot backup-call animation are enabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
