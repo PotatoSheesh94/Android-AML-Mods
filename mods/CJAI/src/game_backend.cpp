@@ -2909,6 +2909,32 @@ namespace
         return ReadField<uint16_t>(held, kPedModelIndexOffset);
     }
 
+    void RemoveDisabledPlayerGangProp(void* ped)
+    {
+        if (!ped || !gGetHeldEntity || !gDropHeldEntity)
+            return;
+        ResolveGangPropModels();
+        const uint16_t heldModel = GetHeldGangPropModel(ped);
+        const bool disabled =
+            (heldModel == gGangSmokeModelId &&
+             !gGangCigaretteEnabled.load(std::memory_order_acquire)) ||
+            (heldModel == gGangDrinkModelId &&
+             !gGangBeerEnabled.load(std::memory_order_acquire));
+        if (!disabled)
+            return;
+
+        if (gGangHeldObjectOwner == ped)
+            ReleaseOwnedGangProp(ped);
+        else
+            gDropHeldEntity(ped, 1U);
+        gGangPropAssignmentAttempted = false;
+        gGangPlayerPropRetryFrames = 0;
+        if (gGangPassRemainingFrames > 0 &&
+            (gGangPassGiver == ped || gGangPassReceiver == ped))
+            CancelGangPropPass();
+        cjai::LogRuntime("CJ FAM2 prop removed because its overlay toggle is OFF.");
+    }
+
     void* CreateGangPropForPed(void* ped, uint16_t modelId, bool trackForPlayer)
     {
         if (!ped || !IsGangPropModel(modelId) || !gGiveObjectToPedToHold ||
@@ -3615,6 +3641,10 @@ namespace
                 ReleaseOwnedGangProp(ped);
             return;
         }
+        // Apply prop policy before any ambient or group handoff path can run.
+        // This also removes a prop immediately after its toggle is switched OFF.
+        RemoveDisabledPlayerGangProp(ped);
+
         // Native GangFollower tasks retain their original gestures and
         // animations. Add player-safe prop assignment, handoffs, and speech
         // without replacing the group's task allocator or membership.
@@ -4609,9 +4639,9 @@ namespace cjai
             gDuckTaskVtable ? "OK" : "MISSING");
         cjai::LogRuntimef("Native territory lookup: CTheZones::GetZoneInfo=%s. Local gang-presence fallback remains enabled.",
             gGetZoneInfo ? "OK" : "MISSING");
-        cjai::LogRuntimef("Native passenger ride symbols: passenger_door=%s seat_occupant=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx", 
+        cjai::LogRuntimef("Native passenger ride symbols: passenger_door=%s seat_occupant=%s enter_task_ctor=%s enter_task_vtable=%s task_size=0x%zx",
             gComputePassengerDoor ? "OK" : "MISSING",
-            gComputeSlowJackedPed ? "OK" : "MISSING",
+            (gGetVehiclePassenger || gComputeSlowJackedPed) ? "OK" : "MISSING",
             gPassengerEnterConstructor ? "OK" : "MISSING",
             gPassengerEnterVtable ? "OK" : "MISSING",
             kPassengerEnterTaskSize);
