@@ -190,6 +190,9 @@ jobs:
           grep -q 'gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'GetActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'activationGeneration != gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
+          grep -q 'gWanderBlockDiagnosticFrames' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ AI cannot start pedestrian wandering yet' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ AI is waiting for a GTA-owned task to finish' mods/CJAI/src/game_backend.cpp
           grep -q 'gActivationGeneration.fetch_add' mods/CJAI/src/ai_controller.cpp
           grep -q 'GetActivationGeneration' mods/CJAI/include/ai_controller.h
           grep -q 'firstActivation + 1U' mods/CJAI/tests/ai_controller_test.cpp
@@ -214,7 +217,6 @@ jobs:
           grep -Fq 'uint32_t targetSeat, uint32_t timeMs, bool carryOnAfterFallingOff' mods/CJAI/src/game_backend.cpp
           grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp
           grep -Fq 'static_cast<uint32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
-          grep -q 'target seat index, timeout in milliseconds' mods/CJAI/src/game_backend.cpp
           grep -q 'targetPassengerIndex >= 3' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehiclePassengersOffset = 0x5B0' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehicleMaxPassengersOffset = 0x5F4' mods/CJAI/src/game_backend.cpp
