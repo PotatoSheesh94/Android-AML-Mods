@@ -17,6 +17,7 @@ This project targets 2.11.311 only and resolves runtime symbols from `libGame.so
 
 - **CJ AI** enables FAM2 native gang-member behavior.
 - **STOP AI** disables CJ AI and restores normal manual control.
+- **EDIT BUTTONS** enables an on-screen layout editor. Drag each CJ AI overlay button independently, then tap DONE EDITING. Button positions are saved on the device and clamped to the visible screen after display-size or orientation changes.
 - **MANUAL CONTROL** is ON by default. CJ AI can run its gang behavior system while you still move and control FAM2 yourself. Turn it OFF to let native gang wandering take over. WALK, RUN, and WANDER also switch to autonomous movement automatically. The social, prop, and group buttons remain available in either mode while CJ AI is enabled.
 - **WALK**, **RUN**, and **WANDER** select GTA's native gang-wander movement state without simulating joystick input or changing camera control.
 - **GREET** starts a paired native Grove Street greeting with a nearby available member.
