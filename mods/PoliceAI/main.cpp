@@ -177,8 +177,6 @@ namespace
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
     bool g_neverWantedApplied = false;
-    void* g_playerCopIdentityPed = nullptr;
-    int32_t g_playerOriginalPedType = kPedTypePlayer;
     PedRecognitionSnapshot g_pedRecognitionSnapshots[kMaximumPedPoolSlots]{};
     uint32_t g_pedRecognitionScanTicks = 0;
     bool g_pedRecognitionLogged = false;
@@ -1740,39 +1738,6 @@ namespace
         WriteLog("INFO", "Granted player LAPD1 nightstick and Colt .45 while restoring selected weapon %d.", selectedWeapon);
     }
 
-    void UpdatePlayerCopIdentity(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            if (g_playerCopIdentityPed)
-            {
-                *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(g_playerCopIdentityPed) + kPedType) =
-                    g_playerOriginalPedType;
-                WriteLog("INFO", "Restored the player's original pedestrian type after LAPD1 duty.");
-                g_playerCopIdentityPed = nullptr;
-                g_playerOriginalPedType = kPedTypePlayer;
-            }
-            return;
-        }
-
-        if (g_playerCopIdentityPed != player)
-        {
-            g_playerCopIdentityPed = player;
-            g_playerOriginalPedType = *reinterpret_cast<int32_t*>(
-                static_cast<uint8_t*>(player) + kPedType);
-            WriteLog("INFO", "Saved original player ped type %d before applying native COP identity.",
-                g_playerOriginalPedType);
-        }
-
-        int32_t& playerPedType = *reinterpret_cast<int32_t*>(
-            static_cast<uint8_t*>(player) + kPedType);
-        if (playerPedType != kCopPedType)
-        {
-            playerPedType = kCopPedType;
-            WriteLog("INFO", "LAPD1 player now uses native PEDTYPE_COP for NPC and gang recognition.");
-        }
-    }
-
     void UpdateNeverWanted(void* player)
     {
         if (!player || !IsLAPD1Player(player))
@@ -2512,7 +2477,6 @@ namespace
 
         // Preserve the local player's selected weapon and native player type.
         // LAPD1 recognition is applied to all living pedestrians through acquaintance data.
-        UpdatePlayerCopIdentity(player);
         UpdateNeverWanted(player);
         UpdateNativePedRecognition(player);
         ProcessActionQueue(player);
@@ -2754,14 +2718,6 @@ ON_MOD_UNLOAD()
         g_neverWantedApplied = false;
         g_lastWantedProtectionMs = 0;
     }
-    if (g_playerCopIdentityPed)
-    {
-        *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(g_playerCopIdentityPed) + kPedType) =
-            g_playerOriginalPedType;
-        g_playerCopIdentityPed = nullptr;
-        g_playerOriginalPedType = kPedTypePlayer;
-    }
-
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
     if (env && g_overlay && g_activity)
     {
