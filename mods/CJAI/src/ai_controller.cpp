@@ -6,6 +6,7 @@ namespace
 {
     std::atomic<cjai::State> gState{cjai::State::Disabled};
     std::atomic<bool> gBackendReady{false};
+    std::atomic<uint32_t> gActivationGeneration{0};
 }
 
 namespace cjai
@@ -25,6 +26,10 @@ namespace cjai
             return;
         }
 
+        // Each explicit enable starts a fresh backend activation epoch. This
+        // is observed on the game thread so rapid OFF/ON taps cannot leave
+        // stale vehicle-exit or task-suppression latches behind.
+        gActivationGeneration.fetch_add(1U, std::memory_order_acq_rel);
         gState.store(State::Requested, std::memory_order_release);
     }
 
@@ -41,5 +46,10 @@ namespace cjai
     bool IsGameplayBackendReady()
     {
         return gBackendReady.load(std::memory_order_acquire);
+    }
+
+    uint32_t GetActivationGeneration()
+    {
+        return gActivationGeneration.load(std::memory_order_acquire);
     }
 }

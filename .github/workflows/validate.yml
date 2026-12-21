@@ -2,7 +2,7 @@ name: Validate and build AML mods
 
 on:
   push:
-    branches: [main]
+    branches: [main, cjai-sa-coop-ped-navigation]
   pull_request:
   workflow_dispatch:
 
@@ -39,10 +39,19 @@ jobs:
           test -f mods/CJAI/include/ai_controller.h
           test -f mods/CJAI/src/ai_controller.cpp
           test -f mods/CJAI/include/vehicle_threat.h
+          test -f mods/CJAI/include/navigation_math.h
           test -f mods/CJAI/src/vehicle_threat.cpp
           test -f mods/CJAI/tests/vehicle_threat_test.cpp
+          test -f mods/CJAI/tests/navigation_math_test.cpp
           test -f mods/CJAI/include/game_backend.h
+          test -f mods/CJAI/include/crash_diagnostics.h
+          test -f mods/CJAI/include/runtime_log.h
+          test -f mods/CJAI/src/runtime_log.cpp
+          test -f mods/CJAI/src/crash_diagnostics.cpp
           test -f mods/CJAI/src/game_backend.cpp
+          test -f mods/CJAI/include/gang_interaction_policy.h
+          test -f mods/CJAI/src/gang_interaction_policy.cpp
+          test -f mods/CJAI/tests/gang_interaction_policy_test.cpp
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
           test -f shared/aml/mod/logger.cpp
@@ -70,17 +79,222 @@ jobs:
           ! grep -q 'implOnTouchStart' mods/CJAI/src/game_backend.cpp
           ! grep -q 'implOnGamepadAxesChanged' mods/CJAI/src/game_backend.cpp
           grep -q 'libGame.so' mods/CJAI/main.cpp
+          grep -q 'kExpectedGameBuildId' mods/CJAI/main.cpp
+          grep -q 'dl_iterate_phdr(InspectLoadedGameLibrary' mods/CJAI/main.cpp
+          grep -q 'Verified libGame.so GNU Build ID for GTA SA 2.11.311' mods/CJAI/main.cpp
+          grep -q '84a3af6e60203efe45dc9f06b77ce5ca9e9dacc9' mods/CJAI/main.cpp
+          grep -q 'ON_GAME_CRASH' mods/CJAI/main.cpp
+          grep -q 'WriteCrashReport' mods/CJAI/main.cpp
+          grep -q 'cjai_crash.log' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q 'cjai.log' mods/CJAI/src/runtime_log.cpp
+          grep -q 'AdoptRuntimeLogFd' mods/CJAI/src/runtime_log.cpp
+          grep -q 'openLogFile' mods/CJAI/main.cpp
+          grep -q 'MediaStore.Downloads' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'RELATIVE_PATH' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'InitializeRuntimeLog' mods/CJAI/main.cpp
+          grep -q 'Required symbols:' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
-          grep -q 'CVehiclePotentialCollisionScanner38ScanForVehiclePotentialCollisionEvents' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN16CTaskComplexJumpC2Ei' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPadDisablePlayerControlsOffset = 0x110' mods/CJAI/src/game_backend.cpp
+          grep -q 'kDisableControlsPedCode = 0x0008' mods/CJAI/src/game_backend.cpp
+          grep -q 'EnableNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
+          grep -q 'RestoreNativePlayerTaskControl' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad11GetLookLeftEb' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad12GetLookRightEb' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad19LookAroundLeftRightEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN4CPad16LookAroundUpDownEv' mods/CJAI/src/game_backend.cpp
+          grep -q 'PadBoolGetterWithArgFn' mods/CJAI/src/game_backend.cpp
+          grep -q 'int16_t HookPadGetLookLeftRight' mods/CJAI/src/game_backend.cpp
+          grep -q 'CallCameraInputGetter' mods/CJAI/src/game_backend.cpp
+          grep -q 'Camera-safe fallback active' mods/CJAI/src/game_backend.cpp
+          grep -q 'IsValidGroveStreetDriver' mods/CJAI/src/game_backend.cpp
+          grep -q 'kTaskComplexPartnerChat = 1204' mods/CJAI/src/game_backend.cpp
+          grep -q 'kChatEventOtherPedOffset = 0x18' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN17CEventChatPartnerD2Ev' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV17CEventChatPartner' mods/CJAI/src/game_backend.cpp
+          grep -q 'StartNativeGangChat' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangAnimationGroup = 52' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangTalkAnimationFirst = 279' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangSmokeAnimation = 300' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangDrinkAnimation = 299' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN30CTaskComplexPlayHandSignalAnimC2E11AnimationIdf' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ_CIGGY' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ_BEAR_BOTTLE' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedCurrentWeaponSlotOffset = 0x8DC' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'StartNativeGangFollow(ped, partner)' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'StartNativeGangGroup(ped)' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 ordinary gang-wander symbols:' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN23CEventCreatePartnerTaskD2Ev' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN11CEventGroup3AddER6CEventb' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceEventGroupOffset = 0xC8' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedPoolByteMapOffset = 0x08' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedPoolSizeOffset = 0x10' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN6CPools11ms_pPedPoolE' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN6CPools6GetPedEi' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachPoolPed' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'kPedScannerEntitiesOffset' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedTypeOffset = 0x720' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedAcquaintanceOffset = 0x640' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN8CPedType10GetPedFlagEi' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZNK13CAcquaintance16GetAcquaintancesEi' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN13CAcquaintance17SetAsAcquaintanceEij' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN13CAcquaintance19ClearAsAcquaintanceEij' mods/CJAI/src/game_backend.cpp
+          grep -q 'UpdateNativeGangRecognition' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceVehicleScannerOffset = 0x180' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligencePedScannerOffset = 0x218' mods/CJAI/src/game_backend.cpp
+          grep -q 'kEntityScannerCountOffset = 0x08' mods/CJAI/src/game_backend.cpp
+          grep -q 'kEntityScannerEntitiesOffset = 0x10' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedVehicle' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 native awareness interaction scan' mods/CJAI/src/game_backend.cpp
+          grep -q 'scannerAvailable = ForEachNativeScannedPed' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed(ped,' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed(playerPed,' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed(scannerPed,' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceHearingRangeOffset = 0x168' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceSeeingRangeOffset = 0x16C' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligencePedsToScanOffset = 0x170' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceDecisionRadiusOffset = 0x174' mods/CJAI/src/game_backend.cpp
+          grep -q 'UpdateNativeGangAwarenessProfile(ped)' mods/CJAI/src/game_backend.cpp
+          grep -q 'RestoreNativeGangAwarenessProfile' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ native awareness profile matched live Grove Street AI' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ native awareness:' mods/CJAI/src/game_backend.cpp
+          grep -q 'ordinary pedestrians and native gang members' mods/CJAI/src/game_backend.cpp
+          ! grep -A90 'void UpdateNativeAwareness' mods/CJAI/src/game_backend.cpp | grep -q 'ForEachPoolPed'
+          grep -q 'FAM2 player recognition active' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedCreatedByOffset = 0x548' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZNK12CTaskManager14FindTaskByTypeEii' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZNK11CEventGroup8HasEventEPK6CEvent' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN7CEntity19CleanUpOldReferenceEPPS_' mods/CJAI/src/game_backend.cpp
+          grep -q 'ClearNativeGangGreeting' mods/CJAI/src/game_backend.cpp
+          grep -q 'FindClosestGangInteractionCandidate' mods/CJAI/src/game_backend.cpp
+          grep -q 'LogRuntime' mods/CJAI/src/game_backend.cpp
+          grep -q 'fault_address' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q 'GetAndroidDataPath' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q '_ZN16CPedIntelligence7ProcessEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN5CTasknwEm' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN18CTaskComplexWanderC2Eihbf' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV26CTaskComplexWanderStandard' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN22CTaskComplexWanderGangC2Eihibf' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV22CTaskComplexWanderGang' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGangWanderTaskSize = 0x38' mods/CJAI/src/game_backend.cpp
+          grep -q 'kFam2ModelId = 106' mods/CJAI/src/game_backend.cpp
+          grep -q 'No gang leadership or recruitment behavior' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'CTaskComplexGangLeader' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN10CPedGroups12GetPedsGroupEPK4CPed' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN9CPedGroup7ProcessEv' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN21CTaskComplexBeInGroupC2Eib' mods/CJAI/src/game_backend.cpp
+          grep -q 'kGroupCreatedByOffset = 0x498' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 group leader changed or became invalid' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPhysicalMoveSpeedOffset = 0x68' mods/CJAI/src/game_backend.cpp
-          ! grep -q '_ZN4CPad10UpdatePadsEv' mods/CJAI/src/game_backend.cpp
-          ! grep -q 'kLeftStickXIndex' mods/CJAI/src/game_backend.cpp
-          ! grep -q 'kLeftStickYIndex' mods/CJAI/src/game_backend.cpp
+          grep -q 'kTaskGetTypeVtableIndex = 4' mods/CJAI/src/game_backend.cpp
+          grep -q 'gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetActivationGeneration' mods/CJAI/src/game_backend.cpp
+          grep -q 'activationGeneration != gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
+          grep -q 'gWanderBlockDiagnosticFrames' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ AI cannot start pedestrian wandering yet' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ AI is safely yielding to GTA' mods/CJAI/src/game_backend.cpp
+          grep -q 'gActivationGeneration.fetch_add' mods/CJAI/src/ai_controller.cpp
+          grep -q 'GetActivationGeneration' mods/CJAI/include/ai_controller.h
+          grep -q 'firstActivation + 1U' mods/CJAI/tests/ai_controller_test.cpp
+          grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
+          grep -q 'CurrentPrimaryTask(taskManager) != task' mods/CJAI/src/game_backend.cpp
+          grep -q 'Native task control uses CPad' mods/CJAI/src/game_backend.cpp
+          grep -q 'A vehicle task replaces pedestrian wandering' mods/CJAI/src/game_backend.cpp
+          grep -q 'gWanderStarted = false' mods/CJAI/src/game_backend.cpp
+          grep -q 'UpdateNativePassengerRide' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN6CCrime11ReportCrimeE10eCrimeTypeP7CEntityP4CPed' mods/CJAI/src/game_backend.cpp
+          grep -q 'HookCrimeReport' mods/CJAI/src/game_backend.cpp
+          grep -q 'GTA crime report for CJ: crime_type=' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN7CWanted20SetWantedLevelNoDropE12eWantedLevel' mods/CJAI/src/game_backend.cpp
+          grep -q 'HookSetWantedLevelNoDrop' mods/CJAI/src/game_backend.cpp
+          grep -q 'GTA wanted-level increase requested:' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gOriginalCrimeReport(crimeType, victim, committedBy)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gOriginalSetWantedLevelNoDrop(wanted, level)' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle,' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'int32_t targetDoor, int32_t timeMs, bool carryOnAfterFallingOff' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'PassengerSeatIndexToCarDoor' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'case 0: return 8' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'case 1: return 11' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'case 2: return 9' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'static_cast<int32_t>(targetDoor)' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'static_cast<int32_t>(targetPassengerIndex)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Suppressed false-positive vehicle-theft crime report' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'crimeType == 6 && trackedGroveDriverStillDriving' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'victim == gPassengerRideVehicle' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gPassengerRideDriver = nearestDriver' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'GTA-owned vehicle transition was left untouched' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'IsPedActuallyInVehicle' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'No task is aborted and no vehicle field is modified' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'memcpy(static_cast<uint8_t*>(ped) + kPedVehicleOffset' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'Aborting only this stale GTA exit task' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'vehicle occupancy. Waiting for GTA' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'kStaleVehiclePointerGraceFrames = 180U' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gIgnoredStaleVehiclePed == ped' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gIgnoredStaleVehicle = const_cast<void*>(trackedVehicle)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'recovered from a stale vehicle pointer' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'No GTA primary task is active' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Preserve the bounded exit-recovery counter across quick' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Keep any partially elapsed stale-pointer recovery grace period' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'kTaskSimplePlayerOnFoot = 0' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'retryTaskType != kTaskSimplePlayerOnFoot' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'blockingTaskType == kTaskSimplePlayerOnFoot' mods/CJAI/src/game_backend.cpp
+          grep -Fq '_ZN4CPed31RemoveWeaponWhenEnteringVehicleEi' mods/CJAI/src/game_backend.cpp
+          grep -Fq '_ZN4CPed31ReplaceWeaponWhenExitingVehicleEv' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gRemoveWeaponWhenEnteringVehicle(ped, 0)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gReplaceWeaponWhenExitingVehicle(ped)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Native vehicle weapon handling: hide=' mods/CJAI/src/game_backend.cpp
+          if grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp; then echo 'Passenger task expects a seat index, not a door ID'; exit 1; fi
+          grep -Fq 'static_cast<int32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
+          grep -q 'targetDoor < 0' mods/CJAI/src/game_backend.cpp
+          grep -q 'kVehiclePassengersOffset = 0x5B0' mods/CJAI/src/game_backend.cpp
+          grep -q 'kVehicleMaxPassengersOffset = 0x5F4' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetVehiclePassengerFromLayout' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetVehiclePassengerSeatCount' mods/CJAI/src/game_backend.cpp
+          grep -q 'gWanderSuppressed = false' mods/CJAI/src/game_backend.cpp
+          grep -q 'gGangGroupJoinRequested' mods/CJAI/src/game_backend.cpp
+          grep -q 'RequestGangGroupJoin' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN15CTaskSimpleDuckC2E17eDuckControlTypests' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetSym(gameLibrary, "g_ikChainMan")' mods/CJAI/src/game_backend.cpp
+          grep -q 'do not attach' mods/CJAI/src/game_backend.cpp
+          grep -q 'RequestGangGroupLeave' mods/CJAI/src/game_backend.cpp
+          grep -q 'RemoveDisabledPlayerGangProp' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
+          grep -q 'SetRideWithGroveEnabled' mods/CJAI/include/game_backend.h
+          grep -q 'onRideWithGroveButtonPressed' mods/CJAI/main.cpp
+          grep -q 'onRideWithGroveButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'RIDE WITH GROVE: OFF' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'JOIN GROVE GROUP' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'SMOKE' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'DRINK' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'HANG OUT' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'LEAVE GROUP' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'GANG SIGNS' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'onGangActionButtonPressed' mods/CJAI/main.cpp
+          grep -q 'onGangMovementButtonPressed' mods/CJAI/main.cpp
+          grep -q 'onManualControlButtonPressed' mods/CJAI/main.cpp
+          grep -q 'SetManualControlEnabled' mods/CJAI/include/game_backend.h
+          grep -q 'SetManualControlEnabled' mods/CJAI/src/game_backend.cpp
+          grep -q 'MANUAL CONTROL: ON' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'setManualControlMode(false)' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'gManualControlEnabled.store(false' mods/CJAI/src/game_backend.cpp
+          grep -q 'RequestGangGroupJoin' mods/CJAI/include/game_backend.h
+          grep -q 'RequestGangGroupLeave' mods/CJAI/include/game_backend.h
+          grep -q 'GangAction::Smoke' mods/CJAI/src/game_backend.cpp
+          grep -q 'GangAction::Drink' mods/CJAI/src/game_backend.cpp
+          grep -q 'GangAction::HangOut' mods/CJAI/src/game_backend.cpp
+          grep -q 'gGangHangoutTask' mods/CJAI/src/game_backend.cpp
+          grep -q 'Manual mode leaves the player in full control' mods/CJAI/src/game_backend.cpp
+          ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
+          ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
+          ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'UpdateLocomotion' mods/CJAI/src/game_backend.cpp
+          ! grep -q 'gNavigationSprint' mods/CJAI/src/game_backend.cpp
+          grep -q 'native-wander-task-running' mods/CJAI/src/crash_diagnostics.cpp
+          grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.4.0)' mods/FightBlock/main.cpp
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/CJAI/main.cpp
 
@@ -99,6 +313,13 @@ jobs:
             mods/CJAI/tests/vehicle_threat_test.cpp \
             -o build/tests/cjai-vehicle-threat-test
           ./build/tests/cjai-vehicle-threat-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include \
+            mods/CJAI/src/navigation_math.cpp \
+            mods/CJAI/tests/navigation_math_test.cpp \
+            -o build/tests/cjai-navigation-math-test
+          ./build/tests/cjai-navigation-math-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/CJAI/include mods/CJAI/src/gang_interaction_policy.cpp mods/CJAI/tests/gang_interaction_policy_test.cpp -o build/tests/cjai-gang-interaction-policy-test
+          ./build/tests/cjai-gang-interaction-policy-test
 
       - name: Check for accidental empty project files
         shell: bash
