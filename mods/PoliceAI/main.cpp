@@ -164,7 +164,6 @@ namespace
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
     uint64_t g_actionHoldUntilMs = 0;
-    uint64_t g_lastAutoExitMs = 0;
     int g_trafficGestureIndex = 0;
     bool g_unloading = false;
     bool g_poolWarning = false;
@@ -1923,23 +1922,6 @@ namespace
             DisablePoliceAI(true);
             Toast("Police AI stopped. Switch back to LAPD1 to use it.");
             return;
-        }
-
-        if (!IsInVehicle(player) && now - g_lastAutoExitMs > 3000)
-        {
-            bool anyOfficerInVehicle = false;
-            for (int handle : g_officers)
-            {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && IsInVehicle(officer))
-                {
-                    anyOfficerInVehicle = true;
-                    break;
-                }
-            }
-            if (anyOfficerInVehicle)
-                OrderOfficersExitVehicles(player);
-            g_lastAutoExitMs = now;
         }
 
         UpdateBackupSpawning(player, now);
