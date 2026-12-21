@@ -14,7 +14,8 @@ These are original dialogue lines for the Police AI overlay. The current prototy
 - LAPD_RADIO_009: "Dispatch, unit standing down."
 
 ## Suspect interaction
-- LAPD_WARNING_001: "Police. Stop where you are and put your hands up."
+- LAPD_ARREST_001: "Police. Stop where you are and put your hands up."
+- LAPD_WARNING_001: "Keep your hands where I can see them."
 - LAPD_WARNING_002: "Keep your hands where I can see them."
 - LAPD_WARNING_003: "Do not move. Officers are approaching."
 
