@@ -279,6 +279,8 @@ jobs:
           grep -q 'GangAction::Smoke' mods/CJAI/src/game_backend.cpp
           grep -q 'GangAction::Drink' mods/CJAI/src/game_backend.cpp
           grep -q 'GangAction::HangOut' mods/CJAI/src/game_backend.cpp
+          grep -q 'gGangHangoutTask' mods/CJAI/src/game_backend.cpp
+          grep -q 'Manual mode leaves the player in full control' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
