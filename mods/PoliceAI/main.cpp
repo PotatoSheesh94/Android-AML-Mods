@@ -1234,7 +1234,6 @@ namespace
         void* vehicle = g_findPlayerVehicle(-1, false);
         if (!vehicle)
         {
-            g_rideAlongVehicleHandle = -1;
             g_lastRideAlongOrderMs = 0;
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
@@ -1247,7 +1246,6 @@ namespace
         if (vehicleHandle < 0 || playerHandle < 0 ||
             GetVehicleDriverHandle(vehicleHandle) != playerHandle)
         {
-            g_rideAlongVehicleHandle = -1;
             g_lastRideAlongOrderMs = 0;
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
