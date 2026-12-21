@@ -11,4 +11,4 @@ No Rockstar audio files are extracted or redistributed.
 
 ## Backup request phrase status
 
-The exact phrase “Officer need a backup” has not yet been mapped to a verified GTA San Andreas native speech-table entry or LAPD1 voice clip. `VOICE_EMG_LAPD1` identifies the emergency voice group but does not, by itself, identify a specific spoken phrase. The mod therefore does not trigger an unverified audio-table ID or play a different line as a substitute.
+The original game contains the LSPD line “Officer in need of backup” in its emergency pedestrian voice content. The audio-bank listing identifies LSPD voice banks `SPC_EA` Bank 014 through 021, but the exact native trigger or speech-table mapping for a player-controlled LAPD1 ped has not yet been verified. The mod does not trigger an unverified audio-table ID or play a different line as a substitute.
