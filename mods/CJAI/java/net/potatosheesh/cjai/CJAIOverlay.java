@@ -29,6 +29,7 @@ public final class CJAIOverlay {
     private static native void onRideWithGroveButtonPressed(boolean enabled);
     private static native void onCigaretteButtonPressed(boolean enabled);
     private static native void onBeerButtonPressed(boolean enabled);
+    private static native void onManualControlButtonPressed(boolean enabled);
     private static native void onGangActionButtonPressed(int action);
     private static native void onGangMovementButtonPressed(int movement);
     private static native void onJoinGroupButtonPressed();
@@ -45,6 +46,7 @@ public final class CJAIOverlay {
     private boolean rideWithGroveEnabled;
     private boolean cigaretteEnabled;
     private boolean beerEnabled;
+    private boolean manualControlEnabled = true;
 
     public CJAIOverlay() {
     }
@@ -173,6 +175,17 @@ public final class CJAIOverlay {
                     @Override
                     public void onClick(View view) {
                         onAiButtonPressed(false);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "MANUAL CONTROL: ON",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        manualControlEnabled = !manualControlEnabled;
+                        onManualControlButtonPressed(manualControlEnabled);
+                        ((Button) view).setText(manualControlEnabled
+                                ? "MANUAL CONTROL: ON"
+                                : "MANUAL CONTROL: OFF");
                     }
                 });
 
