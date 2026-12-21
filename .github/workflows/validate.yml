@@ -226,7 +226,12 @@ jobs:
           grep -Fq 'No task is aborted and no vehicle field is modified' mods/CJAI/src/game_backend.cpp
           ! grep -Fq 'memcpy(static_cast<uint8_t*>(ped) + kPedVehicleOffset' mods/CJAI/src/game_backend.cpp
           ! grep -Fq 'Aborting only this stale GTA exit task' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'vehicle occupancy. Treating CJ as on foot' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'vehicle occupancy. Waiting for GTA' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'kStaleVehiclePointerGraceFrames = 180U' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gIgnoredStaleVehiclePed == ped' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gIgnoredStaleVehicle = const_cast<void*>(trackedVehicle)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'recovered from a stale vehicle pointer' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'No GTA primary task is active' mods/CJAI/src/game_backend.cpp
           if grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp; then echo 'Passenger task expects a seat index, not a door ID'; exit 1; fi
           grep -Fq 'static_cast<int32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
           grep -q 'targetDoor < 0' mods/CJAI/src/game_backend.cpp
