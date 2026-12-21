@@ -2514,7 +2514,10 @@ namespace
 
     void HookCrimeReport(int crimeType, void* victim, void* committedBy)
     {
-        if (gOriginalCrimeReport && gFindPlayerPed)
+        if (!gOriginalCrimeReport)
+            return;
+
+        if (gFindPlayerPed)
         {
             void* playerPed = gFindPlayerPed(-1);
             if (playerPed && committedBy == playerPed)
@@ -2531,8 +2534,10 @@ namespace
                     passengerEntryActive ? "YES" : "NO",
                     vehicle && vehicle == gPassengerRideVehicle ? "YES" : "NO");
             }
-            gOriginalCrimeReport(crimeType, victim, committedBy);
         }
+
+        // Always preserve GTA's original crime processing.
+        gOriginalCrimeReport(crimeType, victim, committedBy);
     }
 
     bool StartNativeFearAnimation(void* playerPed, void* taskManager,
