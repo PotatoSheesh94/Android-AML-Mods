@@ -518,6 +518,8 @@ namespace
         return bestHandle;
     }
 
+    bool IsInVehicle(void* ped);
+
     void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
     {
         if (officer < 0 || !g_getPed)
