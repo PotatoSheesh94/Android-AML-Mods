@@ -107,7 +107,7 @@ jobs:
           grep -q 'RestoreLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x01F7).I(0).I(1).Run()' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0110).I(0).Run()' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x0746).I(0).I(6).I(6).Run()' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0746).I(kRelationshipRespect).I(kCopPedType).I(kCopPedType).Run()' mods/PoliceAI/main.cpp
           grep -q 'g_originalPlayerPedType' mods/PoliceAI/main.cpp
           grep -q 'temporarily assigned the native COP pedestrian type' mods/PoliceAI/README.md
           grep -q 'FindNearestCriminal' mods/PoliceAI/main.cpp
