@@ -1347,7 +1347,7 @@ namespace
             .F(target.z)
             .F(speed)
             .I(0)
-            .I(-1)
+            .I(0)
             .I(0)
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
