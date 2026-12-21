@@ -99,6 +99,10 @@ The repository validation job compiles and runs `tests/ai_controller_test.cpp` w
 GitHub Actions builds the native library and generates the embedded DEX UI. The artifact names are `cjai-arm64-v8a` and `cjai-armeabi-v7a`.
 
 
+## Wanted-level diagnostics
+
+CJ AI optionally hooks GTA's native `CCrime::ReportCrime` function when the symbol is available. It does not change or suppress crimes. If GTA reports a crime committed by CJ, the log records the crime type, victim, current vehicle, whether CJ is the driver or passenger, and whether the Grove Street passenger-entry task is still active. This is intended to identify the exact crime responsible for a wanted star before changing wanted-level behavior.
+
 ## Runtime logs
 
 CJ AI automatically creates or reuses `Download/cjai.log` in shared internal storage on Android 10 and newer, using Android MediaStore so Android 15 scoped-storage restrictions are respected without requesting broad storage permissions. Open `/storage/emulated/0/Download/cjai.log` with any text editor or file manager. The file is append-only and contains readable UTF-8 diagnostic lines with timestamps, mod startup, target validation, individual required and optional symbol checks, backend and hook initialization, overlay attachment, button actions, native task activation, task allocation or installation failures, task yielding, and shutdown. The initial startup messages are also written to logcat before the public Downloads file is opened. If MediaStore access is unavailable or the device is older than Android 10, CJ AI keeps writing to the AML app-private log and Android logcat. This is separate from `cjai_crash.log`, which is reserved for fatal crash reports.
