@@ -592,6 +592,62 @@ namespace
         return bestHandle;
     }
 
+    int FindNearestAttacker(void* player, float maxDistance)
+    {
+        if (!player || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return -1;
+
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        float bestDistance = maxDistance * maxDistance;
+        int bestHandle = -1;
+
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (handle == playerHandle || IsOfficerHandle(handle))
+                continue;
+
+            void* ped = g_getPed(handle);
+            if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
+
+            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
+            if (pedType == kPedTypePlayer || pedType == kCopPedType)
+                continue;
+
+            const float distance = DistanceSquared(origin, PedPosition(ped));
+            if (distance >= bestDistance)
+                continue;
+
+            const bool shooting = ScriptCommand(0x02E0).I(handle).Run();
+            const bool damagedPlayer = ScriptCommand(0x051A).I(playerHandle).I(handle).Run();
+            if (!shooting && !damagedPlayer)
+                continue;
+
+            bestDistance = distance;
+            bestHandle = handle;
+        }
+        return bestHandle;
+    }
+
     bool IsInVehicle(void* ped);
 
     void* GetVehicleSuspectByHandle(int handle, void* player)
