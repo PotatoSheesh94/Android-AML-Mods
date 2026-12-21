@@ -245,6 +245,7 @@ namespace
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
+    uint32_t g_backupPostSpawnDiagnosticTicks = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
     uint64_t g_lastRideAlongOrderMs = 0;
     int g_rideAlongVehicleHandle = -1;
@@ -1548,6 +1549,7 @@ namespace
                 : created == 3
                     ? "Three LAPD1 officers are responding in a police vehicle."
                     : "Four LAPD1 officers are responding in a police vehicle.");
+        g_backupPostSpawnDiagnosticTicks = 0;
         WriteLog("INFO", "Native backup vehicle %d created with %d officers. agency=%d ped_model=%d vehicle_model=%d.",
             carHandle, created, (int)g_backupAgency, g_backupPedModel, g_backupVehicleModel);
     }
@@ -3203,12 +3205,22 @@ namespace
         }
 
         EnsureLAPD1PlayerLoadout(player);
+        const bool traceBackupTick = g_backupVehicleHandle >= 0 &&
+            g_backupPostSpawnDiagnosticTicks < 24;
+        const uint32_t traceTick = traceBackupTick ? ++g_backupPostSpawnDiagnosticTicks : 0;
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u before UpdateNativePedRecognition.", traceTick);
         UpdateNativePedRecognition(player);
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateNativePedRecognition.", traceTick);
         UpdateBackupSpawning(player, now);
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateBackupSpawning.", traceTick);
         UpdateBackupVehicle(player, now);
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateBackupVehicle.", traceTick);
         UpdateCruiser(player, now);
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateCruiser.", traceTick);
         UpdateAutomaticRideAlong(player, now);
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateAutomaticRideAlong.", traceTick);
         ApplyMode(player, now);
+        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after ApplyMode.", traceTick);
     }
 
     void GameThreadTick()
