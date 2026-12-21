@@ -199,10 +199,18 @@ jobs:
           grep -q 'ScriptCommand(0x0746)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0747)' mods/PoliceAI/main.cpp
           grep -q 'RestoreAllPedRecognition()' mods/PoliceAI/main.cpp
-          grep -q 'kBackupResponseDrivingStyle = 3' mods/PoliceAI/main.cpp
-          grep -q 'kBackupResponseCruiseSpeed = 25.0f' mods/PoliceAI/main.cpp
+          grep -q 'kBackupResponseDrivingStyle = 1' mods/PoliceAI/main.cpp
+          grep -q 'kBackupResponseCruiseSpeed = 18.0f' mods/PoliceAI/main.cpp
           grep -q 'I(kBackupResponseDrivingStyle)' mods/PoliceAI/main.cpp
           grep -Fq '.I(g_backupPassengerSeats[i - 1]).I(12000)' mods/PoliceAI/main.cpp
+          grep -q 'agency == BackupAgency::SWAT ? 497' mods/PoliceAI/main.cpp
+          grep -q 'agency == BackupAgency::FBI ? 490' mods/PoliceAI/main.cpp
+          grep -q 'agency == BackupAgency::SWAT ? 285' mods/PoliceAI/main.cpp
+          grep -q 'agency == BackupAgency::FBI ? 286' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0727)' mods/PoliceAI/main.cpp
+          grep -q '_ZN4CPed9SayScriptEihhh' mods/PoliceAI/main.cpp
+          grep -q 'SWAT BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'FBI BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
 
       - name: Run CJ AI controller safety tests
         shell: bash
