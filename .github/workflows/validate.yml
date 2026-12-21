@@ -102,13 +102,16 @@ jobs:
           grep -q 'nearbyCriminals == 2' mods/PoliceAI/main.cpp
           grep -q 'nearbyCriminals >= 3' mods/PoliceAI/main.cpp
           grep -q 'g_backupOfficerHandles' mods/PoliceAI/main.cpp
+          grep -q 'FindBackupRoadSpawn' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x03D3)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x00A5)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CB)' mods/PoliceAI/main.cpp
           grep -q 'driverSeated' mods/PoliceAI/main.cpp
           grep -q 'Retrying native backup driver vehicle-entry task' mods/PoliceAI/main.cpp
-          ! grep -q 'Native police backup driver could not enter the vehicle' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x020A).I(carHandle).I(3)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(seat).I(12000)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05D1)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
           grep -q 'g_backupVehicleModel = 596' mods/PoliceAI/main.cpp
           grep -q 'g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>' mods/PoliceAI/main.cpp
@@ -118,10 +121,13 @@ jobs:
           grep -q 'kPedAcquaintanceOffset = 0x640' mods/PoliceAI/main.cpp
           grep -q 'UpdateNativeCopRecognition(player)' mods/PoliceAI/main.cpp
           ! grep -q '\*pedType = kCopPedType' mods/PoliceAI/main.cpp
-          ! grep -q 'EnsureLAPD1PlayerLoadout' mods/PoliceAI/main.cpp
-          ! grep -q 'g_lapd1LoadoutPed' mods/PoliceAI/main.cpp
+          grep -q 'EnsureLAPD1PlayerLoadout' mods/PoliceAI/main.cpp
+          grep -q 'g_lapd1LoadoutPed' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x02D8).I(playerHandle).I(weapon)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B9).I(playerHandle).I(selectedWeapon)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B2).I(playerHandle).I(3)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B2).I(playerHandle).I(22)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x01B2).I(driverHandle)' mods/PoliceAI/main.cpp
-          ! grep -q 'ScriptCommand(0x01B2).I(playerHandle)' mods/PoliceAI/main.cpp
           grep -q 'CALL BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'JOIN TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'LEAVE TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
