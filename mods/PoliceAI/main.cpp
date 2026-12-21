@@ -2473,8 +2473,8 @@ namespace
             }
         }
 
-        // Combat is an explicit player command. Do not autonomously acquire
-        // nearby criminals or switch the backup team into a kill task.
+        // Combat is limited to explicit player commands or the separate
+        // damage-confirmed defensive response. Never hunt by criminal ped type.
         const uint64_t interval =
             g_mode == OfficerMode::Pursuit ? 2500 :
             g_mode == OfficerMode::Protect ? 1800 :
