@@ -120,7 +120,8 @@ jobs:
           grep -q 'ScriptCommand(0x05D1)' mods/PoliceAI/main.cpp
           grep -q '.I(g_backupVehicleModel)' mods/PoliceAI/main.cpp
           grep -q 'g_backupDriveTaskIssued' mods/PoliceAI/main.cpp
-          grep -q 'DistanceSquared(driverPosition, g_backupArrivalNode)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x00AA)' mods/PoliceAI/main.cpp
+          grep -q 'DistanceSquared(vehiclePosition, g_backupArrivalNode)' mods/PoliceAI/main.cpp
           ! grep -q 'DistanceSquared(PedPosition(car), PedPosition(player))' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f)' mods/PoliceAI/main.cpp
           grep -q 'FindNearestAttacker' mods/PoliceAI/main.cpp
