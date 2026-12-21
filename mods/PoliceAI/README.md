@@ -31,6 +31,7 @@ The user-provided SHA-256 reference is a file hash. The runtime check uses the l
 - **ARREST** orders the nearest living criminal-type ped to put their hands up and sends officers to approach and watch them.
 - **RADIO** speaks an original dispatch line.
 - **VOICE ON/OFF** enables or disables the original spoken lines.
+- **VOICE VOLUME** adjusts and saves the TTS volume.
 - **RIDE ALONG** orders mod-created officers into available passenger seats while the player is driving. The player remains the driver.
 - **EXIT VEHICLE** orders the mod-created officers to leave their current vehicles.
 - **GREET PARTNER** turns officers toward the player and plays an original greeting line.
