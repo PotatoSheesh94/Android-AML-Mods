@@ -12,6 +12,7 @@
 #include <mutex>
 #include <vector>
 #include "include/ride_along_timing.h"
+#include "include/officer_combat_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -703,7 +704,8 @@ namespace
             // Nearby gunfire is not proof that the player is being attacked.
             // Require GTA's direct damage attribution before officers retaliate.
             const bool damagedPlayer = ScriptCommand(0x051A).I(playerHandle).I(handle).Run();
-            if (!damagedPlayer)
+            if (!policeai::ShouldRetaliateToPed(
+                damagedPlayer, handle == playerHandle, IsOfficerHandle(handle)))
                 continue;
 
             bestDistance = distance;
@@ -2260,9 +2262,10 @@ namespace
 
         // Explicit Patrol, Investigate, Pursuit, and Arrest commands retain
         // control. Automatic defense only overrides idle team states.
-        if (g_mode != OfficerMode::Follow &&
-            g_mode != OfficerMode::Guard &&
-            g_mode != OfficerMode::Hold)
+        if (!policeai::ShouldAutoDefend(
+            g_mode == OfficerMode::Follow,
+            g_mode == OfficerMode::Guard,
+            g_mode == OfficerMode::Hold))
             return;
 
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
