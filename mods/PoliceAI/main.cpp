@@ -125,6 +125,7 @@ namespace
         void* ped = nullptr;
         int handle = -1;
         uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
+        uint32_t originalCopRelations[kAcquaintanceTypeCount]{};
     };
 
     uintptr_t g_gameBase = 0;
@@ -155,6 +156,9 @@ namespace
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupPassengerSeats;
+    std::vector<int> g_rideAlongPendingHandles;
+    std::vector<int> g_rideAlongPendingSeats;
+    std::vector<uint64_t> g_rideAlongPendingSinceMs;
     std::vector<int> g_guardAnimated;
 
     enum class OfficerMode
@@ -953,6 +957,9 @@ namespace
         {
             g_rideAlongVehicleHandle = -1;
             g_lastRideAlongOrderMs = 0;
+            g_rideAlongPendingHandles.clear();
+            g_rideAlongPendingSeats.clear();
+            g_rideAlongPendingSinceMs.clear();
             return;
         }
 
@@ -963,6 +970,9 @@ namespace
         {
             g_rideAlongVehicleHandle = vehicleHandle;
             g_lastRideAlongOrderMs = 0;
+            g_rideAlongPendingHandles.clear();
+            g_rideAlongPendingSeats.clear();
+            g_rideAlongPendingSinceMs.clear();
         }
         if (now - g_lastRideAlongOrderMs < 2500)
             return;
@@ -973,6 +983,23 @@ namespace
         if (maxPassengers <= 0)
             return;
 
+        // Remove completed, invalid, or timed-out boarding requests. Pending
+        // seat reservations prevent multiple officers receiving the same seat.
+        for (size_t i = g_rideAlongPendingHandles.size(); i-- > 0;)
+        {
+            const int handle = g_rideAlongPendingHandles[i];
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            const bool seated = officer && IsInVehicle(officer) &&
+                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == vehicle;
+            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 12000;
+            if (seated || !officer || expired)
+            {
+                g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
+                g_rideAlongPendingSeats.erase(g_rideAlongPendingSeats.begin() + i);
+                g_rideAlongPendingSinceMs.erase(g_rideAlongPendingSinceMs.begin() + i);
+            }
+        }
+
         bool reserved[8] = {};
         int ordered = 0;
         for (int seat = 0; seat < maxPassengers; ++seat)
@@ -981,6 +1008,9 @@ namespace
                 (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
             reserved[seat] = occupant != nullptr;
         }
+        for (int seat : g_rideAlongPendingSeats)
+            if (seat >= 0 && seat < maxPassengers)
+                reserved[seat] = true;
 
         for (int handle : g_officers)
         {
@@ -988,11 +1018,10 @@ namespace
             if (!officer || officer == player || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
             if (IsInVehicle(officer))
-            {
-                if (*reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == vehicle)
-                    continue;
                 continue;
-            }
+            if (std::find(g_rideAlongPendingHandles.begin(),
+                g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
+                continue;
 
             for (int seat = 0; seat < maxPassengers; ++seat)
             {
@@ -1001,6 +1030,9 @@ namespace
                 ScriptCommand(0x05CA)
                     .I(handle).I(vehicleHandle).I(seat).I(10000).Run();
                 reserved[seat] = true;
+                g_rideAlongPendingHandles.push_back(handle);
+                g_rideAlongPendingSeats.push_back(seat);
+                g_rideAlongPendingSinceMs.push_back(now);
                 ++ordered;
                 break;
             }
@@ -1751,6 +1783,7 @@ namespace
             g_setAsAcquaintance && g_clearAsAcquaintance)
         {
             const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
+            const uint32_t copFlag = g_getPedTypeFlag(kCopPedType);
             if (playerFlag)
             {
                 void* acquaintance = static_cast<uint8_t*>(currentPed) +
@@ -1761,6 +1794,17 @@ namespace
                 {
                     if (snapshot.originalPlayerRelations[relation])
                         g_setAsAcquaintance(acquaintance, relation, playerFlag);
+                }
+            }
+            if (copFlag)
+            {
+                void* acquaintance = static_cast<uint8_t*>(currentPed) + kPedAcquaintanceOffset;
+                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                    g_clearAsAcquaintance(acquaintance, relation, copFlag);
+                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                {
+                    if (snapshot.originalCopRelations[relation])
+                        g_setAsAcquaintance(acquaintance, relation, copFlag);
                 }
             }
         }
@@ -1800,7 +1844,8 @@ namespace
         g_pedRecognitionScanTicks = 0;
 
         const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
-        if (!playerFlag)
+        const uint32_t copFlag = g_getPedTypeFlag(kCopPedType);
+        if (!playerFlag || !copFlag)
             return;
 
         void* pool = *reinterpret_cast<void**>(g_pedPoolSlotAddress);
@@ -1858,8 +1903,12 @@ namespace
                 const void* acquaintance = static_cast<uint8_t*>(candidate) +
                     kPedAcquaintanceOffset;
                 for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                {
                     snapshot.originalPlayerRelations[relation] =
                         g_getAcquaintances(acquaintance, relation) & playerFlag;
+                    snapshot.originalCopRelations[relation] =
+                        g_getAcquaintances(acquaintance, relation) & copFlag;
+                }
             }
 
             void* acquaintance = static_cast<uint8_t*>(candidate) +
@@ -1870,6 +1919,11 @@ namespace
                  relation < kAcquaintanceTypeCount; ++relation)
                 g_clearAsAcquaintance(acquaintance, relation, playerFlag);
             g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, playerFlag);
+            // Also make every pedestrian's native COP relationship respectful.
+            // The local player remains PEDTYPE_PLAYER for controller safety.
+            for (int relation = kAcquaintanceLike; relation < kAcquaintanceTypeCount; ++relation)
+                g_clearAsAcquaintance(acquaintance, relation, copFlag);
+            g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, copFlag);
             ++recognizedPeds;
         }
 
