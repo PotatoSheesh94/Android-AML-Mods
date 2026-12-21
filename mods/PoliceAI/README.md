@@ -12,7 +12,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - Runtime gameplay remains ARM64-only until the exact ARMv7 game build is verified.
 - LAPD1 is checked by model ID 280.
 - The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
-- The local player always remains `PEDTYPE_PLAYER`. When model 280 is active, nearby living COP pedestrians are configured through GTA's native acquaintance data to respect the player type. The mod does not change the player's ped type, wanted state, speech entity, or weapons. Original COP-to-player acquaintance settings are restored when the player changes away from LAPD1.
+- The local player always remains `PEDTYPE_PLAYER`. When model 280 is active, living COP pedestrians currently loaded in the game ped pool are configured through GTA's native acquaintance data to respect the player type. The mod does not change the player's ped type, wanted state, speech entity, or weapons. Original COP-to-player acquaintance settings are restored when the player changes away from LAPD1.
 
 ## Native police loadout and animation
 
