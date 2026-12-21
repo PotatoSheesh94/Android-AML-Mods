@@ -1892,7 +1892,30 @@ namespace
         }
         else
         {
-            WriteLog("ERROR", "Cannot start SWAT helicopter departure because the native helicopter flight function is unavailable.");
+            const bool preserveOccupiedHelicopter =
+                HasExternalVehicleOccupant(g_backupVehicleHandle);
+            WriteLog("ERROR", "Native SWAT helicopter flight function is unavailable. occupied=%d. %s",
+                preserveOccupiedHelicopter ? 1 : 0,
+                preserveOccupiedHelicopter ? "Preserving the externally occupied helicopter." : "Removing the empty helicopter to prevent it spinning near the player.");
+            if (!preserveOccupiedHelicopter && g_backupVehicleHandle >= 0)
+                ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+            g_backupVehicleHandle = -1;
+            g_backupDriverHandle = -1;
+            g_backupVehicleModel = 0;
+            g_backupPedModel = kLAPD1Model;
+            g_backupIsHelicopter = false;
+            g_backupAgency = BackupAgency::LAPD;
+            g_backupRequestedCount = 0;
+            g_backupSpawnedAtMs = 0;
+            g_backupArrivalHandled = false;
+            g_backupOfficerHandles.clear();
+            g_backupPassengerSeats.clear();
+            g_backupRappelHandles.clear();
+            g_swatDeploymentPending = false;
+            g_swatHelicopterLeaving = false;
+            g_swatHeliLeaveStartedAtMs = 0;
+            Toast("SWAT helicopter flight control is unavailable. The empty helicopter was removed after deployment.");
+            return;
         }
         g_swatHelicopterLeaving = true;
         g_swatHeliLeaveStartedAtMs = now;
