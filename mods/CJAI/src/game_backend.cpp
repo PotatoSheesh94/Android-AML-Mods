@@ -294,7 +294,8 @@ namespace
     constexpr size_t kVehicleMaxPassengersOffset = 0x5F4;
     constexpr int kMaximumVehiclePassengerSlots = 8;
     constexpr bool kVehiclePassengerLayoutAvailable = sizeof(void*) == 8;
-    static_assert(kVehicleMaxPassengersOffset == kVehiclePassengersOffset +
+    static_assert(sizeof(void*) != 8 ||
+                  kVehicleMaxPassengersOffset == kVehiclePassengersOffset +
                   kMaximumVehiclePassengerSlots * sizeof(void*) + 4,
                   "Unexpected Android 2.11.311 vehicle passenger layout");
     constexpr float kPassengerRideRadiusSquared = 2500.0f;
