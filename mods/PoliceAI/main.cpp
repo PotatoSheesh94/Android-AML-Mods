@@ -750,6 +750,7 @@ namespace
         g_mode = mode;
         g_suspectHandle = suspect;
         g_lastOrderMs = 0;
+        g_actionHoldUntilMs = 0;
         g_guardAnimated.clear();
     }
 
@@ -887,7 +888,8 @@ namespace
                     if (PlayAnimation(g_officers[i], "Coplook_loop", "COP_AMBIENT", true, -1))
                         g_guardAnimated.push_back(g_officers[i]);
                 }
-                if (playerHandle >= 0)
+                if (playerHandle >= 0 &&
+                    std::find(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]) == g_guardAnimated.end())
                     LookAt(g_officers[i], playerHandle);
             }
         }
@@ -1151,6 +1153,8 @@ namespace
                 {
                     if (PlayAnimation(handle, gestures[g_trafficGestureIndex], "POLICE", false, 2500))
                     {
+                        if (g_mode == OfficerMode::Guard)
+                            g_guardAnimated.push_back(handle);
                         played = true;
                         break;
                     }
