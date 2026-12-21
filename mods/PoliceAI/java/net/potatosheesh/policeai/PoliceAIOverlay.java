@@ -78,6 +78,7 @@ public final class PoliceAIOverlay {
             final int action = i;
             final Button button = makeButton(activity, LABELS[i]);
             controls.add(button);
+            if (i == 12) button.setText(voiceEnabled ? "VOICE ON" : "VOICE OFF");
             FrameLayout.LayoutParams params = defaultParams(activity, i);
             String key = "button_" + i;
             if (prefs.contains(key + "_x") && prefs.contains(key + "_y")) {
@@ -153,6 +154,10 @@ public final class PoliceAIOverlay {
         } else {
             pendingSpeech = line;
         }
+    }
+
+    public boolean isVoiceEnabled() {
+        return voiceEnabled;
     }
 
     public void setVoiceEnabled(final boolean enabled) {
