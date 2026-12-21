@@ -2897,8 +2897,7 @@ namespace
 
         cjai::GangInteractionCandidate candidates[kMaximumPedPoolSlots]{};
         size_t candidateCount = 0;
-        int poolSlots = 0;
-        int occupiedSlots = 0;
+        int nativeScannedPeds = 0;
         int validPeds = 0;
         int groveStreetPeds = 0;
         int gameCreatedGrovePeds = 0;
@@ -2906,11 +2905,12 @@ namespace
         int busyGrovePeds = 0;
         float nearestAvailableGroveDistanceSquared = -1.0f;
 
-        const bool poolAvailable = ForEachPoolPed([&](void* candidate, int)
+        const bool scannerAvailable = ForEachNativeScannedPed(ped, [&](void* candidate, int)
         {
             if (candidate == ped)
                 return;
             ++validPeds;
+            ++nativeScannedPeds;
 
             const int pedType = ReadField<int>(candidate, kPedTypeOffset);
             const int createdBy = ReadField<uint8_t>(candidate, kPedCreatedByOffset);
@@ -2967,9 +2967,9 @@ namespace
                     distanceSquared
                 };
             }
-        }, &poolSlots, &occupiedSlots);
+        });
 
-        if (!poolAvailable)
+        if (!scannerAvailable)
             return nullptr;
 
         const int selected = cjai::FindClosestGangInteractionCandidate(
@@ -2985,8 +2985,8 @@ namespace
         if (gGangScanDiagnosticCount % 5U == 0U)
         {
             cjai::LogRuntimef(
-                "FAM2 pool scan diagnostics: pool_slots=%d occupied=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d nearest_grove_dist2=%.1f selected=%s",
-                poolSlots, occupiedSlots, validPeds, groveStreetPeds, gameCreatedGrovePeds,
+                "FAM2 native awareness interaction scan: scanner_peds=%d valid=%d grove=%d game_created_grove=%d in_range=%d busy_grove=%d eligible=%d nearest_grove_dist2=%.1f selected=%s",
+                nativeScannedPeds, validPeds, groveStreetPeds, gameCreatedGrovePeds,
                 inRangeGrovePeds, busyGrovePeds, static_cast<int>(candidateCount),
                 nearestAvailableGroveDistanceSquared,
                 selected >= 0 ? "yes" : "no");
