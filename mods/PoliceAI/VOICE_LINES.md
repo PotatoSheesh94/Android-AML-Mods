@@ -31,6 +31,8 @@ These are original dialogue lines for the Police AI overlay. The current prototy
 - LAPD_TRAFFIC_002: "Traffic, move forward when clear."
 - LAPD_TRAFFIC_003: "Directing traffic to the left."
 - LAPD_TRAFFIC_004: "Traffic, move along."
+- LAPD_CRUISER_001: "Dispatch, send a patrol cruiser to my location."
+- LAPD_CRUISER_002: "Dispatch, redirecting the patrol cruiser to my location."
 
 ## Voice behavior
 - Lines are queued through Android TextToSpeech.
