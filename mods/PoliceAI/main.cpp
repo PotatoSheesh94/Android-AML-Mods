@@ -453,6 +453,8 @@ namespace
         return (size - used) > kPedPoolKeepFree;
     }
 
+    bool IsInVehicle(void* ped);
+
     void* GetSuspectByHandle(int handle)
     {
         if (handle < 0 || !g_getPed)
@@ -460,7 +462,7 @@ namespace
         void* ped = g_getPed(handle);
         if (!ped || (int16_t)*(int16_t*)((uint8_t*)ped + kPedModel) < 0)
             return nullptr;
-        if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+        if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped))
             return nullptr;
         if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
             return nullptr;
