@@ -216,6 +216,13 @@ void InitializePoliceCrashLogger()
     }
 }
 
+size_t RefreshPoliceCrashLoggerModuleRanges()
+{
+    g_moduleCount = 0;
+    dl_iterate_phdr(CollectModuleRanges, nullptr);
+    return g_moduleCount;
+}
+
 void ShutdownPoliceCrashLogger()
 {
     for (int signalNumber : kFatalSignals)
