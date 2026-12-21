@@ -1214,7 +1214,7 @@ namespace
             gWanderPed = nullptr;
             gWanderSuppressed = false;
             gWanderStarted = false;
-            gTaskRetryFrames = kWanderTaskRetryFrames;
+            gTaskRetryFrames = 90U;
             return false;
         }
 
