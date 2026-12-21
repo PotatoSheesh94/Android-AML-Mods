@@ -945,13 +945,16 @@ namespace
 
         ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run();
         g_backupOfficerHandles.clear();
+        const float driverSideAngle = heading + 1.57079633f;
+        const float driverSpawnX = spawn.x - std::cos(driverSideAngle) * 2.5f;
+        const float driverSpawnY = spawn.y - std::sin(driverSideAngle) * 2.5f;
         int driverHandle = -1;
         ScriptCommand(0x009A)
             .I(kCopPedType)
             .I(kLAPD1Model)
-            .F(spawn.x)
-            .F(spawn.y)
-            .F(spawn.z - 1.0f)
+            .F(driverSpawnX)
+            .F(driverSpawnY)
+            .F(spawn.z)
             .Out(&driverHandle)
             .Run();
         void* driver = driverHandle >= 0 && g_getPed ? g_getPed(driverHandle) : nullptr;
@@ -963,10 +966,7 @@ namespace
             return;
         }
 
-        // Spawn beside the driver's door and let GTA perform its normal entry task.
-        const float driverSideAngle = heading + 1.57079633f;
-        const float driverSpawnX = spawn.x - std::cos(driverSideAngle) * 2.5f;
-        const float driverSpawnY = spawn.y - std::sin(driverSideAngle) * 2.5f;
+        // Let GTA perform its normal driver-seat entry task.
         ScriptCommand(0x05CB).I(driverHandle).I(carHandle).I(10000).Run(); // TASK_ENTER_CAR_AS_DRIVER
 
         ScriptCommand(0x01B2).I(driverHandle).I(3).I(999999).Run();  // native nightstick loadout
