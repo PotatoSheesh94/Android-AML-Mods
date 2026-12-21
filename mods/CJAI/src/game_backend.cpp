@@ -31,8 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native timed passenger constructor order is (vehicle, targetSeat, timeMs, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetSeat, uint32_t timeMs, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, targetDoor, timeMs, carryOn).
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
