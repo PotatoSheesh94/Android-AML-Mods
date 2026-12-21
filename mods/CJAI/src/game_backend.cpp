@@ -2015,8 +2015,8 @@ namespace
 
         if (!scanned || !nearestVehicle || !nearestDriver)
         {
-            // Avoid scanning the entire ped pool every game frame when no
-            // Grove Street driver with an available seat is close enough.
+            // Avoid rescanning CJ's native nearby-ped list every game frame when
+            // no Grove Street driver with an available seat is close enough.
             gPassengerRideRetryFrames = 30;
             if (gPassengerRideDiagnosticFrames == 0)
             {
