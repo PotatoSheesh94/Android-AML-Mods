@@ -6,7 +6,10 @@ namespace cjai
     {
         Greet = 1,
         Talk = 2,
-        GangSign = 3
+        GangSign = 3,
+        Smoke = 4,
+        Drink = 5,
+        HangOut = 6
     };
 
     enum class GangMovement
