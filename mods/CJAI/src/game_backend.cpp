@@ -31,7 +31,7 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff, int moveState);
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int passengerIndex, bool carryOnAfterFallingOff);
     using ComputePassengerDoorFn = int (*)(const void* vehicle, int passengerIndex);
     using ComputeSlowJackedPedFn = void* (*)(const void* vehicle, int doorId);
     using GetVehiclePassengerFn = void* (*)(const void* vehicle, uint8_t passengerIndex);
@@ -1736,7 +1736,7 @@ namespace
 
         const int targetDoor = nearestTargetDoor;
         const int targetPassengerIndex = nearestPassengerIndex;
-        if (targetDoor < 0 || targetPassengerIndex < 0)
+        if (targetPassengerIndex < 0 || (!gGetVehiclePassenger && targetDoor < 0))
         {
             cjai::LogRuntimef("Ride with Grove rejected selected passenger seat. door=%d passenger_index=%d.",
                 targetDoor, targetPassengerIndex);
