@@ -44,6 +44,7 @@ jobs:
           test -f mods/CJAI/include/game_backend.h
           test -f mods/CJAI/src/game_backend.cpp
           test -f mods/PoliceAI/README.md
+          test -f mods/PoliceAI/VOICE_LINES.md
           test -f mods/PoliceAI/main.cpp
           test -f mods/PoliceAI/Android.mk
           test -f mods/PoliceAI/Application.mk
@@ -96,6 +97,8 @@ jobs:
           grep -q 'libGame.so' mods/PoliceAI/main.cpp
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/PoliceAI/main.cpp
           grep -q 'The local player remains directly controlled' mods/PoliceAI/README.md
+          grep -q 'LAPD_RADIO_001' mods/PoliceAI/VOICE_LINES.md
+          grep -q 'LAPD_ARREST_001' mods/PoliceAI/VOICE_LINES.md
 
       - name: Run CJ AI controller safety tests
         shell: bash
