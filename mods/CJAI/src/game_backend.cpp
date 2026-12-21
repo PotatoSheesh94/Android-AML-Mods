@@ -203,6 +203,9 @@ namespace
     constexpr size_t kBeInGroupTaskSize = 0x48;
     constexpr int kRandomGroup = 0;
     constexpr int kRandomGroupTaskAllocator = 5;
+    // Native GangFollower makes the player trail a randomly selected group
+    // leader. Keep CJ independent and use gang wander plus sideways hangouts.
+    constexpr bool kJoinNativeGangGroups = false;
     constexpr int kMaximumGroupMembers = 8;
     constexpr uint16_t kFam2ModelId = 106;
 
@@ -4115,6 +4118,8 @@ namespace
 
     bool TryJoinNearbyNativeGangGroup(void* ped)
     {
+        if (!kJoinNativeGangGroups)
+            return false;
         if (!ped || gGangGroup || gGangGroupTask ||
             ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId ||
             !IsPlayerEligibleForWander(ped) || !gTaskNew || !gSetTask ||
@@ -4335,7 +4340,7 @@ namespace
             void* playerGroup = gGetPedsGroup(ped);
             if (playerGroup)
             {
-                cjai::LogRuntime("FAM2 group safety: CJ retains GTA's player mission group leadership. Ambient Grove Street membership is added separately as a non-leader follower.");
+                cjai::LogRuntime("FAM2 group safety: CJ retains GTA's player mission group and stays an independent gang pedestrian. NPC GangFollower membership is disabled to prevent robotic leader-following.");
                 gPlayerMissionGroupDiagnosticLogged = true;
             }
         }
@@ -4958,7 +4963,7 @@ namespace cjai
         if (fam2TaskAvailable)
         {
             logger->Info("FAM2 ordinary Grove Street gang-member wander task is available.");
-            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's player mission-group leadership and can join a nearby native random Grove Street group as a non-leader follower, with paired conversations and original gang animations.");
+            cjai::LogRuntime("FAM2 ordinary gang-member task support is available. CJ keeps GTA's player mission-group leadership, wanders independently, approaches Grove Street hangouts from the side, and uses paired conversations and original gang animations without joining an NPC follower chain.");
         }
         else if (standardWanderAvailable)
         {
