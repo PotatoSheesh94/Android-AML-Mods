@@ -310,13 +310,6 @@ namespace
     constexpr uint32_t kGangGreetingRetryFrames = 120;
     constexpr uint32_t kGangGreetingTrackingFrames = 1800;
     constexpr size_t kPrimaryTaskSlot = 3;
-    constexpr int kTaskComplexLeaveCar = 704;
-    constexpr int kTaskComplexLeaveCarAndWander = 707;
-    constexpr int kTaskComplexLeaveAnyCar = 714;
-    constexpr int kTaskComplexLeaveBoat = 716;
-    // GTA uses this passenger-specific wait task when a passenger exits a car.
-    constexpr int kTaskComplexLeaveCarAsPassengerWait = 730;
-    constexpr uint32_t kVehicleExitTaskRecoveryFrames = 180;
     constexpr size_t kTaskGetTypeVtableIndex = 4;
     constexpr size_t kWanderTaskSize = 0x40;
     // CTaskComplexCarDriveWander uses the native road-system autopilot and
@@ -581,15 +574,6 @@ namespace
         auto getTaskType = reinterpret_cast<TaskGetTypeFn>(
             ReadField<void*>(vtable, kTaskGetTypeVtableIndex * sizeof(void*)));
         return getTaskType ? getTaskType(task) : -1;
-    }
-
-    bool IsVehicleExitTaskType(int taskType)
-    {
-        return taskType == kTaskComplexLeaveCar ||
-               taskType == kTaskComplexLeaveCarAndWander ||
-               taskType == kTaskComplexLeaveAnyCar ||
-               taskType == kTaskComplexLeaveBoat ||
-               taskType == kTaskComplexLeaveCarAsPassengerWait;
     }
 
     void EnableNativePlayerTaskControl()
