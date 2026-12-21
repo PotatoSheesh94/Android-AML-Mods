@@ -250,16 +250,25 @@ jobs:
           grep -q 'GetVehiclePassengerFromLayout' mods/CJAI/src/game_backend.cpp
           grep -q 'GetVehiclePassengerSeatCount' mods/CJAI/src/game_backend.cpp
           grep -q 'gWanderSuppressed = false' mods/CJAI/src/game_backend.cpp
-          grep -q 'kJoinNativeGangGroups = false' mods/CJAI/src/game_backend.cpp
+          grep -q 'gGangGroupJoinRequested' mods/CJAI/src/game_backend.cpp
+          grep -q 'RequestGangGroupJoin' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN15CTaskSimpleDuckC2E17eDuckControlTypests' mods/CJAI/src/game_backend.cpp
           grep -q 'GetSym(gameLibrary, "g_ikChainMan")' mods/CJAI/src/game_backend.cpp
-          grep -q 'NPC GangFollower membership is disabled' mods/CJAI/src/game_backend.cpp
+          grep -q 'does not attach' mods/CJAI/src/game_backend.cpp
+          grep -q 'RequestGangGroupLeave' mods/CJAI/src/game_backend.cpp
           grep -q 'RemoveDisabledPlayerGangProp' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
           grep -q 'SetRideWithGroveEnabled' mods/CJAI/include/game_backend.h
           grep -q 'onRideWithGroveButtonPressed' mods/CJAI/main.cpp
           grep -q 'onRideWithGroveButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'RIDE WITH GROVE: OFF' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'JOIN GROVE GROUP' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'LEAVE GROUP' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'GANG SIGNS' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'onGangActionButtonPressed' mods/CJAI/main.cpp
+          grep -q 'onGangMovementButtonPressed' mods/CJAI/main.cpp
+          grep -q 'RequestGangGroupJoin' mods/CJAI/include/game_backend.h
+          grep -q 'RequestGangGroupLeave' mods/CJAI/include/game_backend.h
           ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
