@@ -41,6 +41,8 @@ namespace
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
+    constexpr int kCopPedType = 6;
+    constexpr int kRelationshipRespect = 0;
     constexpr int kOfficerModels[] = {280, 280};
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
@@ -152,6 +154,7 @@ namespace
     int g_pendingBackup = 0;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
+    uint64_t g_lastIdentityTickMs = 0;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
     uint64_t g_actionHoldUntilMs = 0;
@@ -1123,7 +1126,7 @@ namespace
         if (g_lapd1IdentityActive && player && player == g_lapd1IdentityPed)
         {
             int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-            if (*pedType == 6)
+            if (*pedType == kCopPedType)
                 *pedType = g_originalPlayerPedType;
 
             ScriptCommand(0x01F7).I(0).I(0).Run(); // SET_POLICE_IGNORE_PLAYER off
@@ -1164,13 +1167,13 @@ namespace
 
         // Treat LAPD1 as a real COP ped so native police-to-police reactions apply.
         int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-        if (*pedType != 6)
-            *pedType = 6;
+        if (*pedType != kCopPedType)
+            *pedType = kCopPedType;
 
         // Keep police relationship behavior aligned with ordinary COP pedestrians.
         if (!g_copRespectConfigured)
         {
-            ScriptCommand(0x0746).I(0).I(6).I(6).Run(); // COP respects COP
+            ScriptCommand(0x0746).I(kRelationshipRespect).I(kCopPedType).I(kCopPedType).Run(); // COP respects COP
             g_copRespectConfigured = true;
             WriteLog("INFO", "Configured COP-to-COP respect relationship.");
         }
@@ -1753,12 +1756,20 @@ namespace
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
+
+        // Keep wanted stars cleared at frame-like cadence, independently of slower officer AI updates.
+        if (now - g_lastIdentityTickMs >= 16)
+        {
+            g_lastIdentityTickMs = now;
+            void* identityPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            UpdateLAPD1PoliceIdentity(identityPlayer);
+        }
+
         if (now - g_lastTickMs < 120)
             return;
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        UpdateLAPD1PoliceIdentity(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
