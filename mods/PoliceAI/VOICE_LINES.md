@@ -11,4 +11,4 @@ No Rockstar audio files are extracted or redistributed.
 
 ## Backup request phrase status
 
-The original game contains the LSPD line “Officer in need of backup” in its emergency pedestrian voice content. The audio-bank listing identifies LSPD voice banks `SPC_EA` Bank 014 through 021, but the exact native trigger or speech-table mapping for a player-controlled LAPD1 ped has not yet been verified. The mod does not trigger an unverified audio-table ID or play a different line as a substitute.
+The original game contains the LSPD line “Officer in need of backup” in its emergency pedestrian voice content. The audio-bank listing identifies LSPD voice banks `SPC_EA` Bank 014 through 021, but the exact native trigger or speech-table mapping for a player-controlled LAPD1 ped has not yet been verified. The mod does not trigger an unverified audio-table ID or play a different line as a substitute. When the player requests backup on foot, the mod now plays the original GTA SA `PED/phone_talk` animation for 2.2 seconds. It is a visual phone-call gesture only. It does not claim to trigger the LSPD spoken backup phrase.
