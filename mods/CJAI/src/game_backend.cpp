@@ -1614,7 +1614,9 @@ namespace
             void* staleVehicle = ReadField<void*>(ped, kPedVehicleOffset);
             if (staleVehicle && !IsPedActuallyInVehicle(ped, staleVehicle))
             {
-                WriteField<void*>(ped, kPedVehicleOffset, nullptr);
+                void* noVehicle = nullptr;
+                std::memcpy(static_cast<uint8_t*>(ped) + kPedVehicleOffset,
+                            &noVehicle, sizeof(noVehicle));
                 cjai::LogRuntime("CJ AI recovery: cleared CJ's stale vehicle pointer after GTA removed CJ from all vehicle seats.");
             }
             gVehicleOccupancyMismatchLogged = false;
