@@ -177,6 +177,8 @@ jobs:
           grep -q 'GetVehiclePassengerFromLayout' mods/CJAI/src/game_backend.cpp
           grep -q 'GetVehiclePassengerSeatCount' mods/CJAI/src/game_backend.cpp
           grep -q 'kJoinNativeGangGroups = false' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN15CTaskSimpleDuckC2E17eDuckControlTypests' mods/CJAI/src/game_backend.cpp
+          grep -q 'GetSym(gameLibrary, "g_ikChainMan")' mods/CJAI/src/game_backend.cpp
           grep -q 'NPC GangFollower membership is disabled' mods/CJAI/src/game_backend.cpp
           grep -q 'RemoveDisabledPlayerGangProp' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
