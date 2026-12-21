@@ -2926,9 +2926,9 @@ namespace
         const bool beerEnabled =
             gGangBeerEnabled.load(std::memory_order_acquire);
         const uint16_t heldModel = GetHeldGangPropModel(ped);
-        const bool heldPropDisabled =
-            (heldModel == gGangSmokeModelId && !cigaretteEnabled) ||
-            (heldModel == gGangDrinkModelId && !beerEnabled);
+        const bool heldPropDisabled = heldModel != 0xFFFFU &&
+            ((heldModel == gGangSmokeModelId && !cigaretteEnabled) ||
+             (heldModel == gGangDrinkModelId && !beerEnabled));
         if (heldPropDisabled)
         {
             if (gGangHeldObjectOwner == ped)
@@ -4725,16 +4725,12 @@ namespace cjai
     void SetGangCigaretteEnabled(bool enabled)
     {
         gGangCigaretteEnabled.store(enabled, std::memory_order_release);
-        gGangPropAssignmentAttempted = false;
-        gGangPlayerPropRetryFrames = 0;
         LogRuntimef("CJ FAM2 cigarette prop: %s", enabled ? "ENABLED" : "DISABLED");
     }
 
     void SetGangBeerEnabled(bool enabled)
     {
         gGangBeerEnabled.store(enabled, std::memory_order_release);
-        gGangPropAssignmentAttempted = false;
-        gGangPlayerPropRetryFrames = 0;
         LogRuntimef("CJ FAM2 beer prop: %s", enabled ? "ENABLED" : "DISABLED");
     }
 
