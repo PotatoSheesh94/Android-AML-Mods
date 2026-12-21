@@ -116,7 +116,7 @@ namespace
     struct GangRecognitionSnapshot
     {
         void* ped = nullptr;
-        uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
+        uint32_t originalPlayerRelations[5]{};
     };
 
     Vec3 PedPosition(void* ped);
