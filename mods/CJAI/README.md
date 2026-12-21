@@ -15,8 +15,14 @@ This project targets 2.11.311 only and resolves runtime symbols from `libGame.so
 
 ## Controls
 
-- **CJ AI** enables autonomous movement.
-- **STOP AI** is the only control that disables autonomous movement.
+- **CJ AI** enables FAM2 native gang-member behavior.
+- **STOP AI** disables CJ AI and restores normal manual control.
+- **WALK**, **RUN**, and **WANDER** select GTA's native gang-wander movement state without simulating joystick input or changing camera control.
+- **GREET** starts a paired native Grove Street greeting with a nearby available member.
+- **TALK** starts GTA's paired partner-chat interaction and original FAM2 voice lines.
+- **GANG SIGNS** starts the original Families hand-signal task.
+- **JOIN GROVE GROUP** joins a nearby NPC-led Grove Street group as a non-leader member. The mod does not attach `CTaskComplexBeInGroup`, so CJ keeps independent gang wandering instead of trailing one leader.
+- **LEAVE GROUP** removes CJ from the tracked Grove Street group and resumes independent gang wandering.
 - **RIDE WITH GROVE** lets FAM2 CJ enter an available passenger seat in a nearby Grove Street member's vehicle. Passenger occupancy is read from the Android 2.11.311 ARM64 `CVehicle` passenger array. The selected free passenger-array slot is passed as the native timed passenger task's target seat index. This constructor argument is a seat index, not a door ID. Seat index 0 is GTA's 'any passenger seat' selector. Passing a door ID here can make GTA interpret the value incorrectly and report a car-stealing crime. The backend also checks that CJ is still present in the vehicle's driver or passenger slots before treating a non-null vehicle pointer as proof that CJ remains inside. If GTA has already removed CJ from every seat but leaves the ped's vehicle pointer set during the exit transition, CJ AI now yields to the native exit task, waits for the safe recovery window, clears only that stale vehicle reference, and resumes on-foot wandering. Mission and unrelated GTA tasks remain untouched. CJ resumes on-foot AI after GTA finishes vehicle or other temporary tasks.
 - **CIGAR** and **BEER** independently enable or disable CJ's matching native hand prop. OFF also blocks NPC-to-CJ handoffs for that prop and removes an already-held matching prop. Ambient Grove Street NPC props remain unaffected. GTA's original holding, smoking, and drinking animations are used.
 - Touching or clicking elsewhere in the game does not stop CJ AI. Gamepad input also does not automatically stop it.
@@ -26,7 +32,7 @@ This project targets 2.11.311 only and resolves runtime symbols from `libGame.so
 
 The 2.11.311 gameplay backend resolves the game's exported pedestrian, task, and player functions from `libGame.so`. It hooks `CPedIntelligence::Process` on the game thread and filters the callback to the local CJ ped. It does not hook player controller axes or read the camera.
 
-The ARM64 runtime assigns a native GTA pedestrian wander task instead of simulating a joystick. FAM2 model 106 uses `CTaskComplexWanderGang`, the ordinary gang-pedestrian wander task, while other supported skins use `CTaskComplexWanderStandard`. CJ AI allocates and constructs the selected native task, installs its matching vtable, and assigns it to the player's primary task slot from the game thread through `CPedIntelligence::Process`, filtered to CJ's own intelligence object. The FAM2 task does not require a player gang group and does not make CJ a gang leader. STOP AI removes only CJ AI's task when it is still the active primary task, restoring normal manual control. If a mission or native game event has already replaced CJ AI's task, the mod yields and does not flush that new task. GTA controls heading, turning, path following, and locomotion animations. CJ AI does not read the camera basis, change camera state, or override `CPad` movement and sprint inputs. Cutscenes, vehicle entry, death, and higher-priority game tasks are left to GTA's own task system.
+FAM2 model 106 uses GTA's native `CTaskComplexWanderGang` task. WALK and RUN re-create that task with the selected native movement state, while WANDER restores the default walk-style ambient movement. These tasks are assigned from `CPedIntelligence::Process` on the game thread and only for the player's own intelligence object. The player remains in control of camera, aiming, combat, and normal movement input. CJ AI never replaces the camera or rewrites player movement input. STOP AI removes only CJ AI's task when it is still active, restores manual control, and releases any tracked Grove Street group membership. Higher-priority mission, vehicle, and native GTA tasks retain control.
 ### SA:COOP launcher compatibility
 
 CJ AI hooks `CPedIntelligence::Process` rather than `CPlayerPed::ProcessControl` or the controller pad accessors. This avoids competing with SA:COOP Android's player-copy controller hook. The callback only acts when the processed intelligence object belongs to the local CJ ped. It leaves SA:COOP's copy-player inputs, local camera state, and pad functions untouched. The hook still needs a live launcher test to confirm coexistence with the exact installed SA:COOP build.
@@ -37,7 +43,7 @@ CJ AI now reads the nearby pedestrian and vehicle lists maintained by GTA's own 
 
 ## FAM2 social and ally behavior
 
-FAM2 uses GTA's paired partner-chat events so CJ and a nearby Grove Street member both perform the native conversation tasks. The FAM2 general chat speech context is requested for CJ first and the Grove Street member as a delayed reply. While the player wears model 106, CJ AI updates each active Grove Street pedestrian's individual acquaintance mask so that the native NPC decision system respects the player. It does not change CJ's PEDTYPE_PLAYER classification or the global relationship table, and it preserves each NPC's original relationship masks so they can be restored when the player changes skin. Rival-gang relationships are not modified. CJ remains an independent gang pedestrian rather than joining a random NPC GangFollower chain, which previously caused him to trail one selected leader. He uses native gang wandering and occasional sideways hangout approaches instead. Cigarette and beer props are opt-in for CJ through the overlay, while ambient Grove Street NPC prop behavior remains native to the existing gang system. Combat assistance can engage a Ballas when a nearby Grove Street member's native gun-use task explicitly targets that Ballas. Melee-only ally engagement detection is not yet implemented.
+FAM2 uses GTA's paired partner-chat events so CJ and a nearby Grove Street member both perform the native conversation tasks. The FAM2 general chat speech context is requested for CJ first and the Grove Street member as a delayed reply. While the player wears model 106, CJ AI updates each active Grove Street pedestrian's individual acquaintance mask so that the native NPC decision system respects the player. It does not change CJ's PEDTYPE_PLAYER classification or the global relationship table, and it preserves each NPC's original relationship masks so they can be restored when the player changes skin. Rival-gang relationships are not modified. CJ can explicitly join a nearby NPC-led Grove Street group as a non-leader member. The mod keeps his native independent gang-wander task and does not attach `CTaskComplexBeInGroup`, avoiding the rigid leader-following chain. Group membership enables the existing group-aware ambient prop, gesture, and conversation behavior. JOIN and LEAVE are separate overlay actions. Cigarette and beer props remain independently controlled for CJ, while ambient Grove Street NPC prop behavior remains native to the existing gang system. Combat assistance can engage a Ballas when a nearby Grove Street member's native gun-use task explicitly targets that Ballas. Melee-only ally engagement detection is not yet implemented.
 
 ## Vehicle threat prediction core
 
@@ -84,9 +90,9 @@ Mission automation is out of scope. Until mission-state detection is implemented
 - Missing required symbols or a failed hook leaves autonomous movement disabled.
 - No 2.10 address tables or guessed code offsets are used.
 - The native wander task is assigned only to CJ's primary task slot.
-- The player does not join a random NPC GangFollower group, preventing forced leader-following behavior.
+- The player joins a nearby NPC-led Grove Street group only when JOIN GROVE GROUP is pressed. The rigid BeInGroup follower task is not attached, preserving independent gang wandering.
 - Passenger seat discovery uses the target 2.11.311 ARM64 `CVehicle` layout and is bounded to the eight inline passenger slots.
-- CJ AI uses GTA's native ordinary gang-pedestrian wander task for the FAM2 profile. It does not assign gang leadership, recruit members, or modify group membership.
+- CJ AI uses GTA's native ordinary gang-pedestrian wander task for the FAM2 profile. It never assigns gang leadership or recruits or commands nearby members. Group membership is opt-in and CJ is always added as a non-leader.
 - Missing native wander task, allocator, task-manager, or cutscene symbols keep the AI disabled.
 - CI compilation verifies build compatibility, not live gameplay behavior.
 
