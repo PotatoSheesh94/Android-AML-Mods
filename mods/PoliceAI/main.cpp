@@ -123,6 +123,7 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
+    using FindSwatPositionRelativeToHeliFn = Vec3 (*)(void*, int);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -140,6 +141,7 @@ namespace
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     TellHeliToGoToCoorsFn g_tellHeliToGoToCoors = nullptr;
+    FindSwatPositionRelativeToHeliFn g_findSwatPositionRelativeToHeli = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -2250,16 +2252,32 @@ namespace
                     {
                     const int i = g_swatRappellersCreated;
                     int rappellerHandle = -1;
-                    const float sideOffset = i == 0 ? -5.0f : 5.0f;
+                    Vec3 ropeStart{};
+                    if (g_findSwatPositionRelativeToHeli)
+                    {
+                        // Use the game's own CHeli rope-anchor calculation. A guessed
+                        // point beside the aircraft can leave the ped outside the rope
+                        // attachment and make the descent look like a jump.
+                        ropeStart = g_findSwatPositionRelativeToHeli(car, i);
+                    }
+                    else
+                    {
+                        const float sideOffset = (i % 2 == 0) ? -5.0f : 5.0f;
+                        ropeStart = {
+                            helicopterPosition.x + sideOffset,
+                            helicopterPosition.y,
+                            helicopterPosition.z - 2.5f
+                        };
+                        WriteLog("WARN", "Native SWAT rope-anchor helper unavailable. Using fallback rope start position.");
+                    }
                     // Native SCM 0503 creates a SWAT actor on the helicopter rope
-                    // and assigns GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task. Do not
-                    // replace this with TASK_LEAVE_CAR or a manual jump animation.
+                    // and assigns GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task.
                     ScriptCommand(0x0503)
                         .I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27
                         .I(285)
-                        .F(helicopterPosition.x + sideOffset)
-                        .F(helicopterPosition.y)
-                        .F(helicopterPosition.z - 2.5f)
+                        .F(ropeStart.x)
+                        .F(ropeStart.y)
+                        .F(ropeStart.z)
                         .Out(&rappellerHandle)
                         .Run();
 
@@ -2283,9 +2301,8 @@ namespace
                         g_backupArrivalHandled = g_swatRappellersCreated >= rappellersRequested;
                         g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
                         Toast("SWAT officers are rappelling one at a time from the Police Maverick.");
-                        WriteLog("INFO", "Native SWAT rope rappeller created away from rotor disk. ped=%d index=%d rope_start=(%.2f, %.2f, %.2f).",
-                            rappellerHandle, g_swatRappellersCreated, helicopterPosition.x + sideOffset,
-                            helicopterPosition.y, helicopterPosition.z - 2.5f);
+                        WriteLog("INFO", "Native SWAT rope rappeller created at the game's helicopter rope anchor. ped=%d index=%d rope_start=(%.2f, %.2f, %.2f).",
+                            rappellerHandle, g_swatRappellersCreated, ropeStart.x, ropeStart.y, ropeStart.z);
                     }
                     }
                 }
@@ -3637,6 +3654,12 @@ namespace
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
         g_tellHeliToGoToCoors = Resolve<TellHeliToGoToCoorsFn>("_ZN11CAutomobile19TellHeliToGoToCoorsEfffff");
+        g_findSwatPositionRelativeToHeli =
+            Resolve<FindSwatPositionRelativeToHeliFn>("_ZN5CHeli30FindSwatPositionRelativeToHeliEi");
+        if (g_findSwatPositionRelativeToHeli)
+            WriteLog("INFO", "Native CHeli::FindSwatPositionRelativeToHeli resolved for exact SWAT rope-anchor positions.");
+        else
+            WriteLog("WARN", "Native CHeli::FindSwatPositionRelativeToHeli unavailable. SWAT rappel will use fallback rope coordinates.");
         if (g_tellHeliToGoToCoors)
             WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
         else
