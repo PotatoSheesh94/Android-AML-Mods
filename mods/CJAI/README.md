@@ -17,6 +17,8 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 
 - **CJ AI** enables autonomous movement.
 - **STOP AI** is the only control that disables autonomous movement.
+- **RIDE WITH GROVE** lets FAM2 CJ enter an available passenger seat in a nearby Grove Street member's vehicle.
+- **CIGAR** and **BEER** independently enable or disable CJ's matching native hand prop. GTA's original holding, smoking, and drinking animations are used.
 - Touching or clicking elsewhere in the game does not stop CJ AI. Gamepad input also does not automatically stop it.
 
 ## Implemented gameplay
@@ -27,6 +29,10 @@ The ARM64 runtime assigns a native GTA pedestrian wander task instead of simulat
 ### SA:COOP launcher compatibility
 
 CJ AI hooks `CPedIntelligence::Process` rather than `CPlayerPed::ProcessControl` or the controller pad accessors. This avoids competing with SA:COOP Android's player-copy controller hook. The callback only acts when the processed intelligence object belongs to the local CJ ped. It leaves SA:COOP's copy-player inputs, local camera state, and pad functions untouched. The hook still needs a live launcher test to confirm coexistence with the exact installed SA:COOP build.
+## FAM2 social and ally behavior
+
+FAM2 uses GTA's paired partner-chat events so CJ and a nearby Grove Street member both perform the native conversation tasks. The FAM2 general chat speech context is requested for CJ first and the Grove Street member as a delayed reply. Cigarette and beer props are opt-in for CJ through the overlay, while ambient Grove Street NPC prop behavior remains native to the existing gang system. Combat assistance can engage a Ballas when a nearby Grove Street member's native gun-use task explicitly targets that Ballas. Melee-only ally engagement detection is not yet implemented.
+
 ## Vehicle threat prediction core
 
 A standalone, unit-tested prediction component now evaluates relative vehicle position and velocity, predicts the closest point of approach, checks a configurable time horizon and safety radius, and selects a lateral escape side. It rejects invalid observations and vehicles that are stationary, receding, too distant, or predicted to miss CJ. This is currently a tested decision component only. The experimental ARM64 vehicle collision-scanner hook and native jump-task injection are deliberately disabled while the reported runtime crash is isolated. Native GTA pedestrian wandering remains enabled. Random sprint injection and camera-relative movement overrides have been removed. Vehicle evasion will only be re-enabled after its hook ABI, entity access, and task lifecycle are verified in live 2.11.311 gameplay.
