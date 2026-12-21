@@ -5080,6 +5080,11 @@ namespace
             }
         }
 
+        // Manual mode keeps random primary-task changes out of the player's
+        // way. Group ambient gestures are handled by the group-specific path.
+        if (manualControl)
+            return;
+
         if (gGangHangoutCooldownFrames > 0)
             --gGangHangoutCooldownFrames;
         if (gGangHangoutScanRetryFrames > 0)
