@@ -44,6 +44,17 @@ namespace
 
     constexpr int kLAPD1Model = 280;
     constexpr int kCopPedType = 6;
+    constexpr int kPedTypePlayer = 0;
+    // Mobile ARM64 CPed layout: m_acquaintance begins at 0x63C.
+    constexpr size_t kPedAcquaintanceOffset = 0x63C;
+    constexpr int kAcquaintanceRespect = 0;
+    constexpr int kAcquaintanceTypeCount = 5;
+    constexpr int kMaximumPedPoolSlots = 512;
+    constexpr uint8_t kPoolFlagIsFree = 0x80;
+    constexpr uint32_t kPedRecognitionScanIntervalTicks = 12;
+    constexpr float kBackupResponseCruiseSpeed = 25.0f;
+    // CAutoPilot::DRIVINGMODE_PLOUGHTHROUGH: ignores traffic lights and does not steer around obstacles.
+    constexpr int kBackupResponseDrivingStyle = 3;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -107,6 +118,15 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using ScriptProcessFn = void (*)(void*);
+    using GetPedTypeFlagFn = uint32_t (*)(int);
+    using GetAcquaintancesFn = uint32_t (*)(const void*, int);
+
+    struct PedRecognitionSnapshot
+    {
+        void* ped = nullptr;
+        int handle = -1;
+        uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
+    };
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
@@ -119,6 +139,8 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
+    GetPedTypeFlagFn g_getPedTypeFlag = nullptr;
+    GetAcquaintancesFn g_getAcquaintances = nullptr;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -152,6 +174,11 @@ namespace
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
     bool g_neverWantedApplied = false;
+    PedRecognitionSnapshot g_pedRecognitionSnapshots[kMaximumPedPoolSlots]{};
+    uint32_t g_pedRecognitionScanTicks = 0;
+    bool g_pedRecognitionLogged = false;
+    bool g_pedRecognitionWarningLogged = false;
+    bool g_pedRecognitionPoolWarningLogged = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -900,7 +927,7 @@ namespace
                 if (occupant || reserved[seat])
                     continue;
 
-                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
                 ++ordered;
                 break;
@@ -998,7 +1025,7 @@ namespace
                 if (reserved[seat])
                     continue;
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                    .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1336,7 +1363,7 @@ namespace
                 {
                     ScriptCommand(0x05CA)
                         .I(handle).I(g_backupVehicleHandle)
-                        .I(g_backupPassengerSeats[i - 1]).I(12000).Run();
+                        .I(12000).I(g_backupPassengerSeats[i - 1]).Run();
                     WriteLog("WARN", "Passenger seat was not registered after native in-car creation. Retrying seat entry. officer=%d seat=%d.",
                         handle, g_backupPassengerSeats[i - 1]);
                 }
@@ -1416,10 +1443,10 @@ namespace
                 .F(target.x)
                 .F(target.y)
                 .F(target.z)
-                .F(18.0f)
+                .F(kBackupResponseCruiseSpeed)
                 .I(0)
                 .I(g_backupVehicleModel)
-                .I(0)
+                .I(kBackupResponseDrivingStyle)
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             g_backupLastDriveTarget = target;
             g_backupDriveTaskIssued = true;
@@ -1740,6 +1767,137 @@ namespace
         ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
     }
 
+
+
+    void RestorePedRecognitionForPed(PedRecognitionSnapshot& snapshot)
+    {
+        if (!snapshot.ped)
+            return;
+
+        void* currentPed = g_getPed && snapshot.handle >= 0
+            ? g_getPed(snapshot.handle) : nullptr;
+        if (currentPed == snapshot.ped)
+        {
+            // Restore the exact pre-Police-AI relationship mask for PEDTYPE_PLAYER.
+            for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+            {
+                ScriptCommand(0x0747).I(snapshot.handle).I(relation).I(kPedTypePlayer).Run();
+                if (snapshot.originalPlayerRelations[relation])
+                    ScriptCommand(0x0746).I(snapshot.handle).I(relation).I(kPedTypePlayer).Run();
+            }
+        }
+        snapshot = {};
+    }
+
+    void RestoreAllPedRecognition()
+    {
+        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
+            RestorePedRecognitionForPed(g_pedRecognitionSnapshots[slot]);
+        g_pedRecognitionScanTicks = 0;
+        g_pedRecognitionLogged = false;
+    }
+
+    void UpdateNativePedRecognition(void* player)
+    {
+        if (!player || !IsLAPD1Player(player))
+        {
+            RestoreAllPedRecognition();
+            return;
+        }
+
+        if (!g_getPed || !g_pedPoolSlotAddress || !g_getPedTypeFlag || !g_getAcquaintances)
+        {
+            if (!g_pedRecognitionWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 pedestrian recognition is unavailable because a native relationship symbol is missing.");
+                g_pedRecognitionWarningLogged = true;
+            }
+            return;
+        }
+
+        if (++g_pedRecognitionScanTicks < kPedRecognitionScanIntervalTicks)
+            return;
+        g_pedRecognitionScanTicks = 0;
+
+        const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
+        if (!playerFlag)
+            return;
+
+        void* pool = *reinterpret_cast<void**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+
+        uint8_t* byteMap = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(pool) + 0x08);
+        const int32_t poolSize = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(pool) + 0x10);
+        if (!byteMap || poolSize <= 0 || poolSize > kMaximumPedPoolSlots)
+        {
+            if (!g_pedRecognitionPoolWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 recognition paused because the pedestrian pool layout or size was invalid.");
+                g_pedRecognitionPoolWarningLogged = true;
+            }
+            return;
+        }
+        g_pedRecognitionPoolWarningLogged = false;
+
+        bool seen[kMaximumPedPoolSlots]{};
+        int recognizedPeds = 0;
+        for (int slot = 0; slot < poolSize; ++slot)
+        {
+            const uint8_t flags = byteMap[slot];
+            if ((flags & kPoolFlagIsFree) != 0)
+                continue;
+
+            const int handle = (slot << 8) | flags;
+            void* candidate = g_getPed(handle);
+            if (!candidate)
+                continue;
+            seen[slot] = true;
+
+            PedRecognitionSnapshot& snapshot = g_pedRecognitionSnapshots[slot];
+            if (snapshot.ped && snapshot.ped != candidate)
+                snapshot = {};
+
+            const bool livingPed = candidate != player &&
+                *reinterpret_cast<float*>(static_cast<uint8_t*>(candidate) + kPedHealth) > 0.0f;
+            if (!livingPed)
+            {
+                if (snapshot.ped == candidate)
+                    RestorePedRecognitionForPed(snapshot);
+                continue;
+            }
+
+            if (!snapshot.ped)
+            {
+                snapshot.ped = candidate;
+                snapshot.handle = handle;
+                const void* acquaintance = static_cast<uint8_t*>(candidate) + kPedAcquaintanceOffset;
+                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                    snapshot.originalPlayerRelations[relation] =
+                        g_getAcquaintances(acquaintance, relation) & playerFlag;
+            }
+
+            // GTA relationship opcodes operate on the ped handle and preserve PEDTYPE_PLAYER.
+            // Remove hostile/neutral relationship categories toward the player type, then mark respect.
+            for (int relation = 1; relation < kAcquaintanceTypeCount; ++relation)
+                ScriptCommand(0x0747).I(handle).I(relation).I(kPedTypePlayer).Run();
+            ScriptCommand(0x0746).I(handle).I(kAcquaintanceRespect).I(kPedTypePlayer).Run();
+            ++recognizedPeds;
+        }
+
+        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
+        {
+            if (!seen[slot] && g_pedRecognitionSnapshots[slot].ped)
+                g_pedRecognitionSnapshots[slot] = {};
+        }
+
+        if (!g_pedRecognitionLogged && recognizedPeds > 0)
+        {
+            g_pedRecognitionLogged = true;
+            WriteLog("INFO", "Native LAPD1 recognition active. %d living pedestrians now respect PEDTYPE_PLAYER.", recognizedPeds);
+        }
+    }
+
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
@@ -2002,6 +2160,7 @@ namespace
 
     void DisablePoliceAI(bool deleteOfficers)
     {
+        RestoreAllPedRecognition();
         g_enabled = false;
         g_pendingBackup = 0;
         g_suspectHandle = -1;
@@ -2258,6 +2417,7 @@ namespace
         }
 
         EnsureLAPD1PlayerLoadout(player);
+        UpdateNativePedRecognition(player);
         UpdateBackupSpawning(player, now);
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
@@ -2377,6 +2537,8 @@ namespace
     bool BindGameplayBackend()
     {
         g_scriptInit = Resolve<ScriptInitFn>("_ZN14CRunningScript4InitEv");
+    g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
+    g_getAcquaintances = Resolve<GetAcquaintancesFn>("_ZNK13CAcquaintance16GetAcquaintancesEi");
         g_processOneCommand = Resolve<ProcessOneCommandFn>("_ZN14CRunningScript17ProcessOneCommandEv");
         g_findPlayerPed = Resolve<FindPlayerPedFn>("_Z13FindPlayerPedi");
         g_getPed = Resolve<GetPedFn>("_ZN6CPools6GetPedEi");
@@ -2403,6 +2565,10 @@ namespace
             return false;
         }
 
+        WriteLog("INFO", "Relationship symbols: pedTypeFlag=%s acquaintances=%s mobileAcquaintanceOffset=0x%zx.",
+            g_getPedTypeFlag ? "OK" : "MISSING",
+            g_getAcquaintances ? "OK" : "MISSING",
+            kPedAcquaintanceOffset);
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
         return true;
@@ -2501,13 +2667,14 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.1 initialized. Player control is preserved. Unverified pedestrian acquaintance memory access is disabled.");
+    logger->Info("Police AI 0.5.2 initialized. Native player-type recognition, emergency backup driving, and passenger boarding are enabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
+    RestoreAllPedRecognition();
     g_unloading = true;
     g_enabled = false;
     if (g_neverWantedApplied)
