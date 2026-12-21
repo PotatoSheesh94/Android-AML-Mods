@@ -2281,6 +2281,22 @@ namespace
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
+ 
+    void HookRunningScriptProcess(void* script)
+    {
+        if (g_originalScriptProcess)
+            g_originalScriptProcess(script);
+
+        // CRunningScript::Process is entered once for every active script.
+        // Keep the mod update single-entry if script processing is re-entered.
+        static thread_local bool insidePoliceTick = false;
+        if (g_unloading || insidePoliceTick)
+            return;
+
+        insidePoliceTick = true;
+        GameThreadTick();
+        insidePoliceTick = false;
+    }
 
 
 
