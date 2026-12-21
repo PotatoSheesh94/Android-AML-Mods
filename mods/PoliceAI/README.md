@@ -36,7 +36,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **SWAT BACKUP** sends a Police Maverick with a SWAT pilot and two model 285 officers. The helicopter approaches using GTA's native police-helicopter behavior, then the two officers rappel down using the original SWAT rope task. After landing, they join the officer team.
 - **FBI BACKUP** sends FBI model 286 agents in a black FBI Rancher.
 - All three dispatch types use original GTA vehicle and pedestrian models. Vehicle backup is requested outdoors.
-- **JOIN TEAM** asks the officers to follow your position using GTA's native on-foot follow task. Combat is not automatic. Officers do not independently acquire or attack nearby criminals. Use the explicit pursuit or protect orders when you want them to engage a target. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
+- **JOIN TEAM** asks the officers to follow your position using GTA's native on-foot follow task. Combat is not automatic. Officers do not independently acquire or attack nearby criminals, including nearby pedestrians who shoot at or damage the player. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
