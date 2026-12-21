@@ -1659,6 +1659,18 @@ namespace
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
 
+        // Detect active attackers before the normal task-order cooldown. This prevents
+        // officers from spending several seconds on a flee/follow task before defending.
+        if (g_mode != OfficerMode::Protect)
+        {
+            const int attacker = FindNearestAttacker(player, 55.0f);
+            if (attacker >= 0)
+            {
+                SetMode(OfficerMode::Protect, attacker);
+                Toast("Police backup engaging an attacker.");
+            }
+        }
+
         const uint64_t interval =
             g_mode == OfficerMode::Pursuit ? 2500 :
             g_mode == OfficerMode::Protect ? 1800 :
@@ -1673,18 +1685,6 @@ namespace
         const bool firstOrder = g_lastOrderMs == 0;
         const Vec3 playerPosition = PedPosition(player);
         const float heading = *(float*)((uint8_t*)player + 0x6C4);
-
-        // Detect active attackers before the normal task-order cooldown. This prevents
-        // officers from spending several seconds on a flee/follow task before defending.
-        if (g_mode != OfficerMode::Protect)
-        {
-            const int attacker = FindNearestAttacker(player, 55.0f);
-            if (attacker >= 0)
-            {
-                SetMode(OfficerMode::Protect, attacker);
-                Toast("Police backup engaging an attacker.");
-            }
-        }
 
         if (g_mode == OfficerMode::Follow)
         {
