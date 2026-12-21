@@ -1132,7 +1132,7 @@ namespace
             return;
         }
 
-        const int maxPassengers = GetVehiclePassengerCapacity(vehicleHandle);
+        const int maxPassengers = std::min(GetVehiclePassengerCapacity(vehicleHandle), 8);
         if (maxPassengers <= 0)
         {
             Toast("This vehicle has no passenger seats.");
@@ -1306,7 +1306,7 @@ namespace
             return;
         g_lastRideAlongOrderMs = now;
 
-        const int maxPassengers = GetVehiclePassengerCapacity(vehicleHandle);
+        const int maxPassengers = std::min(GetVehiclePassengerCapacity(vehicleHandle), 8);
         if (maxPassengers <= 0)
             return;
 
