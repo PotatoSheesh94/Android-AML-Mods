@@ -205,6 +205,9 @@ jobs:
           grep -q 'A vehicle task replaces pedestrian wandering' mods/CJAI/src/game_backend.cpp
           grep -q 'gWanderStarted = false' mods/CJAI/src/game_backend.cpp
           grep -q 'UpdateNativePassengerRide' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN6CCrime11ReportCrimeE10eCrimeTypeP7CEntityP4CPed' mods/CJAI/src/game_backend.cpp
+          grep -q 'HookCrimeReport' mods/CJAI/src/game_backend.cpp
+          grep -q 'GTA crime report for CJ: crime_type=' mods/CJAI/src/game_backend.cpp
           grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
           grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle,' mods/CJAI/src/game_backend.cpp
