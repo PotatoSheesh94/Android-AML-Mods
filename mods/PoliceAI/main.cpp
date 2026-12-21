@@ -650,7 +650,7 @@ namespace
                 continue;
 
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType == kPedTypePlayer || pedType == kCopPedType)
+            if (pedType <= 1 || pedType == kCopPedType)
                 continue;
 
             const float distance = DistanceSquared(origin, PedPosition(ped));
