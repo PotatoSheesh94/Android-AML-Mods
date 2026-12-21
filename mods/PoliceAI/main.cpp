@@ -842,7 +842,7 @@ namespace
                 if (occupant || reserved[seat])
                     continue;
 
-                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
                 ++ordered;
                 break;
@@ -1007,7 +1007,7 @@ namespace
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
-                    ScriptCommand(0x0729).I(handle).Run(); // TASK_WANDER_STANDARD
+                    ScriptCommand(0x05DE).I(handle).Run(); // TASK_WANDER_STANDARD
             }
         }
         else if (g_mode == OfficerMode::Hold)
