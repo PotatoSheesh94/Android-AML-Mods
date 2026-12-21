@@ -3027,8 +3027,12 @@ namespace
             *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car ||
             GetVehicleDriverHandle(g_cruiserHandle) != g_cruiserDriverHandle)
         {
+            const bool occupiedByExternalPed =
+                car && HasExternalVehicleOccupant(g_cruiserHandle);
             DeleteCruiser();
-            Toast("Patrol cruiser is no longer available.");
+            Toast(occupiedByExternalPed
+                ? "Patrol cruiser is occupied. AI tracking released and the vehicle was preserved."
+                : "Patrol cruiser is no longer available.");
             return;
         }
 
