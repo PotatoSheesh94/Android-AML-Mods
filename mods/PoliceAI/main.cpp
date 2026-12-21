@@ -1080,6 +1080,7 @@ namespace
                         const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
                         ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
                         g_rideAlongExitIssuedHandles.push_back(handle);
+                        g_backupArrivalExitIssuedHandles.push_back(handle);
                         break;
                     }
                 }
@@ -1211,6 +1212,7 @@ namespace
                         const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
                         ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
                         g_rideAlongExitIssuedHandles.push_back(handle);
+                        g_backupArrivalExitIssuedHandles.push_back(handle);
                         break;
                     }
                 }
@@ -1514,6 +1516,7 @@ namespace
                     g_officers.push_back(handle);
             }
             g_backupRappelHandles.clear();
+            g_backupArrivalExitIssuedHandles.clear();
             g_backupRappelReleaseAtMs = 0;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
