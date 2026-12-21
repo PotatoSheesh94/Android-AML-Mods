@@ -2195,7 +2195,7 @@ namespace
         gAwarenessOccupiedVehicleCount = occupiedVehicles;
         gAwarenessNearestPedDistance = nearbyPeds > 0
             ? std::sqrt(nearestPedSquared) : 0.0f;
-        gAwarenessNearestVehicleDistance = occupiedVehicles > 0
+        gAwarenessNearestVehicleDistance = scannedVehicles > 0
             ? std::sqrt(nearestVehicleSquared) : 0.0f;
 
         if (++gAwarenessLogFrames >= kAwarenessLogIntervalFrames /
