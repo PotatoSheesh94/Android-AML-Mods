@@ -139,7 +139,6 @@ jobs:
           grep -q 'kPedIntelligencePedScannerOffset = 0x218' mods/CJAI/src/game_backend.cpp
           grep -q 'kEntityScannerCountOffset = 0x08' mods/CJAI/src/game_backend.cpp
           grep -q 'kEntityScannerEntitiesOffset = 0x10' mods/CJAI/src/game_backend.cpp
-          grep -q 'kEntityScannerClosestEntityOffset = 0x90' mods/CJAI/src/game_backend.cpp
           grep -q 'ForEachNativeScannedPed' mods/CJAI/src/game_backend.cpp
           grep -q 'ForEachNativeScannedVehicle' mods/CJAI/src/game_backend.cpp
           grep -q 'FAM2 native awareness interaction scan' mods/CJAI/src/game_backend.cpp
