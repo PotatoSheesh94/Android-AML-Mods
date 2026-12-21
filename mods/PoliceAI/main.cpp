@@ -1583,6 +1583,33 @@ namespace
             carHandle, created, (int)g_backupAgency, g_backupPedModel, g_backupVehicleModel);
     }
 
+    void BeginSwatHelicopterDeparture(void* player, uint64_t now)
+    {
+        if (!player || !g_backupIsHelicopter || g_backupVehicleHandle < 0 || g_swatHelicopterLeaving)
+            return;
+
+        ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
+        const Vec3 playerPosition = PedPosition(player);
+        const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
+        g_swatHelicopterLeaveTarget = {
+            playerPosition.x + std::cos(awayAngle) * 260.0f,
+            playerPosition.y + std::sin(awayAngle) * 260.0f,
+            playerPosition.z + 55.0f
+        };
+        if (g_backupDriverHandle >= 0)
+        {
+            ScriptCommand(0x05D1)
+                .I(g_backupDriverHandle).I(g_backupVehicleHandle)
+                .F(g_swatHelicopterLeaveTarget.x)
+                .F(g_swatHelicopterLeaveTarget.y)
+                .F(g_swatHelicopterLeaveTarget.z)
+                .F(45.0f).I(0).I(497).I(4).Run();
+        }
+        g_swatHelicopterLeaving = true;
+        g_swatHeliLeaveStartedAtMs = now;
+        WriteLog("INFO", "SWAT Police Maverick ordered to depart toward a distant waypoint after rappel deployment.");
+    }
+
     void UpdateBackupVehicle(void* player, uint64_t now)
     {
         if (g_backupVehicleHandle < 0 || !player)
@@ -1629,7 +1656,7 @@ namespace
                 .Out(reinterpret_cast<int32_t*>(&heliPos.y))
                 .Out(reinterpret_cast<int32_t*>(&heliPos.z)).Run();
             const float distanceSq = DistanceSquared(heliPos, PedPosition(player));
-            if (distanceSq >= 25600.0f || now - g_swatHeliLeaveStartedAtMs > 45000)
+            if (distanceSq >= 25600.0f)
             {
                 WriteLog("INFO", "SWAT Police Maverick departed deployment area. distance_sq=%.2f. Removing helicopter.", distanceSq);
                 ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
@@ -1652,6 +1679,17 @@ namespace
                 g_swatHeliLeaveStartedAtMs = 0;
                 g_swatDeploymentPending = false;
                 Toast("SWAT helicopter has left the area. You can request more backup.");
+            }
+            else if (now - g_swatHeliLeaveStartedAtMs > 12000 && g_backupDriverHandle >= 0)
+            {
+                ScriptCommand(0x05D1)
+                    .I(g_backupDriverHandle).I(g_backupVehicleHandle)
+                    .F(g_swatHelicopterLeaveTarget.x)
+                    .F(g_swatHelicopterLeaveTarget.y)
+                    .F(g_swatHelicopterLeaveTarget.z)
+                    .F(45.0f).I(0).I(497).I(4).Run();
+                g_swatHeliLeaveStartedAtMs = now;
+                WriteLog("WARN", "SWAT helicopter has not cleared the area yet. Reissuing its departure waypoint. distance_sq=%.2f.", distanceSq);
             }
             return;
         }
@@ -1685,23 +1723,8 @@ namespace
                 g_lastOrderMs = 0;
                 WriteLog("INFO", "SWAT rappel descent completed. %d living rappellers confirmed below helicopter height.", released);
 
-                ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
-                const Vec3 playerPosition = PedPosition(player);
-                const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
-                g_swatHelicopterLeaveTarget = {
-                    playerPosition.x + std::cos(awayAngle) * 260.0f,
-                    playerPosition.y + std::sin(awayAngle) * 260.0f,
-                    playerPosition.z + 55.0f
-                };
-                ScriptCommand(0x05D1)
-                    .I(g_backupDriverHandle).I(g_backupVehicleHandle)
-                    .F(g_swatHelicopterLeaveTarget.x)
-                    .F(g_swatHelicopterLeaveTarget.y)
-                    .F(g_swatHelicopterLeaveTarget.z)
-                    .F(45.0f).I(0).I(497).I(4).Run();
-                g_swatHelicopterLeaving = true;
-                g_swatHeliLeaveStartedAtMs = now;
-                WriteLog("INFO", "SWAT rappellers are clear of the helicopter. Police Maverick ordered to depart toward a distant waypoint.");
+                BeginSwatHelicopterDeparture(player, now);
+                WriteLog("INFO", "SWAT rappellers are clear of the helicopter. Departure sequence started.");
                 Toast("SWAT team deployed safely. Police Maverick is leaving the area.");
             }
         }
@@ -1921,8 +1944,9 @@ namespace
             {
                 g_backupArrivalHandled = true;
                 g_swatDeploymentPending = false;
-                Toast("SWAT helicopter arrived, but could not find a safe height to deploy its ropes.");
-                WriteLog("WARN", "SWAT rappel deployment skipped after 60 seconds because the helicopter did not reach a safe overhead position. distance_sq=%.2f altitude=%.2f.",
+                BeginSwatHelicopterDeparture(player, now);
+                Toast("SWAT helicopter could not find a safe rappel height and is leaving the area.");
+                WriteLog("WARN", "SWAT rappel deployment skipped after 60 seconds. Helicopter is departing without rappelling. distance_sq=%.2f altitude=%.2f.",
                     DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
             }
             return;
