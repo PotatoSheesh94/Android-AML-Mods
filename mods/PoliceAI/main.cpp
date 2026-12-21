@@ -151,6 +151,7 @@ namespace
     bool g_lapd1IdentityActive = false;
     bool g_copRespectConfigured = false;
     void* g_lapd1IdentityPed = nullptr;
+    void* g_lapd1SpeechPed = nullptr;
     int32_t g_originalPlayerPedType = 0;
     int g_pendingBackup = 0;
     int g_backupVehicleHandle = -1;
@@ -2003,6 +2004,23 @@ namespace
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+
+        // Restore only LAPD1's original native voice bank during this diagnostic step.
+        // Keep ped type, relationships, wanted state, police-ignore state, and player
+        // weapons untouched until the speech-only change has been device-tested.
+        if (IsLAPD1Player(player))
+        {
+            if (g_lapd1SpeechPed != player)
+            {
+                ReinitializeNativePedSpeech(player, kLAPD1Model);
+                g_lapd1SpeechPed = player;
+            }
+        }
+        else
+        {
+            g_lapd1SpeechPed = nullptr;
+        }
+
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
