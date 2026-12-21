@@ -7,6 +7,7 @@
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <ucontext.h>
 
 namespace
 {
@@ -60,11 +61,11 @@ namespace
         }
     }
 
-    void PoliceFatalSignalHandler(int signalNumber, siginfo_t* info, void*)
+    void PoliceFatalSignalHandler(int signalNumber, siginfo_t* info, void* context)
     {
         if (g_crashLogFd >= 0)
         {
-            char line[192];
+            char line[320];
             size_t length = 0;
             AppendText(line, sizeof(line), length, "FATAL: native crash captured. signal=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)signalNumber, 10);
@@ -74,6 +75,28 @@ namespace
             AppendText(line, sizeof(line), length, " fault_address=0x");
             AppendUnsigned(line, sizeof(line), length,
                 info ? (uint64_t)(uintptr_t)info->si_addr : 0, 16);
+            uintptr_t pc = 0;
+            uintptr_t lr = 0;
+            uintptr_t sp = 0;
+            if (context)
+            {
+                const ucontext_t* uc = static_cast<const ucontext_t*>(context);
+#if defined(__aarch64__)
+                pc = (uintptr_t)uc->uc_mcontext.pc;
+                lr = (uintptr_t)uc->uc_mcontext.regs[30];
+                sp = (uintptr_t)uc->uc_mcontext.sp;
+#elif defined(__arm__)
+                pc = (uintptr_t)uc->uc_mcontext.arm_pc;
+                lr = (uintptr_t)uc->uc_mcontext.arm_lr;
+                sp = (uintptr_t)uc->uc_mcontext.arm_sp;
+#endif
+            }
+            AppendText(line, sizeof(line), length, " pc=0x");
+            AppendUnsigned(line, sizeof(line), length, (uint64_t)pc, 16);
+            AppendText(line, sizeof(line), length, " lr=0x");
+            AppendUnsigned(line, sizeof(line), length, (uint64_t)lr, 16);
+            AppendText(line, sizeof(line), length, " sp=0x");
+            AppendUnsigned(line, sizeof(line), length, (uint64_t)sp, 16);
             AppendText(line, sizeof(line), length, " pid=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)getpid(), 10);
             AppendText(line, sizeof(line), length, " tid=");
