@@ -1893,7 +1893,10 @@ namespace
 
                 if (everyoneOut)
                 {
-                    WriteLog("INFO", "All living ground backup officers exited. Dispatch slot released for another backup call.");
+                    const bool rideAlongStillActive =
+                        g_backupTransportMode == BackupTransportMode::RideWithPlayer;
+                    WriteLog("INFO", "All living ground backup officers exited. Dispatch vehicle tracking released. ride_along_active=%d.",
+                        rideAlongStillActive ? 1 : 0);
                     g_backupVehicleHandle = -1; // leave the response cruiser parked in the world
                     g_backupDriverHandle = -1;
                     g_backupVehicleModel = 0;
@@ -1908,7 +1911,12 @@ namespace
                     g_backupArrivalExitIssuedHandles.clear();
                     g_backupNextExitTaskAtMs = 0;
                     g_backupArrivalHandledAtMs = 0;
-                    g_backupTransportMode = BackupTransportMode::AwaitingChoice;
+                    // Keep RideWithPlayer active after the crew leaves the
+                    // response cruiser. UpdateAutomaticRideAlong still needs
+                    // this mode to issue passenger-entry tasks in the player's
+                    // different vehicle. PatrolCruiser has completed its choice.
+                    if (!rideAlongStillActive)
+                        g_backupTransportMode = BackupTransportMode::AwaitingChoice;
                     g_backupAgency = BackupAgency::LAPD;
                 }
             }
