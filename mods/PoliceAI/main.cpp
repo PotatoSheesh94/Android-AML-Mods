@@ -91,6 +91,39 @@ namespace
     };
     static_assert(sizeof(NativeCVectorResult) == 0xC, "CVector return layout mismatch");
 
+    // GTA CMatrix layout. FindSwatPositionRelativeToHeli returns a local-space
+    // rope anchor that must be transformed through the helicopter's matrix.
+    struct NativeMatrixView
+    {
+        Vec3 right;
+        float flags;
+        Vec3 up;
+        float pad1;
+        Vec3 at;
+        float pad2;
+        Vec3 position;
+        float pad3;
+    };
+    static_assert(offsetof(NativeMatrixView, up) == 0x10, "CMatrix up offset mismatch");
+    static_assert(offsetof(NativeMatrixView, at) == 0x20, "CMatrix at offset mismatch");
+    static_assert(offsetof(NativeMatrixView, position) == 0x30, "CMatrix position offset mismatch");
+
+    bool TransformHeliLocalPointToWorld(void* helicopter, const Vec3& local, Vec3& world)
+    {
+        if (!helicopter)
+            return false;
+        auto* matrix = *reinterpret_cast<NativeMatrixView**>(
+            reinterpret_cast<uint8_t*>(helicopter) + kPedMatrix);
+        if (!matrix)
+            return false;
+        world = {
+            matrix->position.x + matrix->right.x * local.x + matrix->up.x * local.y + matrix->at.x * local.z,
+            matrix->position.y + matrix->right.y * local.x + matrix->up.y * local.y + matrix->at.y * local.z,
+            matrix->position.z + matrix->right.z * local.x + matrix->up.z * local.y + matrix->at.z * local.z
+        };
+        return std::isfinite(world.x) && std::isfinite(world.y) && std::isfinite(world.z);
+    }
+
     struct RunningScript
     {
         void* next;
@@ -2249,15 +2282,15 @@ namespace
                 return;
             if (!g_backupDriveTaskIssued)
             {
-                ScriptCommand(0x0780)
+                // 0727 is GTA's original POLICE_HELI_CHASE_ENTITY command.
+                // 0780 only keeps an entity in view, it does not run police pursuit.
+                ScriptCommand(0x0727)
                     .I(g_backupVehicleHandle)
                     .I(playerHandle)
-                    .I(-1)
                     .F(35.0f)
-                    .F(45.0f)
-                    .Run(); // native HELI_HOVER_ABOVE_ACTOR with a stable rappel altitude
+                    .Run();
                 g_backupDriveTaskIssued = true;
-                WriteLog("INFO", "Police Maverick assigned native hover-above-actor task at 35-45 metre altitude for SWAT rope deployment.");
+                WriteLog("INFO", "Police Maverick assigned native POLICE_HELI_CHASE_ENTITY pursuit task for SWAT deployment.");
             }
             Vec3 helicopterPosition{};
             ScriptCommand(0x00AA)
@@ -2268,9 +2301,11 @@ namespace
                 .Run();
             const Vec3 playerPosition = PedPosition(player);
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
+            // Native police-heli pursuit uses an approach/orbit envelope rather
+            // than a fixed cylinder directly above the player.
             const bool helicopterOverhead =
-                DistanceSquared(helicopterPosition, playerPosition) <= 3600.0f &&
-                altitudeAbovePlayer >= 30.0f && altitudeAbovePlayer <= 48.0f;
+                DistanceSquared(helicopterPosition, playerPosition) <= 6400.0f &&
+                altitudeAbovePlayer >= 18.0f && altitudeAbovePlayer <= 70.0f;
 
             if (helicopterOverhead)
             {
@@ -2303,17 +2338,19 @@ namespace
                     // Use the game's own CHeli rope-anchor calculation. A guessed
                     // point beside the aircraft can leave the ped outside the rope
                     // attachment and make the descent look like a jump.
-                    const NativeCVectorResult nativeRopeStart =
+                    const NativeCVectorResult nativeLocalRopeStart =
                         g_findSwatPositionRelativeToHeli(car, i);
-                    const Vec3 ropeStart{
-                        nativeRopeStart.x, nativeRopeStart.y, nativeRopeStart.z
+                    const Vec3 localRopeStart{
+                        nativeLocalRopeStart.x, nativeLocalRopeStart.y, nativeLocalRopeStart.z
                     };
-                    if (!std::isfinite(ropeStart.x) || !std::isfinite(ropeStart.y) ||
-                        !std::isfinite(ropeStart.z) ||
-                        DistanceSquared(ropeStart, helicopterPosition) > 400.0f)
+                    Vec3 ropeStart{};
+                    if (!TransformHeliLocalPointToWorld(car, localRopeStart, ropeStart) ||
+                        DistanceSquared(ropeStart, helicopterPosition) > 100.0f)
                     {
-                        WriteLog("ERROR", "Native SWAT rope-anchor helper returned an invalid point. Skipping this rappeller instead of spawning it off-rope. index=%d.", i);
-                        g_swatNextRappelAtMs = now + 2500;
+                        WriteLog("ERROR", "GTA's native local SWAT rope anchor could not be transformed into a valid world position. Retrying rappeller. index=%d local=(%.2f, %.2f, %.2f) heli=(%.2f, %.2f, %.2f).",
+                            i, localRopeStart.x, localRopeStart.y, localRopeStart.z,
+                            helicopterPosition.x, helicopterPosition.y, helicopterPosition.z);
+                        g_swatNextRappelAtMs = now + 1500;
                         return;
                     }
                     // Native SCM 0503 creates a SWAT actor on the helicopter rope
@@ -2353,13 +2390,13 @@ namespace
                     }
                 }
             }
-            else if (now - g_backupSpawnedAtMs > 60000)
+            else if (now - g_backupSpawnedAtMs > 90000)
             {
                 g_backupArrivalHandled = true;
                 g_swatDeploymentPending = false;
                 BeginSwatHelicopterDeparture(player, now);
-                Toast("SWAT helicopter could not find a safe rappel height and is leaving the area.");
-                WriteLog("WARN", "SWAT rappel deployment skipped after 60 seconds. Helicopter is departing without rappelling. distance_sq=%.2f altitude=%.2f.",
+                Toast("SWAT helicopter could not reach its native deployment range and is leaving the area.");
+                WriteLog("WARN", "SWAT rappel deployment skipped after 90 seconds because native police-heli pursuit did not reach its deployment envelope. distance_sq=%.2f altitude=%.2f.",
                     DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
             }
             return;
@@ -2696,27 +2733,17 @@ namespace
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
-                    const float distanceSquared = DistanceSquared(PedPosition(officer), playerPosition);
-                    if (distanceSquared > 196.0f)
+                    // 0850 is GTA's native TASK_FOLLOW_FOOTSTEPS. It tracks the
+                    // moving leader through the ped task system. Do not repeatedly
+                    // replace it with short coordinate tasks that make movement snap.
+                    if (std::find(g_groupWanderIssuedHandles.begin(),
+                                  g_groupWanderIssuedHandles.end(), handle) ==
+                        g_groupWanderIssuedHandles.end())
                     {
-                        ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
-                        g_groupWanderIssuedHandles.erase(
-                            std::remove(g_groupWanderIssuedHandles.begin(), g_groupWanderIssuedHandles.end(), handle),
-                            g_groupWanderIssuedHandles.end());
-                        continue;
+                        ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
+                        g_groupWanderIssuedHandles.push_back(handle);
+                        WriteLog("INFO", "Assigned native TASK_FOLLOW_FOOTSTEPS to backup officer %d.", handle);
                     }
-                    // Default backup movement is bounded around the player.
-                    // Short native walk tasks move each officer independently to
-                    // points 4-8 metres away instead of unrestricted wandering.
-                    const float phase = (float)now * 0.00016f + (float)handle * 2.39996323f;
-                    const float radius = 4.0f + (float)(handle & 3) * 1.25f;
-                    const Vec3 localTarget{
-                        playerPosition.x + std::cos(phase) * radius,
-                        playerPosition.y + std::sin(phase) * radius,
-                        playerPosition.z
-                    };
-                    if (DistanceSquared(PedPosition(officer), localTarget) > 4.0f)
-                        GoTo(handle, localTarget, 4, 3500);
                 }
             }
         }
