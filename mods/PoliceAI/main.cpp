@@ -1352,9 +1352,12 @@ namespace
         // officers begin their normal door-opening and enter-car tasks.
         ScriptCommand(0x020A).I(carHandle).I(1).Run(); // fully unlocked for player and NPC access
         ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
-        if (agency == BackupAgency::FBI)
+        if (g_backupAgency == BackupAgency::FBI)
             ScriptCommand(0x0229).I(carHandle).I(0).I(0).Run(); // black FBI Rancher
-        ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep car AI off level transitions and stair paths
+        if (!g_backupIsHelicopter)
+            ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep ground-car AI off level transitions and stair paths
+        else
+            ScriptCommand(0x0825).I(carHandle).Run(); // native instant helicopter rotor start
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
@@ -1420,9 +1423,9 @@ namespace
         g_lastBackupOrderMs = now;
         g_poolWarning = false;
         g_lastOrderMs = 0;
-        if (agency == BackupAgency::SWAT)
+        if (g_backupAgency == BackupAgency::SWAT)
             Toast("SWAT team dispatched in a Police Maverick helicopter.");
-        else if (agency == BackupAgency::FBI)
+        else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
         else
             Toast(created == 2
@@ -1431,7 +1434,7 @@ namespace
                     ? "Three LAPD1 officers are responding in a police vehicle."
                     : "Four LAPD1 officers are responding in a police vehicle.");
         WriteLog("INFO", "Native backup vehicle %d created with %d officers. agency=%d ped_model=%d vehicle_model=%d.",
-            carHandle, created, (int)agency, g_backupPedModel, g_backupVehicleModel);
+            carHandle, created, (int)g_backupAgency, g_backupPedModel, g_backupVehicleModel);
     }
 
     void UpdateBackupVehicle(void* player, uint64_t now)
