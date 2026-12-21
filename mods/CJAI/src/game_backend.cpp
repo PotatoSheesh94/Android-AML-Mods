@@ -1438,6 +1438,8 @@ namespace
             // across STOP AI so a quick re-enable can still recover.
             gWanderBlockDiagnosticFrames = 0;
             gAllocationWarningLogged = false;
+            gPendingGangAction.store(0, std::memory_order_release);
+            gPendingGangMoveStyle.store(-1, std::memory_order_release);
             cjai::SetCrashAiEnabled(false);
             return;
         }
@@ -4698,10 +4700,9 @@ namespace
 
     bool TryJoinNearbyNativeGangGroup(void* ped)
     {
-        if (!ped || gGangGroup || gGangGroupTask ||
+        if (!ped || gGangGroup ||
             ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId ||
-            !IsPlayerEligibleForWander(ped) || !gTaskNew || !gSetTask ||
-            !gBeInGroupConstructor || !gBeInGroupVtable ||
+            !IsPlayerEligibleForWander(ped) ||
             !gOriginalGroupProcess || !gGetPedsGroup || !gAddGroupFollower ||
             !gRemoveGroupMember || !gRegisterReference)
             return false;
@@ -4773,7 +4774,7 @@ namespace
         }
 
         if (logger)
-            logger->Info("CJ joined an existing native Grove Street gang group as a non-leader member while retaining independent movement.");
+            logger->Info("FAM2 joined an existing native Grove Street group without enabling the rigid GangFollower task.");
         cjai::LogRuntimef(
             "FAM2 joined native random Grove Street group %d as a non-leader member. Independent gang wandering and native group ambient behaviors remain active.",
             groupId);
@@ -5573,8 +5574,8 @@ namespace cjai
             cjai::LogRuntime("WARNING: Optional cutscene flag missing. Backend can continue without direct cutscene-state polling.");
         }
 
-        const bool groupApiAvailable = groupProcess && gGetPedsGroup && gGetGroupId && gAddGroupFollower &&
-            gRemoveGroupMember && gBeInGroupConstructor && gBeInGroupVtable;
+        const bool groupApiAvailable = groupProcess && gGetPedsGroup && gGetGroupId &&
+            gAddGroupFollower && gRemoveGroupMember;
         if (groupApiAvailable)
         {
             if (!aml->Hook(groupProcess, reinterpret_cast<void*>(&OnPedGroupProcess),
