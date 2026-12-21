@@ -158,7 +158,7 @@ jobs:
           grep -q 'OfficerMode::Protect' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05E2)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
-          grep -q 'g_backupVehicleModel = 596' mods/PoliceAI/main.cpp
+          grep -q 'agency == BackupAgency::SWAT ? 497 :' mods/PoliceAI/main.cpp
           grep -q 'UpdateNeverWanted(player)' mods/PoliceAI/main.cpp
           grep -q 'kColt45WeaponType = 22' mods/PoliceAI/main.cpp
           grep -q 'kColt45CopWeaponSkill = 3' mods/PoliceAI/main.cpp
