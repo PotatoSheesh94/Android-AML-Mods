@@ -11,6 +11,7 @@
 #include <deque>
 #include <mutex>
 #include <vector>
+#include "include/ride_along_timing.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -1343,7 +1344,7 @@ namespace
             // now can be captured before a button callback queues a task in the
             // same game tick. Unsigned subtraction would wrap and expire it
             // immediately. Require chronological ordering before measuring age.
-            const bool expired = now >= pendingSinceMs && now - pendingSinceMs >= 12000;
+            const bool expired = policeai::HasTimedOut(now, pendingSinceMs, 12000);
             if (seated && std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                 g_rideAlongBoardedHandles.push_back(handle);
