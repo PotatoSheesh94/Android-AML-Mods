@@ -4734,9 +4734,19 @@ namespace
 
         void* intelligence = PedIntelligence(ped);
         void* taskManager = TaskManager(intelligence);
-        if (!taskManager || !gWanderTask || gWanderPed != ped ||
-            CurrentPrimaryTask(taskManager) != gWanderTask)
+        if (!taskManager)
             return false;
+        void* currentTask = CurrentPrimaryTask(taskManager);
+        const bool manualControl = gManualControlEnabled.load(std::memory_order_acquire);
+        if (manualControl)
+        {
+            if (currentTask && NativeTaskType(currentTask) != kTaskSimplePlayerOnFoot)
+                return false;
+        }
+        else if (!gWanderTask || gWanderPed != ped || currentTask != gWanderTask)
+        {
+            return false;
+        }
 
         void* group = nullptr;
         void* leader = nullptr;
@@ -5006,8 +5016,9 @@ namespace
             return;
         }
 
+        const bool manualControl = gManualControlEnabled.load(std::memory_order_acquire);
         if (!gGangWanderConstructor || !gGangWanderVtable ||
-            !gWanderTask || gWanderPed != ped ||
+            (!manualControl && (!gWanderTask || gWanderPed != ped)) ||
             !IsPlayerEligibleForWander(ped))
             return;
 
@@ -5015,8 +5026,18 @@ namespace
             return;
 
         void* taskManager = TaskManager(PedIntelligence(ped));
-        if (!taskManager || CurrentPrimaryTask(taskManager) != gWanderTask)
+        if (!taskManager)
             return;
+        void* currentTask = CurrentPrimaryTask(taskManager);
+        if (manualControl)
+        {
+            if (currentTask && NativeTaskType(currentTask) != kTaskSimplePlayerOnFoot)
+                return;
+        }
+        else if (currentTask != gWanderTask)
+        {
+            return;
+        }
 
         if (HasAnyPartnerInteraction(ped))
             return;
