@@ -341,14 +341,20 @@ public final class CJAIOverlay {
         int screenWidthDp = (int) (activity.getResources().getDisplayMetrics().widthPixels /
                 activity.getResources().getDisplayMetrics().density);
         int defaultX = Math.max(dp(activity, 4),
-                screenWidthDp - dp(activity, (columns - defaultColumn) * buttonWidthDp +
-                        (columns - defaultColumn - 1) * buttonGapDp + 8));
+                dp(activity, screenWidthDp - ((columns - defaultColumn) * buttonWidthDp +
+                        (columns - defaultColumn - 1) * buttonGapDp + 8)));
         int defaultY = dp(activity, 64 + defaultRow * (buttonHeightDp + buttonGapDp));
         String key = String.valueOf(button.getTag());
-        params.leftMargin = layoutPreferences != null
+        int maxX = Math.max(0, activity.getResources().getDisplayMetrics().widthPixels -
+                dp(activity, buttonWidthDp));
+        int maxY = Math.max(0, activity.getResources().getDisplayMetrics().heightPixels -
+                dp(activity, buttonHeightDp));
+        int savedX = layoutPreferences != null
                 ? layoutPreferences.getInt(key + "_x", defaultX) : defaultX;
-        params.topMargin = layoutPreferences != null
+        int savedY = layoutPreferences != null
                 ? layoutPreferences.getInt(key + "_y", defaultY) : defaultY;
+        params.leftMargin = Math.max(0, Math.min(maxX, savedX));
+        params.topMargin = Math.max(0, Math.min(maxY, savedY));
         container.addView(button, params);
         button.setOnClickListener(listener);
         button.setOnTouchListener(new View.OnTouchListener() {
