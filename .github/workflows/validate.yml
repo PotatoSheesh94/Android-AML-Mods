@@ -51,6 +51,7 @@ jobs:
           test -f mods/PoliceAI/include/ride_along_timing.h
           test -f mods/PoliceAI/include/officer_combat_policy.h
           test -f mods/PoliceAI/include/backup_arrival_policy.h
+          test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
           test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
