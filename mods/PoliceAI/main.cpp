@@ -3362,7 +3362,7 @@ namespace
                 break;
             case 21:
                 DeleteCruiser();
-                Toast("Patrol cruiser dismissed.");
+                Toast("Patrol cruiser AI dismissed. Occupied vehicles are preserved.");
                 break;
             case 22:
                 StartVehiclePursuit(player);
