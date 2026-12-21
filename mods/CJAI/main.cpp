@@ -89,6 +89,15 @@ namespace
             : "CJ beer prop disabled.");
     }
 
+    void JNICALL OnManualControlButtonPressed(JNIEnv*, jclass, jboolean enabled)
+    {
+        const bool manualEnabled = enabled == JNI_TRUE;
+        cjai::SetManualControlEnabled(manualEnabled);
+        aml->ShowToast(false, manualEnabled
+            ? "Manual player control enabled."
+            : "FAM2 autonomous movement enabled.");
+    }
+
     void JNICALL OnGangActionButtonPressed(JNIEnv*, jclass, jint action)
     {
         if (action < 1 || action > 6)
@@ -283,6 +292,11 @@ ON_MOD_LOAD()
             reinterpret_cast<void*>(OnBeerButtonPressed)
         },
         {
+            const_cast<char*>("onManualControlButtonPressed"),
+            const_cast<char*>("(Z)V"),
+            reinterpret_cast<void*>(OnManualControlButtonPressed)
+        },
+        {
             const_cast<char*>("onGangActionButtonPressed"),
             const_cast<char*>("(I)V"),
             reinterpret_cast<void*>(OnGangActionButtonPressed)
@@ -304,7 +318,7 @@ ON_MOD_LOAD()
         }
     };
 
-    if (env->RegisterNatives(overlayClass, nativeMethods, 8) != JNI_OK)
+    if (env->RegisterNatives(overlayClass, nativeMethods, 9) != JNI_OK)
     {
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
