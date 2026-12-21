@@ -172,6 +172,7 @@ jobs:
           grep -q 'kBackupResponseCruiseSpeed = 25.0f' mods/PoliceAI/main.cpp
           grep -q 'PlayPlayerBackupCallAnimation(player)' mods/PoliceAI/main.cpp
           grep -q 'Coplook_watch' mods/PoliceAI/main.cpp
+          grep -q 'UpdatePlayerBackupCallAnimation(player, now)' mods/PoliceAI/main.cpp
           grep -q 'I(kBackupResponseDrivingStyle)' mods/PoliceAI/main.cpp
           grep -Fq '.I(12000).I(g_backupPassengerSeats[i - 1])' mods/PoliceAI/main.cpp
 
