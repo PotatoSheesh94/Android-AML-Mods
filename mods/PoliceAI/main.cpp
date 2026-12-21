@@ -1023,8 +1023,7 @@ namespace
         for (int handle : g_backupOfficerHandles)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || !IsInVehicle(officer) ||
-                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+            if (!officer || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
                 continue;
 
             if (std::find(g_backupArrivalExitIssuedHandles.begin(),
@@ -1099,8 +1098,7 @@ namespace
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || officer == player ||
-                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+            if (!officer || officer == player || ScriptCommand(0x0118).I(handle).Run())
                 continue;
 
             const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
@@ -1154,7 +1152,7 @@ namespace
                     continue;
 
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
+                    .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1232,7 +1230,7 @@ namespace
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             const int occupiedVehicleHandle = officer ? GetPedVehicleHandle(handle) : -1;
             const bool seated = occupiedVehicleHandle == vehicleHandle;
-            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 30000;
+            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 60000;
             if (seated && std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                 g_rideAlongBoardedHandles.push_back(handle);
@@ -1311,7 +1309,7 @@ namespace
                     continue;
 
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
+                    .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1515,7 +1513,7 @@ namespace
         int created = 1;
         const int passengerCount = g_backupIsHelicopter ? 0 :
             std::min(g_pendingBackup - 1,
-                std::min<int>(*(uint8_t*)((uint8_t*)car + kVehicleMaxPassengers), 3));
+                std::min(GetVehiclePassengerCapacity(carHandle), 3));
         for (int seat = 0; seat < passengerCount; ++seat)
         {
             int passengerHandle = -1;
@@ -1665,23 +1663,33 @@ namespace
         // Officers are created directly in their native vehicle seats. Keep
         // the response pending if GTA has not yet registered a seat occupant.
         const bool driverSeated =
-            *reinterpret_cast<void**>((uint8_t*)car + kVehicleDriver) == driver;
+            GetVehicleDriverHandle(g_backupVehicleHandle) == g_backupDriverHandle;
         if (now - g_lastBackupEntryRetryMs >= 2500)
         {
-            if (!driverSeated)
+            if (!driverSeated && !g_backupIsHelicopter)
             {
                 ScriptCommand(0x05CB)
                     .I(g_backupDriverHandle).I(g_backupVehicleHandle).I(10000).Run();
                 WriteLog("INFO", "Retrying native cruiser driver entry. driver=%d vehicle=%d.",
                     g_backupDriverHandle, g_backupVehicleHandle);
             }
+            else if (!driverSeated && g_backupIsHelicopter)
+            {
+                WriteLog("WARN", "SWAT pilot is not registered in the helicopter driver seat. No driver re-entry or ejection task will be issued.");
+                if (now - g_backupSpawnedAtMs > 12000)
+                {
+                    g_backupArrivalHandled = true;
+                    g_swatDeploymentPending = false;
+                    Toast("SWAT helicopter pilot could not be registered. No officers were ordered to jump.");
+                    return;
+                }
+            }
 
             for (size_t i = 1; i < g_backupOfficerHandles.size(); ++i)
             {
                 const int handle = g_backupOfficerHandles[i];
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || (IsInVehicle(officer) &&
-                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car))
+                if (!officer || GetPedVehicleHandle(handle) == g_backupVehicleHandle)
                     continue;
                 if (i - 1 < g_backupPassengerSeats.size())
                 {
@@ -1702,8 +1710,7 @@ namespace
         for (int handle : g_backupOfficerHandles)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || !IsInVehicle(officer) ||
-                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+            if (!officer || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
             {
                 allInside = false;
                 break;
