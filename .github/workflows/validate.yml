@@ -217,7 +217,11 @@ jobs:
           assert "agency == BackupAgency::SWAT ? 285" in source
           assert "agency == BackupAgency::FBI ? 286" in source
           PY
-          grep -Fq '.I(12000).I(g_backupPassengerSeats[i - 1]).Run()' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          assert ".I(12000).I(g_backupPassengerSeats[i - 1]).Run()" in source
+          PY
 
       - name: Run CJ AI controller safety tests
         shell: bash
