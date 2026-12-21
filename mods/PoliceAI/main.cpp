@@ -155,6 +155,7 @@ namespace
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
     std::vector<int> g_rideAlongPendingSeats;
+    std::vector<int> g_rideAlongBoardedHandles;
     std::vector<uint64_t> g_rideAlongPendingSinceMs;
     std::vector<int> g_guardAnimated;
 
@@ -916,6 +917,19 @@ namespace
         }
 
         const int vehicleHandle = g_getVehicleRef(vehicle);
+        if (vehicleHandle < 0)
+        {
+            Toast("Ride along could not identify your vehicle.");
+            return;
+        }
+        if (g_rideAlongVehicleHandle != vehicleHandle)
+        {
+            g_rideAlongVehicleHandle = vehicleHandle;
+            g_rideAlongPendingHandles.clear();
+            g_rideAlongPendingSeats.clear();
+            g_rideAlongPendingSinceMs.clear();
+            g_rideAlongBoardedHandles.clear();
+        }
         const int maxPassengers = std::min<int>(
             *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
         if (vehicleHandle < 0 || maxPassengers <= 0)
@@ -929,7 +943,9 @@ namespace
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || officer == player || IsInVehicle(officer))
+            if (!officer || officer == player || IsInVehicle(officer) ||
+                std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
+                std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
                 continue;
 
             for (int seat = 0; seat < maxPassengers; ++seat)
@@ -941,6 +957,9 @@ namespace
 
                 ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
+                g_rideAlongPendingHandles.push_back(handle);
+                g_rideAlongPendingSeats.push_back(seat);
+                g_rideAlongPendingSinceMs.push_back(NowMs());
                 ++ordered;
                 break;
             }
@@ -969,6 +988,7 @@ namespace
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
+            g_rideAlongBoardedHandles.clear();
             return;
         }
 
@@ -982,6 +1002,7 @@ namespace
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
+            g_rideAlongBoardedHandles.clear();
         }
         if (now - g_lastRideAlongOrderMs < 2500)
             return;
@@ -1000,7 +1021,9 @@ namespace
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             const bool seated = officer && IsInVehicle(officer) &&
                 *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == vehicle;
-            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 12000;
+            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 20000;
+            if (seated && std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                g_rideAlongBoardedHandles.push_back(handle);
             if (seated || !officer || expired)
             {
                 g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
@@ -1026,7 +1049,8 @@ namespace
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             if (!officer || officer == player || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
-            if (IsInVehicle(officer))
+            if (IsInVehicle(officer) ||
+                std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
                 continue;
             if (std::find(g_rideAlongPendingHandles.begin(),
                 g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
@@ -1545,7 +1569,8 @@ namespace
                     continue;
 
                 g_backupVoiceSlot = slot;
-                ScriptCommand(0x03CF).I(36000).I(slot).Run();
+                // LOAD_MISSION_AUDIO takes slot first, then the global audio ID.
+                ScriptCommand(0x03CF).I(slot).I(36000).Run();
                 g_backupVoiceLoadAtMs = now;
                 WriteLog("INFO", "Requested native backup voice audio ID 36000 in available mission-audio slot %d.", slot);
                 return;
@@ -1649,6 +1674,8 @@ namespace
         const Vec3 playerPosition = PedPosition(player);
         const float heading = *(float*)((uint8_t*)player + 0x6C4);
 
+        // Detect active attackers before the normal task-order cooldown. This prevents
+        // officers from spending several seconds on a flee/follow task before defending.
         if (g_mode != OfficerMode::Protect)
         {
             const int attacker = FindNearestAttacker(player, 55.0f);
@@ -1656,7 +1683,6 @@ namespace
             {
                 SetMode(OfficerMode::Protect, attacker);
                 Toast("Police backup engaging an attacker.");
-                return;
             }
         }
 
@@ -1668,9 +1694,11 @@ namespace
                 for (int handle : g_officers)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (!officer || officer == player || IsInVehicle(officer))
+                    if (!officer || officer == player || IsInVehicle(officer) ||
+                        std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
 
+                    // Do not overwrite a native passenger-entry task while an officer is boarding.
                     // Use GTA's native pedestrian follow task instead of
                     // repeatedly resetting short point-to-point movement.
                     ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
