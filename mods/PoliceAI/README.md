@@ -18,14 +18,14 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 - The player and backup LAPD1 officers receive the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22) with a very large ammunition reserve. The player keeps the previously selected weapon and manually chooses when to equip either police weapon. The game handles weapon selection, aiming, firing, and weapon animations.
 - LAPD1 uses the game's SWAT animation group from its original model definition. No replacement aiming or firing animation is injected.
-- Backup officers use LAPD1 model 280 and native COP pedestrian type. The response cruiser spawns at a distant GTA road-path node, with its heading taken from that road node. The driver and passengers enter through GTA's native vehicle-entry tasks. The passenger task uses the native seat index and timeout argument order. The cruiser doors are set to unlocked for NPCs so its own officers can enter. Once seated, the driver uses GTA's native road-driving task to approach the player's current location. Officers leave the cruiser normally when it reaches the player, then use GTA's native pedestrian follow task. No officer is warped into the cruiser or teleported to the player.
+- Backup officers use LAPD1 model 280 and native COP pedestrian type. The cruiser is created on a distant GTA car-path node, beyond normal nearby visibility, and uses the node's road heading. Spawn and destination nodes are rejected when they are on a different height level or too far from a valid road path. The driver and passengers enter through GTA's native vehicle-entry tasks. The cruiser doors are unlocked for NPC access and its emergency siren is enabled during the response. The driver receives one native `TASK_CAR_DRIVE_TO_COORD` order toward the closest road node near the player, with the correct vehicle-model argument. The order is not repeatedly reset, which avoids vehicle route jitter. Arrival is checked using the seated driver's live position against the road destination, not a pedestrian-layout read from the vehicle object. Officers stay inside until the cruiser reaches the road node, then leave normally and use GTA's native pedestrian follow task to reach the player. The siren turns off after arrival. No officer is warped into the cruiser or teleported to the player.
 
 ## Controls
 
 - **POLICE AI** enables or disables the LAPD1 officer support behavior.
 - **STOP AI** removes officers created by this mod.
 - **CALL BACKUP** sends a native GTA police vehicle with 2, 3, or 4 LAPD1 officers. Nearby criminal-type pedestrians determine the initial response size. Zero or one nearby criminal requests two officers, two request three, and three or more request four. The same original four-seat LSPD cruiser (model 596) carries all response sizes. Vehicle backup is requested outdoors.
-- **JOIN TEAM** asks the officers to stay with your position.
+- **JOIN TEAM** asks the officers to stay with your position. When an NPC nearby is shooting or has damaged the player, assigned officers switch to GTA's native on-foot combat task and engage that attacker.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
