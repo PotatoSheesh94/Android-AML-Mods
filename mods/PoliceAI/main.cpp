@@ -1588,6 +1588,27 @@ namespace
         if (!player || !g_backupIsHelicopter || g_backupVehicleHandle < 0 || g_swatHelicopterLeaving)
             return;
 
+        void* pilot = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
+        if (!pilot || *(float*)((uint8_t*)pilot + kPedHealth) <= 0.0f)
+        {
+            WriteLog("WARN", "SWAT rappellers are clear, but the pilot is unavailable. Removing the empty helicopter without issuing an exit task.");
+            ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+            g_backupVehicleHandle = -1;
+            g_backupDriverHandle = -1;
+            g_backupVehicleModel = 0;
+            g_backupPedModel = kLAPD1Model;
+            g_backupIsHelicopter = false;
+            g_backupAgency = BackupAgency::LAPD;
+            g_backupRequestedCount = 0;
+            g_backupSpawnedAtMs = 0;
+            g_backupArrivalHandled = false;
+            g_backupOfficerHandles.clear();
+            g_backupPassengerSeats.clear();
+            g_backupRappelHandles.clear();
+            g_swatDeploymentPending = false;
+            return;
+        }
+
         ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
         const Vec3 playerPosition = PedPosition(player);
         const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
