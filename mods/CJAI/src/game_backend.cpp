@@ -31,8 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native constructor order is (vehicle, targetSeat, timeoutMs, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetSeat, int timeMs, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, timeoutMs, passengerIndex, carryOn).
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int passengerIndex, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -1212,8 +1212,9 @@ namespace
             cjai::LogRuntime("WARNING: GTA rejected the native AI task. Existing task was preserved.");
             gWanderTask = nullptr;
             gWanderPed = nullptr;
-            gWanderSuppressed = true;
-            gWanderStarted = true;
+            gWanderSuppressed = false;
+            gWanderStarted = false;
+            gTaskRetryFrames = kWanderTaskRetryFrames;
             return false;
         }
 
@@ -1488,6 +1489,25 @@ namespace
             }
         }
 
+        if (gWanderSuppressed)
+        {
+            void* retryTaskManager = TaskManager(PedIntelligence(ped));
+            void* retryPrimaryTask = retryTaskManager
+                ? CurrentPrimaryTask(retryTaskManager) : nullptr;
+            if (retryPrimaryTask)
+            {
+                // GTA still owns the primary slot. Keep yielding, but re-check
+                // every frame so AI resumes as soon as that task actually ends.
+                gWanderStarted = true;
+                return;
+            }
+            gWanderSuppressed = false;
+            gWanderStarted = false;
+            gTaskRetryFrames = 0;
+            RestoreNativePlayerTaskControl();
+            cjai::LogRuntime("CJ AI recovery: the previous GTA-owned task ended. Clearing the stale suppression latch and restarting pedestrian AI.");
+        }
+
         if (gWanderTask && gWanderPed == ped)
         {
             void* taskManager = TaskManager(PedIntelligence(ped));
@@ -1524,6 +1544,16 @@ namespace
 
         if (!gWanderStarted && !gWanderSuppressed)
         {
+            void* startTaskManager = TaskManager(PedIntelligence(ped));
+            if (!startTaskManager || CurrentPrimaryTask(startTaskManager) != nullptr)
+            {
+                // Never mark a transient GTA task as a permanent suppression.
+                // The recovery block above will retry when the slot becomes free.
+                gWanderStarted = true;
+                gWanderSuppressed = true;
+                RestoreNativePlayerTaskControl();
+                return;
+            }
             if (gTaskRetryFrames > 0)
                 --gTaskRetryFrames;
             else if (!StartNativeWander(ped))
@@ -1917,10 +1947,10 @@ namespace
             return false;
         }
 
-        // Native timed passenger constructor: vehicle, target seat, timeout, carry-on.
-        // Seat 0 means "any passenger seat", so GTA selects the usable door itself.
-        gPassengerEnterConstructor(task, nearestVehicle, 0,
-                                   kPassengerEnterTimeoutMs, true);
+        // Native timed passenger constructor: vehicle, timeout, passenger seat index, carry-on.
+        // Pass the verified free seat index, not a timeout value in the seat argument.
+        gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,
+                                   targetPassengerIndex, true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -1939,7 +1969,7 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter through GTA's automatic passenger-seat selection. Distance=%.1fm free_seat_index=%d timeout=%dms",
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_index=%d timeout=%dms",
             std::sqrt(nearestDistanceSquared), targetPassengerIndex, kPassengerEnterTimeoutMs);
         return true;
     }
