@@ -26,8 +26,11 @@ public final class PoliceAIOverlay {
     private static final String EDIT_KEY = "edit_mode";
 
     private static final String[] LABELS = {
-        "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM", "EDIT BUTTONS"
+        "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM",
+        "RIDE WITH ME", "USE PATROL CAR", "EDIT BUTTONS"
     };
+
+    private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24 };
 
     private FrameLayout root;
     private Button editButton;
@@ -66,8 +69,8 @@ public final class PoliceAIOverlay {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         editMode = prefs.getBoolean(EDIT_KEY, false);
 
-        for (int i = 0; i < LABELS.length - 1; i++) {
-            final int action = i;
+        for (int i = 0; i < ACTION_CODES.length; i++) {
+            final int action = ACTION_CODES[i];
             final Button button = makeButton(activity, LABELS[i]);
             controls.add(button);
             FrameLayout.LayoutParams params = defaultParams(activity, i);
