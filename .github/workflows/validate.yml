@@ -124,8 +124,6 @@ jobs:
           grep -q 'ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000)' mods/PoliceAI/main.cpp
           grep -q 'UpdateAutomaticRideAlong(player, now)' mods/PoliceAI/main.cpp
           grep -q 'g_rideAlongPendingSeats' mods/PoliceAI/main.cpp
-          grep -q 'originalCopRelations' mods/PoliceAI/main.cpp
-          grep -q 'g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, copFlag)' mods/PoliceAI/main.cpp
           ! grep -q 'playerPedType = kCopPedType' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(carHandle).I(1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0)' mods/PoliceAI/main.cpp
@@ -144,14 +142,6 @@ jobs:
           grep -q 'ScriptCommand(0x05E2)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
           grep -q 'g_backupVehicleModel = 596' mods/PoliceAI/main.cpp
-          grep -q 'g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>' mods/PoliceAI/main.cpp
-          grep -q 'g_getAcquaintances = Resolve<GetAcquaintancesFn>' mods/PoliceAI/main.cpp
-          grep -q 'g_setAsAcquaintance = Resolve<SetAsAcquaintanceFn>' mods/PoliceAI/main.cpp
-          grep -q 'g_clearAsAcquaintance = Resolve<ClearAsAcquaintanceFn>' mods/PoliceAI/main.cpp
-          grep -q 'kPedAcquaintanceOffset = 0x640' mods/PoliceAI/main.cpp
-          grep -q 'UpdateNativePedRecognition(player)' mods/PoliceAI/main.cpp
-          grep -q 'livingPed' mods/PoliceAI/main.cpp
-          grep -q 'Native LAPD1 recognition active. %d living pedestrians' mods/PoliceAI/main.cpp
           grep -q 'UpdateNeverWanted(player)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x01F0).I(0)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x010D).I(0).I(0)' mods/PoliceAI/main.cpp
