@@ -1255,7 +1255,7 @@ namespace
                 WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=button.",
                     handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
+                    .I(handle).I(vehicleHandle).I(policeai::kRideAlongTaskTimeoutMs).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1344,7 +1344,7 @@ namespace
             // now can be captured before a button callback queues a task in the
             // same game tick. Unsigned subtraction would wrap and expire it
             // immediately. Require chronological ordering before measuring age.
-            const bool expired = policeai::HasTimedOut(now, pendingSinceMs, 12000);
+            const bool expired = policeai::HasTimedOut(now, pendingSinceMs, policeai::kRideAlongMonitorTimeoutMs);
             if (seated && std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                 g_rideAlongBoardedHandles.push_back(handle);
@@ -1423,11 +1423,11 @@ namespace
                 if (reserved[seat] || !IsVehiclePassengerSeatFree(vehicleHandle, seat))
                     continue;
 
-                // TASK_ENTER_CAR_AS_PASSENGER uses an indefinite task timeout.
-                // ScriptCommand::Run returns the SCM condition flag, not a
-                // reliable task-creation result for this opcode. Reserve the
-                // seat once the command is issued so another officer cannot
-                // be assigned the same seat in this update.
+                // Give the native entry task a finite timeout. The monitor waits two
+                // extra seconds before allowing a manual retry, ensuring the
+                // previous task has expired. ScriptCommand::Run returns the
+                // SCM condition flag, not a reliable task-creation result.
+                // Reserve the seat once the command is issued.
                 const uint64_t taskIssuedAtMs = NowMs();
                 WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=scheduler.",
                     handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
