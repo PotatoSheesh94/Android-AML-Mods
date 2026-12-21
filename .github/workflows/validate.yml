@@ -185,6 +185,8 @@ jobs:
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kTaskGetTypeVtableIndex = 4' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehicleExitTaskRecoveryFrames = 180' mods/CJAI/src/game_backend.cpp
+          grep -q 'kTaskComplexLeaveCarAsPassengerWait = 730' mods/CJAI/src/game_backend.cpp
+          grep -q 'taskType == kTaskComplexLeaveCarAsPassengerWait' mods/CJAI/src/game_backend.cpp
           grep -q 'gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'GetActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'activationGeneration != gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
