@@ -960,7 +960,8 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect = -1);
 
-    bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading)
+    bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
+        float maxHeightDifference = 5.5f)
     {
         float nodeX = 0.0f;
         float nodeY = 0.0f;
@@ -978,7 +979,7 @@ namespace
             return false;
 
         const Vec3 candidate{nodeX, nodeY, nodeZ};
-        if (std::fabs(candidate.z - origin.z) > 5.5f ||
+        if (std::fabs(candidate.z - origin.z) > maxHeightDifference ||
             DistanceSquared(origin, candidate) > 3600.0f)
             return false;
 
@@ -1158,7 +1159,7 @@ namespace
 
         g_backupVehicleHandle = carHandle;
         g_backupDriverHandle = driverHandle;
-        g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading);
+        g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading, 18.0f);
         g_backupDriveTaskIssued = false;
         g_backupLastDriveTarget = {};
         g_backupRequestedCount = created;
@@ -1284,7 +1285,7 @@ namespace
 
         Vec3 arrivalNode{};
         float arrivalHeading = 0.0f;
-        if (FindClosestBackupRoadNode(PedPosition(player), arrivalNode, arrivalHeading))
+        if (FindClosestBackupRoadNode(PedPosition(player), arrivalNode, arrivalHeading, 18.0f))
         {
             g_backupArrivalNode = arrivalNode;
             g_backupArrivalNodeValid = true;
