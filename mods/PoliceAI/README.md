@@ -12,7 +12,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - Runtime gameplay remains ARM64-only until the exact ARMv7 game build is verified.
 - LAPD1 is checked by model ID 280.
 - The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
-- **Crash-isolation build:** automatic LAPD1 identity changes are temporarily disabled. The mod does not change the player ped type, police relationship, wanted state, speech entity, or player weapons. Keep the player on LAPD1 model 280 manually when testing officer AI.
+- The local player always remains `PEDTYPE_PLAYER`. When model 280 is active, nearby living COP pedestrians are configured through GTA's native acquaintance data to respect the player type. The mod does not change the player's ped type, wanted state, speech entity, or weapons. Original COP-to-player acquaintance settings are restored when the player changes away from LAPD1.
 
 ## Native police loadout and animation
 
@@ -37,4 +37,4 @@ The mod does not use Android TextToSpeech or custom written dialogue. In this cr
 
 ## Diagnostics and build
 
-Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. This build temporarily disables all local-player LAPD1 identity mutations to isolate the reported `CPad::GetSteeringMode` crash. CI does not prove in-game behavior. Device testing is still required.
+Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The reported `CPad::GetSteeringMode` crash is being isolated by avoiding direct player ped-type, player weapon, and script relationship mutations. LAPD1 recognition now uses the same native acquaintance API as the working CJ AI, applied to COP pedestrians instead of mutating the player. CI does not prove in-game behavior. Device testing is still required.
