@@ -1227,6 +1227,7 @@ namespace
         void* driver = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
         if (!driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
         {
+            ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
             const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
             for (int handle : g_backupOfficerHandles)
             {
@@ -1293,10 +1294,16 @@ namespace
         if (!g_backupArrivalNodeValid)
             return;
 
-        // Use the seated driver's live ped position, not the vehicle's entity
-        // layout through a pedestrian offset. This avoids false early arrivals.
-        const Vec3 driverPosition = PedPosition(driver);
-        if (DistanceSquared(driverPosition, g_backupArrivalNode) <= 144.0f)
+        // Read the actual vehicle coordinates through GTA's native opcode.
+        // A pedestrian memory offset is not a safe way to read CVehicle position.
+        Vec3 vehiclePosition{};
+        ScriptCommand(0x00AA)
+            .I(g_backupVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z))
+            .Run();
+        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
         {
             int ordered = 0;
             const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
