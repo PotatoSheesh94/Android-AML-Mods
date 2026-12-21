@@ -89,6 +89,40 @@ namespace
             : "CJ beer prop disabled.");
     }
 
+    void JNICALL OnGangActionButtonPressed(JNIEnv*, jclass, jint action)
+    {
+        if (action < 1 || action > 3)
+            return;
+        cjai::RequestGangAction(static_cast<cjai::GangAction>(action));
+        aml->ShowToast(false, action == 1
+            ? "Greet a nearby Grove Street member."
+            : action == 2 ? "Start a Grove Street conversation."
+                          : "Show Grove Street gang signs.");
+    }
+
+    void JNICALL OnGangMovementButtonPressed(JNIEnv*, jclass, jint movement)
+    {
+        if (movement < 0 || movement > 2)
+            return;
+        cjai::RequestGangMovement(static_cast<cjai::GangMovement>(movement));
+        aml->ShowToast(false, movement == 1
+            ? "FAM2 movement set to run."
+            : movement == 2 ? "FAM2 movement set to wander."
+                            : "FAM2 movement set to walk.");
+    }
+
+    void JNICALL OnJoinGroupButtonPressed(JNIEnv*, jclass)
+    {
+        cjai::RequestGangGroupJoin();
+        aml->ShowToast(false, "Searching for a nearby Grove Street group.");
+    }
+
+    void JNICALL OnLeaveGroupButtonPressed(JNIEnv*, jclass)
+    {
+        cjai::RequestGangGroupLeave();
+        aml->ShowToast(false, "Leaving the Grove Street group.");
+    }
+
     void AttachOverlayOnUiThread(void*)
     {
         JNIEnv* env = aml->GetJNIEnvironment();
@@ -229,10 +263,30 @@ ON_MOD_LOAD()
             const_cast<char*>("onBeerButtonPressed"),
             const_cast<char*>("(Z)V"),
             reinterpret_cast<void*>(OnBeerButtonPressed)
+        },
+        {
+            const_cast<char*>("onGangActionButtonPressed"),
+            const_cast<char*>("(I)V"),
+            reinterpret_cast<void*>(OnGangActionButtonPressed)
+        },
+        {
+            const_cast<char*>("onGangMovementButtonPressed"),
+            const_cast<char*>("(I)V"),
+            reinterpret_cast<void*>(OnGangMovementButtonPressed)
+        },
+        {
+            const_cast<char*>("onJoinGroupButtonPressed"),
+            const_cast<char*>("()V"),
+            reinterpret_cast<void*>(OnJoinGroupButtonPressed)
+        },
+        {
+            const_cast<char*>("onLeaveGroupButtonPressed"),
+            const_cast<char*>("()V"),
+            reinterpret_cast<void*>(OnLeaveGroupButtonPressed)
         }
     };
 
-    if (env->RegisterNatives(overlayClass, nativeMethods, 4) != JNI_OK)
+    if (env->RegisterNatives(overlayClass, nativeMethods, 8) != JNI_OK)
     {
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
