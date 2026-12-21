@@ -25,12 +25,18 @@ import android.widget.FrameLayout;
 public final class CJAIOverlay {
     private static native void onAiButtonPressed(boolean enabled);
     private static native void onRideWithGroveButtonPressed(boolean enabled);
+    private static native void onCigaretteButtonPressed(boolean enabled);
+    private static native void onBeerButtonPressed(boolean enabled);
 
     private FrameLayout root;
     private Button startButton;
     private Button stopButton;
     private Button rideButton;
+    private Button cigaretteButton;
+    private Button beerButton;
     private boolean rideWithGroveEnabled;
+    private boolean cigaretteEnabled;
+    private boolean beerEnabled;
 
     public CJAIOverlay() {
     }
@@ -155,11 +161,27 @@ public final class CJAIOverlay {
         rideParams.topMargin = dp(activity, 186);
         rideParams.rightMargin = dp(activity, 12);
 
+        FrameLayout.LayoutParams cigaretteParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(activity, 42),
+                Gravity.TOP | Gravity.RIGHT);
+        cigaretteParams.topMargin = dp(activity, 232);
+        cigaretteParams.rightMargin = dp(activity, 12);
+
+        FrameLayout.LayoutParams beerParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(activity, 42),
+                Gravity.TOP | Gravity.RIGHT);
+        beerParams.topMargin = dp(activity, 278);
+        beerParams.rightMargin = dp(activity, 12);
+
         startButton = makeButton(activity, "CJ AI");
         stopButton = makeButton(activity, "STOP AI");
         rideButton = makeButton(activity, "RIDE WITH GROVE: OFF");
         rideButton.setMinWidth(dp(activity, 174));
         rideButton.setMinimumWidth(dp(activity, 174));
+        cigaretteButton = makeButton(activity, "CIGAR: OFF");
+        beerButton = makeButton(activity, "BEER: OFF");
 
         startButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -186,9 +208,29 @@ public final class CJAIOverlay {
             }
         });
 
+        cigaretteButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                cigaretteEnabled = !cigaretteEnabled;
+                onCigaretteButtonPressed(cigaretteEnabled);
+                cigaretteButton.setText(cigaretteEnabled ? "CIGAR: ON" : "CIGAR: OFF");
+            }
+        });
+
+        beerButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                beerEnabled = !beerEnabled;
+                onBeerButtonPressed(beerEnabled);
+                beerButton.setText(beerEnabled ? "BEER: ON" : "BEER: OFF");
+            }
+        });
+
         root.addView(startButton, startParams);
         root.addView(stopButton, stopParams);
         root.addView(rideButton, rideParams);
+        root.addView(cigaretteButton, cigaretteParams);
+        root.addView(beerButton, beerParams);
 
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -224,7 +266,11 @@ public final class CJAIOverlay {
                 startButton = null;
                 stopButton = null;
                 rideButton = null;
+                cigaretteButton = null;
+                beerButton = null;
                 rideWithGroveEnabled = false;
+                cigaretteEnabled = false;
+                beerEnabled = false;
             }
         });
     }
