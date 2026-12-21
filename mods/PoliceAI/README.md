@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.7.1
+**Mod version:** 0.7.7
 
 An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The goal is to keep police behavior, weapons, animations, and speech inside the original GTA SA systems.
 
@@ -40,7 +40,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
-The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup. Ground backup officers are ordered out of their response vehicle after arrival. **RIDE WITH ME** makes every available officer leave the backup cruiser first, then enter an available passenger seat in the player's vehicle. **USE PATROL CAR** leaves the response cruiser parked at the arrival location while its officers exit and stay on foot with the player. The mod no longer sends the cruiser driver away on a wander task. SWAT helicopter transport remains aboard the helicopter. The overlay avoids unrelated police systems and custom player-vehicle control.
+The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup. Officers remain inside the response cruiser while the transport choice is pending. **RIDE WITH ME** keeps them aboard if the player is driving that same cruiser. If the player is driving another vehicle, officers leave the response cruiser in a staggered sequence and then enter reserved passenger seats in the player's vehicle. **USE PATROL CAR** orders officers out and leaves the response cruiser parked at the arrival location. The mod no longer sends the cruiser driver away on a wander task. SWAT helicopter transport remains aboard the helicopter. The overlay avoids unrelated police systems and custom player-vehicle control.
 
 ## Native speech
 
