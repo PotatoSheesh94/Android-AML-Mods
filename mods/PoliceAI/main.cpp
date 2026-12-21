@@ -1985,12 +1985,15 @@ namespace
     {
         const uint64_t now = NowMs();
 
-        // Keep wanted stars cleared at frame-like cadence, independently of slower officer AI updates.
-        if (now - g_lastIdentityTickMs >= 16)
+        // Crash isolation: leave the local player's native identity untouched while
+        // investigating the CPad::GetSteeringMode touch-input crash.
+        // Police AI overlay, officer logic, and backup behavior remain available.
+        // No player ped type, speech entity, relationship, wanted state, or weapon mutation runs here.
+        static bool identityIsolationLogged = false;
+        if (!identityIsolationLogged)
         {
-            g_lastIdentityTickMs = now;
-            void* identityPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-            UpdateLAPD1PoliceIdentity(identityPlayer);
+            WriteLog("WARN", "LAPD1 identity layer temporarily disabled for crash isolation. Player ped and touch controls are left untouched.");
+            identityIsolationLogged = true;
         }
 
         if (now - g_lastTickMs < 120)
