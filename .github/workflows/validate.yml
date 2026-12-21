@@ -119,7 +119,7 @@ jobs:
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            curl --http1.1 --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
             unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
@@ -199,7 +199,7 @@ jobs:
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            curl --http1.1 --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
             unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
@@ -281,7 +281,7 @@ jobs:
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            curl --http1.1 --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
             unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
