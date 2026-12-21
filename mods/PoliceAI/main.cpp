@@ -15,6 +15,9 @@
 #include "include/officer_combat_policy.h"
 #include "include/backup_arrival_policy.h"
 #include "include/backup_request_policy.h"
+#include "include/backup_wanted_policy.h"
+#include "include/backup_follow_policy.h"
+#include "include/swat_rappel_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -2304,9 +2307,8 @@ namespace
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
             // Native police-heli pursuit uses an approach/orbit envelope rather
             // than a fixed cylinder directly above the player.
-            const bool helicopterOverhead =
-                DistanceSquared(helicopterPosition, playerPosition) <= 6400.0f &&
-                altitudeAbovePlayer >= 18.0f && altitudeAbovePlayer <= 70.0f;
+            const bool helicopterOverhead = policeai::IsSwatRappelRange(
+                DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
 
             if (helicopterOverhead)
             {
@@ -2346,7 +2348,7 @@ namespace
                     };
                     Vec3 ropeStart{};
                     if (!TransformHeliLocalPointToWorld(car, localRopeStart, ropeStart) ||
-                        DistanceSquared(ropeStart, helicopterPosition) > 100.0f)
+                        !policeai::IsValidSwatRopeAnchor(DistanceSquared(ropeStart, helicopterPosition)))
                     {
                         WriteLog("ERROR", "GTA's native local SWAT rope anchor could not be transformed into a valid world position. Retrying rappeller. index=%d local=(%.2f, %.2f, %.2f) heli=(%.2f, %.2f, %.2f).",
                             i, localRopeStart.x, localRopeStart.y, localRopeStart.z,
@@ -2737,9 +2739,11 @@ namespace
                     // 0850 is GTA's native TASK_FOLLOW_FOOTSTEPS. It tracks the
                     // moving leader through the ped task system. Do not repeatedly
                     // replace it with short coordinate tasks that make movement snap.
-                    if (std::find(g_followFootstepsIssuedHandles.begin(),
-                                  g_followFootstepsIssuedHandles.end(), handle) ==
-                        g_followFootstepsIssuedHandles.end())
+                    const bool followTaskAlreadyIssued =
+                        std::find(g_followFootstepsIssuedHandles.begin(),
+                                  g_followFootstepsIssuedHandles.end(), handle) !=
+                        g_followFootstepsIssuedHandles.end();
+                    if (policeai::ShouldIssueFollowFootsteps(followTaskAlreadyIssued))
                     {
                         ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
                         g_followFootstepsIssuedHandles.push_back(handle);
@@ -2997,14 +3001,15 @@ namespace
         if (!ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run())
             return;
 
-        if (wantedLevel < 4)
+        if (wantedLevel < policeai::kSwatWantedLevelThreshold)
         {
             g_swatWantedDispatchTriggered = false;
             return;
         }
 
         // LAPD1's intentional never-wanted mode must not dispatch SWAT.
-        if (g_neverWantedApplied || g_swatWantedDispatchTriggered)
+        if (g_neverWantedApplied ||
+            !policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
             return;
 
         bool swatAlreadyQueued = g_backupIsHelicopter &&
