@@ -111,7 +111,7 @@ jobs:
           grep -q 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05D1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
-          grep -q 'g_backupVehicleModel = requested == 2 ? 596 : 427' mods/PoliceAI/main.cpp
+          grep -q 'g_backupVehicleModel = 596' mods/PoliceAI/main.cpp
           grep -q '_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv' mods/PoliceAI/main.cpp
           grep -q '_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity' mods/PoliceAI/main.cpp
           grep -q 'reinterpret_cast<uint8_t\*>(ped) + 0x340' mods/PoliceAI/main.cpp
