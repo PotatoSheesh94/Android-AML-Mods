@@ -953,11 +953,16 @@ namespace
         g_lastRideAlongOrderMs = 0;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
-        Toast(requested == 2
-            ? "Two-officer patrol car requested."
-            : requested == 3
-                ? "Three-officer police backup requested."
-                : "Four-officer police backup requested.");
+        if (agency == BackupAgency::SWAT)
+            Toast("SWAT helicopter backup requested.");
+        else if (agency == BackupAgency::FBI)
+            Toast("FBI Rancher backup requested.");
+        else
+            Toast(requested == 2
+                ? "Two-officer patrol car requested."
+                : requested == 3
+                    ? "Three-officer police backup requested."
+                    : "Four-officer police backup requested.");
     }
 
     bool IsInVehicle(void* ped)
@@ -1450,6 +1455,10 @@ namespace
             WriteLog("WARN", "Native backup vehicle became unavailable.");
             g_backupVehicleHandle = -1;
             g_backupDriverHandle = -1;
+            g_backupVehicleModel = 0;
+            g_backupPedModel = kLAPD1Model;
+            g_backupIsHelicopter = false;
+            g_backupAgency = BackupAgency::LAPD;
             g_backupRequestedCount = 0;
             g_backupSpawnedAtMs = 0;
             g_backupArrivalHandled = false;
