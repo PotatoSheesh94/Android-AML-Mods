@@ -147,7 +147,6 @@ namespace
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
-    bool g_coltCopSkillWarningLogged = false;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -1900,15 +1899,6 @@ namespace
             return kColt45CopWeaponSkill;
 
         return originalSkill;
-    }
-
-    void UpdateLAPD1ColtWeaponSkill(void*)
-    {
-        if (!g_coltCopWeaponSkillHookInstalled && !g_coltCopSkillWarningLogged)
-        {
-            WriteLog("WARN", "Native CPed::GetWeaponSkill hook is unavailable. LAPD1 Colt COP animations cannot be selected.");
-            g_coltCopSkillWarningLogged = true;
-        }
     }
 
     void UpdateNeverWanted(void* player)
