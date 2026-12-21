@@ -1038,6 +1038,43 @@ namespace
         g_lastOrderMs = now;
     }
 
+    void ReinitializeNativePedSpeech(void* ped, int model)
+    {
+        // Verified for the Android 2.11.311 build used by sa-coop-android.
+        // CPed::m_pedSpeech is at +0x340, and Initialise writes 0x130 bytes.
+        using SpeechMethod = void (*)(void*);
+        using SpeechInitMethod = void (*)(void*, void*);
+        static SpeechMethod stop = Resolve<SpeechMethod>(
+            "_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
+        static SpeechInitMethod initialize = Resolve<SpeechInitMethod>(
+            "_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity");
+        if (!stop || !initialize)
+        {
+            static bool warned = false;
+            if (!warned)
+            {
+                WriteLog("WARN", "Native LAPD1 speech initialization symbols are unavailable. No synthetic voice fallback will be used.");
+                warned = true;
+            }
+            return;
+        }
+
+        uint8_t* speech = reinterpret_cast<uint8_t*>(ped) + 0x340;
+        stop(speech);
+        uint8_t previous[0x130];
+        std::memcpy(previous, speech, sizeof(previous));
+        initialize(speech, ped);
+
+        const bool voiced = speech[0xB8] != 0;
+        if (!voiced)
+            std::memcpy(speech, previous, sizeof(previous));
+
+        WriteLog("INFO", "Native player speech refreshed for model %d. initialized=%d type=%d voice=%d.",
+            model, voiced ? 1 : 0,
+            *reinterpret_cast<int16_t*>(speech + 0xBA),
+            *reinterpret_cast<int16_t*>(speech + 0xBC));
+    }
+
     bool IsLAPD1Player(void* player)
     {
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
@@ -1052,6 +1089,7 @@ namespace
                 int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
                 if (*pedType == kCopPedType)
                     *pedType = g_originalPlayerPedType;
+                ReinitializeNativePedSpeech(player, *reinterpret_cast<int16_t*>((uint8_t*)player + kPedModel));
             }
 
             // The ignore flag belongs to the local player slot, not the CPed allocation.
@@ -1099,9 +1137,11 @@ namespace
         if (*pedType != kCopPedType)
             *pedType = kCopPedType;
 
-        // Keep police relationship behavior aligned with ordinary COP pedestrians.
+        // The player ped is created once, so refresh its native speech entity after a skin change.
+        // This makes GTA select LAPD1's original voice bank instead of leaving CJ's constructor voice.
         if (!g_copRespectConfigured)
         {
+            ReinitializeNativePedSpeech(player, kLAPD1Model);
             ScriptCommand(0x0746).I(kRelationshipRespect).I(kCopPedType).I(kCopPedType).Run(); // COP respects COP
             g_copRespectConfigured = true;
             WriteLog("INFO", "Configured COP-to-COP respect relationship.");
@@ -1880,7 +1920,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.4.0 initialized. LAPD1 identity protection is automatic while model 280 is active.");
+    logger->Info("Police AI 0.5.0 initialized. LAPD1 identity and native speech are automatic while model 280 is active.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
