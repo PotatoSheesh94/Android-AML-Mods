@@ -1636,6 +1636,32 @@ namespace
         if (gVehicleDriveTask)
             ClearNativeVehicleDriveTask(ped);
 
+        // Restore the saved weapon after GTA finishes the vehicle-exit task.
+        // This path also runs in manual-control mode, where native vehicle AI
+        // is deliberately not started.
+        if (gVehicleWeaponHiddenPed == ped)
+        {
+            void* weaponTaskManager = TaskManager(PedIntelligence(ped));
+            void* weaponTask = weaponTaskManager
+                ? CurrentPrimaryTask(weaponTaskManager) : nullptr;
+            const int weaponTaskType = weaponTask ? NativeTaskType(weaponTask) : -1;
+            void* weaponVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+            const bool stillInVehicle = weaponVehicle &&
+                IsPedActuallyInVehicle(ped, weaponVehicle);
+            const bool exitingVehicle = weaponTaskType == 704 || weaponTaskType == 705 ||
+                weaponTaskType == 706 || weaponTaskType == 707 || weaponTaskType == 708 ||
+                weaponTaskType == 714 || weaponTaskType == 716 || weaponTaskType == 730 ||
+                (weaponTaskType >= 813 && weaponTaskType <= 825) ||
+                weaponTaskType == 834;
+            if (!stillInVehicle && !exitingVehicle && gReplaceWeaponWhenExitingVehicle)
+            {
+                gReplaceWeaponWhenExitingVehicle(ped);
+                cjai::LogRuntime("Restored CJ's saved weapon after GTA completed the vehicle exit.");
+                gVehicleWeaponHiddenPed = nullptr;
+                gVehicleWeaponHiddenVehicle = nullptr;
+            }
+        }
+
         // GTA owns vehicle entry and death. Drop our task reference while those
         // states are active, then restart wandering after CJ returns on foot.
         if (!IsPlayerEligibleForWander(ped))
