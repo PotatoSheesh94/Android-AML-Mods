@@ -78,6 +78,19 @@ namespace
         float z;
     };
 
+    // CVector has a non-trivial copy constructor in the game ABI, so its
+    // return value uses the hidden structure-result pointer. Mirror that
+    // ABI instead of treating it as a trivial three-float return.
+    struct NativeCVectorResult
+    {
+        float x;
+        float y;
+        float z;
+        NativeCVectorResult(const NativeCVectorResult& other) noexcept
+            : x(other.x), y(other.y), z(other.z) {}
+    };
+    static_assert(sizeof(NativeCVectorResult) == 0xC, "CVector return layout mismatch");
+
     struct RunningScript
     {
         void* next;
@@ -123,7 +136,7 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
-    using FindSwatPositionRelativeToHeliFn = Vec3 (*)(void*, int);
+    using FindSwatPositionRelativeToHeliFn = NativeCVectorResult (*)(void*, int);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -2258,7 +2271,9 @@ namespace
                         // Use the game's own CHeli rope-anchor calculation. A guessed
                         // point beside the aircraft can leave the ped outside the rope
                         // attachment and make the descent look like a jump.
-                        ropeStart = g_findSwatPositionRelativeToHeli(car, i);
+                        const NativeCVectorResult nativeRopeStart =
+                            g_findSwatPositionRelativeToHeli(car, i);
+                        ropeStart = {nativeRopeStart.x, nativeRopeStart.y, nativeRopeStart.z};
                     }
                     else
                     {
