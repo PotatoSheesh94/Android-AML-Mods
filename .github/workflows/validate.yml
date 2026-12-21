@@ -161,6 +161,9 @@ jobs:
           ! grep -q 'speakLine' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           ! grep -q 'VOICE VOLUME' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           ! grep -q 'GetPad' mods/PoliceAI/main.cpp
+          grep -q 'static thread_local bool insidePoliceTick' mods/PoliceAI/main.cpp
+          ! grep -q 'CAcquaintance' mods/PoliceAI/main.cpp
+          ! grep -q 'kPedAcquaintanceOffset' mods/PoliceAI/main.cpp
 
       - name: Run CJ AI controller safety tests
         shell: bash
