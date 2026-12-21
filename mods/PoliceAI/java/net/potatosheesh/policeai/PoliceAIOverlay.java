@@ -46,7 +46,7 @@ public final class PoliceAIOverlay {
     private boolean voiceEnabled = true;
     private float voiceVolume = 0.82f;
     private boolean ttsReady;
-    private String pendingSpeech;
+    private final List<String> pendingSpeeches = new ArrayList<String>();
     private TextToSpeech textToSpeech;
     private final List<Button> controls = new ArrayList<Button>();
 
@@ -145,9 +145,9 @@ public final class PoliceAIOverlay {
                             && language != TextToSpeech.LANG_NOT_SUPPORTED;
                     textToSpeech.setSpeechRate(0.94f);
                     textToSpeech.setPitch(0.84f);
-                    if (ttsReady && voiceEnabled && pendingSpeech != null) {
-                        speakNow(pendingSpeech);
-                        pendingSpeech = null;
+                    if (ttsReady && voiceEnabled) {
+                        for (String line : pendingSpeeches) speakNow(line);
+                        pendingSpeeches.clear();
                     }
                 }
             }
@@ -167,7 +167,7 @@ public final class PoliceAIOverlay {
         if (ttsReady) {
             speakNow(line);
         } else {
-            pendingSpeech = line;
+            pendingSpeeches.add(line);
         }
     }
 
@@ -202,11 +202,12 @@ public final class PoliceAIOverlay {
             root.getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
                     .edit().putBoolean(VOICE_KEY, enabled).apply();
         }
-        if (!enabled && textToSpeech != null) {
-            textToSpeech.stop();
-        } else if (enabled && pendingSpeech != null && ttsReady) {
-            speakNow(pendingSpeech);
-            pendingSpeech = null;
+        if (!enabled) {
+            pendingSpeeches.clear();
+            if (textToSpeech != null) textToSpeech.stop();
+        } else if (ttsReady && !pendingSpeeches.isEmpty()) {
+            for (String line : pendingSpeeches) speakNow(line);
+            pendingSpeeches.clear();
         }
         if (controls.size() > 12) {
             controls.get(12).setText(enabled ? "VOICE ON" : "VOICE OFF");
@@ -305,6 +306,7 @@ public final class PoliceAIOverlay {
                     textToSpeech.shutdown();
                     textToSpeech = null;
                 }
+                pendingSpeeches.clear();
                 root = null;
                 editButton = null;
                 controls.clear();
