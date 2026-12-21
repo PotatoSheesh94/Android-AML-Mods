@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.2, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.3, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -841,6 +841,8 @@ namespace
         return std::min(count, 3);
     }
 
+    void PlayPlayerBackupCallAnimation(void* player);
+
     void RequestBackup(void* player)
     {
         if (!player)
@@ -867,6 +869,7 @@ namespace
             return;
         }
 
+        PlayPlayerBackupCallAnimation(player);
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
         g_backupVehicleModel = 596; // original four-seat LSPD cruiser
@@ -1490,6 +1493,37 @@ namespace
             .I(duration)
             .Run();
         return true;
+    }
+
+    void PlayPlayerBackupCallAnimation(void* player)
+    {
+        if (!player || !g_getPedRef || IsInVehicle(player))
+            return;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0 || !EnsureAnimationLoaded("COP_AMBIENT"))
+        {
+            WriteLog("WARN", "Native backup-call animation could not be loaded.");
+            return;
+        }
+
+        // Reuse the game's original police radio-style gesture without changing
+        // player type, movement input, camera, or weapon controls.
+        const bool played = ScriptCommand(0x0605)
+            .I(playerHandle)
+            .S("Coplook_watch")
+            .S("COP_AMBIENT")
+            .F(4.0f)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(2200)
+            .Run();
+
+        WriteLog(played ? "INFO" : "WARN",
+            played ? "Native player backup-call gesture started." :
+                     "Native player backup-call gesture command was rejected.");
     }
 
     int PlayAnimationForOfficers(const char* animation, const char* block, bool loop, int duration)
