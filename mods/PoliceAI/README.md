@@ -37,4 +37,4 @@ The mod does not use Android TextToSpeech or custom written dialogue. In this cr
 
 ## Diagnostics and build
 
-Diagnostics are written to `Download/policeai.log` when Android permits access. This build temporarily disables all local-player LAPD1 identity mutations to isolate the reported `CPad::GetSteeringMode` crash. CI does not prove in-game behavior. Device testing is still required.
+Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. This build temporarily disables all local-player LAPD1 identity mutations to isolate the reported `CPad::GetSteeringMode` crash. CI does not prove in-game behavior. Device testing is still required.
