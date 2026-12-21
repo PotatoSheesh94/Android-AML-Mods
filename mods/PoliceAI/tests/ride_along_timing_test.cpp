@@ -2,6 +2,9 @@
 #include "officer_combat_policy.h"
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
+#include "backup_wanted_policy.h"
+#include "backup_follow_policy.h"
+#include "swat_rappel_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -18,6 +21,30 @@ int main()
     assert(IsBackupRequestOnCooldown(14999, 10000));
     assert(!IsBackupRequestOnCooldown(15000, 10000));
     assert(IsBackupRequestOnCooldown(9999, 10000));
+
+    // Native wanted-level response starts at four stars and only once per wanted episode.
+    using policeai::ShouldAutoDispatchSwat;
+    assert(!ShouldAutoDispatchSwat(3, false));
+    assert(ShouldAutoDispatchSwat(4, false));
+    assert(ShouldAutoDispatchSwat(6, false));
+    assert(!ShouldAutoDispatchSwat(4, true));
+
+    // Follow footsteps is issued once, not replaced with repeated coordinate movement.
+    using policeai::ShouldIssueFollowFootsteps;
+    assert(ShouldIssueFollowFootsteps(false));
+    assert(!ShouldIssueFollowFootsteps(true));
+
+    // The native police-heli chase uses a generous approach envelope. Rope anchors
+    // are validated only after local-to-world matrix transformation.
+    using policeai::IsSwatRappelRange;
+    using policeai::IsValidSwatRopeAnchor;
+    assert(IsSwatRappelRange(0.0f, 35.0f));
+    assert(IsSwatRappelRange(6400.0f, 70.0f));
+    assert(!IsSwatRappelRange(6400.1f, 35.0f));
+    assert(!IsSwatRappelRange(100.0f, 17.9f));
+    assert(!IsSwatRappelRange(100.0f, 70.1f));
+    assert(IsValidSwatRopeAnchor(100.0f));
+    assert(!IsValidSwatRopeAnchor(100.1f));
 
     // A pending timestamp slightly newer than the current tick must not
     // underflow into an immediate timeout.
