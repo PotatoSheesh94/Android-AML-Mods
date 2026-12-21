@@ -1285,6 +1285,7 @@ namespace
 
             if (!IsLAPD1Player(player))
             {
+                WriteLog("WARN", "Enable rejected: player model is not LAPD1.");
                 Toast("Police AI requires the LAPD1 player model, ID 280.");
                 return;
             }
@@ -1307,6 +1308,7 @@ namespace
 
         if (!g_enabled || !IsLAPD1Player(player))
         {
+            WriteLog("WARN", "Action %d rejected because Police AI is disabled or player model changed.", action);
             Toast("Enable Police AI while using LAPD1 first.");
             return;
         }
@@ -1314,10 +1316,12 @@ namespace
         if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 &&
             g_officers.empty() && g_pendingBackup <= 0)
         {
+            WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
             Toast("Call backup first to assign officers to your team.");
             return;
         }
 
+        WriteLog("INFO", "Executing Police AI action %d.", action);
         switch (action)
         {
             case 2:
@@ -1681,18 +1685,24 @@ namespace
 ON_MOD_LOAD()
 {
     logger->SetTag("Police AI");
+    InitLogFile();
+    WriteLog("INFO", "Mod load callback started.");
 
     if (!ValidateTargetGame())
     {
         logger->Error("Police AI gameplay remains disabled because the exact game build was not verified.");
+        WriteLog("ERROR", "Target package, version, library, or ARM64 build identity validation failed.");
         return;
     }
+    WriteLog("INFO", "Target package, version, library, and ARM64 build identity validated.");
 
     if (!BindGameplayBackend())
     {
         logger->Error("Police AI gameplay backend could not be initialized.");
+        WriteLog("ERROR", "Required native symbols or script hook could not be initialized.");
         return;
     }
+    WriteLog("INFO", "Native gameplay backend initialized.");
 
     JNIEnv* env = aml->GetJNIEnvironment();
     if (!env)
@@ -1764,10 +1774,12 @@ ON_MOD_LOAD()
     }
 
     logger->Info("Police AI 0.2.0 initialized. Gameplay actions only target mod-created officers, never the player ped.");
+    WriteLog("INFO", "Police AI overlay attached and native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
+    WriteLog("INFO", "Mod unload callback started.");
     g_unloading = true;
     g_enabled = false;
 
@@ -1796,4 +1808,5 @@ ON_MOD_UNLOAD()
 
     g_overlay = nullptr;
     g_activity = nullptr;
+    CloseLogFile();
 }
