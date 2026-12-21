@@ -1,5 +1,7 @@
 # LAPD1 Police AI
 
+**Mod version:** 0.4.0
+
 An independent AML mod for GTA San Andreas Android Classic 2.11.311. The player uses LAPD1 (model 280) and retains full direct control. Police AI commands operate only on pedestrians spawned and tracked by this mod, plus a selected criminal pedestrian for investigation, pursuit, or surrender behavior.
 
 ## Target and safety checks
@@ -15,6 +17,19 @@ An independent AML mod for GTA San Andreas Android Classic 2.11.311. The player 
 - The native command queue is drained from the game's script-processing thread, not from the Android overlay callback.
 
 The user-provided SHA-256 reference is a file hash. The runtime check uses the loaded ELF GNU build ID from the 2.11.311 launcher reference. These are different fingerprints and are not interchangeable.
+
+## Automatic LAPD1 police identity
+
+This identity feature activates automatically whenever the local player uses LAPD1 model 280. It does not require the POLICE AI toggle.
+
+- The player pedestrian is temporarily assigned the native COP pedestrian type while LAPD1 is active. This makes ordinary police AI treat the player as another officer for police-to-police reactions.
+- The native COP-to-COP relationship is explicitly configured as respect.
+- The game is told to ignore the player for police response, regardless of crimes or wanted state.
+- The wanted level is cleared continuously while LAPD1 is active, so a star cannot remain visible if another game system briefly sets one.
+- When the player changes away from LAPD1, the previous pedestrian type is restored and the police-ignore setting is disabled.
+- The identity feature is independent of backup officers and the Police AI enable/disable button.
+
+This intentionally suppresses wanted stars while using LAPD1, including during free roam. Missions that require the player to gain a wanted level may not behave as originally designed.
 
 ## Implemented gameplay actions
 
