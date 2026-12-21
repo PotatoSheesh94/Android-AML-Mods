@@ -1,8 +1,11 @@
 #pragma once
 namespace policeai
 {
-    inline bool ShouldDisembarkOnArrival(bool awaitingChoice, bool ridingInResponseVehicle) noexcept
+    inline bool ShouldDisembarkOnArrival(
+        bool vehicleStopped,
+        bool awaitingChoice,
+        bool ridingInResponseVehicle) noexcept
     {
-        return !ridingInResponseVehicle || awaitingChoice;
+        return vehicleStopped && (!ridingInResponseVehicle || awaitingChoice);
     }
 }
