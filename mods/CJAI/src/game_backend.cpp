@@ -5647,6 +5647,11 @@ namespace cjai
         const int value = static_cast<int>(action);
         if (value < 1 || value > 3)
             return;
+        if (GetState() != State::Requested)
+        {
+            LogRuntime("FAM2 action ignored because CJ AI is not enabled.");
+            return;
+        }
         gPendingGangAction.store(value, std::memory_order_release);
         LogRuntimef("FAM2 manual gang action requested: %d.", value);
     }
@@ -5656,11 +5661,21 @@ namespace cjai
         const int value = static_cast<int>(movement);
         if (value < 0 || value > 2)
             return;
+        if (GetState() != State::Requested)
+        {
+            LogRuntime("FAM2 movement preset ignored because CJ AI is not enabled.");
+            return;
+        }
         gPendingGangMoveStyle.store(value, std::memory_order_release);
     }
 
     void RequestGangGroupJoin()
     {
+        if (GetState() != State::Requested)
+        {
+            LogRuntime("FAM2 JOIN GROUP requires CJ AI to be enabled first.");
+            return;
+        }
         if (!gReady.load(std::memory_order_acquire) || !gOriginalGroupProcess)
         {
             LogRuntime("FAM2 JOIN GROUP request rejected because the native group safety hook is unavailable.");
