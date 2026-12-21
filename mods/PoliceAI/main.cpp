@@ -163,6 +163,7 @@ namespace
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
+    std::vector<int> g_backupArrivalExitIssuedHandles;
     uint64_t g_backupRappelReleaseAtMs = 0;
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
@@ -839,6 +840,7 @@ namespace
                 ScriptCommand(0x009B).I(handle).Run();
         }
         g_backupRappelHandles.clear();
+        g_backupArrivalExitIssuedHandles.clear();
         g_backupRappelReleaseAtMs = 0;
         if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
             ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
@@ -855,6 +857,7 @@ namespace
         g_backupArrivalHandled = false;
         g_backupTransportMode = BackupTransportMode::AwaitingChoice;
         g_backupPatrolWanderIssued = false;
+        g_backupArrivalExitIssuedHandles.clear();
         g_rideAlongExitIssuedHandles.clear();
         g_rideAlongPendingHandles.clear();
         g_rideAlongPendingSeats.clear();
@@ -942,7 +945,7 @@ namespace
         RequestBackupVoiceLine(player);
 
         g_pendingBackup = requested;
-        g_backupRequestedCount = requested;
+        g_backupRequestedCount = agency == BackupAgency::SWAT ? 3 : requested;
         g_backupAgency = agency;
         g_backupIsHelicopter = agency == BackupAgency::SWAT;
         g_backupPedModel = agency == BackupAgency::SWAT ? 285 :
@@ -955,6 +958,7 @@ namespace
         g_backupArrivalHandled = false;
         g_backupTransportMode = BackupTransportMode::AwaitingChoice;
         g_backupPatrolWanderIssued = false;
+        g_backupArrivalExitIssuedHandles.clear();
         g_rideAlongExitIssuedHandles.clear();
         g_rideAlongPendingHandles.clear();
         g_rideAlongPendingSeats.clear();
@@ -980,6 +984,32 @@ namespace
     {
         return ped && ((*reinterpret_cast<uint8_t*>((uint8_t*)ped + kPedFlags1) & 1) != 0)
             && *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
+    }
+
+    void IssueBackupArrivalExitTasks(void* car)
+    {
+        if (!car || g_backupVehicleHandle < 0)
+            return;
+
+        for (int handle : g_backupOfficerHandles)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || !IsInVehicle(officer) ||
+                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+                continue;
+
+            if (std::find(g_backupArrivalExitIssuedHandles.begin(),
+                g_backupArrivalExitIssuedHandles.end(), handle) != g_backupArrivalExitIssuedHandles.end())
+                continue;
+
+            ScriptCommand(0x05CD).I(handle).I(g_backupVehicleHandle).Run();
+            g_backupArrivalExitIssuedHandles.push_back(handle);
+            if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+                std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                g_rideAlongExitIssuedHandles.push_back(handle);
+            WriteLog("INFO", "Backup officer ordered to exit arrived response vehicle. ped=%d transport=%d.",
+                handle, (int)g_backupTransportMode);
+        }
     }
 
     void OrderRideAlong(void* player)
@@ -1038,7 +1068,7 @@ namespace
                 void* occupiedVehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
                 if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
                     occupiedVehicle == (g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr) &&
-                    g_rideAlongPendingHandles.empty() && g_rideAlongExitIssuedHandles.empty())
+                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
                 {
                     for (int seat = 0; seat < maxPassengers; ++seat)
                     {
@@ -1171,7 +1201,7 @@ namespace
                 void* backupCar = g_backupVehicleHandle >= 0 && g_getVehicle
                     ? g_getVehicle(g_backupVehicleHandle) : nullptr;
                 if (g_backupArrivalHandled && backupCar && occupiedVehicle == backupCar &&
-                    g_rideAlongPendingHandles.empty() && g_rideAlongExitIssuedHandles.empty())
+                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
                 {
                     for (int seat = 0; seat < maxPassengers; ++seat)
                     {
@@ -1510,24 +1540,8 @@ namespace
 
         if (g_backupArrivalHandled)
         {
-            if (g_backupIsHelicopter)
-                return;
-            if (g_backupTransportMode == BackupTransportMode::PatrolCruiser &&
-                !g_backupPatrolWanderIssued)
-            {
-                void* patrolDriver = g_backupDriverHandle >= 0 && g_getPed
-                    ? g_getPed(g_backupDriverHandle) : nullptr;
-                if (patrolDriver && *(float*)((uint8_t*)patrolDriver + kPedHealth) > 0.0f &&
-                    IsInVehicle(patrolDriver) &&
-                    *reinterpret_cast<void**>((uint8_t*)patrolDriver + kPedVehicle) == car)
-                {
-                    ScriptCommand(0x05D2)
-                        .I(g_backupDriverHandle).I(g_backupVehicleHandle)
-                        .F(14.0f).I(1).Run(); // TASK_CAR_DRIVE_WANDER, slow down for cars
-                    g_backupPatrolWanderIssued = true;
-                    WriteLog("INFO", "Backup cruiser switched to independent native patrol driving.");
-                }
-            }
+            if (!g_backupIsHelicopter)
+                IssueBackupArrivalExitTasks(car);
             return;
         }
 
@@ -1632,7 +1646,7 @@ namespace
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
             const bool helicopterOverhead =
                 DistanceSquared(helicopterPosition, playerPosition) <= 3600.0f &&
-                altitudeAbovePlayer >= 18.0f && altitudeAbovePlayer <= 22.0f;
+                altitudeAbovePlayer >= 10.0f && altitudeAbovePlayer <= 14.0f;
 
             if (helicopterOverhead)
             {
@@ -1644,7 +1658,7 @@ namespace
                     // Native SCM 0503 CREATE_SWAT_ROPE creates a SWAT ped with
                     // GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task.
                     ScriptCommand(0x0503)
-                        .I(27) // original SWAT ped type
+                        .I(kCopPedType) // SWAT model 285 uses the native police ped type
                         .I(285)
                         .F(helicopterPosition.x + sideOffset)
                         .F(helicopterPosition.y)
@@ -1715,13 +1729,11 @@ namespace
             g_backupArrivalHandled = true;
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off after arrival
             g_backupPatrolWanderIssued = false;
+            g_lastOrderMs = 0;
+            IssueBackupArrivalExitTasks(car);
             if (g_backupTransportMode == BackupTransportMode::PatrolCruiser)
             {
-                ScriptCommand(0x05D2)
-                    .I(g_backupDriverHandle).I(g_backupVehicleHandle)
-                    .F(14.0f).I(1).Run(); // TASK_CAR_DRIVE_WANDER, slow down for cars
-                g_backupPatrolWanderIssued = true;
-                Toast("Backup arrived. Officers are continuing in their patrol cruiser.");
+                Toast("Backup arrived. Officers are exiting and staying with their patrol cruiser.");
             }
             else if (g_backupTransportMode == BackupTransportMode::RideWithPlayer)
             {
@@ -1729,7 +1741,7 @@ namespace
             }
             else
             {
-                Toast("Backup arrived. Choose RIDE WITH ME or USE PATROL CAR.");
+                Toast("Backup arrived. Officers are exiting. Choose RIDE WITH ME or USE PATROL CAR.");
             }
             WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s.",
                 g_backupTransportMode == BackupTransportMode::RideWithPlayer ? "ride_with_player" : "patrol_cruiser");
@@ -2777,11 +2789,13 @@ namespace
                 g_rideAlongBoardedHandles.clear();
                 g_lastRideAlongOrderMs = 0;
                 g_backupPatrolWanderIssued = false;
+                if (g_backupVehicleHandle >= 0 && g_backupArrivalHandled && !g_backupIsHelicopter)
+                    IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
                 if (g_backupVehicleHandle < 0 || !g_backupArrivalHandled)
-                    Toast("Backup will use its own patrol cruiser after it arrives.");
+                    Toast("Backup will stop at your location. Officers will exit and stay with their patrol cruiser.");
                 else
-                    Toast("Officers will continue in their own patrol cruiser.");
-                WriteLog("INFO", "Backup transport set to own patrol cruiser.");
+                    Toast("Officers will exit and stay with their patrol cruiser. It will remain parked.");
+                WriteLog("INFO", "Backup transport set to parked patrol cruiser with officers on foot.");
                 break;
             case 14:
                 OrderOfficersExitVehicles(player);
@@ -3167,7 +3181,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.7 initialized. Native LAPD1 Colt COP animations, traffic-aware LAPD backup, SWAT Police Maverick rope rappelling, FBI Rancher dispatch, passenger transport, and native scripted backup speech are enabled.");
+    logger->Info("Police AI 0.5.8 initialized. Backup officers exit on arrival, ride-along releases every officer, patrol cruisers stay parked, and SWAT rappellers use the native cop ped type.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
