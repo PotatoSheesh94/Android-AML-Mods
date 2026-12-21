@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.9, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.6.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -55,10 +55,10 @@ namespace
     constexpr int kMaximumPedPoolSlots = 512;
     constexpr uint8_t kPoolFlagIsFree = 0x80;
     constexpr uint32_t kPedRecognitionScanIntervalTicks = 12;
-    constexpr float kBackupResponseCruiseSpeed = 18.0f;
-    // GTA SA CAutoPilot::DRIVINGSTYLE_SLOW_DOWN_FOR_CARS.
-    // Safer than PLOUGH_THROUGH and allows the native driver to react to traffic.
-    constexpr int kBackupResponseDrivingStyle = 1;
+    constexpr float kBackupResponseCruiseSpeed = 28.0f;
+    // GTA SA CAutoPilot::DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS.
+    // Responds through traffic signals while still yielding to obstructing cars.
+    constexpr int kBackupResponseDrivingStyle = 4;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -227,6 +227,7 @@ namespace
     int g_backupVehicleModel = 0;
     int g_backupPedModel = kLAPD1Model;
     bool g_backupIsHelicopter = false;
+    bool g_swatDeploymentPending = false;
     int g_backupRequestedCount = 0;
     Vec3 g_backupArrivalNode{};
     bool g_backupArrivalNodeValid = false;
@@ -912,7 +913,7 @@ namespace
     {
         if (!player)
             return;
-        if (g_pendingBackup > 0 || g_backupVehicleHandle >= 0)
+        if (g_pendingBackup > 0 || g_backupVehicleHandle >= 0 || g_swatDeploymentPending)
         {
             Toast("A police backup vehicle is already preparing or responding.");
             return;
@@ -949,6 +950,7 @@ namespace
         g_backupRequestedCount = agency == BackupAgency::SWAT ? 3 : requested;
         g_backupAgency = agency;
         g_backupIsHelicopter = agency == BackupAgency::SWAT;
+        g_swatDeploymentPending = g_backupIsHelicopter;
         g_backupPedModel = agency == BackupAgency::SWAT ? 285 :
             agency == BackupAgency::FBI ? 286 : kLAPD1Model;
         g_backupVehicleModel = agency == BackupAgency::SWAT ? 497 :
@@ -987,6 +989,32 @@ namespace
             && *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
     }
 
+    int GetPedVehicleHandle(int pedHandle)
+    {
+        int vehicleHandle = -1;
+        ScriptCommand(0x03C0).I(pedHandle).Out(&vehicleHandle).Run();
+        return vehicleHandle;
+    }
+
+    int GetVehicleDriverHandle(int vehicleHandle)
+    {
+        int driverHandle = -1;
+        ScriptCommand(0x046C).I(vehicleHandle).Out(&driverHandle).Run();
+        return driverHandle;
+    }
+
+    int GetVehiclePassengerCapacity(int vehicleHandle)
+    {
+        int capacity = 0;
+        ScriptCommand(0x01EA).I(vehicleHandle).Out(&capacity).Run();
+        return std::clamp(capacity, 0, 8);
+    }
+
+    bool IsVehiclePassengerSeatFree(int vehicleHandle, int seat)
+    {
+        return ScriptCommand(0x0431).I(vehicleHandle).I(seat).Run();
+    }
+
     void IssueBackupArrivalExitTasks(void* car)
     {
         if (!car || g_backupVehicleHandle < 0)
@@ -1016,25 +1044,29 @@ namespace
     void OrderRideAlong(void* player)
     {
         void* vehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
-        if (!player || !vehicle || !g_getVehicleRef)
+        if (!player || !vehicle || !g_getVehicleRef || !g_getPedRef)
         {
             Toast("Ride along requires you to be inside a vehicle.");
             return;
         }
-        if (*reinterpret_cast<void**>((uint8_t*)vehicle + kVehicleDriver) != player)
+
+        const int vehicleHandle = g_getVehicleRef(vehicle);
+        const int playerHandle = g_getPedRef(player);
+        if (vehicleHandle < 0 || playerHandle < 0)
+        {
+            Toast("Ride along could not identify your vehicle.");
+            return;
+        }
+
+        // Use GTA's own vehicle queries instead of reading CVehicle seat fields.
+        // This avoids ABI-sensitive pointer arithmetic on Android ARM64.
+        if (GetVehicleDriverHandle(vehicleHandle) != playerHandle)
         {
             Toast("You must be driving. Police AI will not take the driver's seat.");
             return;
         }
 
-        const int vehicleHandle = g_getVehicleRef(vehicle);
-        if (vehicleHandle < 0)
-        {
-            Toast("Ride along could not identify your vehicle.");
-            return;
-        }
-        const int maxPassengers = std::min<int>(
-            *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
+        const int maxPassengers = GetVehiclePassengerCapacity(vehicleHandle);
         if (maxPassengers <= 0)
         {
             Toast("This vehicle has no passenger seats.");
@@ -1046,6 +1078,7 @@ namespace
             Toast("The patrol cruiser has already departed. Request fresh backup to change transport.");
             return;
         }
+
         g_backupTransportMode = BackupTransportMode::RideWithPlayer;
         g_backupPatrolWanderIssued = false;
         if (g_rideAlongVehicleHandle != vehicleHandle)
@@ -1056,55 +1089,72 @@ namespace
             g_rideAlongPendingSinceMs.clear();
             g_rideAlongBoardedHandles.clear();
         }
+
         bool reserved[8] = {};
+        for (int seat = 0; seat < maxPassengers; ++seat)
+            reserved[seat] = !IsVehiclePassengerSeatFree(vehicleHandle, seat);
+
         int ordered = 0;
         int exitOrdered = 0;
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || officer == player)
+            if (!officer || officer == player ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
 
-            if (IsInVehicle(officer))
+            const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
+            if (occupiedVehicleHandle >= 0)
             {
-                void* occupiedVehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
-                if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
-                    occupiedVehicle == (g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr) &&
-                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                if (occupiedVehicleHandle == vehicleHandle)
                 {
+                    if (std::find(g_rideAlongBoardedHandles.begin(),
+                        g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                        g_rideAlongBoardedHandles.push_back(handle);
+                    continue;
+                }
+
+                if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
+                    occupiedVehicleHandle == g_backupVehicleHandle &&
+                    std::find(g_rideAlongExitIssuedHandles.begin(),
+                        g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                {
+                    int freeSeat = -1;
                     for (int seat = 0; seat < maxPassengers; ++seat)
                     {
-                        void* occupant = *reinterpret_cast<void**>(
-                            (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
-                        if (occupant || reserved[seat])
-                            continue;
-                        reserved[seat] = true;
-                        const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
-                        ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
+                        if (!reserved[seat])
+                        {
+                            freeSeat = seat;
+                            reserved[seat] = true;
+                            break;
+                        }
+                    }
+                    if (freeSeat >= 0)
+                    {
+                        ScriptCommand(0x05CD).I(handle).I(occupiedVehicleHandle).Run();
                         g_rideAlongExitIssuedHandles.push_back(handle);
-                        g_backupArrivalExitIssuedHandles.push_back(handle);
+                        if (std::find(g_backupArrivalExitIssuedHandles.begin(),
+                            g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
+                            g_backupArrivalExitIssuedHandles.push_back(handle);
                         ++exitOrdered;
-                        break;
                     }
                 }
                 continue;
             }
 
-            g_rideAlongExitIssuedHandles.erase(
-                std::remove(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle),
-                g_rideAlongExitIssuedHandles.end());
-            if (std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
-                std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
+            if (std::find(g_rideAlongPendingHandles.begin(),
+                g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
+                std::find(g_rideAlongBoardedHandles.begin(),
+                g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
                 continue;
 
             for (int seat = 0; seat < maxPassengers; ++seat)
             {
-                void* occupant = *reinterpret_cast<void**>(
-                    (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
-                if (occupant || reserved[seat])
+                if (reserved[seat] || !IsVehiclePassengerSeatFree(vehicleHandle, seat))
                     continue;
 
-                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
+                ScriptCommand(0x05CA)
+                    .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
@@ -1115,31 +1165,26 @@ namespace
         }
 
         if (ordered > 0)
-        {
-            Toast("Officers are entering available passenger seats. Your driving stays manual.");
-        }
+            Toast("Officers are walking to available passenger seats. Your driving stays manual.");
         else if (exitOrdered > 0)
-        {
-            Toast("Officers are exiting the backup vehicle, then they will board your vehicle.");
-        }
+            Toast("Officers are leaving the backup cruiser before boarding your vehicle.");
         else if (g_backupVehicleHandle >= 0 && !g_backupArrivalHandled)
-        {
             Toast("Backup will board your vehicle after reaching your location.");
-        }
         else
-        {
             Toast("No available passenger seats or no officers ready to enter.");
-        }
+
+        WriteLog("INFO", "Ride-along request processed with native seat queries. player_vehicle=%d entry_tasks=%d exit_tasks=%d.",
+            vehicleHandle, ordered, exitOrdered);
     }
 
     void UpdateAutomaticRideAlong(void* player, uint64_t now)
     {
         if (g_backupTransportMode != BackupTransportMode::RideWithPlayer ||
-            !player || !g_findPlayerVehicle || !g_getVehicleRef)
+            !player || !g_findPlayerVehicle || !g_getVehicleRef || !g_getPedRef)
             return;
 
         void* vehicle = g_findPlayerVehicle(-1, false);
-        if (!vehicle || *reinterpret_cast<void**>((uint8_t*)vehicle + kVehicleDriver) != player)
+        if (!vehicle)
         {
             g_rideAlongVehicleHandle = -1;
             g_lastRideAlongOrderMs = 0;
@@ -1151,8 +1196,19 @@ namespace
         }
 
         const int vehicleHandle = g_getVehicleRef(vehicle);
-        if (vehicleHandle < 0)
+        const int playerHandle = g_getPedRef(player);
+        if (vehicleHandle < 0 || playerHandle < 0 ||
+            GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+        {
+            g_rideAlongVehicleHandle = -1;
+            g_lastRideAlongOrderMs = 0;
+            g_rideAlongPendingHandles.clear();
+            g_rideAlongPendingSeats.clear();
+            g_rideAlongPendingSinceMs.clear();
+            g_rideAlongBoardedHandles.clear();
             return;
+        }
+
         if (vehicleHandle != g_rideAlongVehicleHandle)
         {
             g_rideAlongVehicleHandle = vehicleHandle;
@@ -1166,21 +1222,19 @@ namespace
             return;
         g_lastRideAlongOrderMs = now;
 
-        const int maxPassengers = std::min<int>(
-            *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
+        const int maxPassengers = GetVehiclePassengerCapacity(vehicleHandle);
         if (maxPassengers <= 0)
             return;
 
-        // Remove completed, invalid, or timed-out boarding requests. Pending
-        // seat reservations prevent multiple officers receiving the same seat.
         for (size_t i = g_rideAlongPendingHandles.size(); i-- > 0;)
         {
             const int handle = g_rideAlongPendingHandles[i];
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            const bool seated = officer && IsInVehicle(officer) &&
-                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == vehicle;
-            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 20000;
-            if (seated && std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+            const int occupiedVehicleHandle = officer ? GetPedVehicleHandle(handle) : -1;
+            const bool seated = occupiedVehicleHandle == vehicleHandle;
+            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 30000;
+            if (seated && std::find(g_rideAlongBoardedHandles.begin(),
+                g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                 g_rideAlongBoardedHandles.push_back(handle);
             if (seated || !officer || expired)
             {
@@ -1191,57 +1245,71 @@ namespace
         }
 
         bool reserved[8] = {};
-        int ordered = 0;
         for (int seat = 0; seat < maxPassengers; ++seat)
-        {
-            void* occupant = *reinterpret_cast<void**>(
-                (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
-            reserved[seat] = occupant != nullptr;
-        }
+            reserved[seat] = !IsVehiclePassengerSeatFree(vehicleHandle, seat);
         for (int seat : g_rideAlongPendingSeats)
             if (seat >= 0 && seat < maxPassengers)
                 reserved[seat] = true;
 
+        int ordered = 0;
+        int exitOrdered = 0;
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || officer == player || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+            if (!officer || officer == player ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
-            if (IsInVehicle(officer))
+
+            const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
+            if (occupiedVehicleHandle >= 0)
             {
-                void* occupiedVehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
-                void* backupCar = g_backupVehicleHandle >= 0 && g_getVehicle
-                    ? g_getVehicle(g_backupVehicleHandle) : nullptr;
-                if (g_backupArrivalHandled && backupCar && occupiedVehicle == backupCar &&
-                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                if (occupiedVehicleHandle == vehicleHandle)
                 {
+                    if (std::find(g_rideAlongBoardedHandles.begin(),
+                        g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                        g_rideAlongBoardedHandles.push_back(handle);
+                    continue;
+                }
+
+                if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
+                    occupiedVehicleHandle == g_backupVehicleHandle &&
+                    std::find(g_rideAlongExitIssuedHandles.begin(),
+                        g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                {
+                    int freeSeat = -1;
                     for (int seat = 0; seat < maxPassengers; ++seat)
                     {
-                        if (reserved[seat])
-                            continue;
-                        reserved[seat] = true;
-                        const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
-                        ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
+                        if (!reserved[seat])
+                        {
+                            freeSeat = seat;
+                            reserved[seat] = true;
+                            break;
+                        }
+                    }
+                    if (freeSeat >= 0)
+                    {
+                        ScriptCommand(0x05CD).I(handle).I(occupiedVehicleHandle).Run();
                         g_rideAlongExitIssuedHandles.push_back(handle);
-                        g_backupArrivalExitIssuedHandles.push_back(handle);
-                        break;
+                        if (std::find(g_backupArrivalExitIssuedHandles.begin(),
+                            g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
+                            g_backupArrivalExitIssuedHandles.push_back(handle);
+                        ++exitOrdered;
                     }
                 }
                 continue;
             }
-            g_rideAlongExitIssuedHandles.erase(
-                std::remove(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle),
-                g_rideAlongExitIssuedHandles.end());
-            if (std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
-                continue;
-            if (std::find(g_rideAlongPendingHandles.begin(),
+
+            if (std::find(g_rideAlongBoardedHandles.begin(),
+                g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end() ||
+                std::find(g_rideAlongPendingHandles.begin(),
                 g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                 continue;
 
             for (int seat = 0; seat < maxPassengers; ++seat)
             {
-                if (reserved[seat])
+                if (reserved[seat] || !IsVehiclePassengerSeatFree(vehicleHandle, seat))
                     continue;
+
                 ScriptCommand(0x05CA)
                     .I(handle).I(vehicleHandle).I(10000).I(seat).Run();
                 reserved[seat] = true;
@@ -1253,9 +1321,9 @@ namespace
             }
         }
 
-        if (ordered > 0)
-            WriteLog("INFO", "Automatic ride-along issued native passenger entry tasks. vehicle=%d officers=%d.",
-                vehicleHandle, ordered);
+        if (ordered > 0 || exitOrdered > 0)
+            WriteLog("INFO", "Automatic ride-along native task update. vehicle=%d entry_tasks=%d exit_tasks=%d.",
+                vehicleHandle, ordered, exitOrdered);
     }
 
     void OrderOfficersExitVehicles(void* player)
@@ -1509,6 +1577,8 @@ namespace
         {
             WriteLog("WARN", "Native backup vehicle became unavailable.");
             g_backupVehicleHandle = -1;
+            if (g_backupIsHelicopter)
+                g_swatDeploymentPending = false;
             g_backupDriverHandle = -1;
             g_backupVehicleModel = 0;
             g_backupPedModel = kLAPD1Model;
@@ -1548,6 +1618,7 @@ namespace
             }
             g_backupRappelHandles.clear();
             g_backupRappelReleaseAtMs = 0;
+            g_swatDeploymentPending = false;
             g_lastOrderMs = 0;
             WriteLog("INFO", "Native SWAT rope descent window elapsed. %d surviving rappellers are now assigned to Police AI.", released);
         }
@@ -1562,6 +1633,16 @@ namespace
         void* driver = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
         if (!driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
         {
+            if (g_backupIsHelicopter)
+            {
+                // Never issue TASK_LEAVE_CAR to a SWAT helicopter occupant.
+                // That task makes the officer jump from the aircraft.
+                g_backupArrivalHandled = true;
+                g_swatDeploymentPending = false;
+                WriteLog("WARN", "SWAT helicopter pilot became unavailable. Deployment aborted without ejecting any helicopter occupants.");
+                Toast("SWAT helicopter crew unavailable. No one was ordered to jump from the aircraft.");
+                return;
+            }
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
             const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
             for (int handle : g_backupOfficerHandles)
@@ -1642,8 +1723,8 @@ namespace
                     .I(g_backupVehicleHandle)
                     .I(playerHandle)
                     .I(-1)
-                    .F(35.0f)
-                    .Run(); // native POLICE_HELI_CHASE_ENTITY
+                    .F(12.0f)
+                    .Run(); // native POLICE_HELI_CHASE_ENTITY, target altitude for rope deployment
                 g_backupDriveTaskIssued = true;
                 WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior before SWAT rope deployment.");
             }
@@ -1660,7 +1741,7 @@ namespace
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
             const bool helicopterOverhead =
                 DistanceSquared(helicopterPosition, playerPosition) <= 3600.0f &&
-                altitudeAbovePlayer >= 10.0f && altitudeAbovePlayer <= 14.0f;
+                altitudeAbovePlayer >= 8.0f && altitudeAbovePlayer <= 16.0f;
 
             if (helicopterOverhead)
             {
@@ -1709,6 +1790,7 @@ namespace
             else if (now - g_backupSpawnedAtMs > 60000)
             {
                 g_backupArrivalHandled = true;
+                g_swatDeploymentPending = false;
                 Toast("SWAT helicopter arrived, but could not find a safe height to deploy its ropes.");
                 WriteLog("WARN", "SWAT rappel deployment skipped after 60 seconds because the helicopter did not reach a safe overhead position. distance_sq=%.2f altitude=%.2f.",
                     DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
@@ -3195,7 +3277,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.9 initialized. Passenger-entry opcode arguments match GTA SCM order, and SWAT rope deployment uses the native mission ped type required by opcode 0503.");
+    logger->Info("Police AI 0.6.0 initialized. Ride-along uses native seat queries, SWAT dispatch state is protected from overlapping backups, helicopter follow height targets rappel range, and emergency driving ignores traffic lights while yielding to cars.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
