@@ -1622,6 +1622,13 @@ namespace
             }
             if (gWanderTask || gGangGroupTask || gGangGroup || gGangGreetingTrackingFrames > 0)
                 ClearOurWanderTask(ped, true);
+            if (gManualControlEnabled.load(std::memory_order_acquire))
+            {
+                if (gVehicleDriveTask)
+                    ClearNativeVehicleDriveTask(ped);
+                RestoreNativePlayerTaskControl();
+                return;
+            }
             if (StartNativeVehicleDrive(ped, currentVehicle))
                 UpdateNativeVehicleAmbientAnimations(ped, currentVehicle);
             return;
