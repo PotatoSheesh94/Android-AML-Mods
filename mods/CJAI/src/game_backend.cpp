@@ -511,6 +511,7 @@ namespace
     bool gTaskRetryWarningLogged = false;
     uint32_t gTaskRetryFrames = 0;
     uint32_t gVehicleExitRecoveryFrames = 0;
+    uint32_t gWanderBlockDiagnosticFrames = 0;
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
     uint32_t gGangGroupJoinRetryFrames = 0;
@@ -1334,6 +1335,7 @@ namespace
                 gWanderSuppressed = false;
                 gTaskRetryFrames = 0U;
                 gVehicleExitRecoveryFrames = 0U;
+                gWanderBlockDiagnosticFrames = 0U;
                 gPassengerRideRetryFrames = 0U;
                 gObservedActivationGeneration = activationGeneration;
                 cjai::LogRuntimef(
@@ -1362,6 +1364,7 @@ namespace
             gCutscenePaused = false;
             gTaskRetryFrames = 0;
             gVehicleExitRecoveryFrames = 0;
+            gWanderBlockDiagnosticFrames = 0;
             gAllocationWarningLogged = false;
             cjai::SetCrashAiEnabled(false);
             return;
@@ -1460,6 +1463,7 @@ namespace
             gWanderSuppressed = false;
             gTaskRetryFrames = 0;
             gVehicleExitRecoveryFrames = 0;
+            gWanderBlockDiagnosticFrames = 0;
             if (gPassengerRideTask && gPassengerRidePed == ped)
             {
                 gPassengerRideTask = nullptr;
@@ -1559,6 +1563,16 @@ namespace
                     // Unknown tasks may belong to a mission, combat response,
                     // or scripted interaction. Preserve them and keep yielding.
                     gVehicleExitRecoveryFrames = 0;
+                    if (gWanderBlockDiagnosticFrames == 0U)
+                    {
+                        cjai::LogRuntimef(
+                            "CJ AI is waiting for a GTA-owned task to finish after returning on foot. task=%p type=%d activation=%u. The task is preserved and will not be force-cleared.",
+                            retryPrimaryTask, taskType,
+                            cjai::GetActivationGeneration());
+                        gWanderBlockDiagnosticFrames = 120U;
+                    }
+                    else
+                        --gWanderBlockDiagnosticFrames;
                     gWanderStarted = true;
                     return;
                 }
@@ -1684,15 +1698,29 @@ namespace
         if (!gWanderStarted && !gWanderSuppressed)
         {
             void* startTaskManager = TaskManager(PedIntelligence(ped));
-            if (!startTaskManager || CurrentPrimaryTask(startTaskManager) != nullptr)
+            void* blockingTask = startTaskManager
+                ? CurrentPrimaryTask(startTaskManager) : nullptr;
+            if (!startTaskManager || blockingTask != nullptr)
             {
                 // Never mark a transient GTA task as a permanent suppression.
                 // The recovery block above will retry when the slot becomes free.
+                if (gWanderBlockDiagnosticFrames == 0U)
+                {
+                    cjai::LogRuntimef(
+                        "CJ AI cannot start pedestrian wandering yet. task_manager=%p blocking_task=%p task_type=%d activation=%u.",
+                        startTaskManager, blockingTask,
+                        blockingTask ? NativeTaskType(blockingTask) : -1,
+                        cjai::GetActivationGeneration());
+                    gWanderBlockDiagnosticFrames = 120U;
+                }
+                else
+                    --gWanderBlockDiagnosticFrames;
                 gWanderStarted = true;
                 gWanderSuppressed = true;
                 RestoreNativePlayerTaskControl();
                 return;
             }
+            gWanderBlockDiagnosticFrames = 0U;
             if (gTaskRetryFrames > 0)
                 --gTaskRetryFrames;
             else if (!StartNativeWander(ped))
