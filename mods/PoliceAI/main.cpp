@@ -1456,9 +1456,16 @@ namespace
             WriteLog("INFO", "Configured COP-to-COP respect relationship.");
         }
 
-        // The ignore flag prevents police response even if other game systems report a crime.
-        ScriptCommand(0x01F7).I(0).I(1).Run(); // SET_POLICE_IGNORE_PLAYER on
-        ScriptCommand(0x0110).I(0).Run();     // CLEAR_PLAYER_WANTED_LEVEL
+        // Keep these two player-slot opcodes separately instrumented. The crash log
+        // previously ended immediately after COP relationship setup, so the next
+        // checkpoint identifies which native script opcode is unsafe on this build.
+        WriteLog("INFO", "LAPD1 checkpoint: enabling police-ignore state.");
+        const bool policeIgnoreSet = ScriptCommand(0x01F7).I(0).I(1).Run(); // SET_POLICE_IGNORE_PLAYER on
+        WriteLog("INFO", "LAPD1 checkpoint: police-ignore opcode returned %d.", policeIgnoreSet ? 1 : 0);
+
+        WriteLog("INFO", "LAPD1 checkpoint: clearing wanted level.");
+        const bool wantedClear = ScriptCommand(0x0110).I(0).Run(); // CLEAR_PLAYER_WANTED_LEVEL
+        WriteLog("INFO", "LAPD1 checkpoint: wanted-level opcode returned %d.", wantedClear ? 1 : 0);
     }
 
     void DeleteCruiser()
