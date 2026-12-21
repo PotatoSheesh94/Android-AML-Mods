@@ -106,6 +106,11 @@ jobs:
           grep -q '0x05CD' mods/PoliceAI/main.cpp
           grep -q '0x0605' mods/PoliceAI/main.cpp
           grep -q '0x04ED' mods/PoliceAI/main.cpp
+          grep -q '0x05D1' mods/PoliceAI/main.cpp
+          grep -q '0x00A5' mods/PoliceAI/main.cpp
+          grep -q '0x00A6' mods/PoliceAI/main.cpp
+          grep -q 'DISPATCH CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'DISMISS CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'RIDE ALONG' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'VOICE VOLUME' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'TRAFFIC CONTROL' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
