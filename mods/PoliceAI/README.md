@@ -40,6 +40,7 @@ The user-provided SHA-256 reference is a file hash. The runtime check uses the l
 - **TRAFFIC CONTROL** cycles through GTA San Andreas police traffic-stop, come-forward, left-turn, and move-along animations.
 - **DISPATCH CRUISER** spawns a Los Santos police cruiser with an AI driver and orders it to approach and follow the player position.
 - **DISMISS CRUISER** removes the mod-created cruiser and its driver. Cruiser dispatch is restricted to outdoor areas.
+- **VEHICLE PURSUIT** finds the nearest living criminal-type pedestrian who is inside a vehicle and redirects the cruiser to chase their current position.
 
 ## Voice lines
 
@@ -50,7 +51,7 @@ The spoken lines are original dialogue delivered through Android TextToSpeech. V
 - Backup officers are on-foot LAPD peds. DISPATCH CRUISER adds one separate AI-driven cruiser. Full multi-unit cruiser convoys and advanced escort formations are not implemented. Ride-along uses available passenger seats in the player-driven vehicle only.
 - Criminal detection currently uses the game's criminal ped type and proximity. It is not a full crime-event scanner.
 - ARREST currently orders a suspect to raise their hands and sends officers to approach. It does not yet run a complete cuffing, escort, or police-station booking sequence.
-- PURSUIT uses the game's standard on-foot combat task. Vehicle pursuits, a full wanted-level response system, tactical movement, and non-lethal arrest decisions are not yet implemented.
+- PURSUIT uses the game's standard on-foot combat task. VEHICLE PURSUIT uses repeated cruiser drive-to-coordinate orders against a moving criminal vehicle, not a dedicated police pursuit task. A full wanted-level response system, tactical movement, and non-lethal arrest decisions are not yet implemented.
 - A dedicated handheld radio animation, tactical cover behind world objects, and automatic traffic detection are not implemented yet. Radio calls use original TTS lines and a police ambient animation.
 - CI builds verify compilation only. In-game behavior, task safety, streaming behavior, and crash resistance still require device testing.
 
