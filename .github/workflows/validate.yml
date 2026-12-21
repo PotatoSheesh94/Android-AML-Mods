@@ -135,6 +135,16 @@ jobs:
           grep -q '_ZN13CAcquaintance17SetAsAcquaintanceEij' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN13CAcquaintance19ClearAsAcquaintanceEij' mods/CJAI/src/game_backend.cpp
           grep -q 'UpdateNativeGangRecognition' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceVehicleScannerOffset = 0x180' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligencePedScannerOffset = 0x218' mods/CJAI/src/game_backend.cpp
+          grep -q 'kEntityScannerCountOffset = 0x08' mods/CJAI/src/game_backend.cpp
+          grep -q 'kEntityScannerEntitiesOffset = 0x10' mods/CJAI/src/game_backend.cpp
+          grep -q 'kEntityScannerClosestEntityOffset = 0x90' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedVehicle' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ native awareness:' mods/CJAI/src/game_backend.cpp
+          grep -q 'same perception inputs used by ordinary pedestrians and native gang members' mods/CJAI/src/game_backend.cpp
+          ! grep -A90 'void UpdateNativeAwareness' mods/CJAI/src/game_backend.cpp | grep -q 'ForEachPoolPed'
           grep -q 'FAM2 player recognition active' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedCreatedByOffset = 0x548' mods/CJAI/src/game_backend.cpp
           grep -q '_ZNK12CTaskManager14FindTaskByTypeEii' mods/CJAI/src/game_backend.cpp
