@@ -79,6 +79,10 @@ jobs:
           ! grep -q 'implOnTouchStart' mods/CJAI/src/game_backend.cpp
           ! grep -q 'implOnGamepadAxesChanged' mods/CJAI/src/game_backend.cpp
           grep -q 'libGame.so' mods/CJAI/main.cpp
+          grep -q 'kExpectedGameBuildId' mods/CJAI/main.cpp
+          grep -q 'dl_iterate_phdr(InspectLoadedGameLibrary' mods/CJAI/main.cpp
+          grep -q 'Verified libGame.so GNU Build ID for GTA SA 2.11.311' mods/CJAI/main.cpp
+          grep -q '84a3af6e60203efe45dc9f06b77ce5ca9e9dacc9' mods/CJAI/main.cpp
           grep -q 'ON_GAME_CRASH' mods/CJAI/main.cpp
           grep -q 'WriteCrashReport' mods/CJAI/main.cpp
           grep -q 'cjai_crash.log' mods/CJAI/src/crash_diagnostics.cpp
