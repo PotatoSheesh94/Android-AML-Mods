@@ -3611,7 +3611,6 @@ ON_MOD_LOAD()
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
-    RestoreAllPedRecognition();
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
     g_unloading = true;
     g_enabled = false;
