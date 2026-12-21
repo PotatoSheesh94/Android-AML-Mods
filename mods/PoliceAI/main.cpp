@@ -43,7 +43,6 @@ namespace
     constexpr int kLAPD1Model = 280;
     constexpr int kCopPedType = 6;
     constexpr int kRelationshipRespect = 0;
-    constexpr int kOfficerModels[] = {280, 280};
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -691,48 +690,6 @@ namespace
         g_backupArrivalHandled = false;
     }
 
-    bool SpawnOfficer(int model, const Vec3& position)
-    {
-        if (g_officers.size() >= 4)
-            return false;
-        if (!PedPoolHasRoom())
-        {
-            if (!g_poolWarning)
-            {
-                Toast("Police AI: pedestrian pool is nearly full.");
-                g_poolWarning = true;
-            }
-            return false;
-        }
-        g_poolWarning = false;
-
-        if (!ScriptCommand(0x0248).I(model).Run())
-        {
-            ScriptCommand(0x0247).I(model).Run();
-            return false;
-        }
-
-        int handle = -1;
-        ScriptCommand(0x009A)
-            .I(6)
-            .I(model)
-            .F(position.x)
-            .F(position.y)
-            .F(position.z - 1.0f)
-            .Out(&handle)
-            .Run();
-
-        if (handle < 0 || !g_getPed || !g_getPed(handle))
-        {
-            logger->Print(LogP_Warn, "Police AI could not create officer model %d.", model);
-            return false;
-        }
-
-        g_officers.push_back(handle);
-        logger->Info("Police AI spawned LAPD officer model %d with handle %d.", model, handle);
-        return true;
-    }
-
     int CountNearbyCriminals(void* player, float maxDistance)
     {
         if (!player || !g_getPed || !g_pedPoolSlotAddress)
@@ -989,6 +946,8 @@ namespace
             return;
         }
 
+        ScriptCommand(0x01B2).I(driverHandle).I(3).I(999999).Run();  // native nightstick loadout
+        ScriptCommand(0x01B2).I(driverHandle).I(22).I(999999).Run(); // native Colt .45 loadout
         g_officers.push_back(driverHandle);
         int created = 1;
         const int passengerCount = std::min(g_pendingBackup - 1,
@@ -1008,6 +967,8 @@ namespace
             void* passenger = passengerHandle >= 0 && g_getPed ? g_getPed(passengerHandle) : nullptr;
             if (!passenger)
                 continue;
+            ScriptCommand(0x01B2).I(passengerHandle).I(3).I(999999).Run();  // native nightstick loadout
+            ScriptCommand(0x01B2).I(passengerHandle).I(22).I(999999).Run(); // native Colt .45 loadout
             ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(12000).I(seat).Run();
             g_officers.push_back(passengerHandle);
             ++created;
