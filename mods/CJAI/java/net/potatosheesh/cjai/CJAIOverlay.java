@@ -419,6 +419,7 @@ public final class CJAIOverlay {
         editLayoutEnabled = enabled;
         if (editLayoutButton != null) {
             editLayoutButton.setText(enabled ? "DONE EDITING" : "EDIT BUTTONS: OFF");
+            editLayoutButton.bringToFront();
         }
         if (controlsCanvas != null) {
             for (int i = 0; i < controlsCanvas.getChildCount(); i++) {
