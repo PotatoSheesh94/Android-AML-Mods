@@ -240,7 +240,6 @@ namespace
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
-    uint32_t g_backupPostSpawnDiagnosticTicks = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
     uint64_t g_lastRideAlongOrderMs = 0;
     int g_rideAlongVehicleHandle = -1;
@@ -1021,46 +1020,15 @@ namespace
 
     int GetPedVehicleHandle(int pedHandle)
     {
-        static uint32_t diagnosticQueries = 0;
-        const bool trace = g_backupArrivalHandled && diagnosticQueries < 48;
-        const uint32_t query = trace ? ++diagnosticQueries : 0;
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u ped_handle=%d before validation.", query, pedHandle);
-
         if (pedHandle < 0 || !g_getPed || !g_getVehicleRef)
-        {
-            if (trace)
-                WriteLog("INFO", "VEHICLE-QUERY id=%u rejected invalid handle or missing symbol.", query);
             return -1;
-        }
 
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u before CPools::GetPed.", query);
         void* ped = g_getPed(pedHandle);
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u after CPools::GetPed ped=%p.", query, ped);
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u before IsInVehicle.", query);
-        const bool inVehicle = IsInVehicle(ped);
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u after IsInVehicle result=%d.", query, inVehicle ? 1 : 0);
-        if (!inVehicle)
+        if (!IsInVehicle(ped))
             return -1;
 
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u before reading CPed vehicle pointer.", query);
         void* vehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u after reading CPed vehicle pointer=%p.", query, vehicle);
-        if (!vehicle)
-            return -1;
-
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u before CPools::GetVehicleRef.", query);
-        const int vehicleHandle = g_getVehicleRef(vehicle);
-        if (trace)
-            WriteLog("INFO", "VEHICLE-QUERY id=%u after CPools::GetVehicleRef result=%d.", query, vehicleHandle);
-        return vehicleHandle;
+        return vehicle ? g_getVehicleRef(vehicle) : -1;
     }
 
     int GetVehicleDriverHandle(int vehicleHandle)
@@ -1722,7 +1690,6 @@ namespace
                 : created == 3
                     ? "Three LAPD1 officers are responding in a police vehicle."
                     : "Four LAPD1 officers are responding in a police vehicle.");
-        g_backupPostSpawnDiagnosticTicks = 0;
         WriteLog("INFO", "Native backup vehicle %d created with %d officers. agency=%d ped_model=%d vehicle_model=%d.",
             carHandle, created, (int)g_backupAgency, g_backupPedModel, g_backupVehicleModel);
     }
@@ -1908,19 +1875,6 @@ namespace
         {
             if (!g_backupIsHelicopter)
             {
-                static int arrivalTraceTicks = 0;
-                const bool traceArrival = arrivalTraceTicks < 12;
-                if (traceArrival)
-                    WriteLog("INFO", "Arrival-exit trace tick=%d begin. vehicle=%d officers=%d.",
-                        arrivalTraceTicks, g_backupVehicleHandle, (int)g_backupOfficerHandles.size());
-
-                if (traceArrival)
-                    WriteLog("INFO", "Arrival-exit trace tick=%d before exit-task scheduler. transport=%d ride_vehicle=%d backup_vehicle=%d.",
-                        arrivalTraceTicks, (int)g_backupTransportMode, g_rideAlongVehicleHandle, g_backupVehicleHandle);
-                IssueBackupArrivalExitTasks(car);
-                if (traceArrival)
-                    WriteLog("INFO", "Arrival-exit trace tick=%d after exit-task scheduler.", arrivalTraceTicks);
-
                 // Keep the response vehicle and crew registered until the player
                 // has chosen. For Ride With Me in the response vehicle, officers
                 // remain seated and must not be treated as people who should exit.
@@ -1930,34 +1884,14 @@ namespace
                     g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                     g_rideAlongVehicleHandle == g_backupVehicleHandle;
                 bool everyoneOut = !awaitingTransportChoice && !ridingInResponseVehicle;
+                IssueBackupArrivalExitTasks(car);
                 for (int handle : g_backupOfficerHandles)
                 {
-                    if (handle < 0)
+                    if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                         continue;
-                    if (traceArrival)
-                        WriteLog("INFO", "Arrival-exit trace tick=%d checking officer=%d before dead-ped query.",
-                            arrivalTraceTicks, handle);
-                    const bool dead = ScriptCommand(0x0118).I(handle).Run();
-                    if (traceArrival)
-                        WriteLog("INFO", "Arrival-exit trace tick=%d officer=%d dead-query=%d.",
-                            arrivalTraceTicks, handle, dead ? 1 : 0);
-                    if (dead)
-                        continue;
-                    if (traceArrival)
-                        WriteLog("INFO", "Arrival-exit trace tick=%d officer=%d before vehicle query.",
-                            arrivalTraceTicks, handle);
-                    const int occupiedVehicle = GetPedVehicleHandle(handle);
-                    if (traceArrival)
-                        WriteLog("INFO", "Arrival-exit trace tick=%d officer=%d vehicle=%d.",
-                            arrivalTraceTicks, handle, occupiedVehicle);
-                    if (occupiedVehicle == g_backupVehicleHandle)
+                    if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
                         everyoneOut = false;
                 }
-                if (traceArrival)
-                    WriteLog("INFO", "Arrival-exit trace tick=%d complete. everyone_out=%d.",
-                        arrivalTraceTicks, everyoneOut ? 1 : 0);
-                if (arrivalTraceTicks < 12)
-                    ++arrivalTraceTicks;
 
                 if (everyoneOut)
                 {
@@ -3473,47 +3407,12 @@ namespace
         }
 
         EnsureLAPD1PlayerLoadout(player);
-        const bool traceBackupTick = g_backupVehicleHandle >= 0 &&
-            g_backupPostSpawnDiagnosticTicks < 24;
-        const uint32_t traceTick = traceBackupTick ? ++g_backupPostSpawnDiagnosticTicks : 0;
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u before UpdateNativePedRecognition.", traceTick);
         UpdateNativePedRecognition(player);
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateNativePedRecognition.", traceTick);
         UpdateBackupSpawning(player, now);
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateBackupSpawning.", traceTick);
-        static uint32_t arrivalPipelineTraceTicks = 0;
-        const bool traceArrivalPipeline = g_backupArrivalHandled &&
-            !g_backupIsHelicopter && arrivalPipelineTraceTicks < 24;
-        const uint32_t arrivalPipelineTick = traceArrivalPipeline
-            ? ++arrivalPipelineTraceTicks : 0;
-
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before UpdateBackupVehicle.", arrivalPipelineTick);
         UpdateBackupVehicle(player, now);
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after UpdateBackupVehicle.", arrivalPipelineTick);
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateBackupVehicle.", traceTick);
-
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before UpdateCruiser.", arrivalPipelineTick);
         UpdateCruiser(player, now);
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after UpdateCruiser.", arrivalPipelineTick);
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateCruiser.", traceTick);
-
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before UpdateAutomaticRideAlong.", arrivalPipelineTick);
         UpdateAutomaticRideAlong(player, now);
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after UpdateAutomaticRideAlong.", arrivalPipelineTick);
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateAutomaticRideAlong.", traceTick);
-
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before ApplyMode.", arrivalPipelineTick);
         ApplyMode(player, now);
-        if (traceArrivalPipeline)
-            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after ApplyMode.", arrivalPipelineTick);
-        if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after ApplyMode.", traceTick);
     }
 
     void GameThreadTick()
