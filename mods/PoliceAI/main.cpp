@@ -1150,7 +1150,11 @@ namespace
         }
 
         if (g_cruiserHandle >= 0 || g_cruiserDriverHandle >= 0)
+        {
+            const int requestedTarget = g_cruiserTargetHandle;
             DeleteCruiser();
+            g_cruiserTargetHandle = requestedTarget;
+        }
 
         if (g_pendingCruiserSpawn)
         {
@@ -1305,7 +1309,7 @@ namespace
         }
 
         const bool pursuing = suspect != nullptr;
-        const uint64_t orderInterval = pursuing ? 2500 : 5000;
+        const uint64_t orderInterval = pursuing ? 3500 : 5000;
         if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < orderInterval)
             return;
 
