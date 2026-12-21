@@ -841,6 +841,8 @@ namespace
         return std::min(count, 3);
     }
 
+    bool PlayPlayerPhoneCallAnimation(void* player);
+
     void RequestBackup(void* player)
     {
         if (!player)
@@ -866,6 +868,9 @@ namespace
             Toast("Your officer team is already at its four-officer limit.");
             return;
         }
+
+        // Do not interrupt the player's manually controlled vehicle.
+        PlayPlayerPhoneCallAnimation(player);
 
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
@@ -1469,6 +1474,36 @@ namespace
             return true;
         ScriptCommand(0x04ED).S(block).Run();
         return false;
+    }
+
+    bool PlayPlayerPhoneCallAnimation(void* player)
+    {
+        if (!player || IsInVehicle(player) || !g_getPedRef)
+            return false;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0 || !EnsureAnimationLoaded("PED"))
+            return false;
+
+        // Original GTA SA phone conversation animation. Keep this brief and
+        // on-foot only so the backup request never changes vehicle controls.
+        const bool played = ScriptCommand(0x0605)
+            .I(playerHandle)
+            .S("phone_talk")
+            .S("PED")
+            .F(4.0f)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(2200)
+            .Run();
+
+        if (played)
+            WriteLog("INFO", "Played original PED/phone_talk animation for the backup request.");
+        else
+            WriteLog("WARN", "Could not start original PED/phone_talk animation for the backup request.");
+        return played;
     }
 
     bool PlayAnimation(int handle, const char* animation, const char* block, bool loop, int duration)
@@ -2295,11 +2330,6 @@ namespace
                 }
                 break;
             }
-            case 11:
-                PlayAnimationForOfficers("Coplook_watch", "COP_AMBIENT", false, 2000);
-                g_actionHoldUntilMs = NowMs() + 2400;
-                Toast("Radio transmission sent.");
-                break;
             case 13:
                 OrderRideAlong(player);
                 break;
@@ -2667,7 +2697,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.2 initialized. Native player-type recognition, emergency backup driving, and passenger boarding are enabled.");
+    logger->Info("Police AI 0.5.3 initialized. Native player-type recognition, emergency backup driving, passenger boarding, and the original on-foot backup-call animation are enabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
