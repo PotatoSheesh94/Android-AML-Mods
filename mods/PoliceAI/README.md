@@ -11,7 +11,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - Game library: `libGame.so`
 - Runtime gameplay remains ARM64-only until the exact ARMv7 game build is verified.
 - LAPD1 is checked by model ID 280.
-- The player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
+- The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
 - LAPD1 is treated as a native COP ped, and COP-to-COP respect is configured.
 - Police-ignore and wanted-level clearing remain active while LAPD1 is selected.
 
