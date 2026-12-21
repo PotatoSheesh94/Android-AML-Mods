@@ -510,6 +510,8 @@ namespace
     bool gTaskRetryWarningLogged = false;
     uint32_t gTaskRetryFrames = 0;
     uint32_t gVehicleExitRecoveryFrames = 0;
+    void* gIgnoredStaleVehiclePed = nullptr;
+    void* gIgnoredStaleVehicle = nullptr;
     uint32_t gWanderBlockDiagnosticFrames = 0;
     uint32_t gGangGreetingCooldownFrames = 0;
     uint32_t gGangGreetingRetryFrames = 0;
@@ -1468,25 +1470,37 @@ namespace
         void* currentVehicle = ReadField<void*>(ped, kPedVehicleOffset);
         if (currentVehicle && !IsPedActuallyInVehicle(ped, currentVehicle))
         {
-            void* exitTaskManager = TaskManager(PedIntelligence(ped));
-            void* exitTask = exitTaskManager ? CurrentPrimaryTask(exitTaskManager) : nullptr;
-            const int exitTaskType = exitTask ? NativeTaskType(exitTask) : -1;
-            if (!gVehicleOccupancyMismatchLogged)
+            // A failed native passenger-entry can leave CPed::m_pVehicle stale
+            // after GTA has already removed CJ from every seat. Once GTA has no
+            // primary task, remember this exact stale pointer after a bounded
+            // grace period so pedestrian AI can resume without writing the
+            // vehicle field or aborting a native enter/leave task.
+            if (gIgnoredStaleVehiclePed == ped &&
+                gIgnoredStaleVehicle == currentVehicle)
             {
-                cjai::LogRuntimef(
-                    "CJ vehicle pointer no longer matches vehicle occupancy. Treating CJ as on foot while GTA finishes its exit task. vehicle=%p task=%p task_type=%d.",
-                    currentVehicle, exitTask, exitTaskType);
-                gVehicleOccupancyMismatchLogged = true;
+                currentVehicle = nullptr;
             }
-            // GTA has already removed CJ from the driver's seat and every
-            // passenger slot. Keep the exit task intact and let the normal
-            // vehicle-exit recovery path finish before starting pedestrian AI.
-            currentVehicle = nullptr;
-            gWanderSuppressed = true;
-            gWanderStarted = true;
+            else
+            {
+                void* exitTaskManager = TaskManager(PedIntelligence(ped));
+                void* exitTask = exitTaskManager ? CurrentPrimaryTask(exitTaskManager) : nullptr;
+                const int exitTaskType = exitTask ? NativeTaskType(exitTask) : -1;
+                if (!gVehicleOccupancyMismatchLogged)
+                {
+                    cjai::LogRuntimef(
+                        "CJ vehicle pointer no longer matches vehicle occupancy. Waiting for GTA's exit task before pedestrian recovery. vehicle=%p task=%p task_type=%d.",
+                        currentVehicle, exitTask, exitTaskType);
+                    gVehicleOccupancyMismatchLogged = true;
+                }
+                currentVehicle = nullptr;
+                gWanderSuppressed = true;
+                gWanderStarted = true;
+            }
         }
         else if (currentVehicle)
         {
+            gIgnoredStaleVehiclePed = nullptr;
+            gIgnoredStaleVehicle = nullptr;
             gVehicleOccupancyMismatchLogged = false;
             // A vehicle task replaces pedestrian wandering. Reset the on-foot
             // start latch on every in-vehicle frame so exiting the vehicle always
@@ -1565,14 +1579,13 @@ namespace
             void* retryPrimaryTask = retryTaskManager
                 ? CurrentPrimaryTask(retryTaskManager) : nullptr;
             const void* trackedVehicle = ReadField<void*>(ped, kPedVehicleOffset);
-            if (retryPrimaryTask || trackedVehicle)
+            if (retryPrimaryTask)
             {
-                const int taskType = retryPrimaryTask
-                    ? NativeTaskType(retryPrimaryTask) : -1;
+                const int taskType = NativeTaskType(retryPrimaryTask);
                 if (gWanderBlockDiagnosticFrames == 0U)
                 {
                     cjai::LogRuntimef(
-                        "CJ AI is safely yielding to GTA's vehicle-exit transition. task=%p type=%d vehicle_pointer=%p. No task is aborted and no vehicle field is modified.",
+                        "CJ AI is safely yielding to GTA's active vehicle transition. task=%p type=%d vehicle_pointer=%p. No task is aborted and no vehicle field is modified.",
                         retryPrimaryTask, taskType, trackedVehicle);
                     gWanderBlockDiagnosticFrames = 120U;
                 }
@@ -1580,6 +1593,35 @@ namespace
                     --gWanderBlockDiagnosticFrames;
                 gWanderStarted = true;
                 return;
+            }
+
+            if (trackedVehicle)
+            {
+                // A null primary task means GTA no longer owns an exit task.
+                // Do not wait forever for m_pVehicle to clear because failed
+                // passenger entry can leave that pointer stale permanently.
+                constexpr uint32_t kStaleVehiclePointerGraceFrames = 180U;
+                if (++gVehicleExitRecoveryFrames < kStaleVehiclePointerGraceFrames)
+                {
+                    if (gWanderBlockDiagnosticFrames == 0U)
+                    {
+                        cjai::LogRuntimef(
+                            "CJ AI is waiting for stale vehicle-pointer recovery. No GTA primary task is active. frame=%u/%u vehicle_pointer=%p.",
+                            gVehicleExitRecoveryFrames, kStaleVehiclePointerGraceFrames,
+                            trackedVehicle);
+                        gWanderBlockDiagnosticFrames = 120U;
+                    }
+                    else
+                        --gWanderBlockDiagnosticFrames;
+                    gWanderStarted = true;
+                    return;
+                }
+
+                gIgnoredStaleVehiclePed = ped;
+                gIgnoredStaleVehicle = const_cast<void*>(trackedVehicle);
+                cjai::LogRuntimef(
+                    "CJ AI recovered from a stale vehicle pointer after %u frames with no GTA primary task. The pointer was left untouched. Restarting on-foot AI.",
+                    gVehicleExitRecoveryFrames);
             }
 
             gVehicleOccupancyMismatchLogged = false;
