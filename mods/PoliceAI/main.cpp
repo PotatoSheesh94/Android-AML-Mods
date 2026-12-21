@@ -1753,7 +1753,7 @@ namespace
         g_pedRecognitionPoolWarningLogged = false;
 
         bool seen[kMaximumPedPoolSlots]{};
-        int recognizedCops = 0;
+        int recognizedPeds = 0;
         for (int slot = 0; slot < poolSize; ++slot)
         {
             const uint8_t flags = byteMap[slot];
@@ -1794,13 +1794,13 @@ namespace
 
             void* acquaintance = static_cast<uint8_t*>(candidate) +
                 kPedAcquaintanceOffset;
-            // Match the proven CJ AI method. Change only how this COP ped
+            // Match the proven CJ AI method. Change only how this pedestrian
             // regards PEDTYPE_PLAYER. Never change the local player's ped type.
             for (int relation = kAcquaintanceLike;
                  relation < kAcquaintanceTypeCount; ++relation)
                 g_clearAsAcquaintance(acquaintance, relation, playerFlag);
             g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, playerFlag);
-            ++recognizedCops;
+            ++recognizedPeds;
         }
 
         for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
@@ -1809,10 +1809,10 @@ namespace
                 g_pedRecognitionSnapshots[slot] = {};
         }
 
-        if (!g_pedRecognitionLogged && recognizedCops > 0)
+        if (!g_pedRecognitionLogged && recognizedPeds > 0)
         {
             g_pedRecognitionLogged = true;
-            WriteLog("INFO", "Native LAPD1 recognition active. %d living pedestrians now respect PEDTYPE_PLAYER. Player ped type, weapons, speech entity, and controls were left untouched.", recognizedCops);
+            WriteLog("INFO", "Native LAPD1 recognition active. %d living pedestrians now respect PEDTYPE_PLAYER. Player ped type, weapons, speech entity, and controls were left untouched.", recognizedPeds);
         }
     }
 
@@ -2351,7 +2351,7 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
         // Preserve the local player's selected weapon and native player type.
-        // LAPD1 recognition is applied to COP pedestrians through acquaintance data.
+        // LAPD1 recognition is applied to all living pedestrians through acquaintance data.
         UpdateNeverWanted(player);
         UpdateNativePedRecognition(player);
         ProcessActionQueue(player);
@@ -2578,7 +2578,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.0 initialized. LAPD1 recognition uses native COP acquaintance relationships without changing the player ped type.");
+    logger->Info("Police AI 0.5.0 initialized. LAPD1 recognition uses native pedestrian acquaintance relationships without changing the player ped type.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
