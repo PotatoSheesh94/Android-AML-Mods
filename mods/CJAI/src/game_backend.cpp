@@ -237,7 +237,6 @@ namespace
     constexpr size_t kPedIntelligencePedScannerOffset = 0x218;
     constexpr size_t kEntityScannerCountOffset = 0x08;
     constexpr size_t kEntityScannerEntitiesOffset = 0x10;
-    constexpr size_t kEntityScannerClosestEntityOffset = 0x90;
     constexpr int kNativeEntityScannerCapacity = 16;
     static_assert(kPedIntelligenceVehicleScannerOffset + 0x98 <= 0x440,
                   "Vehicle scanner exceeds the Android ARM64 intelligence layout");
