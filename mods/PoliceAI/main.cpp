@@ -199,6 +199,8 @@ namespace
     int g_rideAlongVehicleHandle = -1;
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
+    bool g_backupCallAnimationPending = false;
+    uint64_t g_backupCallAnimationExpiresMs = 0;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
@@ -842,6 +844,7 @@ namespace
     }
 
     void PlayPlayerBackupCallAnimation(void* player);
+    void UpdatePlayerBackupCallAnimation(void* player, uint64_t now);
 
     void RequestBackup(void* player)
     {
@@ -1500,12 +1503,17 @@ namespace
         if (!player || !g_getPedRef || IsInVehicle(player))
             return;
 
-        const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0 || !EnsureAnimationLoaded("COP_AMBIENT"))
+        if (!EnsureAnimationLoaded("COP_AMBIENT"))
         {
-            WriteLog("WARN", "Native backup-call animation could not be loaded.");
+            g_backupCallAnimationPending = true;
+            g_backupCallAnimationExpiresMs = NowMs() + 4000;
+            WriteLog("INFO", "Loading native police animation block for backup call.");
             return;
         }
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return;
 
         // Reuse the game's original police radio-style gesture without changing
         // player type, movement input, camera, or weapon controls.
@@ -1524,6 +1532,22 @@ namespace
         WriteLog(played ? "INFO" : "WARN",
             played ? "Native player backup-call gesture started." :
                      "Native player backup-call gesture command was rejected.");
+    }
+
+    void UpdatePlayerBackupCallAnimation(void* player, uint64_t now)
+    {
+        if (!g_backupCallAnimationPending)
+            return;
+        if (!player || IsInVehicle(player) || now >= g_backupCallAnimationExpiresMs)
+        {
+            g_backupCallAnimationPending = false;
+            return;
+        }
+        if (EnsureAnimationLoaded("COP_AMBIENT"))
+        {
+            g_backupCallAnimationPending = false;
+            PlayPlayerBackupCallAnimation(player);
+        }
     }
 
     int PlayAnimationForOfficers(const char* animation, const char* block, bool loop, int duration)
@@ -2473,6 +2497,7 @@ namespace
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
         ProcessActionQueue(player);
+        UpdatePlayerBackupCallAnimation(player, now);
         UpdatePoliceAI(now);
     }
  
