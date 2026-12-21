@@ -165,6 +165,7 @@ namespace
         Guard,
         Investigate,
         Pursuit,
+        Protect,
         Arrest
     };
 
@@ -183,6 +184,8 @@ namespace
     int g_backupDriverHandle = -1;
     int g_backupVehicleModel = 0;
     int g_backupRequestedCount = 0;
+    Vec3 g_backupArrivalNode{};
+    bool g_backupArrivalNodeValid = false;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
@@ -881,39 +884,54 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect = -1);
 
+    bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading)
+    {
+        float nodeX = 0.0f;
+        float nodeY = 0.0f;
+        float nodeZ = 0.0f;
+        float heading = 0.0f;
+        if (!ScriptCommand(0x03D3)
+            .F(origin.x)
+            .F(origin.y)
+            .F(origin.z)
+            .Out(reinterpret_cast<int32_t*>(&nodeX))
+            .Out(reinterpret_cast<int32_t*>(&nodeY))
+            .Out(reinterpret_cast<int32_t*>(&nodeZ))
+            .Out(reinterpret_cast<int32_t*>(&heading))
+            .Run())
+            return false;
+
+        const Vec3 candidate{nodeX, nodeY, nodeZ};
+        if (std::fabs(candidate.z - origin.z) > 5.5f ||
+            DistanceSquared(origin, candidate) > 3600.0f)
+            return false;
+
+        node = candidate;
+        nodeHeading = heading;
+        return true;
+    }
+
     bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
-        // Search the road network well away from the player so the response
-        // starts as an approaching cruiser, not a vehicle appearing beside CJ.
-        const float offsets[] = {-0.75f, 0.0f, 0.75f, 1.50f, -1.50f};
+        // Place the response beyond normal nearby visibility on an actual car
+        // path node. Reject nodes on another floor or too close to the player.
+        const float offsets[] = {-1.0f, -0.65f, -0.30f, 0.0f, 0.30f, 0.65f, 1.0f};
         for (float offset : offsets)
         {
             const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 95.0f;
-            const float candidateY = origin.y + std::sin(angle) * 95.0f;
-            float nodeX = 0.0f;
-            float nodeY = 0.0f;
-            float nodeZ = 0.0f;
-            float nodeHeading = 0.0f;
-            const bool found = ScriptCommand(0x03D3)
-                .F(candidateX)
-                .F(candidateY)
-                .F(origin.z)
-                .Out(reinterpret_cast<int32_t*>(&nodeX))
-                .Out(reinterpret_cast<int32_t*>(&nodeY))
-                .Out(reinterpret_cast<int32_t*>(&nodeZ))
-                .Out(reinterpret_cast<int32_t*>(&nodeHeading))
-                .Run();
-            if (!found)
+            const float candidateX = origin.x + std::cos(angle) * 155.0f;
+            const float candidateY = origin.y + std::sin(angle) * 155.0f;
+            Vec3 candidate{};
+            float heading = 0.0f;
+            if (!FindClosestBackupRoadNode({candidateX, candidateY, origin.z}, candidate, heading))
                 continue;
 
-            const Vec3 candidate{nodeX, nodeY, nodeZ};
             const float distance = DistanceSquared(origin, candidate);
-            if (distance < 3600.0f || distance > 22500.0f)
+            if (distance < 10000.0f || distance > 40000.0f)
                 continue;
 
             spawn = candidate;
-            spawnHeading = nodeHeading;
+            spawnHeading = heading;
             return true;
         }
         return false;
@@ -991,6 +1009,7 @@ namespace
         // officers begin their normal door-opening and enter-car tasks.
         ScriptCommand(0x020A).I(carHandle).I(3).Run(); // unlocked for NPCs
         ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
+        ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
         g_backupOfficerHandles.clear();
         const float heading = spawnHeading * 0.01745329252f;
         const float driverSideAngle = heading + 1.57079633f;
@@ -1057,6 +1076,7 @@ namespace
 
         g_backupVehicleHandle = carHandle;
         g_backupDriverHandle = driverHandle;
+        g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading);
         g_backupRequestedCount = created;
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
@@ -1163,6 +1183,7 @@ namespace
                     ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
             }
             g_backupArrivalHandled = true;
+            ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
             Toast("Backup driver could not reach the cruiser. Officers are joining you on foot.");
@@ -1173,7 +1194,20 @@ namespace
         if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
 
-        if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 196.0f)
+        Vec3 arrivalNode{};
+        float arrivalHeading = 0.0f;
+        if (FindClosestBackupRoadNode(PedPosition(player), arrivalNode, arrivalHeading))
+        {
+            g_backupArrivalNode = arrivalNode;
+            g_backupArrivalNodeValid = true;
+        }
+        if (!g_backupArrivalNodeValid)
+            return;
+
+        // Use the seated driver's live ped position, not the vehicle's entity
+        // layout through a pedestrian offset. This avoids false early arrivals.
+        const Vec3 driverPosition = PedPosition(driver);
+        if (DistanceSquared(driverPosition, g_backupArrivalNode) <= 144.0f)
         {
             int ordered = 0;
             const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
@@ -1187,6 +1221,7 @@ namespace
                 ++ordered;
             }
             g_backupArrivalHandled = true;
+            ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off after arrival
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
             Toast(ordered > 0 ? "Backup arrived. Officers are leaving the vehicle to assist you."
@@ -1211,18 +1246,18 @@ namespace
 
         if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 5500)
         {
-            const Vec3 target = PedPosition(player);
+            const Vec3 target = g_backupArrivalNode;
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
                 .F(target.x)
                 .F(target.y)
                 .F(target.z)
-                .F(16.0f)
+                .F(18.0f)
                 .I(0)
+                .I(g_backupVehicleModel)
                 .I(0)
-                .I(0)
-                .Run(); // original TASK_CAR_DRIVE_TO_COORD
+                .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             g_lastBackupOrderMs = now;
         }
     }
@@ -1296,6 +1331,7 @@ namespace
 
         const uint64_t interval =
             g_mode == OfficerMode::Pursuit ? 2500 :
+            g_mode == OfficerMode::Protect ? 1800 :
             g_mode == OfficerMode::Arrest ? 2200 :
             g_mode == OfficerMode::Hold ? 2600 :
             g_mode == OfficerMode::Guard ? 2200 :
@@ -1310,6 +1346,14 @@ namespace
 
         if (g_mode == OfficerMode::Follow)
         {
+            const int attacker = FindNearestAttacker(player, 55.0f);
+            if (attacker >= 0)
+            {
+                SetMode(OfficerMode::Protect, attacker);
+                Toast("Police backup engaging an attacker.");
+                return;
+            }
+
             const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
             if (playerHandle >= 0)
             {
@@ -1390,6 +1434,22 @@ namespace
                 Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
                 GoTo(g_officers[i], target, 4, 2200);
                 LookAt(g_officers[i], g_suspectHandle);
+            }
+        }
+        else if (g_mode == OfficerMode::Protect)
+        {
+            void* attacker = GetSuspectByHandle(g_suspectHandle);
+            if (!attacker || DistanceSquared(PedPosition(player), PedPosition(attacker)) > 8100.0f)
+            {
+                SetMode(OfficerMode::Follow);
+                return;
+            }
+
+            for (int handle : g_officers)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && !IsInVehicle(officer))
+                    ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
             }
         }
         else if (g_mode == OfficerMode::Pursuit)
