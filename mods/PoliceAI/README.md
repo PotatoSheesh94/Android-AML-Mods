@@ -31,7 +31,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 ## Controls
 
 - **POLICE AI** enables or disables the LAPD1 officer support behavior.
-- **STOP AI** removes officers created by this mod.
+- **STOP AI** removes officers created by this mod. A backup or patrol vehicle is preserved if the player or another non-mod pedestrian is occupying it.
 - **CALL BACKUP** sends 2 to 4 LAPD1 officers in an LSPD cruiser.
 - **SWAT BACKUP** sends a Police Maverick with a SWAT pilot and two model 285 officers. The helicopter approaches using GTA's native police-helicopter behavior, then the two officers rappel down using the original SWAT rope task. After landing, they join the officer team.
 - **FBI BACKUP** sends FBI model 286 agents in a black FBI Rancher.
