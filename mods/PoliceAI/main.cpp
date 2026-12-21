@@ -2004,7 +2004,12 @@ namespace
                 Toast("SWAT helicopter crew unavailable. No one was ordered to jump from the aircraft.");
                 if (g_backupRappelHandles.empty())
                 {
-                    ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+                    const bool preserveOccupiedHelicopter =
+                        HasExternalVehicleOccupant(g_backupVehicleHandle);
+                    if (preserveOccupiedHelicopter)
+                        WriteLog("WARN", "Preserving occupied SWAT helicopter after pilot loss. vehicle=%d.", g_backupVehicleHandle);
+                    else
+                        ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
                     g_backupVehicleHandle = -1;
                     g_backupDriverHandle = -1;
                     g_backupVehicleModel = 0;
