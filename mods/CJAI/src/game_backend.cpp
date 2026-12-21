@@ -1348,7 +1348,9 @@ namespace
                 gWanderStarted = false;
                 gWanderSuppressed = false;
                 gTaskRetryFrames = 0U;
-                gVehicleExitRecoveryFrames = 0U;
+                // Preserve the bounded exit-recovery counter across quick
+                // OFF/ON toggles. Repeated enables must not restart the grace
+                // period forever while GTA has no active primary task.
                 gWanderBlockDiagnosticFrames = 0U;
                 gPassengerRideRetryFrames = 0U;
                 gObservedActivationGeneration = activationGeneration;
@@ -1377,7 +1379,8 @@ namespace
             gWanderSuppressed = false;
             gCutscenePaused = false;
             gTaskRetryFrames = 0;
-            gVehicleExitRecoveryFrames = 0;
+            // Keep any partially elapsed stale-pointer recovery grace period
+            // across STOP AI so a quick re-enable can still recover.
             gWanderBlockDiagnosticFrames = 0;
             gAllocationWarningLogged = false;
             cjai::SetCrashAiEnabled(false);
