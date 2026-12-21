@@ -254,7 +254,7 @@ jobs:
           grep -q 'RequestGangGroupJoin' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN15CTaskSimpleDuckC2E17eDuckControlTypests' mods/CJAI/src/game_backend.cpp
           grep -q 'GetSym(gameLibrary, "g_ikChainMan")' mods/CJAI/src/game_backend.cpp
-          grep -q 'does not attach' mods/CJAI/src/game_backend.cpp
+          grep -q 'do not attach' mods/CJAI/src/game_backend.cpp
           grep -q 'RequestGangGroupLeave' mods/CJAI/src/game_backend.cpp
           grep -q 'RemoveDisabledPlayerGangProp' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
