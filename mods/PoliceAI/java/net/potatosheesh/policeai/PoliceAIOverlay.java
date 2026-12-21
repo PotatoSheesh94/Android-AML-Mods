@@ -33,7 +33,7 @@ public final class PoliceAIOverlay {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM",
         "LEAVE TEAM", "PATROL", "FOLLOW PARTNER", "HOLD POSITION",
         "INVESTIGATE", "PURSUIT", "ARREST", "RADIO",
-        "VOICE ON/OFF", "EDIT BUTTONS"
+        "VOICE ON/OFF", "RIDE ALONG", "EXIT VEHICLE", "EDIT BUTTONS"
     };
 
     private FrameLayout root;
