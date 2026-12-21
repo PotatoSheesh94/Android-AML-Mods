@@ -23,6 +23,7 @@ namespace cjai
     void SetRideWithGroveEnabled(bool enabled);
     void SetGangCigaretteEnabled(bool enabled);
     void SetGangBeerEnabled(bool enabled);
+    void SetManualControlEnabled(bool enabled);
     void RequestGangAction(GangAction action);
     void RequestGangMovement(GangMovement movement);
     void RequestGangGroupJoin();
