@@ -16,7 +16,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 ## Native police loadout and animation
 
-- Backup LAPD1 officers receive the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22) with a very large ammunition reserve. The player keeps the previously selected weapon and manually chooses when to equip either police weapon. The game handles weapon selection, aiming, firing, and weapon animations.
+- The player and backup LAPD1 officers receive the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22) with a very large ammunition reserve. The player keeps the previously selected weapon and manually chooses when to equip either police weapon. The game handles weapon selection, aiming, firing, and weapon animations.
 - LAPD1 uses the game's SWAT animation group from its original model definition. No replacement aiming or firing animation is injected.
 - Backup officers use LAPD1 model 280 and native COP pedestrian type. The response cruiser spawns at a distant GTA road-path node, with its heading taken from that road node. The driver and passengers enter through GTA's native vehicle-entry tasks. The passenger task uses the native seat index and timeout argument order. The cruiser doors are set to unlocked for NPCs so its own officers can enter. Once seated, the driver uses GTA's native road-driving task to approach the player's current location. Officers leave the cruiser normally when it reaches the player, then use GTA's native pedestrian follow task. No officer is warped into the cruiser or teleported to the player.
 
