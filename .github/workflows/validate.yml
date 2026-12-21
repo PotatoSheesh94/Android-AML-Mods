@@ -210,9 +210,18 @@ jobs:
           grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
           grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle,' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'int32_t targetSeatIndex, int32_t timeMs, bool carryOnAfterFallingOff' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'static_cast<int32_t>(targetPassengerIndex),' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'targetSeatIndex, timeMs, carryOn' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'int32_t targetDoor, int32_t timeMs, bool carryOnAfterFallingOff' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'PassengerSeatIndexToCarDoor' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'case 0: return 8' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'case 1: return 11' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'case 2: return 9' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'static_cast<int32_t>(targetDoor)' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'static_cast<int32_t>(targetPassengerIndex)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Suppressed false-positive vehicle-theft crime report' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'crimeType == 6 && trackedGroveDriverStillDriving' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'victim == gPassengerRideVehicle' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gPassengerRideDriver = nearestDriver' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'GTA-owned vehicle transition was left untouched' mods/CJAI/src/game_backend.cpp
           grep -Fq 'IsPedActuallyInVehicle' mods/CJAI/src/game_backend.cpp
           grep -Fq 'No task is aborted and no vehicle field is modified' mods/CJAI/src/game_backend.cpp
           ! grep -Fq 'memcpy(static_cast<uint8_t*>(ped) + kPedVehicleOffset' mods/CJAI/src/game_backend.cpp
