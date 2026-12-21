@@ -48,6 +48,11 @@ namespace
     constexpr int kPedMatrix = 0x18;
     constexpr int kPedPlacement = 0x08;
     constexpr int kPedPoolKeepFree = 8;
+    constexpr int kPedVehicle = 0x708;
+    constexpr int kPedFlags1 = 0x585;
+    constexpr int kVehicleDriver = 0x5A0;
+    constexpr int kVehiclePassengers = 0x5A8;
+    constexpr int kVehicleMaxPassengers = 0x5EC;
 
     struct Vec3
     {
@@ -94,6 +99,8 @@ namespace
     using FindPlayerPedFn = void* (*)(int);
     using GetPedFn = void* (*)(int);
     using GetPedRefFn = int (*)(void*);
+    using FindPlayerVehicleFn = void* (*)(int, bool);
+    using GetVehicleRefFn = int (*)(void*);
     using ScriptProcessFn = void (*)(void*);
 
     uintptr_t g_gameBase = 0;
@@ -102,6 +109,8 @@ namespace
     FindPlayerPedFn g_findPlayerPed = nullptr;
     GetPedFn g_getPed = nullptr;
     GetPedRefFn g_getPedRef = nullptr;
+    FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
+    GetVehicleRefFn g_getVehicleRef = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
 
     alignas(16) RunningScript g_script{};
@@ -596,6 +605,89 @@ namespace
         QueueSpeech("Dispatch, requesting additional units to my location.");
     }
 
+    bool IsInVehicle(void* ped)
+    {
+        return ped && ((*reinterpret_cast<uint8_t*>((uint8_t*)ped + kPedFlags1) & 1) != 0)
+            && *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
+    }
+
+    void OrderRideAlong(void* player)
+    {
+        void* vehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
+        if (!player || !vehicle || !g_getVehicleRef)
+        {
+            Toast("Ride along requires you to be inside a vehicle.");
+            return;
+        }
+        if (*reinterpret_cast<void**>((uint8_t*)vehicle + kVehicleDriver) != player)
+        {
+            Toast("You must be driving. Police AI will not take the driver's seat.");
+            return;
+        }
+
+        const int vehicleHandle = g_getVehicleRef(vehicle);
+        const int maxPassengers = std::min<int>(
+            *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
+        if (vehicleHandle < 0 || maxPassengers <= 0)
+        {
+            Toast("This vehicle has no available passenger seats.");
+            return;
+        }
+
+        bool reserved[8] = {};
+        int ordered = 0;
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || officer == player || IsInVehicle(officer))
+                continue;
+
+            for (int seat = 0; seat < maxPassengers; ++seat)
+            {
+                void* occupant = *reinterpret_cast<void**>(
+                    (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
+                if (occupant || reserved[seat])
+                    continue;
+
+                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                reserved[seat] = true;
+                ++ordered;
+                break;
+            }
+        }
+
+        if (ordered > 0)
+        {
+            QueueSpeech("Units, get in as passengers. The driver remains in control.");
+            Toast("Officers are entering available passenger seats. Your driving stays manual.");
+        }
+        else
+        {
+            Toast("No available passenger seats or no officers ready to enter.");
+        }
+    }
+
+    void OrderOfficersExitVehicles(void* player)
+    {
+        int ordered = 0;
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || officer == player || !IsInVehicle(officer))
+                continue;
+
+            void* vehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
+            const int vehicleHandle = vehicle && g_getVehicleRef ? g_getVehicleRef(vehicle) : -1;
+            if (vehicleHandle >= 0)
+            {
+                ScriptCommand(0x05CD).I(handle).I(vehicleHandle).Run();
+                ++ordered;
+            }
+        }
+
+        Toast(ordered > 0 ? "Officers are leaving their vehicles." : "No officers are currently in vehicles.");
+    }
+
     void UpdateBackupSpawning(void* player)
     {
         if (g_pendingBackup <= 0 || !player)
@@ -879,6 +971,12 @@ namespace
                 QueueSpeech("Dispatch, this is LAPD one. Requesting a status check and available units.");
                 Toast("Radio transmission sent.");
                 break;
+            case 13:
+                OrderRideAlong(player);
+                break;
+            case 14:
+                OrderOfficersExitVehicles(player);
+                break;
             default:
                 break;
         }
@@ -1037,9 +1135,12 @@ namespace
         g_findPlayerPed = Resolve<FindPlayerPedFn>("_Z13FindPlayerPedi");
         g_getPed = Resolve<GetPedFn>("_ZN6CPools6GetPedEi");
         g_getPedRef = Resolve<GetPedRefFn>("_ZN6CPools9GetPedRefEP4CPed");
+        g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
+        g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
-        if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef || !processAddress)
+        if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
+            !g_findPlayerVehicle || !g_getVehicleRef || !processAddress)
         {
             logger->Error("Police AI could not resolve every required 2.11.311 game symbol.");
             return false;
