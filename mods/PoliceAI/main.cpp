@@ -1002,8 +1002,14 @@ namespace
         g_lastCruiserModelRequestMs = 0;
     }
 
-    void DispatchCruiser()
+    void DispatchCruiser(void* player)
     {
+        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
+        {
+            Toast("Police cruiser dispatch is available outdoors only.");
+            return;
+        }
+
         if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
         {
             g_lastCruiserOrderMs = 0;
@@ -1027,6 +1033,8 @@ namespace
     void UpdateCruiser(void* player, uint64_t now)
     {
         if (!g_pendingCruiserSpawn && g_cruiserHandle < 0)
+            return;
+        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
 
         if (g_pendingCruiserSpawn)
@@ -1087,6 +1095,14 @@ namespace
                 return;
             }
 
+            if (!PedPoolHasRoom())
+            {
+                ScriptCommand(0x00A6).I(carHandle).Run();
+                Toast("Police AI: not enough pedestrian pool space for a cruiser driver.");
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+
             int driverHandle = -1;
             ScriptCommand(0x009A)
                 .I(6)
@@ -1108,6 +1124,17 @@ namespace
             ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run(); // SET_CAR_HEADING
             ScriptCommand(0x036A).I(driverHandle).I(carHandle).Run(); // WARP_CHAR_INTO_CAR
 
+            void* driverPed = g_getPed ? g_getPed(driverHandle) : nullptr;
+            if (!driverPed || !IsInVehicle(driverPed) ||
+                *reinterpret_cast<void**>((uint8_t*)driverPed + kPedVehicle) != g_getVehicle(carHandle))
+            {
+                ScriptCommand(0x009B).I(driverHandle).Run();
+                ScriptCommand(0x00A6).I(carHandle).Run();
+                Toast("Police cruiser driver could not enter the vehicle.");
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+
             g_cruiserHandle = carHandle;
             g_cruiserDriverHandle = driverHandle;
             g_cruiserPoolWarning = false;
@@ -1121,7 +1148,9 @@ namespace
 
         void* car = g_getVehicle ? g_getVehicle(g_cruiserHandle) : nullptr;
         void* driver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
-        if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
+        if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
+            !IsInVehicle(driver) ||
+            *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car)
         {
             DeleteCruiser();
             Toast("Patrol cruiser is no longer available.");
@@ -1365,7 +1394,7 @@ namespace
                 break;
             }
             case 20:
-                DispatchCruiser();
+                DispatchCruiser(player);
                 break;
             case 21:
                 DeleteCruiser();
