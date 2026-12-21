@@ -104,6 +104,8 @@ jobs:
           grep -q 'FindNearestCriminal' mods/PoliceAI/main.cpp
           grep -q '0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat)' mods/PoliceAI/main.cpp
           grep -q '0x05DE).I(handle).Run()' mods/PoliceAI/main.cpp
+          grep -q '0x05D9' mods/PoliceAI/main.cpp
+          ! grep -q '0x05E2' mods/PoliceAI/main.cpp
           ! grep -q '0x0729' mods/PoliceAI/main.cpp
           grep -q '0x05CD' mods/PoliceAI/main.cpp
           grep -q '0x0605' mods/PoliceAI/main.cpp
