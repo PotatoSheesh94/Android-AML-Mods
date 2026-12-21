@@ -1,6 +1,12 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.7.9
+**Mod version:** 0.8.0
+
+### 0.8.0 combat behavior correction
+- Backup officers now spawn as isolated `PEDTYPE_MISSION4` actors instead of native `PEDTYPE_COP` actors. Their police models, uniforms, weapons, and vehicle seats are unchanged, but GTA's ambient `CCopPed` criminal-hunting behavior no longer assigns them unrelated gang or criminal targets.
+- Automatic defense is now damage-confirmed. Officers retaliate only when GTA's `HAS_CHAR_BEEN_DAMAGED_BY_CHAR` query identifies a pedestrian that damaged the player. Nearby criminals and unrelated gunfire do not trigger attacks.
+- Automatic defense only interrupts Follow, Guard, or Hold behavior. Explicit Patrol, Investigate, Pursuit, and Arrest orders remain in control.
+- Removed the broken per-ped relationship routine. It passed ped handles into `SET_RELATIONSHIP` and `CLEAR_RELATIONSHIP`, whose arguments are relationship and ped-type IDs, not actor handles.
 
 ### 0.7.8 stability changes
 - Passenger-entry tasks now expire after 12 seconds. The monitor waits 14 seconds before allowing a manual retry, preventing an old task from overlapping a new attempt.
@@ -23,13 +29,13 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - LAPD1 is checked by model ID 280.
 - The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
 - The local player always remains `PEDTYPE_PLAYER`. When Police AI is enabled, the mod grants the player the native nightstick and Colt .45 once per player ped, then restores the weapon that was selected before the grant. This means unarmed stays selected if it was selected, and weapon switching remains manual.
-- The player remains `PEDTYPE_PLAYER`. While Police AI is enabled, the mod updates each living pedestrian's relationship toward `PEDTYPE_PLAYER` through GTA's native relationship script opcodes. It removes the other relationship categories so hostile groups do not continue treating the player as an enemy. When Police AI is disabled or a tracked pedestrian is removed, it clears the five relationship overrides only if the original ped handle still resolves to the same ped pointer. The mod does not access native acquaintance objects or assume the unverified `0x63C` mobile offset.
+- The player remains `PEDTYPE_PLAYER`. Police AI does not rewrite global pedestrian relationship tables or use unverified acquaintance memory offsets.
 
 ## LAPD1 wanted-level and pedestrian response
 
 - While the player uses LAPD1 model 280, the mod sets GTA's maximum wanted level to zero and repeatedly clears the current wanted level. Crime reports therefore cannot produce a wanted star while this protection is active.
 - The mod uses GTA's native wanted-level script commands. It does not add a custom crime detector or custom wanted system. When the player changes away from LAPD1 or the mod unloads, the normal six-star ceiling is restored.
-- No player ped-type mutation is performed. Relationship changes use native `SET_RELATIONSHIP` (`0x0746`) and `CLEAR_RELATIONSHIP` (`0x0747`) script commands. The separate gang 'Where are you from?' scripted conversation may still play because it is not controlled by the relationship masks.
+- No player ped-type mutation or global relationship-table modification is performed. Backup officers use a reserved mission ped type so native COP criminal-hunting behavior does not take over their tasks.
 
 ## Native police loadout and animation
 
@@ -46,7 +52,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **SWAT BACKUP** sends a Police Maverick with a SWAT pilot and two model 285 officers. The helicopter approaches using GTA's native police-helicopter behavior, then the two officers rappel down using the original SWAT rope task. After landing, they join the officer team.
 - **FBI BACKUP** sends FBI model 286 agents in a black FBI Rancher.
 - All three dispatch types use original GTA vehicle and pedestrian models. Vehicle backup is requested outdoors.
-- **JOIN TEAM** asks the officers to follow your position using GTA's native on-foot follow task. Combat is not automatic. Officers do not independently acquire or attack nearby criminals, including nearby pedestrians who shoot at or damage the player. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
+- **JOIN TEAM** asks the officers to follow your position using GTA's native on-foot follow task. They do not hunt criminals or gang members on their own. They defend you only after GTA confirms that a pedestrian damaged you. Nearby gunfire and criminal classification alone do not trigger retaliation. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
@@ -58,7 +64,7 @@ The mod does not use Android TextToSpeech or custom written dialogue. On backup 
 
 ## Diagnostics and build
 
-Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The `CRunningScript::Process` update hook has a re-entry guard. Pedestrian relationship changes and cleanup use GTA's native script opcodes only. No direct acquaintance pointer or unverified `0x63C` offset is accessed. The emergency driving style and corrected native passenger task argument order follow GTA's SCM opcode definitions. Ride-along pending timers use monotonic timestamps with an ordering guard to prevent unsigned underflow. Device testing is still required.
+Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The `CRunningScript::Process` update hook has a re-entry guard. Backup officers use a reserved mission ped type and damage-confirmed retaliation. No global relationship table or acquaintance pointer is modified. The emergency driving style and corrected native passenger task argument order follow GTA's SCM opcode definitions. Ride-along pending timers use monotonic timestamps with an ordering guard to prevent unsigned underflow. Device testing is still required.
 
 
 ## Backup call animation and voice
