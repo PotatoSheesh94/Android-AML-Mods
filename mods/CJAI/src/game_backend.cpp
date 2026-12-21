@@ -1835,6 +1835,11 @@ namespace
             }
 
             ReleaseGangGroupMembership(ped, true);
+            if (gGangHangoutTask == gWanderTask)
+            {
+                gGangHangoutTask = nullptr;
+                gGangHangoutPed = nullptr;
+            }
             gWanderTask = nullptr;
             gWanderPed = nullptr;
                 if (!currentTask)
