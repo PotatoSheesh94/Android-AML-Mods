@@ -3,6 +3,7 @@ package net.potatosheesh.policeai;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -183,10 +184,12 @@ public final class PoliceAIOverlay {
         new AlertDialog.Builder(activity)
                 .setTitle("Police voice volume")
                 .setView(container)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    voiceVolume = volume.getProgress() / 100.0f;
-                    activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
-                            .edit().putInt(VOICE_VOLUME_KEY, volume.getProgress()).apply();
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        voiceVolume = volume.getProgress() / 100.0f;
+                        activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                                .edit().putInt(VOICE_VOLUME_KEY, volume.getProgress()).apply();
+                    }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
