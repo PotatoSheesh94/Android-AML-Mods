@@ -1,6 +1,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
+#include <elf.h>
+#include <link.h>
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -196,6 +199,105 @@ namespace
         env->DeleteLocalRef(overlayClass);
     }
 
+    struct GameBuildIdCheck
+    {
+        bool libraryFound = false;
+        bool buildIdFound = false;
+        bool matches = false;
+        uint8_t actual[20]{};
+    };
+
+    constexpr uint8_t kExpectedGameBuildId[20] = {
+        0x84, 0xa3, 0xaf, 0x6e, 0x60, 0x20, 0x3e, 0xfe, 0x45, 0xdc,
+        0x9f, 0x06, 0xb7, 0x7c, 0xe5, 0xca, 0x9e, 0x9d, 0xac, 0xc9
+    };
+
+    int InspectLoadedGameLibrary(dl_phdr_info* info, size_t, void* opaque)
+    {
+        auto* check = static_cast<GameBuildIdCheck*>(opaque);
+        const char* path = info ? info->dlpi_name : nullptr;
+        if (!path)
+            return 0;
+
+        const char* fileName = std::strrchr(path, '/');
+        fileName = fileName ? fileName + 1 : path;
+        if (std::strcmp(fileName, "libGame.so") != 0)
+            return 0;
+
+        check->libraryFound = true;
+        for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
+        {
+            const ElfW(Phdr)& header = info->dlpi_phdr[i];
+            if (header.p_type != PT_NOTE || header.p_memsz < 12)
+                continue;
+
+            const uint8_t* cursor = reinterpret_cast<const uint8_t*>(
+                static_cast<uintptr_t>(info->dlpi_addr) + header.p_vaddr);
+            const uint8_t* end = cursor + header.p_memsz;
+            while (cursor <= end && static_cast<size_t>(end - cursor) >= 12)
+            {
+                uint32_t nameSize = 0;
+                uint32_t descriptionSize = 0;
+                uint32_t noteType = 0;
+                std::memcpy(&nameSize, cursor, sizeof(nameSize));
+                std::memcpy(&descriptionSize, cursor + 4, sizeof(descriptionSize));
+                std::memcpy(&noteType, cursor + 8, sizeof(noteType));
+
+                const uint8_t* name = cursor + 12;
+                const size_t alignedNameSize = (static_cast<size_t>(nameSize) + 3U) & ~size_t(3U);
+                if (alignedNameSize > static_cast<size_t>(end - name))
+                    break;
+
+                const uint8_t* description = name + alignedNameSize;
+                if (descriptionSize > static_cast<size_t>(end - description))
+                    break;
+
+                if (noteType == NT_GNU_BUILD_ID && nameSize == 4
+                    && std::memcmp(name, "GNU", 4) == 0)
+                {
+                    check->buildIdFound = true;
+                    if (descriptionSize == sizeof(check->actual))
+                    {
+                        std::memcpy(check->actual, description, sizeof(check->actual));
+                        check->matches = std::memcmp(
+                            check->actual, kExpectedGameBuildId, sizeof(check->actual)) == 0;
+                    }
+                    return 1;
+                }
+
+                const size_t alignedDescriptionSize =
+                    (static_cast<size_t>(descriptionSize) + 3U) & ~size_t(3U);
+                if (alignedDescriptionSize > static_cast<size_t>(end - description))
+                    break;
+                cursor = description + alignedDescriptionSize;
+            }
+        }
+        return 1;
+    }
+
+    bool ValidateGameLibraryBuildId()
+    {
+        GameBuildIdCheck check{};
+        dl_iterate_phdr(InspectLoadedGameLibrary, &check);
+        if (check.libraryFound && check.buildIdFound && check.matches)
+        {
+            cjai::LogRuntime("Verified libGame.so GNU Build ID for GTA SA 2.11.311.");
+            return true;
+        }
+
+        char actual[41]{};
+        if (check.buildIdFound)
+        {
+            for (size_t i = 0; i < sizeof(check.actual); ++i)
+                std::snprintf(actual + i * 2, 3, "%02x", check.actual[i]);
+        }
+        cjai::LogRuntimef(
+            "ERROR: libGame.so build identity rejected. library=%s build_id=%s expected=84a3af6e60203efe45dc9f06b77ce5ca9e9dacc9",
+            check.libraryFound ? "found" : "missing",
+            check.buildIdFound ? actual : "missing");
+        return false;
+    }
+
     bool ValidateTargetGame()
     {
         const char* packageName = aml->GetRealCurrentGame();
@@ -219,6 +321,12 @@ namespace
         {
             logger->Error("GTA SA 2.11.311 libGame.so was not found.");
             cjai::LogRuntime("ERROR: GTA SA 2.11.311 libGame.so was not found.");
+            return false;
+        }
+
+        if (!ValidateGameLibraryBuildId())
+        {
+            logger->Error("Unsupported libGame.so build. CJ AI requires the verified GTA SA 2.11.311 binary.");
             return false;
         }
 
