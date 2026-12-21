@@ -18,7 +18,7 @@ This project targets 2.11.311 only. It does not use GTA SA 2.10 offsets, `libGTA
 - **CJ AI** enables autonomous movement.
 - **STOP AI** is the only control that disables autonomous movement.
 - **RIDE WITH GROVE** lets FAM2 CJ enter an available passenger seat in a nearby Grove Street member's vehicle.
-- **CIGAR** and **BEER** independently enable or disable CJ's matching native hand prop. GTA's original holding, smoking, and drinking animations are used.
+- **CIGAR** and **BEER** independently enable or disable CJ's matching native hand prop. OFF also blocks NPC-to-CJ handoffs for that prop and removes an already-held matching prop. Ambient Grove Street NPC props remain unaffected. GTA's original holding, smoking, and drinking animations are used.
 - Touching or clicking elsewhere in the game does not stop CJ AI. Gamepad input also does not automatically stop it.
 
 ## Implemented gameplay
