@@ -2,6 +2,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdio>
+#include <cstdarg>
+#include <ctime>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -122,6 +124,8 @@ namespace
     jobject g_activity = nullptr;
 
     std::mutex g_actionMutex;
+    std::mutex g_logMutex;
+    FILE* g_logFile = nullptr;
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
     std::vector<int> g_guardAnimated;
@@ -162,6 +166,55 @@ namespace
     {
         return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void WriteLog(const char* level, const char* format, ...)
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        if (!g_logFile)
+            return;
+
+        const std::time_t now = std::time(nullptr);
+        std::tm localTime{};
+        localtime_r(&now, &localTime);
+        char timestamp[32] = {};
+        std::strftime(timestamp, sizeof(timestamp), "%Y-%m-%d %H:%M:%S", &localTime);
+        std::fprintf(g_logFile, "%s [%s] ", timestamp, level ? level : "INFO");
+
+        va_list args;
+        va_start(args, format);
+        std::vfprintf(g_logFile, format, args);
+        va_end(args);
+
+        std::fputc('\n', g_logFile);
+        std::fflush(g_logFile);
+    }
+
+    void InitLogFile()
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_logMutex);
+            if (!g_logFile)
+            {
+                g_logFile = std::fopen("/storage/emulated/0/Download/policeai.log", "a");
+                if (!g_logFile)
+                    g_logFile = std::fopen("/sdcard/Download/policeai.log", "a");
+            }
+        }
+        WriteLog("INFO", "===== Police AI session started =====");
+        if (!g_logFile && logger)
+            logger->Print(LogP_Warn, "Police AI could not open Download/policeai.log. Logcat remains available.");
+    }
+
+    void CloseLogFile()
+    {
+        WriteLog("INFO", "===== Police AI session ended =====");
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        if (g_logFile)
+        {
+            std::fclose(g_logFile);
+            g_logFile = nullptr;
+        }
     }
 
     template <typename T>
@@ -1151,6 +1204,7 @@ namespace
             g_pendingCruiserSpawn = false;
             g_lastCruiserOrderMs = 0;
             logger->Info("Police cruiser created with vehicle %d and driver %d.", carHandle, driverHandle);
+            WriteLog("INFO", "Police cruiser created vehicle=%d driver=%d.", carHandle, driverHandle);
         }
 
         if (g_cruiserHandle < 0 || g_cruiserDriverHandle < 0 || !player)
