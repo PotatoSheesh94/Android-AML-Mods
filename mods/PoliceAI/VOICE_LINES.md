@@ -23,6 +23,10 @@ These are original dialogue lines for the Police AI overlay. The current prototy
 - LAPD_TEAM_001: "Partner, stay close and watch our surroundings."
 - LAPD_TEAM_002: "Hold this position. Keep watch."
 - LAPD_VEHICLE_001: "Units, get in as passengers. The driver remains in control."
+- LAPD_GREETING_001: "Good to see you, partner. Stay sharp out there."
+- LAPD_CHAT_001: "You holding up, partner? We have the area covered."
+- LAPD_CHAT_002: "All clear on my side. Let me know if you need backup."
+- LAPD_GUARD_001: "Units, secure this area and keep watch."
 
 ## Voice behavior
 - Lines are queued through Android TextToSpeech.
