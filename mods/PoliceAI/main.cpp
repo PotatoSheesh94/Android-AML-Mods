@@ -1277,6 +1277,8 @@ namespace
             vehicleHandle, ordered, exitOrdered);
     }
 
+    void SetMode(OfficerMode mode, int suspect = -1);
+
     void UpdateAutomaticRideAlong(void* player, uint64_t now)
     {
         if (g_backupTransportMode != BackupTransportMode::RideWithPlayer ||
