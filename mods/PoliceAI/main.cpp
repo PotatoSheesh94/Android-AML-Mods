@@ -104,6 +104,7 @@ namespace
     using ScriptProcessFn = void (*)(void*);
 
     uintptr_t g_gameBase = 0;
+    uintptr_t g_pedPoolSlotAddress = 0;
     ScriptInitFn g_scriptInit = nullptr;
     ProcessOneCommandFn g_processOneCommand = nullptr;
     FindPlayerPedFn g_findPlayerPed = nullptr;
@@ -449,11 +450,10 @@ namespace
 
     bool PedPoolHasRoom()
     {
-        uintptr_t poolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
-        if (!poolSlotAddress)
+        if (!g_pedPoolSlotAddress)
             return false;
 
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(poolSlotAddress);
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
         if (!pool)
             return false;
 
@@ -491,11 +491,10 @@ namespace
         if (!player || !g_getPed)
             return -1;
 
-        uintptr_t poolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
-        if (!poolSlotAddress)
+        if (!g_pedPoolSlotAddress)
             return -1;
 
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(poolSlotAddress);
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
         if (!pool)
             return -1;
 
@@ -1335,10 +1334,11 @@ namespace
         g_getPedRef = Resolve<GetPedRefFn>("_ZN6CPools9GetPedRefEP4CPed");
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
+        g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
-            !g_findPlayerVehicle || !g_getVehicleRef || !processAddress)
+            !g_findPlayerVehicle || !g_getVehicleRef || !g_pedPoolSlotAddress || !processAddress)
         {
             logger->Error("Police AI could not resolve every required 2.11.311 game symbol.");
             return false;
