@@ -164,7 +164,17 @@ namespace
     std::vector<int> g_rideAlongPendingSeats;
     std::vector<int> g_rideAlongBoardedHandles;
     std::vector<uint64_t> g_rideAlongPendingSinceMs;
+    std::vector<int> g_rideAlongExitIssuedHandles;
     std::vector<int> g_guardAnimated;
+
+    enum class BackupTransportMode
+    {
+        PatrolCruiser,
+        RideWithPlayer
+    };
+
+    BackupTransportMode g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+    bool g_backupPatrolWanderIssued = false;
 
     enum class OfficerMode
     {
@@ -929,6 +939,16 @@ namespace
             Toast("Ride along could not identify your vehicle.");
             return;
         }
+        const int maxPassengers = std::min<int>(
+            *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
+        if (maxPassengers <= 0)
+        {
+            Toast("This vehicle has no passenger seats.");
+            return;
+        }
+
+        g_backupTransportMode = BackupTransportMode::RideWithPlayer;
+        g_backupPatrolWanderIssued = false;
         if (g_rideAlongVehicleHandle != vehicleHandle)
         {
             g_rideAlongVehicleHandle = vehicleHandle;
@@ -937,21 +957,32 @@ namespace
             g_rideAlongPendingSinceMs.clear();
             g_rideAlongBoardedHandles.clear();
         }
-        const int maxPassengers = std::min<int>(
-            *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
-        if (vehicleHandle < 0 || maxPassengers <= 0)
-        {
-            Toast("This vehicle has no available passenger seats.");
-            return;
-        }
-
         bool reserved[8] = {};
         int ordered = 0;
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || officer == player || IsInVehicle(officer) ||
-                std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
+            if (!officer || officer == player)
+                continue;
+
+            if (IsInVehicle(officer))
+            {
+                void* occupiedVehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
+                if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
+                    occupiedVehicle == (g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr) &&
+                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                {
+                    const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
+                    ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
+                    g_rideAlongExitIssuedHandles.push_back(handle);
+                }
+                continue;
+            }
+
+            g_rideAlongExitIssuedHandles.erase(
+                std::remove(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle),
+                g_rideAlongExitIssuedHandles.end());
+            if (std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
                 std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
                 continue;
 
@@ -984,7 +1015,8 @@ namespace
 
     void UpdateAutomaticRideAlong(void* player, uint64_t now)
     {
-        if (!player || !g_findPlayerVehicle || !g_getVehicleRef)
+        if (g_backupTransportMode != BackupTransportMode::RideWithPlayer ||
+            !player || !g_findPlayerVehicle || !g_getVehicleRef)
             return;
 
         void* vehicle = g_findPlayerVehicle(-1, false);
@@ -1056,8 +1088,24 @@ namespace
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             if (!officer || officer == player || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
-            if (IsInVehicle(officer) ||
-                std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
+            if (IsInVehicle(officer))
+            {
+                void* occupiedVehicle = *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle);
+                void* backupCar = g_backupVehicleHandle >= 0 && g_getVehicle
+                    ? g_getVehicle(g_backupVehicleHandle) : nullptr;
+                if (g_backupArrivalHandled && backupCar && occupiedVehicle == backupCar &&
+                    std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+                {
+                    const int occupiedRef = g_getVehicleRef ? g_getVehicleRef(occupiedVehicle) : g_backupVehicleHandle;
+                    ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
+                    g_rideAlongExitIssuedHandles.push_back(handle);
+                }
+                continue;
+            }
+            g_rideAlongExitIssuedHandles.erase(
+                std::remove(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle),
+                g_rideAlongExitIssuedHandles.end());
+            if (std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end())
                 continue;
             if (std::find(g_rideAlongPendingHandles.begin(),
                 g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
@@ -1327,6 +1375,7 @@ namespace
             g_backupArrivalHandled = false;
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
+            g_backupPatrolWanderIssued = false;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
             return;
@@ -1334,27 +1383,21 @@ namespace
 
         if (g_backupArrivalHandled)
         {
-            bool anyoneStillInside = false;
-            for (int handle : g_backupOfficerHandles)
+            if (g_backupTransportMode == BackupTransportMode::PatrolCruiser &&
+                !g_backupPatrolWanderIssued)
             {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
-                    IsInVehicle(officer) &&
-                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car)
-                    anyoneStillInside = true;
-            }
-            if (!anyoneStillInside)
-            {
-                g_backupVehicleHandle = -1;
-                g_backupDriverHandle = -1;
-                g_backupRequestedCount = 0;
-                g_backupSpawnedAtMs = 0;
-                g_backupArrivalHandled = false;
-                g_backupArrivalNodeValid = false;
-                g_backupDriveTaskIssued = false;
-                g_backupOfficerHandles.clear();
-                g_backupPassengerSeats.clear();
-                WriteLog("INFO", "Backup officers disembarked. Native police vehicle left in the world.");
+                void* patrolDriver = g_backupDriverHandle >= 0 && g_getPed
+                    ? g_getPed(g_backupDriverHandle) : nullptr;
+                if (patrolDriver && *(float*)((uint8_t*)patrolDriver + kPedHealth) > 0.0f &&
+                    IsInVehicle(patrolDriver) &&
+                    *reinterpret_cast<void**>((uint8_t*)patrolDriver + kPedVehicle) == car)
+                {
+                    ScriptCommand(0x05D2)
+                        .I(g_backupDriverHandle).I(g_backupVehicleHandle)
+                        .F(18.0f).I(3).Run(); // TASK_CAR_DRIVE_WANDER
+                    g_backupPatrolWanderIssued = true;
+                    WriteLog("INFO", "Backup cruiser switched to independent native patrol driving.");
+                }
             }
             return;
         }
@@ -1455,23 +1498,23 @@ namespace
             .Run();
         if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
         {
-            int ordered = 0;
-            const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
-            for (int handle : g_backupOfficerHandles)
-            {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || !IsInVehicle(officer) ||
-                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
-                    continue;
-                ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
-                ++ordered;
-            }
             g_backupArrivalHandled = true;
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off after arrival
-            SetMode(OfficerMode::Follow);
-            g_lastOrderMs = 0;
-            Toast(ordered > 0 ? "Backup arrived. Officers are leaving the vehicle to assist you."
-                              : "Backup vehicle arrived.");
+            g_backupPatrolWanderIssued = false;
+            if (g_backupTransportMode == BackupTransportMode::PatrolCruiser)
+            {
+                ScriptCommand(0x05D2)
+                    .I(g_backupDriverHandle).I(g_backupVehicleHandle)
+                    .F(18.0f).I(3).Run(); // TASK_CAR_DRIVE_WANDER
+                g_backupPatrolWanderIssued = true;
+                Toast("Backup arrived. Officers are continuing in their patrol cruiser.");
+            }
+            else
+            {
+                Toast("Backup arrived. Select RIDE WITH ME to board your vehicle.");
+            }
+            WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s.",
+                g_backupTransportMode == BackupTransportMode::RideWithPlayer ? "ride_with_player" : "patrol_cruiser");
             return;
         }
 
@@ -2470,7 +2513,27 @@ namespace
                 break;
             }
             case 13:
+            case 23:
                 OrderRideAlong(player);
+                break;
+            case 24:
+                g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+                g_rideAlongExitIssuedHandles.clear();
+                g_rideAlongPendingHandles.clear();
+                g_rideAlongPendingSeats.clear();
+                g_rideAlongPendingSinceMs.clear();
+                g_rideAlongBoardedHandles.clear();
+                g_lastRideAlongOrderMs = 0;
+                if (g_backupVehicleHandle < 0 || !g_backupArrivalHandled)
+                {
+                    Toast("Backup will use its own patrol cruiser after it arrives.");
+                }
+                else
+                {
+                    g_backupPatrolWanderIssued = false;
+                    Toast("Officers will remain in their own patrol cruiser.");
+                }
+                WriteLog("INFO", "Backup transport set to own patrol cruiser.");
                 break;
             case 14:
                 OrderOfficersExitVehicles(player);
