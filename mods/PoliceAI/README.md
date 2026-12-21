@@ -54,6 +54,10 @@ The spoken lines are original dialogue delivered through Android TextToSpeech. V
 - A dedicated handheld radio animation, tactical cover behind world objects, and automatic traffic detection are not implemented yet. Radio calls use original TTS lines and a police ambient animation.
 - CI builds verify compilation only. In-game behavior, task safety, streaming behavior, and crash resistance still require device testing.
 
+## Diagnostics
+
+The mod writes readable diagnostics to `/storage/emulated/0/Download/policeai.log` when Android permits the game process to write to public Downloads. If storage restrictions block that path, use the AML logger or logcat output.
+
 ## Build
 
 The repository workflow builds the Police AI native library and Java overlay for both ABIs. The gameplay backend intentionally refuses to activate on ARMv7 until that exact library build is verified for that ABI.
