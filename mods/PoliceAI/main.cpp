@@ -1229,9 +1229,6 @@ namespace
                 const uint64_t taskIssuedAtMs = NowMs();
                 WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=button.",
                     handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
-                const uint64_t taskIssuedAtMs = NowMs();
-                WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=scheduler.",
-                    handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
                 ScriptCommand(0x05CA)
                     .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
                 reserved[seat] = true;
@@ -1404,12 +1401,15 @@ namespace
                 // reliable task-creation result for this opcode. Reserve the
                 // seat once the command is issued so another officer cannot
                 // be assigned the same seat in this update.
+                const uint64_t taskIssuedAtMs = NowMs();
+                WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=scheduler.",
+                    handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
                 ScriptCommand(0x05CA)
                     .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
-                g_rideAlongPendingSinceMs.push_back(now);
+                g_rideAlongPendingSinceMs.push_back(taskIssuedAtMs);
                 g_rideAlongAttemptedHandles.push_back(handle);
                 ++ordered;
                 if (rideAlongStateDiagnostics < 32)
