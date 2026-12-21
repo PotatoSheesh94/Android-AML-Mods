@@ -4927,6 +4927,48 @@ namespace
                 if (!actionStarted)
                     cjai::LogRuntime("FAM2 GANG SIGNS requested, but the native animation slot or gang animation block is not ready.");
             }
+            else if (requestedAction == static_cast<int>(cjai::GangAction::Smoke) ||
+                     requestedAction == static_cast<int>(cjai::GangAction::Drink))
+            {
+                const bool cigarette = requestedAction == static_cast<int>(cjai::GangAction::Smoke);
+                const bool enabled = cigarette
+                    ? gGangCigaretteEnabled.load(std::memory_order_acquire)
+                    : gGangBeerEnabled.load(std::memory_order_acquire);
+                if (!enabled)
+                {
+                    cjai::LogRuntime(cigarette
+                        ? "FAM2 SMOKE requires CIGAR to be ON."
+                        : "FAM2 DRINK requires BEER to be ON.");
+                }
+                else if (EnsureGangAnimationBlock())
+                {
+                    ResolveGangPropModels();
+                    const uint16_t modelId = cigarette ? gGangSmokeModelId : gGangDrinkModelId;
+                    const bool validModel = modelId != 0xFFFFU;
+                    void* held = validModel ? CreateGangPropForPed(ped, modelId, true) : nullptr;
+                    if (held)
+                    {
+                        void* holdingTask = gGetHoldingTask ? gGetHoldingTask(ped) : nullptr;
+                        if (holdingTask && gHoldEntityPlayAnim)
+                            gHoldEntityPlayAnim(holdingTask,
+                                cigarette ? kGangSmokeAnimation : kGangDrinkAnimation,
+                                kGangAnimationGroup);
+                        actionStarted = true;
+                        cjai::LogRuntime(cigarette
+                            ? "FAM2 native cigarette prop action started."
+                            : "FAM2 native beer prop action started.");
+                    }
+                }
+            }
+            else if (requestedAction == static_cast<int>(cjai::GangAction::HangOut))
+            {
+                Vec3 groupCenter{};
+                int groupMembers = 0;
+                if (FindNearbyGangHangoutCenter(ped, &groupCenter, &groupMembers))
+                    actionStarted = StartNativeGangHangoutApproach(ped, groupCenter, groupMembers);
+                if (!actionStarted)
+                    cjai::LogRuntime("FAM2 HANG OUT requested, but no nearby Grove Street cluster needs an approach.");
+            }
             cjai::LogRuntimef("FAM2 manual gang action %d: %s.",
                 requestedAction, actionStarted ? "started" : "not started");
         }
@@ -5645,7 +5687,7 @@ namespace cjai
     void RequestGangAction(GangAction action)
     {
         const int value = static_cast<int>(action);
-        if (value < 1 || value > 3)
+        if (value < 1 || value > 6)
             return;
         if (GetState() != State::Requested)
         {
