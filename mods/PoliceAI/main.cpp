@@ -1432,7 +1432,7 @@ namespace
                 WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=scheduler.",
                     handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
                 ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
+                    .I(handle).I(vehicleHandle).I(policeai::kRideAlongTaskTimeoutMs).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
