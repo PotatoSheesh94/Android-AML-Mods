@@ -1386,7 +1386,9 @@ namespace
                 int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
                 if (*pedType == kCopPedType)
                     *pedType = g_originalPlayerPedType;
-                ReinitializeNativePedSpeech(player, *reinterpret_cast<int16_t*>((uint8_t*)player + kPedModel));
+                // Do not rebuild the native speech entity during identity restoration.
+                // Its lifetime is owned by the game and the previous manual reinitialization
+                // may leave audio processing with an invalid internal pointer.
             }
 
             // The ignore flag belongs to the local player slot, not the CPed allocation.
@@ -1450,7 +1452,9 @@ namespace
         // This makes GTA select LAPD1's original voice bank instead of leaving CJ's constructor voice.
         if (!g_copRespectConfigured)
         {
-            ReinitializeNativePedSpeech(player, kLAPD1Model);
+            // Keep the game's existing speech entity untouched. Manually calling
+            // CAEPedSpeechAudioEntity::Initialise on the live player ped is unsafe here.
+            // LAPD1 voice selection is deferred until a verified native model-change path exists.
             ScriptCommand(0x0746).I(kRelationshipRespect).I(kCopPedType).I(kCopPedType).Run(); // COP respects COP
             g_copRespectConfigured = true;
             WriteLog("INFO", "Configured COP-to-COP respect relationship.");
