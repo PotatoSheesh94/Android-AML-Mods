@@ -32,7 +32,7 @@ namespace
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
     // Native timed passenger constructor order is (vehicle, targetSeat, timeMs, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetSeat, uint32_t timeMs, bool carryOnAfterFallingOff);
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -2246,7 +2246,7 @@ namespace
         const int targetPassengerIndex = nearestPassengerIndex;
         const int targetPassengerDoor = GetVehiclePassengerDoorForSeat(targetPassengerIndex);
         if (targetPassengerIndex < 0 || targetPassengerIndex >= 3 ||
-            targetPassengerDoor != 8 && targetPassengerDoor != 11 && targetPassengerDoor != 9)
+            (targetPassengerDoor != 8 && targetPassengerDoor != 11 && targetPassengerDoor != 9))
         {
             cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat. seat_index=%d door=%d.",
                 targetPassengerIndex, targetPassengerDoor);
