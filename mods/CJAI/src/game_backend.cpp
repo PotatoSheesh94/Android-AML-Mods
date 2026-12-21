@@ -1727,21 +1727,17 @@ namespace
                 gTaskRetryFrames = 0;
                 cjai::LogRuntime("FAM2 Grove Street group was disbanded or its leader became invalid. CJ is leaving the group.");
             }
-            else if (gGangGroupTask && currentTask == gGangGroupTask)
+            else if (currentTask == gWanderTask && gWanderTask)
             {
+                // Membership is social identity only. Keep CJ's own native
+                // gang wander task so he does not trail one NPC's footsteps.
                 EnableNativePlayerTaskControl();
                 return;
             }
-            else if (currentTask)
+            else if (currentTask && NativeTaskType(currentTask) != kTaskSimplePlayerOnFoot)
             {
-                // A mission, conversation, or other native GTA task currently
-                // owns the primary slot. Preserve group membership and wait.
-                // Never remove CJ just because another task temporarily wins.
-                if (gGangGroupTask)
-                {
-                    gGangGroupTask = nullptr;
-                    cjai::LogRuntime("FAM2 retained Grove Street group membership while a higher-priority GTA task temporarily owns CJ.");
-                }
+                // Mission, combat, vehicle, and paired interaction tasks retain
+                // priority. Membership is preserved until GTA returns control.
                 gWanderStarted = true;
                 gWanderSuppressed = true;
                 RestoreNativePlayerTaskControl();
@@ -1749,31 +1745,16 @@ namespace
             }
             else
             {
-                // The previous group task ended without disbanding the group.
-                // Reattach the native non-leader BeInGroup task instead of
-                // falling back to independent wandering.
-                if (gTaskNew && gSetTask && gBeInGroupConstructor && gBeInGroupVtable &&
-                    taskManager && gGetGroupId)
-                {
-                    void* groupTask = gTaskNew(kBeInGroupTaskSize);
-                    if (groupTask)
-                    {
-                        std::memset(groupTask, 0, kBeInGroupTaskSize);
-                        gBeInGroupConstructor(groupTask, gGetGroupId(gGangGroup), false);
-                        *reinterpret_cast<void**>(groupTask) =
-                            static_cast<uint8_t*>(gBeInGroupVtable) + 16;
-                        gSetTask(taskManager, groupTask,
-                                 static_cast<int>(kPrimaryTaskSlot), false);
-                        if (CurrentPrimaryTask(taskManager) == groupTask)
-                        {
-                            gGangGroupTask = groupTask;
-                            gWanderStarted = true;
-                            gWanderSuppressed = false;
-                            EnableNativePlayerTaskControl();
-                            cjai::LogRuntime("FAM2 restored its native Grove Street group task without leaving the group.");
-                        }
-                    }
-                }
+                // GTA returned to its default on-foot task. Recreate independent
+                // gang wandering without attaching the rigid BeInGroup wrapper.
+                gWanderTask = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                RestoreNativePlayerTaskControl();
+                if (gTaskRetryFrames > 0)
+                    --gTaskRetryFrames;
+                else if (!StartNativeWander(ped))
+                    gTaskRetryFrames = 30U;
                 return;
             }
         }
@@ -4858,23 +4839,43 @@ namespace
             return;
         }
 
+        if (gGangGroupLeaveRequested.load(std::memory_order_acquire))
+        {
+            if (!gGangGroup)
+            {
+                gGangGroupLeaveRequested.store(false, std::memory_order_release);
+            }
+            else if (IsPlayerEligibleForWander(ped))
+            {
+                gGangGroupLeaveRequested.store(false, std::memory_order_release);
+                ReleaseGangGroupMembership(ped, true);
+                gWanderTask = nullptr;
+                gWanderPed = ped;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                gTaskRetryFrames = 0;
+                if (!StartNativeWander(ped))
+                    gTaskRetryFrames = 30U;
+                cjai::LogRuntime("FAM2 manually left the Grove Street group. Independent native gang wandering resumed.");
+                return;
+            }
+        }
+
         if (gGangGroupExitPending || (gGangGroup && !IsGroupMember(gGangGroup, ped)))
         {
-            void* taskManager = TaskManager(PedIntelligence(ped));
-            if (taskManager && gWanderTask && CurrentPrimaryTask(taskManager) == gWanderTask)
-                gSetTask(taskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
+            ReleaseGangGroupMembership(ped, true);
             gWanderTask = nullptr;
-            gWanderPed = nullptr;
+            gWanderPed = ped;
             gWanderStarted = false;
             gWanderSuppressed = false;
-            ReleaseGangGroupTracking();
+            gTaskRetryFrames = 0;
+            if (!StartNativeWander(ped))
+                gTaskRetryFrames = 30U;
             cjai::LogRuntime("FAM2 left the ambient Grove Street group safely. Ordinary gang wandering will resume.");
             return;
         }
-        if (gGangGroup)
-            return;
 
-        if (!gGangWanderConstructor || !gGangWanderVtable ||
+        if (!gGangGroup && !gGangWanderConstructor || !gGangWanderVtable ||
             !gWanderTask || gWanderPed != ped ||
             !IsPlayerEligibleForWander(ped))
             return;
@@ -4889,27 +4890,28 @@ namespace
         if (HasAnyPartnerInteraction(ped))
             return;
 
-        // Keep CJ as leader of GTA's player mission group while also adding
-        // him as a follower to the selected ambient Grove Street group. The
-        // native AddFollower implementation stores membership in the target
-        // group and does not remove the ped from the existing player group.
+        // The player mission group remains untouched. Joining a Grove Street
+        // group is explicit and never starts a BeInGroup follow task.
         if (!gPlayerMissionGroupDiagnosticLogged && gGetPedsGroup)
         {
             void* playerGroup = gGetPedsGroup(ped);
             if (playerGroup)
             {
-                cjai::LogRuntime("FAM2 group safety: CJ retains GTA's player mission group and stays an independent gang pedestrian. NPC GangFollower membership is disabled to prevent robotic leader-following.");
+                cjai::LogRuntime("FAM2 group safety: player mission group remains intact. Grove Street membership keeps independent native gang wandering.");
                 gPlayerMissionGroupDiagnosticLogged = true;
             }
         }
 
-        if (gGangGroupJoinRetryFrames > 0)
-            --gGangGroupJoinRetryFrames;
-        if (gGangGroupJoinRetryFrames == 0)
+        if (gGangGroupJoinRequested.load(std::memory_order_acquire))
         {
-            gGangGroupJoinRetryFrames = 120U;
-            if (TryJoinNearbyNativeGangGroup(ped))
-                return;
+            if (gGangGroupJoinRetryFrames > 0)
+                --gGangGroupJoinRetryFrames;
+            if (gGangGroupJoinRetryFrames == 0)
+            {
+                gGangGroupJoinRetryFrames = 120U;
+                if (TryJoinNearbyNativeGangGroup(ped))
+                    return;
+            }
         }
 
         if (gGangHangoutCooldownFrames > 0)
