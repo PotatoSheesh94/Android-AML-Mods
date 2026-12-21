@@ -2125,6 +2125,7 @@ namespace
         int armedPeds = 0;
         int occupiedVehicles = 0;
         int scannedVehicles = 0;
+        int validVehicles = 0;
         float nearestPedSquared = 0.0f;
         float nearestVehicleSquared = 0.0f;
         const Vec3 playerPosition = PedPosition(playerPed);
@@ -2171,7 +2172,8 @@ namespace
                 const float distanceSquared = DistanceSquared(playerPosition, position);
                 if (!std::isfinite(distanceSquared))
                     return;
-                if (scannedVehicles == 1 || distanceSquared < nearestVehicleSquared)
+                ++validVehicles;
+                if (validVehicles == 1 || distanceSquared < nearestVehicleSquared)
                     nearestVehicleSquared = distanceSquared;
             });
 
@@ -2195,7 +2197,7 @@ namespace
         gAwarenessOccupiedVehicleCount = occupiedVehicles;
         gAwarenessNearestPedDistance = nearbyPeds > 0
             ? std::sqrt(nearestPedSquared) : 0.0f;
-        gAwarenessNearestVehicleDistance = scannedVehicles > 0
+        gAwarenessNearestVehicleDistance = validVehicles > 0
             ? std::sqrt(nearestVehicleSquared) : 0.0f;
 
         if (++gAwarenessLogFrames >= kAwarenessLogIntervalFrames /
