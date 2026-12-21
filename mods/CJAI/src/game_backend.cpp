@@ -31,8 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native timed passenger constructor order is (vehicle, targetSeat, timeMs, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetSeat, int timeMs, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, timeMs, targetPassengerIndex, carryOn).
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int targetPassengerIndex, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -2013,10 +2013,10 @@ namespace
             return false;
         }
 
-        // Native timed passenger constructor: vehicle, target passenger seat, timeout, carry-on.
+        // Native timed passenger constructor: vehicle, timeout, target passenger index, carry-on.
         // Use the exact free passenger index found in CVehicle's passenger array.
-        gPassengerEnterConstructor(task, nearestVehicle, targetPassengerIndex,
-                                   kPassengerEnterTimeoutMs, true);
+        gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,
+                                   targetPassengerIndex, true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
