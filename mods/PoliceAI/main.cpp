@@ -1160,7 +1160,8 @@ namespace
         void* driver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
         if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
             !IsInVehicle(driver) ||
-            *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car)
+            *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car ||
+            *reinterpret_cast<void**>((uint8_t*)car + kVehicleDriver) != driver)
         {
             DeleteCruiser();
             Toast("Patrol cruiser is no longer available.");
