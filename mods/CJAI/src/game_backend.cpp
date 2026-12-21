@@ -746,6 +746,8 @@ namespace
         gGangGroupLeader = nullptr;
         gGangGroupOriginalCreatedBy = -1;
         gGangGroupExitPending = false;
+        gGangGroupJoinRequested.store(false, std::memory_order_release);
+        gGangGroupLeaveRequested.store(false, std::memory_order_release);
         gGangGroupPropSeedFrames = 0;
         gGangGroupPassRetryFrames = 0;
         gGangGroupSpeechRetryFrames = 0;
@@ -1703,9 +1705,28 @@ namespace
             cjai::LogRuntime("CJ AI recovery: GTA completed the vehicle-exit transition and cleared the vehicle pointer. Restarting pedestrian AI.");
         }
 
+        // Movement presets update the existing native gang-wander task. They
+        // never touch player input, camera state, or unrelated GTA tasks.
+        const int requestedMoveStyle = gPendingGangMoveStyle.exchange(-1, std::memory_order_acq_rel);
+        if (requestedMoveStyle >= 0)
+        {
+            const int moveState = requestedMoveStyle == 1 ? kPedMoveRun : kPedMoveWalk;
+            gGangMoveState.store(moveState, std::memory_order_release);
+            void* moveTaskManager = TaskManager(PedIntelligence(ped));
+            if (gWanderTask && gWanderPed == ped && moveTaskManager &&
+                CurrentPrimaryTask(moveTaskManager) == gWanderTask)
+            {
+                if (!StartNativeWander(ped))
+                    gTaskRetryFrames = 30U;
+            }
+            cjai::LogRuntimef("FAM2 movement preset selected: %s.",
+                requestedMoveStyle == 1 ? "RUN" :
+                requestedMoveStyle == 2 ? "WANDER" : "WALK");
+        }
+
         // Keep CJ in the selected native Grove Street group for as long as
         // that group and its original leader remain valid. A temporary GTA task
-        // may replace BeInGroup, but that must not eject CJ from the membership.
+        // may replace the wander task, but that must not eject CJ from membership.
         if (gGangGroup && gWanderPed == ped)
         {
             void* taskManager = TaskManager(PedIntelligence(ped));
@@ -4752,9 +4773,9 @@ namespace
         }
 
         if (logger)
-            logger->Info("CJ joined an existing native random Grove Street gang group as a follower, never as its leader.");
+            logger->Info("CJ joined an existing native Grove Street gang group as a non-leader member while retaining independent movement.");
         cjai::LogRuntimef(
-            "FAM2 joined native random Grove Street group %d as a non-leader member. GTA GangFollower and group ambient tasks now control CJ.",
+            "FAM2 joined native random Grove Street group %d as a non-leader member. Independent gang wandering and native group ambient behaviors remain active.",
             groupId);
         return true;
     }
@@ -4875,7 +4896,46 @@ namespace
             return;
         }
 
-        if (!gGangGroup && !gGangWanderConstructor || !gGangWanderVtable ||
+        const int requestedAction = gPendingGangAction.load(std::memory_order_acquire);
+        if (requestedAction != 0 && IsPlayerEligibleForWander(ped) &&
+            gGangGreetingTrackingFrames == 0 && !HasAnyPartnerInteraction(ped))
+        {
+            gPendingGangAction.store(0, std::memory_order_release);
+            bool actionStarted = false;
+            if (requestedAction == static_cast<int>(cjai::GangAction::Greet) ||
+                requestedAction == static_cast<int>(cjai::GangAction::Talk))
+            {
+                void* partner = FindNearbyGroveStreetPed(ped);
+                if (partner)
+                {
+                    actionStarted = requestedAction == static_cast<int>(cjai::GangAction::Greet)
+                        ? StartNativeGangGreeting(ped, partner)
+                        : StartNativeGangChat(ped, partner);
+                }
+                else
+                {
+                    cjai::LogRuntime(requestedAction == static_cast<int>(cjai::GangAction::Greet)
+                        ? "FAM2 GREET requested, but no available Grove Street member is nearby."
+                        : "FAM2 TALK requested, but no available Grove Street member is nearby.");
+                }
+            }
+            else if (requestedAction == static_cast<int>(cjai::GangAction::GangSign))
+            {
+                EnsureGangAnimationBlock();
+                actionStarted = StartNativeGangHandSignal(ped);
+                if (!actionStarted)
+                    cjai::LogRuntime("FAM2 GANG SIGNS requested, but the native animation slot or gang animation block is not ready.");
+            }
+            cjai::LogRuntimef("FAM2 manual gang action %d: %s.",
+                requestedAction, actionStarted ? "started" : "not started");
+        }
+
+        // Group ambient behavior is handled by UpdateNativeGangGroupAmbient.
+        // Manual social and gesture requests above remain available while joined.
+        if (gGangGroup)
+            return;
+
+        if (!gGangWanderConstructor || !gGangWanderVtable ||
             !gWanderTask || gWanderPed != ped ||
             !IsPlayerEligibleForWander(ped))
             return;
@@ -5581,11 +5641,52 @@ namespace cjai
         LogRuntimef("CJ FAM2 beer prop: %s", enabled ? "ENABLED" : "DISABLED");
     }
 
+    void RequestGangAction(GangAction action)
+    {
+        const int value = static_cast<int>(action);
+        if (value < 1 || value > 3)
+            return;
+        gPendingGangAction.store(value, std::memory_order_release);
+        LogRuntimef("FAM2 manual gang action requested: %d.", value);
+    }
+
+    void RequestGangMovement(GangMovement movement)
+    {
+        const int value = static_cast<int>(movement);
+        if (value < 0 || value > 2)
+            return;
+        gPendingGangMoveStyle.store(value, std::memory_order_release);
+    }
+
+    void RequestGangGroupJoin()
+    {
+        if (!gReady.load(std::memory_order_acquire) || !gOriginalGroupProcess)
+        {
+            LogRuntime("FAM2 JOIN GROUP request rejected because the native group safety hook is unavailable.");
+            return;
+        }
+        gGangGroupLeaveRequested.store(false, std::memory_order_release);
+        gGangGroupJoinRequested.store(true, std::memory_order_release);
+        gGangGroupJoinRetryFrames = 0;
+        LogRuntime("FAM2 JOIN GROUP requested. Searching for a nearby NPC-led Grove Street group.");
+    }
+
+    void RequestGangGroupLeave()
+    {
+        gGangGroupJoinRequested.store(false, std::memory_order_release);
+        gGangGroupLeaveRequested.store(true, std::memory_order_release);
+        LogRuntime("FAM2 LEAVE GROUP requested.");
+    }
+
     void ShutdownGameBackend()
     {
         gRideWithGroveEnabled.store(false, std::memory_order_release);
         gGangCigaretteEnabled.store(false, std::memory_order_release);
         gGangBeerEnabled.store(false, std::memory_order_release);
+        gPendingGangAction.store(0, std::memory_order_release);
+        gPendingGangMoveStyle.store(-1, std::memory_order_release);
+        gGangGroupJoinRequested.store(false, std::memory_order_release);
+        gGangGroupLeaveRequested.store(false, std::memory_order_release);
         RequestStop();
         gReady.store(false, std::memory_order_release);
     }
