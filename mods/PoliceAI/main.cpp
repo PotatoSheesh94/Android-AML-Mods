@@ -54,9 +54,10 @@ namespace
     constexpr int kMaximumPedPoolSlots = 512;
     constexpr uint8_t kPoolFlagIsFree = 0x80;
     constexpr uint32_t kPedRecognitionScanIntervalTicks = 12;
-    constexpr float kBackupResponseCruiseSpeed = 25.0f;
-    // CAutoPilot::DRIVINGMODE_PLOUGHTHROUGH: ignores traffic lights and does not steer around obstacles.
-    constexpr int kBackupResponseDrivingStyle = 3;
+    constexpr float kBackupResponseCruiseSpeed = 18.0f;
+    // GTA SA CAutoPilot::DRIVINGSTYLE_SLOW_DOWN_FOR_CARS.
+    // Safer than PLOUGH_THROUGH and allows the native driver to react to traffic.
+    constexpr int kBackupResponseDrivingStyle = 1;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -174,6 +175,14 @@ namespace
         RideWithPlayer
     };
 
+    enum class BackupAgency
+    {
+        LAPD,
+        SWAT,
+        FBI
+    };
+
+    BackupAgency g_backupAgency = BackupAgency::LAPD;
     BackupTransportMode g_backupTransportMode = BackupTransportMode::AwaitingChoice;
     bool g_backupPatrolWanderIssued = false;
 
@@ -210,6 +219,8 @@ namespace
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
     int g_backupVehicleModel = 0;
+    int g_backupPedModel = kLAPD1Model;
+    bool g_backupIsHelicopter = false;
     int g_backupRequestedCount = 0;
     Vec3 g_backupArrivalNode{};
     bool g_backupArrivalNodeValid = false;
@@ -821,6 +832,9 @@ namespace
         g_backupVehicleHandle = -1;
         g_backupDriverHandle = -1;
         g_backupVehicleModel = 0;
+        g_backupPedModel = kLAPD1Model;
+        g_backupIsHelicopter = false;
+        g_backupAgency = BackupAgency::LAPD;
         g_backupRequestedCount = 0;
         g_lastBackupModelRequestMs = 0;
         g_lastBackupOrderMs = 0;
@@ -877,7 +891,7 @@ namespace
     bool PlayPlayerPhoneCallAnimation(void* player);
     void RequestBackupVoiceLine();
 
-    void RequestBackup(void* player)
+    void RequestBackup(void* player, BackupAgency agency = BackupAgency::LAPD)
     {
         if (!player)
             return;
@@ -888,11 +902,18 @@ namespace
         }
 
         int requested = 2;
-        const int nearbyCriminals = CountNearbyCriminals(player, 70.0f);
-        if (nearbyCriminals == 2)
+        if (agency == BackupAgency::LAPD)
+        {
+            const int nearbyCriminals = CountNearbyCriminals(player, 70.0f);
+            if (nearbyCriminals == 2)
+                requested = 3;
+            else if (nearbyCriminals >= 3)
+                requested = 4;
+        }
+        else
+        {
             requested = 3;
-        else if (nearbyCriminals >= 3)
-            requested = 4;
+        }
 
         if (!g_officers.empty())
             requested = std::min(2, 4 - (int)g_officers.size());
@@ -909,7 +930,12 @@ namespace
 
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
-        g_backupVehicleModel = 596; // original four-seat LSPD cruiser
+        g_backupAgency = agency;
+        g_backupIsHelicopter = agency == BackupAgency::SWAT;
+        g_backupPedModel = agency == BackupAgency::SWAT ? 285 :
+            agency == BackupAgency::FBI ? 286 : kLAPD1Model;
+        g_backupVehicleModel = agency == BackupAgency::SWAT ? 497 :
+            agency == BackupAgency::FBI ? 490 : 596;
         g_lastBackupModelRequestMs = 0;
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = 0;
@@ -1283,11 +1309,11 @@ namespace
             }
             return;
         }
-        if (!ScriptCommand(0x0248).I(kLAPD1Model).Run())
+        if (!ScriptCommand(0x0248).I(g_backupPedModel).Run())
         {
             if (now - g_lastBackupModelRequestMs >= 1000)
             {
-                ScriptCommand(0x0247).I(kLAPD1Model).Run();
+                ScriptCommand(0x0247).I(g_backupPedModel).Run();
                 g_lastBackupModelRequestMs = now;
             }
             return;
@@ -1306,11 +1332,12 @@ namespace
         }
 
         int carHandle = -1;
+        const float spawnHeight = g_backupIsHelicopter ? 35.0f : 0.0f;
         ScriptCommand(0x00A5)
             .I(carModel)
             .F(spawn.x)
             .F(spawn.y)
-            .F(spawn.z)
+            .F(spawn.z + spawnHeight)
             .Out(&carHandle)
             .Run();
         void* car = carHandle >= 0 && g_getVehicle ? g_getVehicle(carHandle) : nullptr;
@@ -1325,6 +1352,8 @@ namespace
         // officers begin their normal door-opening and enter-car tasks.
         ScriptCommand(0x020A).I(carHandle).I(1).Run(); // fully unlocked for player and NPC access
         ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
+        if (agency == BackupAgency::FBI)
+            ScriptCommand(0x0229).I(carHandle).I(0).I(0).Run(); // black FBI Rancher
         ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep car AI off level transitions and stair paths
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
         g_backupOfficerHandles.clear();
@@ -1333,7 +1362,7 @@ namespace
         ScriptCommand(0x0129)
             .I(carHandle)
             .I(kCopPedType)
-            .I(kLAPD1Model)
+            .I(g_backupPedModel)
             .Out(&driverHandle)
             .Run(); // CREATE_CHAR_INSIDE_CAR
 
@@ -1360,7 +1389,7 @@ namespace
             ScriptCommand(0x01C8)
                 .I(carHandle)
                 .I(kCopPedType)
-                .I(kLAPD1Model)
+                .I(g_backupPedModel)
                 .I(seat)
                 .Out(&passengerHandle)
                 .Run(); // CREATE_CHAR_AS_PASSENGER
@@ -1391,12 +1420,18 @@ namespace
         g_lastBackupOrderMs = now;
         g_poolWarning = false;
         g_lastOrderMs = 0;
-        Toast(created == 2
-            ? "Two LAPD1 officers are responding in a patrol car."
-            : created == 3
-                ? "Three LAPD1 officers are responding in a police vehicle."
-                : "Four LAPD1 officers are responding in an Enforcer.");
-        WriteLog("INFO", "Native backup vehicle %d created with %d LAPD1 officers.", carHandle, created);
+        if (agency == BackupAgency::SWAT)
+            Toast("SWAT team dispatched in a Police Maverick helicopter.");
+        else if (agency == BackupAgency::FBI)
+            Toast("FBI agents dispatched in a black FBI Rancher.");
+        else
+            Toast(created == 2
+                ? "Two LAPD1 officers are responding in a patrol car."
+                : created == 3
+                    ? "Three LAPD1 officers are responding in a police vehicle."
+                    : "Four LAPD1 officers are responding in a police vehicle.");
+        WriteLog("INFO", "Native backup vehicle %d created with %d officers. agency=%d ped_model=%d vehicle_model=%d.",
+            carHandle, created, (int)agency, g_backupPedModel, g_backupVehicleModel);
     }
 
     void UpdateBackupVehicle(void* player, uint64_t now)
@@ -1423,6 +1458,8 @@ namespace
 
         if (g_backupArrivalHandled)
         {
+            if (g_backupIsHelicopter)
+                return;
             if (g_backupTransportMode == BackupTransportMode::PatrolCruiser &&
                 !g_backupPatrolWanderIssued)
             {
@@ -1434,7 +1471,7 @@ namespace
                 {
                     ScriptCommand(0x05D2)
                         .I(g_backupDriverHandle).I(g_backupVehicleHandle)
-                        .F(18.0f).I(3).Run(); // TASK_CAR_DRIVE_WANDER
+                        .F(14.0f).I(1).Run(); // TASK_CAR_DRIVE_WANDER, slow down for cars
                     g_backupPatrolWanderIssued = true;
                     WriteLog("INFO", "Backup cruiser switched to independent native patrol driving.");
                 }
@@ -1514,6 +1551,27 @@ namespace
         if (!allInside)
             return;
 
+        if (g_backupIsHelicopter)
+        {
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            if (playerHandle < 0)
+                return;
+            if (!g_backupDriveTaskIssued)
+            {
+                ScriptCommand(0x0727)
+                    .I(g_backupVehicleHandle)
+                    .I(playerHandle)
+                    .I(-1)
+                    .F(35.0f)
+                    .Run(); // native POLICE_HELI_CHASE_ENTITY
+                g_backupDriveTaskIssued = true;
+                g_backupArrivalHandled = true;
+                Toast("SWAT helicopter is tracking your position overhead.");
+                WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior for SWAT backup.");
+            }
+            return;
+        }
+
         if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
 
@@ -1545,7 +1603,7 @@ namespace
             {
                 ScriptCommand(0x05D2)
                     .I(g_backupDriverHandle).I(g_backupVehicleHandle)
-                    .F(18.0f).I(3).Run(); // TASK_CAR_DRIVE_WANDER
+                    .F(14.0f).I(1).Run(); // TASK_CAR_DRIVE_WANDER, slow down for cars
                 g_backupPatrolWanderIssued = true;
                 Toast("Backup arrived. Officers are continuing in their patrol cruiser.");
             }
@@ -2473,7 +2531,7 @@ namespace
         }
 
         if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 && action != 22 &&
-            g_officers.empty() && g_pendingBackup <= 0)
+            action != 25 && action != 26 && g_officers.empty() && g_pendingBackup <= 0)
         {
             WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
             Toast("Call backup first to assign officers to your team.");
@@ -2485,6 +2543,12 @@ namespace
         {
             case 2:
                 RequestBackup(player);
+                break;
+            case 25:
+                RequestBackup(player, BackupAgency::SWAT);
+                break;
+            case 26:
+                RequestBackup(player, BackupAgency::FBI);
                 break;
             case 3:
                 if (g_officers.empty())
@@ -2558,9 +2622,17 @@ namespace
             }
             case 13:
             case 23:
-                OrderRideAlong(player);
+                if (g_backupIsHelicopter)
+                    Toast("SWAT officers remain aboard their helicopter.");
+                else
+                    OrderRideAlong(player);
                 break;
             case 24:
+                if (g_backupIsHelicopter)
+                {
+                    Toast("SWAT helicopter transport cannot be changed to a patrol car.");
+                    break;
+                }
                 if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                     (!g_rideAlongExitIssuedHandles.empty() ||
                      !g_rideAlongPendingHandles.empty() ||
