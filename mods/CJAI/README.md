@@ -101,7 +101,7 @@ GitHub Actions builds the native library and generates the embedded DEX UI. The 
 
 ## Wanted-level diagnostics
 
-CJ AI optionally hooks GTA's native `CCrime::ReportCrime` function when the symbol is available. It does not change or suppress crimes. If GTA reports a crime committed by CJ, the log records the crime type, victim, current vehicle, whether CJ is the driver or passenger, and whether the Grove Street passenger-entry task is still active. This is intended to identify the exact crime responsible for a wanted star before changing wanted-level behavior.
+CJ AI optionally hooks GTA's native `CCrime::ReportCrime` and `CWanted::SetWantedLevelNoDrop` functions when their symbols are available. These diagnostic hooks do not change or suppress crimes or wanted levels. The log records crime types and every requested wanted-level increase alongside CJ's current vehicle and driver or passenger state. This is intended to identify the exact cause of a wanted star before changing wanted-level behavior.
 
 ## Runtime logs
 
