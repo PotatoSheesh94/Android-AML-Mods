@@ -3027,6 +3027,9 @@ namespace
             return;
         }
 
+        if (g_backupRequestQueue.size() >= 8)
+            return;
+
         const uint64_t now = NowMs();
         if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
             return;
