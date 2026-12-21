@@ -209,11 +209,15 @@ jobs:
           grep -q 'kBackupResponseDrivingStyle = 4' mods/PoliceAI/main.cpp
           grep -q 'kBackupResponseCruiseSpeed = 28.0f' mods/PoliceAI/main.cpp
           grep -q 'I(kBackupResponseDrivingStyle)' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          assert "agency == BackupAgency::SWAT ? 497" in source
+          assert "agency == BackupAgency::FBI ? 490" in source
+          assert "agency == BackupAgency::SWAT ? 285" in source
+          assert "agency == BackupAgency::FBI ? 286" in source
+          PY
           grep -Fq '.I(12000).I(g_backupPassengerSeats[i - 1]).Run()' mods/PoliceAI/main.cpp
-          grep -Fq 'agency == BackupAgency::SWAT ? 497' mods/PoliceAI/main.cpp
-          grep -Fq 'agency == BackupAgency::FBI ? 490' mods/PoliceAI/main.cpp
-          grep -Fq 'agency == BackupAgency::SWAT ? 285' mods/PoliceAI/main.cpp
-          grep -Fq 'agency == BackupAgency::FBI ? 286' mods/PoliceAI/main.cpp
 
       - name: Run CJ AI controller safety tests
         shell: bash
