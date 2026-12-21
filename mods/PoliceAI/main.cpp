@@ -1991,6 +1991,34 @@ namespace
             return;
         }
 
+        const int currentDriverHandle = GetVehicleDriverHandle(g_backupVehicleHandle);
+        if (currentDriverHandle >= 0 && currentDriverHandle != g_backupDriverHandle)
+        {
+            // A player or another pedestrian has taken the response vehicle's
+            // driver seat. Stop issuing route/driver tasks so the mod never
+            // fights manual or SA:COOP vehicle control.
+            g_backupArrivalHandled = true;
+            g_backupArrivalHandledAtMs = now;
+            g_backupNextExitTaskAtMs = now;
+            g_backupArrivalNodeValid = false;
+            g_backupDriveTaskIssued = false;
+            g_backupLastDriveTarget = {};
+            g_backupPatrolWanderIssued = false;
+            if (g_backupIsHelicopter)
+            {
+                g_swatDeploymentPending = false;
+                g_backupRappelReleaseAtMs = 0;
+            }
+            else
+            {
+                IssueBackupArrivalExitTasks(car);
+            }
+            WriteLog("INFO", "Backup vehicle driver changed from managed officer %d to external ped %d. Releasing route control.",
+                g_backupDriverHandle, currentDriverHandle);
+            Toast("Backup vehicle is now manually driven. Police AI will not take over its controls.");
+            return;
+        }
+
         void* driver = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
         if (!driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
         {
