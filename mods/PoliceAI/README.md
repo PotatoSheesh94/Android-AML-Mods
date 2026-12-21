@@ -18,20 +18,20 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 ## Native police loadout and animation
 
 - The player receives the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22).
-- Both are granted with a very large ammunition reserve. The game still handles weapon selection, aiming, firing, and weapon animations.
+- The player and backup officers receive both weapons with a very large ammunition reserve. The game still handles weapon selection, aiming, firing, and weapon animations.
 - LAPD1 uses the game's SWAT animation group from its original model definition. No replacement aiming or firing animation is injected.
-- Backup officers use LAPD1 model 280 and native COP pedestrian type so their speech and ambient behavior come from the game's own ped systems.
+- Backup officers use LAPD1 model 280 and native COP pedestrian type. The response vehicle is created with GTA's original vehicle and pedestrian commands. The driver uses the native car-driving task, passengers use the native enter-car task, and officers use the native leave-car and follow tasks when they arrive. Officers receive the original nightstick and Colt .45.
 
 ## Controls
 
 - **POLICE AI** enables or disables the LAPD1 officer support behavior.
 - **STOP AI** removes officers created by this mod.
-- **CALL BACKUP** requests two additional LAPD1 officers, up to the current four-officer cap.
+- **CALL BACKUP** sends a native GTA police vehicle with 2, 3, or 4 LAPD1 officers. Nearby criminal-type pedestrians determine the initial response size. A standard police cruiser carries two, while the Enforcer carries three or four.
 - **JOIN TEAM** asks the officers to stay with your position.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
-The overlay intentionally contains only these basic controls. Custom patrol, arrest, pursuit, traffic-control, cruiser-dispatch, ride-along, TTS, and voice-volume features are not part of the intended feature set.
+The overlay intentionally contains only these basic controls. Custom patrol, arrest, pursuit, traffic-control, ride-along, TTS, and voice-volume features are not part of the intended feature set.
 
 ## Native speech
 
