@@ -1,16 +1,19 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.1
+**Mod version:** 0.8.2
 
-### 0.8.1 backup arrival correction
-- Ground backup officers now receive a six-second transport-choice window after arrival. If the player does not select Ride With Me or Use Patrol Car, the mod defaults to the parked patrol cruiser and starts the staggered officer exit sequence.
-- Choosing Ride With Me during the grace period cancels the default disembark action. The existing passenger ownership protections remain active to prevent officers from repeatedly entering and exiting vehicles.
+### 0.8.2 group behavior and vehicle exit correction
+- Ground backup officers begin the staggered native exit sequence immediately when the response cruiser reaches its stopped arrival point.
+- Ride With Me remains available after officers have exited. If the player leaves the ride-along vehicle, seated managed officers exit one at a time and regroup on foot.
+- Follow behavior uses GTA's native ambient path-wandering task while officers remain near the group. Officers briefly regroup only after drifting beyond the group radius, then resume independent movement.
+- Damage-confirmed self-defense checks each managed officer. When an enemy damages one officer, nearby managed officers assist against that same attacker.
+- Existing passenger task ownership and anti-reentry protections remain in place.
 
 
 ### 0.8.0 combat behavior correction
 - Backup officers now spawn as isolated `PEDTYPE_MISSION4` actors instead of native `PEDTYPE_COP` actors. Their police models, uniforms, weapons, and vehicle seats are unchanged, but GTA's ambient `CCopPed` criminal-hunting behavior no longer assigns them unrelated gang or criminal targets.
 - Automatic defense is now damage-confirmed. Officers retaliate only when GTA's `HAS_CHAR_BEEN_DAMAGED_BY_CHAR` query identifies a pedestrian that damaged the player. Nearby criminals and unrelated gunfire do not trigger attacks.
-- Automatic defense only interrupts Follow, Guard, or Hold behavior. Explicit Patrol, Investigate, Pursuit, and Arrest orders remain in control.
+- Automatic defense still requires confirmed damage. An officer attacked by an enemy triggers team assistance against that attacker. Player damage protection remains limited to Follow, Guard, or Hold behavior.
 - Removed the broken per-ped relationship routine. It passed ped handles into `SET_RELATIONSHIP` and `CLEAR_RELATIONSHIP`, whose arguments are relationship and ped-type IDs, not actor handles.
 
 ### 0.7.8 stability changes
@@ -57,11 +60,11 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **SWAT BACKUP** sends a Police Maverick with a SWAT pilot and two model 285 officers. The helicopter approaches using GTA's native police-helicopter behavior, then the two officers rappel down using the original SWAT rope task. After landing, they join the officer team.
 - **FBI BACKUP** sends FBI model 286 agents in a black FBI Rancher.
 - All three dispatch types use original GTA vehicle and pedestrian models. Vehicle backup is requested outdoors.
-- **JOIN TEAM** asks the officers to follow your position using GTA's native on-foot follow task. They do not hunt criminals or gang members on their own. They defend you only after GTA confirms that a pedestrian damaged you. Nearby gunfire and criminal classification alone do not trigger retaliation. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
+- **JOIN TEAM** keeps officers operating independently around your group. They use GTA's native ambient path wandering nearby and regroup only when they drift too far away. They do not hunt criminals or gang members on their own. They defend a teammate only after GTA confirms that a pedestrian damaged that officer, and nearby officers assist against the confirmed attacker. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
-The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup. Officers wait inside the response cruiser for up to six seconds while the transport choice is pending. If no option is selected, they exit and remain with the parked patrol cruiser. **RIDE WITH ME** keeps them aboard if the player selects it during that window and is driving that same cruiser. If the player is driving another vehicle, officers leave the response cruiser in a staggered sequence and then enter reserved passenger seats in the player's vehicle. **USE PATROL CAR** orders officers out and leaves the response cruiser parked at the arrival location. The mod no longer sends the cruiser driver away on a wander task. SWAT helicopter transport remains aboard the helicopter. The overlay avoids unrelated police systems and custom player-vehicle control.
+The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup. Officers immediately exit the response cruiser in a staggered sequence when it stops at the arrival point, unless Ride With Me was selected for that same response cruiser before arrival. **RIDE WITH ME** sends officers to reserved passenger seats in the player's vehicle. When the player exits that vehicle, the officers also exit in a staggered sequence and return to independent on-foot group behavior. **USE PATROL CAR** orders officers out and leaves the response cruiser parked at the arrival location. The mod no longer sends the cruiser driver away on a wander task. SWAT helicopter transport remains aboard the helicopter. The overlay avoids unrelated police systems and custom player-vehicle control.
 
 ## Native speech
 
