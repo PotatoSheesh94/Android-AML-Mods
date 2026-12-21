@@ -1,0 +1,203 @@
+package net.potatosheesh.policeai;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Movable Police AI prototype controls injected through AML.
+ * Button positions are saved independently on the device.
+ */
+public final class PoliceAIOverlay {
+    private static native void onPoliceAction(int action);
+
+    private static final String PREFS = "police_ai_overlay_layout";
+    private static final String EDIT_KEY = "edit_mode";
+
+    private static final String[] LABELS = {
+        "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM",
+        "LEAVE TEAM", "PATROL", "FOLLOW PARTNER", "HOLD POSITION",
+        "INVESTIGATE", "PURSUIT", "ARREST", "RADIO",
+        "VOICE ON/OFF", "EDIT BUTTONS"
+    };
+
+    private FrameLayout root;
+    private Button editButton;
+    private boolean editMode;
+    private final List<Button> controls = new ArrayList<Button>();
+
+    public PoliceAIOverlay() {
+    }
+
+    public void attach(final Activity activity) {
+        if (activity == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                install(activity);
+            }
+        });
+    }
+
+    private int dp(Activity activity, int value) {
+        return (int) (value * activity.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void install(final Activity activity) {
+        if (root != null && root.getParent() != null) return;
+
+        root = new FrameLayout(activity);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setClickable(false);
+        root.setFocusable(false);
+
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        editMode = prefs.getBoolean(EDIT_KEY, false);
+
+        for (int i = 0; i < LABELS.length - 1; i++) {
+            final int action = i;
+            final Button button = makeButton(activity, LABELS[i]);
+            controls.add(button);
+            FrameLayout.LayoutParams params = defaultParams(activity, i);
+            String key = "button_" + i;
+            if (prefs.contains(key + "_x") && prefs.contains(key + "_y")) {
+                params.gravity = Gravity.TOP | Gravity.LEFT;
+                params.leftMargin = clamp(prefs.getInt(key + "_x", params.leftMargin), 0,
+                        Math.max(0, activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 124)));
+                params.topMargin = clamp(prefs.getInt(key + "_y", params.topMargin), 0,
+                        Math.max(0, activity.getResources().getDisplayMetrics().heightPixels - dp(activity, 48)));
+            }
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    if (!editMode) onPoliceAction(action);
+                }
+            });
+            installDrag(activity, button, i);
+            root.addView(button, params);
+        }
+
+        editButton = makeButton(activity, LABELS[LABELS.length - 1]);
+        editButton.setText(editMode ? "DONE EDITING" : "EDIT BUTTONS");
+        FrameLayout.LayoutParams editParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 42),
+                Gravity.BOTTOM | Gravity.RIGHT);
+        editParams.rightMargin = dp(activity, 12);
+        editParams.bottomMargin = dp(activity, 18);
+        editButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                editMode = !editMode;
+                activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                        .edit().putBoolean(EDIT_KEY, editMode).apply();
+                editButton.setText(editMode ? "DONE EDITING" : "EDIT BUTTONS");
+            }
+        });
+        root.addView(editButton, editParams);
+        editButton.bringToFront();
+
+        activity.addContentView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private FrameLayout.LayoutParams defaultParams(Activity activity, int index) {
+        int width = activity.getResources().getDisplayMetrics().widthPixels;
+        int columns = width < dp(activity, 430) ? 2 : 3;
+        int column = index % columns;
+        int row = index / columns;
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                dp(activity, 116), dp(activity, 42), Gravity.TOP | Gravity.RIGHT);
+        params.rightMargin = dp(activity, 12 + column * 120);
+        params.topMargin = dp(activity, 88 + row * 46);
+        return params;
+    }
+
+    private void installDrag(final Activity activity, final Button button, final int index) {
+        button.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startLeft;
+            private int startTop;
+            private boolean moved;
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (!editMode) return false;
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) button.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startLeft = button.getLeft();
+                        startTop = button.getTop();
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (Math.abs(dx) + Math.abs(dy) > dp(activity, 4)) moved = true;
+                        if (moved) {
+                            params.gravity = Gravity.TOP | Gravity.LEFT;
+                            params.leftMargin = clamp(startLeft + (int) dx, 0,
+                                    Math.max(0, root.getWidth() - button.getWidth()));
+                            params.topMargin = clamp(startTop + (int) dy, 0,
+                                    Math.max(0, root.getHeight() - button.getHeight()));
+                            button.setLayoutParams(params);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (moved) {
+                            activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit()
+                                    .putInt("button_" + index + "_x", params.leftMargin)
+                                    .putInt("button_" + index + "_y", params.topMargin).apply();
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
+    private Button makeButton(Activity activity, String text) {
+        Button button = new Button(activity);
+        button.setText(text);
+        button.setTextSize(10.5f);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(Color.WHITE);
+        button.setBackgroundColor(Color.rgb(34, 48, 62));
+        button.setAllCaps(false);
+        button.setMinWidth(dp(activity, 90));
+        button.setMinimumWidth(dp(activity, 90));
+        button.setPadding(dp(activity, 6), 0, dp(activity, 6), 0);
+        return button;
+    }
+
+    public void detach(final Activity activity) {
+        if (activity == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (root != null && root.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) root.getParent()).removeView(root);
+                }
+                root = null;
+                editButton = null;
+                controls.clear();
+            }
+        });
+    }
+}
