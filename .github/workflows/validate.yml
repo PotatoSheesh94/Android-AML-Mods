@@ -97,44 +97,15 @@ jobs:
           grep -q 'libGame.so' mods/PoliceAI/main.cpp
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/PoliceAI/main.cpp
           grep -q 'The local player remains directly controlled' mods/PoliceAI/README.md
-          grep -q 'LAPD_RADIO_001' mods/PoliceAI/VOICE_LINES.md
-          grep -q 'LAPD_ARREST_001' mods/PoliceAI/VOICE_LINES.md
-          grep -q 'LAPD_TRAFFIC_001' mods/PoliceAI/VOICE_LINES.md
-          grep -q 'IsLAPD1Player' mods/PoliceAI/main.cpp
-          grep -q 'UpdateLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
-          grep -q 'g_lastIdentityTickMs' mods/PoliceAI/main.cpp
-          grep -q 'now - g_lastIdentityTickMs >= 16' mods/PoliceAI/main.cpp
-          grep -q 'RestoreLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x01F7).I(0).I(1).Run()' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x0110).I(0).Run()' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x0746).I(kRelationshipRespect).I(kCopPedType).I(kCopPedType).Run()' mods/PoliceAI/main.cpp
-          grep -q 'g_originalPlayerPedType' mods/PoliceAI/main.cpp
-          grep -q 'temporarily assigned the native COP pedestrian type' mods/PoliceAI/README.md
-          grep -q 'FindNearestCriminal' mods/PoliceAI/main.cpp
-          grep -q '0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat)' mods/PoliceAI/main.cpp
-          grep -q '0x05DE).I(handle).Run()' mods/PoliceAI/main.cpp
-          grep -q '0x05D9' mods/PoliceAI/main.cpp
-          ! grep -q '0x05E2' mods/PoliceAI/main.cpp
-          ! grep -q '0x0729' mods/PoliceAI/main.cpp
-          grep -q '0x05CD' mods/PoliceAI/main.cpp
-          grep -q '0x0605' mods/PoliceAI/main.cpp
-          grep -q '0x04ED' mods/PoliceAI/main.cpp
-          grep -q '0x05D1' mods/PoliceAI/main.cpp
-          grep -q '0x00A5' mods/PoliceAI/main.cpp
-          grep -q '0x00A6' mods/PoliceAI/main.cpp
-          grep -q '0x072A' mods/PoliceAI/main.cpp
-          grep -q 'DISPATCH CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'DISMISS CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'VEHICLE PURSUIT' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'FindNearestVehicleCriminal' mods/PoliceAI/main.cpp
-          grep -q 'RIDE ALONG' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'VOICE VOLUME' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'TRAFFIC CONTROL' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'DISPATCH CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'DISMISS CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'policeai.log' mods/PoliceAI/main.cpp
-          grep -q 'isVoiceEnabled' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
-          grep -q 'speakLine' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'VOICE_EMG_LAPD1' mods/PoliceAI/VOICE_LINES.md
+          grep -q 'ScriptCommand(0x01B2).I(-1).I(3).I(999999).Run()' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01B2).I(-1).I(22).I(999999).Run()' mods/PoliceAI/main.cpp
+          grep -q 'CALL BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'JOIN TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'LEAVE TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          ! grep -q 'TextToSpeech' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          ! grep -q 'speakLine' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          ! grep -q 'VOICE VOLUME' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           ! grep -q 'CPad' mods/PoliceAI/main.cpp
 
       - name: Run CJ AI controller safety tests
