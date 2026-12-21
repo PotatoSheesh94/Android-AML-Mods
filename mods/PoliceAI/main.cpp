@@ -67,9 +67,6 @@ namespace
     constexpr int kPedPoolKeepFree = 8;
     constexpr int kPedVehicle = 0x708;
     constexpr int kPedFlags1 = 0x585;
-    constexpr int kVehicleDriver = 0x5A0;
-    constexpr int kVehiclePassengers = 0x5A8;
-    constexpr int kVehicleMaxPassengers = 0x5EC;
 
     struct Vec3
     {
@@ -2930,9 +2927,10 @@ namespace
             ScriptCommand(0x072A).I(driverHandle).I(carHandle).Run(); // PUT_CHAR_INTO_CAR_DRIVER_SEAT
 
             void* driverPed = g_getPed ? g_getPed(driverHandle) : nullptr;
-            if (!driverPed || !IsInVehicle(driverPed) ||
-                *reinterpret_cast<void**>((uint8_t*)driverPed + kPedVehicle) != g_getVehicle(carHandle) ||
-                *reinterpret_cast<void**>((uint8_t*)g_getVehicle(carHandle) + kVehicleDriver) != driverPed)
+            void* cruiserCar = g_getVehicle ? g_getVehicle(carHandle) : nullptr;
+            if (!driverPed || !cruiserCar || !IsInVehicle(driverPed) ||
+                *reinterpret_cast<void**>((uint8_t*)driverPed + kPedVehicle) != cruiserCar ||
+                GetVehicleDriverHandle(carHandle) != driverHandle)
             {
                 ScriptCommand(0x009B).I(driverHandle).Run();
                 ScriptCommand(0x00A6).I(carHandle).Run();
@@ -2958,7 +2956,7 @@ namespace
         if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
             !IsInVehicle(driver) ||
             *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car ||
-            *reinterpret_cast<void**>((uint8_t*)car + kVehicleDriver) != driver)
+            GetVehicleDriverHandle(g_cruiserHandle) != g_cruiserDriverHandle)
         {
             DeleteCruiser();
             Toast("Patrol cruiser is no longer available.");
