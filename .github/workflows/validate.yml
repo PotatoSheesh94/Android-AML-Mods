@@ -263,12 +263,18 @@ jobs:
           grep -q 'onRideWithGroveButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'RIDE WITH GROVE: OFF' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'JOIN GROVE GROUP' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'SMOKE' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'DRINK' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
+          grep -q 'HANG OUT' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'LEAVE GROUP' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'GANG SIGNS' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
           grep -q 'onGangActionButtonPressed' mods/CJAI/main.cpp
           grep -q 'onGangMovementButtonPressed' mods/CJAI/main.cpp
           grep -q 'RequestGangGroupJoin' mods/CJAI/include/game_backend.h
           grep -q 'RequestGangGroupLeave' mods/CJAI/include/game_backend.h
+          grep -q 'GangAction::Smoke' mods/CJAI/src/game_backend.cpp
+          grep -q 'GangAction::Drink' mods/CJAI/src/game_backend.cpp
+          grep -q 'GangAction::HangOut' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
           ! grep -q '_ZN4CPad9GetSprintEi' mods/CJAI/src/game_backend.cpp
