@@ -2857,10 +2857,17 @@ namespace
     void ReleaseOwnedGangProp(void* ped)
     {
         const bool ownerMatches = ped && gGangHeldObjectOwner == ped;
-        const bool ownerValid = ownerMatches && gIsPedPointerValid &&
-                                gIsPedPointerValid(ped);
-        if (gGangHeldObject && ownerValid && gGetHeldEntity &&
-            gGetHeldEntity(ped) == gGangHeldObject && gDropHeldEntity)
+        const bool pedValid = ped && gIsPedPointerValid &&
+                              gIsPedPointerValid(ped);
+        const bool ownerValid = ownerMatches && pedValid;
+        ResolveGangPropModels();
+        void* heldEntity = pedValid && gGetHeldEntity ? gGetHeldEntity(ped) : nullptr;
+        const uint16_t heldModel = heldEntity
+            ? ReadField<uint16_t>(heldEntity, kPedModelIndexOffset) : 0xFFFFU;
+        const bool isGangProp = heldEntity &&
+            (heldModel == gGangSmokeModelId || heldModel == gGangDrinkModelId);
+        if (heldEntity && pedValid && gDropHeldEntity &&
+            ((gGangHeldObject && ownerValid && heldEntity == gGangHeldObject) || isGangProp))
         {
             gDropHeldEntity(ped, 1U);
             cjai::LogRuntime("FAM2 ambient cigarette or bottle prop released.");
