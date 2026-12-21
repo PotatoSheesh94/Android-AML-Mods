@@ -101,10 +101,12 @@ namespace
     using GetPedRefFn = int (*)(void*);
     using FindPlayerVehicleFn = void* (*)(int, bool);
     using GetVehicleRefFn = int (*)(void*);
+    using GetVehicleFn = void* (*)(int);
     using ScriptProcessFn = void (*)(void*);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
+    uintptr_t g_vehiclePoolSlotAddress = 0;
     ScriptInitFn g_scriptInit = nullptr;
     ProcessOneCommandFn g_processOneCommand = nullptr;
     FindPlayerPedFn g_findPlayerPed = nullptr;
@@ -112,6 +114,7 @@ namespace
     GetPedRefFn g_getPedRef = nullptr;
     FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
     GetVehicleRefFn g_getVehicleRef = nullptr;
+    GetVehicleFn g_getVehicle = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
 
     alignas(16) RunningScript g_script{};
@@ -148,6 +151,12 @@ namespace
     int g_trafficGestureIndex = 0;
     bool g_unloading = false;
     bool g_poolWarning = false;
+    bool g_pendingCruiserSpawn = false;
+    bool g_cruiserPoolWarning = false;
+    int g_cruiserHandle = -1;
+    int g_cruiserDriverHandle = -1;
+    uint64_t g_lastCruiserOrderMs = 0;
+    uint64_t g_lastCruiserModelRequestMs = 0;
 
     uint64_t NowMs()
     {
@@ -447,6 +456,28 @@ namespace
             if (officer == handle)
                 return true;
         return false;
+    }
+
+    bool VehiclePoolHasRoom()
+    {
+        if (!g_vehiclePoolSlotAddress)
+            return false;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
+        if (!pool)
+            return false;
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return false;
+
+        int used = 0;
+        for (int i = 0; i < size; ++i)
+            if (map[i] >= 0)
+                ++used;
+
+        return (size - used) > 4;
     }
 
     bool PedPoolHasRoom()
@@ -958,6 +989,171 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void DeleteCruiser()
+    {
+        g_pendingCruiserSpawn = false;
+        if (g_cruiserDriverHandle >= 0 && g_getPed && g_getPed(g_cruiserDriverHandle))
+            ScriptCommand(0x009B).I(g_cruiserDriverHandle).Run(); // DELETE_CHAR
+        if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
+            ScriptCommand(0x00A6).I(g_cruiserHandle).Run(); // DELETE_CAR
+        g_cruiserDriverHandle = -1;
+        g_cruiserHandle = -1;
+        g_lastCruiserOrderMs = 0;
+        g_lastCruiserModelRequestMs = 0;
+    }
+
+    void DispatchCruiser()
+    {
+        if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
+        {
+            g_lastCruiserOrderMs = 0;
+            QueueSpeech("Dispatch, redirecting the patrol cruiser to my location.");
+            Toast("Patrol cruiser redirected.");
+            return;
+        }
+
+        if (g_pendingCruiserSpawn)
+        {
+            Toast("Patrol cruiser is being prepared.");
+            return;
+        }
+
+        g_pendingCruiserSpawn = true;
+        g_lastCruiserModelRequestMs = 0;
+        QueueSpeech("Dispatch, send a patrol cruiser to my location.");
+        Toast("Patrol cruiser requested.");
+    }
+
+    void UpdateCruiser(void* player, uint64_t now)
+    {
+        if (!g_pendingCruiserSpawn && g_cruiserHandle < 0)
+            return;
+
+        if (g_pendingCruiserSpawn)
+        {
+            if (!ScriptCommand(0x0248).I(596).Run())
+            {
+                if (now - g_lastCruiserModelRequestMs > 1000)
+                {
+                    ScriptCommand(0x0247).I(596).Run();
+                    g_lastCruiserModelRequestMs = now;
+                }
+                return;
+            }
+
+            if (!ScriptCommand(0x0248).I(kLAPD1Model).Run())
+            {
+                if (now - g_lastCruiserModelRequestMs > 1000)
+                {
+                    ScriptCommand(0x0247).I(kLAPD1Model).Run();
+                    g_lastCruiserModelRequestMs = now;
+                }
+                return;
+            }
+
+            if (!VehiclePoolHasRoom())
+            {
+                if (!g_cruiserPoolWarning)
+                {
+                    Toast("Police AI: vehicle pool is nearly full.");
+                    g_cruiserPoolWarning = true;
+                }
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+
+            const Vec3 playerPosition = PedPosition(player);
+            const float heading = *(float*)((uint8_t*)player + 0x6C4);
+            const float spawnAngle = heading + 3.14159265f;
+            Vec3 spawn{
+                playerPosition.x + std::cos(spawnAngle) * 18.0f,
+                playerPosition.y + std::sin(spawnAngle) * 18.0f,
+                playerPosition.z
+            };
+
+            int carHandle = -1;
+            ScriptCommand(0x00A5)
+                .I(596)
+                .F(spawn.x)
+                .F(spawn.y)
+                .F(spawn.z)
+                .Out(&carHandle)
+                .Run();
+
+            if (carHandle < 0 || !g_getVehicle || !g_getVehicle(carHandle))
+            {
+                Toast("Police cruiser could not be created.");
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+
+            int driverHandle = -1;
+            ScriptCommand(0x009A)
+                .I(6)
+                .I(kLAPD1Model)
+                .F(spawn.x)
+                .F(spawn.y)
+                .F(spawn.z - 1.0f)
+                .Out(&driverHandle)
+                .Run();
+
+            if (driverHandle < 0 || !g_getPed || !g_getPed(driverHandle))
+            {
+                ScriptCommand(0x00A6).I(carHandle).Run();
+                Toast("Police cruiser driver could not be created.");
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+
+            ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run(); // SET_CAR_HEADING
+            ScriptCommand(0x036A).I(driverHandle).I(carHandle).Run(); // WARP_CHAR_INTO_CAR
+
+            g_cruiserHandle = carHandle;
+            g_cruiserDriverHandle = driverHandle;
+            g_cruiserPoolWarning = false;
+            g_pendingCruiserSpawn = false;
+            g_lastCruiserOrderMs = 0;
+            logger->Info("Police cruiser created with vehicle %d and driver %d.", carHandle, driverHandle);
+        }
+
+        if (g_cruiserHandle < 0 || g_cruiserDriverHandle < 0 || !player)
+            return;
+
+        void* car = g_getVehicle ? g_getVehicle(g_cruiserHandle) : nullptr;
+        void* driver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
+        if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
+        {
+            DeleteCruiser();
+            Toast("Patrol cruiser is no longer available.");
+            return;
+        }
+
+        if (now - g_lastCruiserOrderMs < 5000)
+            return;
+
+        const Vec3 playerPosition = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const float sideAngle = heading + 1.5707963f;
+        Vec3 target{
+            playerPosition.x + std::cos(sideAngle) * 7.0f,
+            playerPosition.y + std::sin(sideAngle) * 7.0f,
+            playerPosition.z
+        };
+
+        ScriptCommand(0x05D1)
+            .I(g_cruiserDriverHandle)
+            .I(g_cruiserHandle)
+            .F(target.x)
+            .F(target.y)
+            .F(target.z)
+            .F(12.0f)
+            .I(0)
+            .I(-1)
+            .I(0)
+            .Run(); // TASK_CAR_DRIVE_TO_COORD
+        g_lastCruiserOrderMs = now;
+    }
+
     void DisablePoliceAI(bool deleteOfficers)
     {
         g_enabled = false;
@@ -965,7 +1161,10 @@ namespace
         g_suspectHandle = -1;
         SetMode(OfficerMode::Off);
         if (deleteOfficers)
+        {
             DeleteOfficers();
+            DeleteCruiser();
+        }
     }
 
     void HandleAction(int action, void* player)
@@ -1018,7 +1217,7 @@ namespace
             return;
         }
 
-        if (action != 2 && action != 3 && action != 11 &&
+        if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 &&
             g_officers.empty() && g_pendingBackup <= 0)
         {
             Toast("Call backup first to assign officers to your team.");
@@ -1165,6 +1364,13 @@ namespace
                 Toast(played ? "Officer traffic signal animation played." : "Traffic animation data is loading or no officer is on foot.");
                 break;
             }
+            case 20:
+                DispatchCruiser();
+                break;
+            case 21:
+                DeleteCruiser();
+                Toast("Patrol cruiser dismissed.");
+                break;
             default:
                 break;
         }
@@ -1241,6 +1447,7 @@ namespace
         }
 
         UpdateBackupSpawning(player);
+        UpdateCruiser(player, now);
         ApplyMode(player, now);
     }
 
@@ -1352,11 +1559,14 @@ namespace
         g_getPedRef = Resolve<GetPedRefFn>("_ZN6CPools9GetPedRefEP4CPed");
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
+        g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
+        g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
-            !g_findPlayerVehicle || !g_getVehicleRef || !g_pedPoolSlotAddress || !processAddress)
+            !g_findPlayerVehicle || !g_getVehicleRef || !g_getVehicle || !g_pedPoolSlotAddress ||
+            !g_vehiclePoolSlotAddress || !processAddress)
         {
             logger->Error("Police AI could not resolve every required 2.11.311 game symbol.");
             return false;
