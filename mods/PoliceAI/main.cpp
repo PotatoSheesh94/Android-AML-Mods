@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.3, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.4, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1239,7 +1239,6 @@ namespace
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
-            g_rideAlongBoardedHandles.clear();
             return;
         }
 
@@ -1274,29 +1273,10 @@ namespace
         if (maxPassengers <= 0)
             return;
 
-        // A boarded marker is valid only while the officer is still in this
-        // exact player vehicle. GTA or another synchronized task can make an
-        // officer leave after the entry task completes. Reconcile that state
-        // before building the next passenger-entry batch so the officer can
-        // be sent back to an available seat instead of becoming permanently
-        // blocked by a stale boarded marker.
+        // A completed passenger assignment remains complete for this ride-along
+        // session even if GTA or SA:COOP later changes that ped's task state.
+        // Do not automatically re-board officers who have already entered once.
         static uint32_t rideAlongStateDiagnostics = 0;
-        for (size_t i = g_rideAlongBoardedHandles.size(); i-- > 0;)
-        {
-            const int handle = g_rideAlongBoardedHandles[i];
-            void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            const int occupiedVehicleHandle = officer ? GetPedVehicleHandle(handle) : -1;
-            if (!officer || occupiedVehicleHandle != vehicleHandle)
-            {
-                g_rideAlongBoardedHandles.erase(g_rideAlongBoardedHandles.begin() + i);
-                if (rideAlongStateDiagnostics < 32)
-                {
-                    ++rideAlongStateDiagnostics;
-                    WriteLog("INFO", "RIDE-ALONG officer=%d left player vehicle=%d (current_vehicle=%d). Boarding eligibility restored.",
-                        handle, vehicleHandle, occupiedVehicleHandle);
-                }
-            }
-        }
 
         for (size_t i = g_rideAlongPendingHandles.size(); i-- > 0;)
         {
@@ -2112,6 +2092,8 @@ namespace
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off after arrival
             g_backupPatrolWanderIssued = false;
             g_lastOrderMs = 0;
+            if (g_mode == OfficerMode::Off)
+                SetMode(OfficerMode::Follow);
             IssueBackupArrivalExitTasks(car);
             if (g_backupTransportMode == BackupTransportMode::PatrolCruiser)
             {
@@ -2333,11 +2315,19 @@ namespace
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
 
-        // Arrival exit tasks must finish before normal follow/protect tasks are
-        // allowed to touch the same peds. Replacing a vehicle-exit task while
-        // GTA is transitioning a ped out of a car can corrupt the task chain.
-        if (g_backupArrivalHandled && !g_backupIsHelicopter && g_backupVehicleHandle >= 0)
-            return;
+        // Do not replace a vehicle-exit task while an officer is still seated
+        // in the arriving response cruiser. Once each living officer is on foot,
+        // normal follow or patrol behavior can safely take over.
+        if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 && !g_backupIsHelicopter)
+        {
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    return;
+            }
+        }
 
         // Combat is an explicit player command. Do not autonomously acquire
         // nearby criminals or switch the backup team into a kill task.
@@ -3572,8 +3562,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.3 initialized. Backup transport choice, ride-along seat reservation, and manual combat control are active. Ground backup exit tasks use TASK_LEAVE_ANY_CAR, officer pruning uses native dead checks, and follow tasks wait until the exit sequence completes.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.3 native backend ready.");
+    logger->Info("Police AI 0.7.4 initialized. Backup transport choice, stable ride-along assignments, and post-arrival officer follow behavior are active.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.4 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
