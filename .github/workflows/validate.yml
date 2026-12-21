@@ -113,14 +113,17 @@ jobs:
           grep -q 'ScriptCommand(0x05CB)' mods/PoliceAI/main.cpp
           grep -q 'driverSeated' mods/PoliceAI/main.cpp
           grep -q 'Retrying native cruiser driver entry' mods/PoliceAI/main.cpp
-          grep -q 'Retrying native cruiser passenger entry' mods/PoliceAI/main.cpp
+          grep -q 'CREATE_CHAR_INSIDE_CAR' mods/PoliceAI/main.cpp
+          grep -q 'CREATE_CHAR_AS_PASSENGER' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0129)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01C8)' mods/PoliceAI/main.cpp
           grep -q 'g_lastBackupEntryRetryMs' mods/PoliceAI/main.cpp
           ! grep -q 'joining you on foot' mods/PoliceAI/main.cpp
           grep -q 'if (!allInside)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x020A).I(carHandle).I(3)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(carHandle).I(1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0)' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(seat).I(12000)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05D1)' mods/PoliceAI/main.cpp
           grep -q '.I(g_backupVehicleModel)' mods/PoliceAI/main.cpp
           grep -q 'g_backupDriveTaskIssued' mods/PoliceAI/main.cpp
