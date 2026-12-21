@@ -164,7 +164,9 @@ jobs:
           grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN13CCarEnterExit35ComputeTargetDoorToEnterAsPassengerEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN13CCarEnterExit20ComputeSlowJackedPedEPK8CVehiclei' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehiclejjb10eMoveState' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZNK8CVehicle12GetPassengerEh' mods/CJAI/src/game_backend.cpp
+          grep -q 'RemoveDisabledPlayerGangProp' mods/CJAI/src/game_backend.cpp
           grep -q '_ZTV36CTaskComplexEnterCarAsPassengerTimed' mods/CJAI/src/game_backend.cpp
           grep -q 'SetRideWithGroveEnabled' mods/CJAI/include/game_backend.h
           grep -q 'onRideWithGroveButtonPressed' mods/CJAI/main.cpp
