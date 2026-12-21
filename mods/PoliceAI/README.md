@@ -47,10 +47,10 @@ The spoken lines are original dialogue delivered through Android TextToSpeech. V
 
 ## Current limitations
 
-- Backup officers are on-foot LAPD peds. Autonomous police cruiser dispatch, police car driving, and vehicle escort are not implemented yet. Ride-along uses available passenger seats in the player-driven vehicle only.
+- Backup officers are on-foot LAPD peds. DISPATCH CRUISER adds one separate AI-driven cruiser. Full multi-unit cruiser convoys and advanced escort formations are not implemented. Ride-along uses available passenger seats in the player-driven vehicle only.
 - Criminal detection currently uses the game's criminal ped type and proximity. It is not a full crime-event scanner.
 - ARREST currently orders a suspect to raise their hands and sends officers to approach. It does not yet run a complete cuffing, escort, or police-station booking sequence.
-- PURSUIT uses the game's standard on-foot combat task. A full wanted-level, cover, tactical movement, and non-lethal arrest decision system is not yet implemented.
+- PURSUIT uses the game's standard on-foot combat task. Vehicle pursuits, a full wanted-level response system, tactical movement, and non-lethal arrest decisions are not yet implemented.
 - A dedicated handheld radio animation, tactical cover behind world objects, and automatic traffic detection are not implemented yet. Radio calls use original TTS lines and a police ambient animation.
 - CI builds verify compilation only. In-game behavior, task safety, streaming behavior, and crash resistance still require device testing.
 
