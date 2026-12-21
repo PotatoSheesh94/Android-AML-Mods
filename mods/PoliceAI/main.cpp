@@ -1763,9 +1763,11 @@ namespace
                     if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                         continue;
                     if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    {
                         everyoneOut = false;
-                    if (std::find(g_backupArrivalExitIssuedHandles.begin(), g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
-                        allExitTasksIssued = false;
+                        if (std::find(g_backupArrivalExitIssuedHandles.begin(), g_backupArrivalExitIssuedHandles.end(), handle) == g_backupArrivalExitIssuedHandles.end())
+                            allExitTasksIssued = false;
+                    }
                 }
                 if (everyoneOut && allExitTasksIssued)
                 {
