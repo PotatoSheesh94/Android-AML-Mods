@@ -11,4 +11,10 @@ No Rockstar audio files are extracted or redistributed.
 
 ## Backup request phrase status
 
-The original game contains the LSPD line “Officer in need of backup” in its emergency pedestrian voice content. The audio-bank listing identifies LSPD voice banks `SPC_EA` Bank 014 through 021, but the exact native trigger or speech-table mapping for a player-controlled LAPD1 ped has not yet been verified. The mod does not trigger an unverified audio-table ID or play a different line as a substitute. When the player requests backup on foot, the mod now plays the original GTA SA `PED/phone_talk` animation for 2.2 seconds. It is a visual phone-call gesture only. It does not claim to trigger the LSPD spoken backup phrase.
+The original game has a dedicated mission-audio entry for “Officer in need of backup”. The open-source MTA SFX browser catalog maps that description to mission-audio ID `36000`. The original `IMPND` mission script independently loads that exact ID with `Audio.LoadMissionAudio(36000, 4)`, confirming that 36000 is a real mission-audio ID used by GTA SA and not the bank number 171.
+
+Sources checked:
+- MTA resource catalog: `multitheftauto/mtasa-resources/[gameplay]/sfxbrowser/sfxBrowser_data.lua`, which labels mission audio 36000 as “Officer in need of backup”.
+- Decompiled original mission script: `Tornamic/CoopAndreas/scm/scripts/IMPND.txt`, which calls `Audio.LoadMissionAudio(36000, 4)`.
+
+The mod currently plays the original GTA SA `PED/phone_talk` animation for 2.2 seconds when the player requests backup on foot. The audio ID is now identified, but it is not yet wired into the mod. Mission-audio slots are shared with the game's own scripts, so blindly taking slot 4 could interrupt mission dialogue or other audio. A safe implementation must reserve an unused mission-audio slot, wait asynchronously for ID 36000 to load, play it, then release only the slot it reserved. No unverified speech-table ID or substitute line is used.
