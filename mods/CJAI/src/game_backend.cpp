@@ -501,6 +501,7 @@ namespace
     bool gVehicleAmbientLowSpeed = false;
     bool gWanderStarted = false;
     bool gWanderSuppressed = false;
+    uint32_t gObservedActivationGeneration = 0U;
     bool gCutscenePaused = false;
     bool gAllocationWarningLogged = false;
     bool gProcessHookLogged = false;
@@ -1300,6 +1301,29 @@ namespace
     void UpdateNativeWander(void* ped)
     {
         const cjai::State state = cjai::GetState();
+        if (state == cjai::State::Requested)
+        {
+            const uint32_t activationGeneration = cjai::GetActivationGeneration();
+            if (activationGeneration != gObservedActivationGeneration)
+            {
+                // A quick OFF/ON sequence can happen between two game-thread
+                // callbacks, so the disabled state may never be observed here.
+                // Start each explicit enable from clean internal task tracking,
+                // while ClearOurWanderTask only removes tasks owned by this mod.
+                ClearOurWanderTask(ped);
+                gWanderTask = nullptr;
+                gWanderPed = nullptr;
+                gWanderStarted = false;
+                gWanderSuppressed = false;
+                gTaskRetryFrames = 0U;
+                gVehicleExitRecoveryFrames = 0U;
+                gPassengerRideRetryFrames = 0U;
+                gObservedActivationGeneration = activationGeneration;
+                cjai::LogRuntimef(
+                    "CJ AI activation generation %u detected. Cleared stale AI task tracking and restarting from the current player state.",
+                    activationGeneration);
+            }
+        }
         if (state != cjai::State::Requested)
         {
             void* fearTaskManager = TaskManager(PedIntelligence(ped));
