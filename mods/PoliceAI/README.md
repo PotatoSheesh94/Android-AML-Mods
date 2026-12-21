@@ -31,6 +31,8 @@ The first gameplay release must verify the active player model is LAPD1 (model I
 
 ## Voice assets and authenticity
 
+An original LAPD1 dialogue script is maintained in [VOICE_LINES.md](VOICE_LINES.md). It provides the initial line IDs and contextual phrases for future recording and playback integration.
+
 Use game-owned audio already present in the installed game where it can be safely referenced through verified runtime interfaces. New LAPD1-specific lines must be original recordings or user-provided assets. Do not redistribute extracted Rockstar audio, game banks, APK contents, or copyrighted game libraries. Voice event IDs and playback functions must be verified for this exact game build before use.
 
 ## Current implementation status
