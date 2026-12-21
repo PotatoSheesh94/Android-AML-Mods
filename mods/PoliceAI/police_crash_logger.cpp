@@ -4,6 +4,7 @@
 #include <csignal>
 #include <cstdint>
 #include <fcntl.h>
+#include <link.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -20,6 +21,52 @@ namespace
     int g_crashLogFd = -1;
     struct sigaction g_previousActions[NSIG]{};
     volatile sig_atomic_t g_installed[NSIG]{};
+
+    void AppendText(char* output, size_t capacity, size_t& length, const char* value);
+    void AppendUnsigned(char* output, size_t capacity, size_t& length, uint64_t value, unsigned base);
+
+    struct ModuleRange { uintptr_t start=0; uintptr_t end=0; uintptr_t imageBase=0; char name[96]{}; };
+    ModuleRange g_modules[128]{};
+    size_t g_moduleCount=0;
+
+    int CollectModuleRanges(dl_phdr_info* info, size_t, void*)
+    {
+        if (!info || g_moduleCount >= sizeof(g_modules)/sizeof(g_modules[0])) return 0;
+        uintptr_t start=~(uintptr_t)0, end=0;
+        for (ElfW(Half) i=0; i<info->dlpi_phnum; ++i) {
+            const ElfW(Phdr)& h=info->dlpi_phdr[i];
+            if (h.p_type!=PT_LOAD || h.p_memsz==0) continue;
+            const uintptr_t a=(uintptr_t)info->dlpi_addr+(uintptr_t)h.p_vaddr;
+            const uintptr_t b=a+(uintptr_t)h.p_memsz;
+            if (a<start) start=a;
+            if (b>end) end=b;
+        }
+        if (start>=end) return 0;
+        ModuleRange& m=g_modules[g_moduleCount++];
+        m.start=start; m.end=end; m.imageBase=(uintptr_t)info->dlpi_addr;
+        const char* path=info->dlpi_name;
+        if (!path || !*path) path="<main>";
+        const char* name=path;
+        for (const char* p=path; *p; ++p) if (*p=='/') name=p+1;
+        size_t n=0;
+        while (name[n] && n+1<sizeof(m.name)) { m.name[n]=name[n]; ++n; }
+        m.name[n]='\\0';
+        return 0;
+    }
+
+    void AppendModuleAddress(char* out,size_t cap,size_t& len,uintptr_t address,const char* label)
+    {
+        AppendText(out,cap,len,label);
+        for (size_t i=0;i<g_moduleCount;++i) {
+            const ModuleRange& m=g_modules[i];
+            if (address<m.start || address>=m.end) continue;
+            AppendText(out,cap,len,m.name);
+            AppendText(out,cap,len,"+0x");
+            AppendUnsigned(out,cap,len,(uint64_t)(address-m.imageBase),16);
+            return;
+        }
+        AppendText(out,cap,len,"<unmapped>");
+    }
 
     void AppendText(char* output, size_t capacity, size_t& length, const char* value)
     {
@@ -65,7 +112,7 @@ namespace
     {
         if (g_crashLogFd >= 0)
         {
-            char line[320];
+            char line[512];
             size_t length = 0;
             AppendText(line, sizeof(line), length, "FATAL: native crash captured. signal=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)signalNumber, 10);
@@ -97,6 +144,8 @@ namespace
             AppendUnsigned(line, sizeof(line), length, (uint64_t)lr, 16);
             AppendText(line, sizeof(line), length, " sp=0x");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)sp, 16);
+            AppendModuleAddress(line, sizeof(line), length, pc, " pc_image=");
+            AppendModuleAddress(line, sizeof(line), length, lr, " lr_image=");
             AppendText(line, sizeof(line), length, " pid=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)getpid(), 10);
             AppendText(line, sizeof(line), length, " tid=");
@@ -147,6 +196,8 @@ void InitializePoliceCrashLogger()
 
     if (g_crashLogFd < 0)
         return;
+
+    dl_iterate_phdr(CollectModuleRanges, nullptr);
 
     static const char ready[] = "INFO: native crash signal logger installed.\n";
     WriteAll(g_crashLogFd, ready, sizeof(ready) - 1);
