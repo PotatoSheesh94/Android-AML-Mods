@@ -120,6 +120,7 @@ namespace
     std::mutex g_actionMutex;
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
+    std::vector<int> g_guardAnimated;
 
     enum class OfficerMode
     {
@@ -141,6 +142,8 @@ namespace
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
+    uint64_t g_actionHoldUntilMs = 0;
+    int g_trafficGestureIndex = 0;
     bool g_unloading = false;
     bool g_poolWarning = false;
 
@@ -177,6 +180,20 @@ namespace
             const uint8_t type = 0x06;
             Put(&type, 1);
             Put(&value, sizeof(value));
+            return *this;
+        }
+
+        ScriptCommand& S(const char* value)
+        {
+            if (!value)
+            {
+                m_overflow = true;
+                return *this;
+            }
+            const size_t length = std::min<size_t>(std::strlen(value), 23);
+            const uint8_t type[2] = {0x0E, (uint8_t)length};
+            Put(type, sizeof(type));
+            Put(value, length);
             return *this;
         }
 
@@ -733,11 +750,62 @@ namespace
         g_mode = mode;
         g_suspectHandle = suspect;
         g_lastOrderMs = 0;
+        g_guardAnimated.clear();
+    }
+
+    bool EnsureAnimationLoaded(const char* block)
+    {
+        if (ScriptCommand(0x04EE).S(block).Run())
+            return true;
+        ScriptCommand(0x04ED).S(block).Run();
+        return false;
+    }
+
+    bool PlayAnimation(int handle, const char* animation, const char* block, bool loop, int duration)
+    {
+        void* ped = g_getPed ? g_getPed(handle) : nullptr;
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!ped || ped == player || IsInVehicle(ped) || !EnsureAnimationLoaded(block))
+            return false;
+
+        ScriptCommand(0x0605)
+            .I(handle)
+            .S(animation)
+            .S(block)
+            .F(4.0f)
+            .I(loop ? 1 : 0)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(duration)
+            .Run();
+        return true;
+    }
+
+    int PlayAnimationForOfficers(const char* animation, const char* block, bool loop, int duration)
+    {
+        int played = 0;
+        for (int handle : g_officers)
+        {
+            if (PlayAnimation(handle, animation, block, loop, duration))
+            {
+                ++played;
+                if (g_mode == OfficerMode::Guard)
+                    g_guardAnimated.push_back(handle);
+            }
+        }
+        return played;
+    }
+
+    void RequestPoliceAnimations()
+    {
+        ScriptCommand(0x04ED).S("COP_AMBIENT").Run();
+        ScriptCommand(0x04ED).S("POLICE").Run();
     }
 
     void ApplyMode(void* player, uint64_t now)
     {
-        if (!player || g_officers.empty())
+        if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
 
         if (g_mode == OfficerMode::Patrol && g_lastOrderMs != 0)
@@ -806,7 +874,19 @@ namespace
                     playerPosition.y + std::sin(angle) * 4.5f,
                     playerPosition.z
                 };
-                GoTo(g_officers[i], target, 4, 2200);
+                void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
+                if (!officer || IsInVehicle(officer))
+                    continue;
+                if (DistanceSquared(PedPosition(officer), target) > 2.25f)
+                {
+                    GoTo(g_officers[i], target, 4, 2200);
+                    g_guardAnimated.erase(std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]), g_guardAnimated.end());
+                }
+                else if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]) == g_guardAnimated.end())
+                {
+                    if (PlayAnimation(g_officers[i], "Coplook_loop", "COP_AMBIENT", true, -1))
+                        g_guardAnimated.push_back(g_officers[i]);
+                }
                 if (playerHandle >= 0)
                     LookAt(g_officers[i], playerHandle);
             }
@@ -916,6 +996,7 @@ namespace
 
             g_enabled = true;
             SetMode(OfficerMode::Follow);
+            RequestPoliceAnimations();
             QueueSpeech("Dispatch, this is LAPD one. I am on patrol and available.");
             Toast("Police AI enabled. Your character remains under your control.");
             return;
@@ -1025,6 +1106,8 @@ namespace
                 break;
             }
             case 11:
+                PlayAnimationForOfficers("Coplook_watch", "COP_AMBIENT", false, 2000);
+                g_actionHoldUntilMs = NowMs() + 2400;
                 QueueSpeech("Dispatch, this is LAPD one. Requesting a status check and available units.");
                 Toast("Radio transmission sent.");
                 break;
@@ -1036,11 +1119,15 @@ namespace
                 break;
             case 15:
                 SetMode(OfficerMode::Guard);
+                PlayAnimationForOfficers("Coplook_nod", "COP_AMBIENT", false, 5300);
+                g_actionHoldUntilMs = NowMs() + 5600;
                 QueueSpeech("Good to see you, partner. Stay sharp out there.");
                 Toast("Officers greeted you and are keeping watch.");
                 break;
             case 16:
                 SetMode(OfficerMode::Guard);
+                PlayAnimationForOfficers("Coplook_think", "COP_AMBIENT", false, 3300);
+                g_actionHoldUntilMs = NowMs() + 3800;
                 QueueSpeech("You holding up, partner? We have the area covered.");
                 QueueSpeech("All clear on my side. Let me know if you need backup.");
                 Toast("Officer conversation started.");
@@ -1050,6 +1137,30 @@ namespace
                 QueueSpeech("Units, secure this area and keep watch.");
                 Toast("Officers are taking positions around you.");
                 break;
+            case 19:
+            {
+                static const char* gestures[] = {"CopTraf_Stop", "CopTraf_Come", "CopTraf_Left", "CopTraf_Away"};
+                static const char* lines[] = {
+                    "Traffic, stop. Hold your position.",
+                    "Traffic, move forward when clear.",
+                    "Directing traffic to the left.",
+                    "Traffic, move along."
+                };
+                bool played = false;
+                for (int handle : g_officers)
+                {
+                    if (PlayAnimation(handle, gestures[g_trafficGestureIndex], "POLICE", false, 2500))
+                    {
+                        played = true;
+                        break;
+                    }
+                }
+                g_trafficGestureIndex = (g_trafficGestureIndex + 1) % 4;
+                g_actionHoldUntilMs = NowMs() + 3000;
+                QueueSpeech(lines[(g_trafficGestureIndex + 3) % 4]);
+                Toast(played ? "Officer traffic signal animation played." : "Traffic animation data is loading or no officer is on foot.");
+                break;
+            }
             default:
                 break;
         }
