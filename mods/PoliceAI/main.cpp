@@ -145,7 +145,8 @@ namespace
     };
 
     OfficerMode g_mode = OfficerMode::Off;
-    bool g_enabled = false;    bool g_lapd1IdentityActive = false;
+    bool g_enabled = false;
+    bool g_lapd1IdentityActive = false;
     bool g_copRespectConfigured = false;
     void* g_lapd1IdentityPed = nullptr;
     int32_t g_originalPlayerPedType = 0;
