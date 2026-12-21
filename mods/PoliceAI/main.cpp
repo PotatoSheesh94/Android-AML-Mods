@@ -1006,6 +1006,11 @@ namespace
             if (distance < 14400.0f || distance > 48400.0f)
                 continue;
 
+            // Do not create the backup vehicle in the player's visible view.
+            if (ScriptCommand(0x00C2)
+                .F(candidate.x).F(candidate.y).F(candidate.z).F(3.0f).Run())
+                continue;
+
             spawn = candidate;
             spawnHeading = heading;
             return true;
@@ -1059,7 +1064,7 @@ namespace
         float spawnHeading = 0.0f;
         if (!FindBackupRoadSpawn(origin, playerHeading, spawn, spawnHeading))
         {
-            Toast("No nearby road node was found. Move to an accessible road and call backup again.");
+            Toast("No off-screen road path was found. Move to an open road and call backup again.");
             g_pendingBackup = 0;
             WriteLog("WARN", "Backup dispatch cancelled because no valid distant road node was found.");
             return;
@@ -1085,6 +1090,7 @@ namespace
         // officers begin their normal door-opening and enter-car tasks.
         ScriptCommand(0x020A).I(carHandle).I(3).Run(); // unlocked for NPCs
         ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
+        ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep car AI off level transitions and stair paths
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
         g_backupOfficerHandles.clear();
         const float heading = spawnHeading * 0.01745329252f;
