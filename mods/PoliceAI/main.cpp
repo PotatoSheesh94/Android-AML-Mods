@@ -1099,19 +1099,14 @@ namespace
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
-        const float heading = spawnHeading * 0.01745329252f;
-        const float driverSideAngle = heading + 1.57079633f;
-        const float driverSpawnX = spawn.x - std::cos(driverSideAngle) * 2.5f;
-        const float driverSpawnY = spawn.y - std::sin(driverSideAngle) * 2.5f;
         int driverHandle = -1;
-        ScriptCommand(0x009A)
+        ScriptCommand(0x0129)
+            .I(carHandle)
             .I(kCopPedType)
             .I(kLAPD1Model)
-            .F(driverSpawnX)
-            .F(driverSpawnY)
-            .F(spawn.z)
             .Out(&driverHandle)
-            .Run();
+            .Run(); // CREATE_CHAR_INSIDE_CAR
+
         void* driver = driverHandle >= 0 && g_getPed ? g_getPed(driverHandle) : nullptr;
         if (!driver)
         {
@@ -1121,9 +1116,7 @@ namespace
             return;
         }
 
-        // Let GTA perform its normal driver-seat entry task.
-        ScriptCommand(0x05CB).I(driverHandle).I(carHandle).I(10000).Run(); // TASK_ENTER_CAR_AS_DRIVER
-
+        // The native create-inside-car opcode places the driver in the seat.
         ScriptCommand(0x01B2).I(driverHandle).I(3).I(999999).Run();  // native nightstick loadout
         ScriptCommand(0x01B2).I(driverHandle).I(22).I(999999).Run(); // native Colt .45 loadout
         g_officers.push_back(driverHandle);
@@ -1133,30 +1126,21 @@ namespace
             std::min<int>(*(uint8_t*)((uint8_t*)car + kVehicleMaxPassengers), 3));
         for (int seat = 0; seat < passengerCount; ++seat)
         {
-            const float side = (seat % 2 == 0) ? -2.5f : 2.5f;
-            const float rear = seat >= 2 ? -2.5f : 0.0f;
-            const float rightX = std::cos(heading + 1.57079633f);
-            const float rightY = std::sin(heading + 1.57079633f);
-            const float forwardX = std::cos(heading);
-            const float forwardY = std::sin(heading);
-            const float passengerX = spawn.x + rightX * side - forwardX * rear;
-            const float passengerY = spawn.y + rightY * side - forwardY * rear;
             int passengerHandle = -1;
-            ScriptCommand(0x009A)
+            ScriptCommand(0x01C8)
+                .I(carHandle)
                 .I(kCopPedType)
                 .I(kLAPD1Model)
-                .F(passengerX)
-                .F(passengerY)
-                .F(spawn.z)
+                .I(seat)
                 .Out(&passengerHandle)
-                .Run();
+                .Run(); // CREATE_CHAR_AS_PASSENGER
+
             void* passenger = passengerHandle >= 0 && g_getPed ? g_getPed(passengerHandle) : nullptr;
             if (!passenger)
                 continue;
             ScriptCommand(0x01B2).I(passengerHandle).I(3).I(999999).Run();  // native nightstick loadout
             ScriptCommand(0x01B2).I(passengerHandle).I(22).I(999999).Run(); // native Colt .45 loadout
-            // TASK_ENTER_CAR_AS_PASSENGER expects seat index before timeout.
-            ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(seat).I(12000).Run();
+            // Native passenger creation already places this officer in the assigned seat.
             g_officers.push_back(passengerHandle);
             g_backupOfficerHandles.push_back(passengerHandle);
             g_backupPassengerSeats.push_back(seat);
@@ -1255,9 +1239,8 @@ namespace
             return;
         }
 
-        // A vehicle backup must remain a vehicle backup. Never switch to
-        // on-foot support because an entry task is delayed. Retry the native
-        // GTA seat-entry tasks until every officer is physically in this car.
+        // Officers are created directly in their native vehicle seats. Keep
+        // the response pending if GTA has not yet registered a seat occupant.
         const bool driverSeated =
             *reinterpret_cast<void**>((uint8_t*)car + kVehicleDriver) == driver;
         if (now - g_lastBackupEntryRetryMs >= 2500)
@@ -1282,8 +1265,8 @@ namespace
                     ScriptCommand(0x05CA)
                         .I(handle).I(g_backupVehicleHandle)
                         .I(g_backupPassengerSeats[i - 1]).I(12000).Run();
-                    WriteLog("INFO", "Retrying native cruiser passenger entry. officer=%d seat=%d vehicle=%d.",
-                        handle, g_backupPassengerSeats[i - 1], g_backupVehicleHandle);
+                    WriteLog("WARN", "Passenger seat was not registered after native in-car creation. Retrying seat entry. officer=%d seat=%d.",
+                        handle, g_backupPassengerSeats[i - 1]);
                 }
             }
             g_lastBackupEntryRetryMs = now;
