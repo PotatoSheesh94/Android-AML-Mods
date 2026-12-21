@@ -4186,13 +4186,12 @@ namespace
         if (nearestDistanceSquared >= kGangHangoutScanRadiusSquared)
             return false;
 
-        // Only average pedestrians around the nearest member. This prevents
-        // unrelated Grove Street peds across the whole scan radius from being
-        // treated as one artificial group.
+        // Only average Grove Street members present in CJ's native pedestrian
+        // scanner and clustered around the nearest member.
         constexpr float kGangClusterRadiusSquared = 56.25f;
         Vec3 sum{};
         int count = 0;
-        ForEachPoolPed([&](void* candidate, int)
+        ForEachNativeScannedPed(playerPed, [&](void* candidate, int)
         {
             if (candidate == playerPed || !IsEligibleGroveStreetPed(candidate))
                 return;
