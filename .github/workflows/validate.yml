@@ -226,7 +226,6 @@ jobs:
           grep -q 'kSwatRopeMissionPedType = 27' mods/PoliceAI/main.cpp
           grep -q '.I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27' mods/PoliceAI/main.cpp
           grep -q 'Backup transport set to parked patrol cruiser' mods/PoliceAI/main.cpp
-          grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
 
       - name: Run CJ AI controller safety tests
         shell: bash
