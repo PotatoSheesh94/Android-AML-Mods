@@ -1,44 +1,7 @@
-# LAPD1 original voice lines
+# Native LAPD1 voice
 
-These are original dialogue lines for the Police AI overlay. The current prototype speaks them through the Android TextToSpeech engine. The exact voice, accent, and pronunciation depend on the device's installed TTS engine. No Rockstar voice audio or game audio banks are redistributed.
+LAPD1 (ped model 280) is defined by the original GTA SA data as a COP ped with the SWAT animation group and the `VOICE_EMG_LAPD1` emergency voice group.
 
-## Dispatch and radio
-- LAPD_RADIO_001: "Dispatch, this is LAPD one. I am on patrol and available."
-- LAPD_RADIO_002: "Dispatch, requesting additional units to my location."
-- LAPD_RADIO_003: "Dispatch, this is LAPD one. Requesting a status check and available units."
-- LAPD_RADIO_004: "Units, form up and stay with my position."
-- LAPD_RADIO_005: "Units, hold your positions."
-- LAPD_RADIO_006: "Units, resume area patrol."
-- LAPD_RADIO_007: "Dispatch, investigating a possible criminal in the area."
-- LAPD_RADIO_008: "Suspect refusing to stop. Units, move in."
-- LAPD_RADIO_009: "Dispatch, unit standing down."
+This mod does not synthesize replacement dialogue. Android TextToSpeech, custom dialogue strings, and bundled Rockstar audio are not used. Police speech is left to the game's original pedestrian speech and AI events, which select voice clips from the ped's assigned voice group.
 
-## Suspect interaction
-- LAPD_ARREST_001: "Police. Stop where you are and put your hands up."
-- LAPD_WARNING_001: "Keep your hands where I can see them."
-- LAPD_WARNING_002: "Keep your hands where I can see them."
-- LAPD_WARNING_003: "Do not move. Officers are approaching."
-
-## Team communication
-- LAPD_TEAM_001: "Partner, stay close and watch our surroundings."
-- LAPD_TEAM_002: "Hold this position. Keep watch."
-- LAPD_VEHICLE_001: "Units, get in as passengers. The driver remains in control."
-- LAPD_GREETING_001: "Good to see you, partner. Stay sharp out there."
-- LAPD_CHAT_001: "You holding up, partner? We have the area covered."
-- LAPD_CHAT_002: "All clear on my side. Let me know if you need backup."
-- LAPD_GUARD_001: "Units, secure this area and keep watch."
-- LAPD_TRAFFIC_001: "Traffic, stop. Hold your position."
-- LAPD_TRAFFIC_002: "Traffic, move forward when clear."
-- LAPD_TRAFFIC_003: "Directing traffic to the left."
-- LAPD_TRAFFIC_004: "Traffic, move along."
-- LAPD_CRUISER_001: "Dispatch, send a patrol cruiser to my location."
-- LAPD_CRUISER_002: "Dispatch, redirecting the patrol cruiser to my location."
-- LAPD_PURSUIT_001: "Dispatch, suspect vehicle fleeing. Patrol cruiser in pursuit."
-- LAPD_PURSUIT_002: "Suspect vehicle is no longer visible. Returning to my position."
-
-## Voice behavior
-- Lines are queued through Android TextToSpeech.
-- Voice can be disabled from the overlay.
-- Voice volume is adjustable from 0 to 100 percent and saved on the device.
-- No line is played when voice is disabled.
-- This is not a replacement for in-game ped speech and is not a recorded LAPD voice pack.
+The player character is a player-ped. GTA SA may initialize its speech-audio entity when the player ped is first constructed, rather than whenever its skin changes. The Android 2.11.311-specific reinitialization entry point still needs to be verified before changing the player's speech entity safely. Do not substitute PC executable offsets for Android addresses.
