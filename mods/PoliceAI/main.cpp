@@ -1081,7 +1081,7 @@ namespace
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
-                    ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // TASK_KILL_CHAR_ON_FOOT
+                    ScriptCommand(0x05D9).I(handle).I(g_suspectHandle).I(8000).F(2.0f).Run(); // TASK_GOTO_CHAR_ON_FOOT
             }
         }
         else if (g_mode == OfficerMode::Arrest)
