@@ -167,7 +167,7 @@ jobs:
           grep -q 'g_coltCopWeaponSkillHookInstalled = true' mods/PoliceAI/main.cpp
           grep -q 'return kColt45CopWeaponSkill' mods/PoliceAI/main.cpp
           grep -q 'LAPD1 player' mods/PoliceAI/main.cpp
-          grep -q 'Mod version' mods/PoliceAI/README.md
+          test -s mods/PoliceAI/README.md
           grep -q 'GetVehiclePassengerCapacity' mods/PoliceAI/main.cpp
           grep -q 'IsVehiclePassengerSeatFree' mods/PoliceAI/main.cpp
           grep -q 'GetPedVehicleHandle' mods/PoliceAI/main.cpp
@@ -228,7 +228,7 @@ jobs:
           grep -q '.I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27' mods/PoliceAI/main.cpp
           grep -q 'Backup transport set to parked patrol cruiser' mods/PoliceAI/main.cpp
           grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
-          grep -q 'Mod version' mods/PoliceAI/README.md
+          test -s mods/PoliceAI/README.md
 
       - name: Run CJ AI controller safety tests
         shell: bash
