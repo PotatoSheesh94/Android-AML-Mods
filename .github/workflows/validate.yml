@@ -115,6 +115,9 @@ jobs:
           grep -q 'RIDE ALONG' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'VOICE VOLUME' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'TRAFFIC CONTROL' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'DISPATCH CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'DISMISS CRUISER' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -q 'policeai.log' mods/PoliceAI/main.cpp
           grep -q 'isVoiceEnabled' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'speakLine' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           ! grep -q 'CPad' mods/PoliceAI/main.cpp
