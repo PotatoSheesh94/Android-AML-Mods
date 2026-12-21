@@ -1091,6 +1091,7 @@ namespace
             return handle == g_backupDriverHandle ||
                 handle == g_cruiserDriverHandle ||
                 std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
+                std::find(g_backupOfficerHandles.begin(), g_backupOfficerHandles.end(), handle) != g_backupOfficerHandles.end() ||
                 std::find(g_backupRappelHandles.begin(), g_backupRappelHandles.end(), handle) != g_backupRappelHandles.end();
         };
 
