@@ -2970,7 +2970,9 @@ namespace
         cjai::LogRuntimef("FAM2 enabled native gang prop created: %s.", modelName);
     }
 
-    bool StartNativeGangTalkAnimation(void* ped, int animationId)
+    bool StartNativeGangTalkAnimation(
+        void* ped, int animationId,
+        uint32_t speechDelayOverride = 0xFFFFFFFFU)
     {
         if (!ped || !gTaskNew || !gRunAnimConstructor || !gRunAnimVtable ||
             !gSetTaskSecondary || !gGetTaskSecondary)
@@ -2998,7 +3000,8 @@ namespace
             const uint32_t voiceRoll = NextGangAmbientRandom() % 100U;
             const uint16_t speechContext = voiceRoll < 75U
                 ? kSpeechContextChat : kSpeechContextPconvGreetMale;
-            const uint32_t speechDelay = NextGangAmbientRandom() % 700U;
+            const uint32_t speechDelay = speechDelayOverride == 0xFFFFFFFFU
+                ? NextGangAmbientRandom() % 700U : speechDelayOverride;
             const int16_t speechResult = gPedSay(
                 ped, speechContext, speechDelay,
                 1.0f, 1U, 1U, 0U);
@@ -3377,10 +3380,11 @@ namespace
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
         const int partnerAnimation = kGangTalkAnimationFirst +
             static_cast<int>(NextGangAmbientRandom() % kGangTalkAnimationCount);
-        // Each accepted native talk animation dispatches its own FAM2 voice
-        // line, so the two sides remain synchronized without duplicate Say calls.
+        // CJ starts the exchange. The Grove Street member's matching
+        // animation is paired with a delayed FAM2 voice request so it sounds
+        // like a reply instead of two simultaneous lines.
         StartNativeGangTalkAnimation(playerPed, playerAnimation);
-        StartNativeGangTalkAnimation(partner, partnerAnimation);
+        StartNativeGangTalkAnimation(partner, partnerAnimation, 1800U);
     }
 
     void LogGangPropPassScan(void* playerPed)
