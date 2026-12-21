@@ -71,6 +71,24 @@ namespace
             : "Ride with Grove Street disabled.");
     }
 
+    void JNICALL OnCigaretteButtonPressed(JNIEnv*, jclass, jboolean enabled)
+    {
+        const bool propEnabled = enabled == JNI_TRUE;
+        cjai::SetGangCigaretteEnabled(propEnabled);
+        aml->ShowToast(false, propEnabled
+            ? "CJ cigarette prop enabled."
+            : "CJ cigarette prop disabled.");
+    }
+
+    void JNICALL OnBeerButtonPressed(JNIEnv*, jclass, jboolean enabled)
+    {
+        const bool propEnabled = enabled == JNI_TRUE;
+        cjai::SetGangBeerEnabled(propEnabled);
+        aml->ShowToast(false, propEnabled
+            ? "CJ beer prop enabled."
+            : "CJ beer prop disabled.");
+    }
+
     void AttachOverlayOnUiThread(void*)
     {
         JNIEnv* env = aml->GetJNIEnvironment();
@@ -201,10 +219,20 @@ ON_MOD_LOAD()
             const_cast<char*>("onRideWithGroveButtonPressed"),
             const_cast<char*>("(Z)V"),
             reinterpret_cast<void*>(OnRideWithGroveButtonPressed)
+        },
+        {
+            const_cast<char*>("onCigaretteButtonPressed"),
+            const_cast<char*>("(Z)V"),
+            reinterpret_cast<void*>(OnCigaretteButtonPressed)
+        },
+        {
+            const_cast<char*>("onBeerButtonPressed"),
+            const_cast<char*>("(Z)V"),
+            reinterpret_cast<void*>(OnBeerButtonPressed)
         }
     };
 
-    if (env->RegisterNatives(overlayClass, nativeMethods, 2) != JNI_OK)
+    if (env->RegisterNatives(overlayClass, nativeMethods, 4) != JNI_OK)
     {
         if (env->ExceptionCheck()) env->ExceptionClear();
         logger->Error("Could not register CJ AI button callbacks.");
