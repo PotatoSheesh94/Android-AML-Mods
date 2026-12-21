@@ -18,6 +18,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 /**
  * Small in-game control surface. AML injects this class into the game process.
@@ -27,8 +29,14 @@ public final class CJAIOverlay {
     private static native void onRideWithGroveButtonPressed(boolean enabled);
     private static native void onCigaretteButtonPressed(boolean enabled);
     private static native void onBeerButtonPressed(boolean enabled);
+    private static native void onGangActionButtonPressed(int action);
+    private static native void onGangMovementButtonPressed(int movement);
+    private static native void onJoinGroupButtonPressed();
+    private static native void onLeaveGroupButtonPressed();
 
     private FrameLayout root;
+    private ScrollView controlsScroll;
+    private LinearLayout controlsColumn;
     private Button startButton;
     private Button stopButton;
     private Button rideButton;
@@ -140,101 +148,144 @@ public final class CJAIOverlay {
         root.setClickable(false);
         root.setFocusable(false);
 
-        FrameLayout.LayoutParams startParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(activity, 46),
+        controlsScroll = new ScrollView(activity);
+        controlsScroll.setFillViewport(false);
+        controlsScroll.setVerticalScrollBarEnabled(true);
+        controlsScroll.setBackgroundColor(Color.argb(150, 0, 0, 0));
+
+        controlsColumn = new LinearLayout(activity);
+        controlsColumn.setOrientation(LinearLayout.VERTICAL);
+        controlsColumn.setPadding(dp(activity, 5), dp(activity, 5),
+                dp(activity, 5), dp(activity, 5));
+        controlsScroll.addView(controlsColumn, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        startButton = addControlButton(activity, controlsColumn, "CJ AI",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onAiButtonPressed(true);
+                    }
+                });
+        stopButton = addControlButton(activity, controlsColumn, "STOP AI",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onAiButtonPressed(false);
+                    }
+                });
+
+        rideButton = addControlButton(activity, controlsColumn, "RIDE WITH GROVE: OFF",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        rideWithGroveEnabled = !rideWithGroveEnabled;
+                        onRideWithGroveButtonPressed(rideWithGroveEnabled);
+                        rideButton.setText(rideWithGroveEnabled
+                                ? "RIDE WITH GROVE: ON"
+                                : "RIDE WITH GROVE: OFF");
+                    }
+                });
+        cigaretteButton = addControlButton(activity, controlsColumn, "CIGAR: OFF",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        cigaretteEnabled = !cigaretteEnabled;
+                        onCigaretteButtonPressed(cigaretteEnabled);
+                        cigaretteButton.setText(cigaretteEnabled
+                                ? "CIGAR: ON" : "CIGAR: OFF");
+                    }
+                });
+        beerButton = addControlButton(activity, controlsColumn, "BEER: OFF",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        beerEnabled = !beerEnabled;
+                        onBeerButtonPressed(beerEnabled);
+                        beerButton.setText(beerEnabled ? "BEER: ON" : "BEER: OFF");
+                    }
+                });
+
+        addControlButton(activity, controlsColumn, "WALK",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangMovementButtonPressed(0);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "RUN",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangMovementButtonPressed(1);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "WANDER",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangMovementButtonPressed(2);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "GREET",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangActionButtonPressed(1);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "TALK",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangActionButtonPressed(2);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "GANG SIGNS",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangActionButtonPressed(3);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "JOIN GROVE GROUP",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onJoinGroupButtonPressed();
+                    }
+                });
+        addControlButton(activity, controlsColumn, "LEAVE GROUP",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onLeaveGroupButtonPressed();
+                    }
+                });
+
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
+                dp(activity, 190), dp(activity, 360),
                 Gravity.TOP | Gravity.RIGHT);
-        startParams.topMargin = dp(activity, 90);
-        startParams.rightMargin = dp(activity, 12);
-
-        FrameLayout.LayoutParams stopParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(activity, 42),
-                Gravity.TOP | Gravity.RIGHT);
-        stopParams.topMargin = dp(activity, 140);
-        stopParams.rightMargin = dp(activity, 12);
-
-        FrameLayout.LayoutParams rideParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(activity, 42),
-                Gravity.TOP | Gravity.RIGHT);
-        rideParams.topMargin = dp(activity, 186);
-        rideParams.rightMargin = dp(activity, 12);
-
-        FrameLayout.LayoutParams cigaretteParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(activity, 42),
-                Gravity.TOP | Gravity.RIGHT);
-        cigaretteParams.topMargin = dp(activity, 232);
-        cigaretteParams.rightMargin = dp(activity, 12);
-
-        FrameLayout.LayoutParams beerParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(activity, 42),
-                Gravity.TOP | Gravity.RIGHT);
-        beerParams.topMargin = dp(activity, 278);
-        beerParams.rightMargin = dp(activity, 12);
-
-        startButton = makeButton(activity, "CJ AI");
-        stopButton = makeButton(activity, "STOP AI");
-        rideButton = makeButton(activity, "RIDE WITH GROVE: OFF");
-        rideButton.setMinWidth(dp(activity, 174));
-        rideButton.setMinimumWidth(dp(activity, 174));
-        cigaretteButton = makeButton(activity, "CIGAR: OFF");
-        beerButton = makeButton(activity, "BEER: OFF");
-
-        startButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                onAiButtonPressed(true);
-            }
-        });
-
-        stopButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                onAiButtonPressed(false);
-            }
-        });
-
-        rideButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                rideWithGroveEnabled = !rideWithGroveEnabled;
-                onRideWithGroveButtonPressed(rideWithGroveEnabled);
-                rideButton.setText(rideWithGroveEnabled
-                        ? "RIDE WITH GROVE: ON"
-                        : "RIDE WITH GROVE: OFF");
-            }
-        });
-
-        cigaretteButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                cigaretteEnabled = !cigaretteEnabled;
-                onCigaretteButtonPressed(cigaretteEnabled);
-                cigaretteButton.setText(cigaretteEnabled ? "CIGAR: ON" : "CIGAR: OFF");
-            }
-        });
-
-        beerButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                beerEnabled = !beerEnabled;
-                onBeerButtonPressed(beerEnabled);
-                beerButton.setText(beerEnabled ? "BEER: ON" : "BEER: OFF");
-            }
-        });
-
-        root.addView(startButton, startParams);
-        root.addView(stopButton, stopParams);
-        root.addView(rideButton, rideParams);
-        root.addView(cigaretteButton, cigaretteParams);
-        root.addView(beerButton, beerParams);
+        controlsParams.topMargin = dp(activity, 90);
+        controlsParams.rightMargin = dp(activity, 12);
+        root.addView(controlsScroll, controlsParams);
 
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private Button addControlButton(Activity activity, LinearLayout container,
+                                    String text, View.OnClickListener listener) {
+        Button button = makeButton(activity, text);
+        button.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 40)));
+        button.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+        params.bottomMargin = dp(activity, 4);
+        container.addView(button, params);
+        return button;
     }
 
     private Button makeButton(Activity activity, String text) {
@@ -268,6 +319,8 @@ public final class CJAIOverlay {
                 rideButton = null;
                 cigaretteButton = null;
                 beerButton = null;
+                controlsScroll = null;
+                controlsColumn = null;
                 rideWithGroveEnabled = false;
                 cigaretteEnabled = false;
                 beerEnabled = false;
