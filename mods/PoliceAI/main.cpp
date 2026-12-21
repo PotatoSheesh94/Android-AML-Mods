@@ -2652,8 +2652,15 @@ namespace
     void RestorePedRecognitionForPed(PedRecognitionSnapshot& snapshot)
     {
         // Do not call CA acquaintance accessors directly. Their mobile object
-        // layout is not validated for this build. Script relationship opcodes
-        // are the only supported mutation path in this mod.
+        // layout is not validated for this build. Clear only this mod's
+        // relationship overrides through GTA's script interface, and only if
+        // the handle still resolves to the exact ped we originally tracked.
+        if (snapshot.ped && snapshot.handle >= 0 && g_getPed &&
+            g_getPed(snapshot.handle) == snapshot.ped)
+        {
+            for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                ScriptCommand(0x0747).I(snapshot.handle).I(relation).I(kPedTypePlayer).Run();
+        }
         snapshot = {};
     }
 
