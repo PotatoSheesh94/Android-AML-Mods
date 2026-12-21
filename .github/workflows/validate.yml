@@ -147,6 +147,13 @@ jobs:
           grep -q 'ForEachNativeScannedPed(ped,' mods/CJAI/src/game_backend.cpp
           grep -q 'ForEachNativeScannedPed(playerPed,' mods/CJAI/src/game_backend.cpp
           grep -q 'ForEachNativeScannedPed(scannerPed,' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceHearingRangeOffset = 0x168' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceSeeingRangeOffset = 0x16C' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligencePedsToScanOffset = 0x170' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedIntelligenceDecisionRadiusOffset = 0x174' mods/CJAI/src/game_backend.cpp
+          grep -q 'UpdateNativeGangAwarenessProfile(ped)' mods/CJAI/src/game_backend.cpp
+          grep -q 'RestoreNativeGangAwarenessProfile' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ native awareness profile matched live Grove Street AI' mods/CJAI/src/game_backend.cpp
           grep -q 'CJ native awareness:' mods/CJAI/src/game_backend.cpp
           grep -q 'ordinary pedestrians and native gang members' mods/CJAI/src/game_backend.cpp
           ! grep -A90 'void UpdateNativeAwareness' mods/CJAI/src/game_backend.cpp | grep -q 'ForEachPoolPed'
