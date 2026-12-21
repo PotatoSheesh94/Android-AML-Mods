@@ -18,5 +18,14 @@ int main()
     assert(!HasTimedOut(14999, 1000, policeai::kRideAlongMonitorTimeoutMs));
     assert(HasTimedOut(15000, 1000, policeai::kRideAlongMonitorTimeoutMs));
     assert(HasTimedOut(25000, 1000, policeai::kRideAlongMonitorTimeoutMs));
+
+    // Backup entry retries must not pull a rider back out of the player's car.
+    using policeai::ShouldRetryBackupVehicleEntry;
+    assert(!ShouldRetryBackupVehicleEntry(20, 10, true, 20, true));
+    assert(!ShouldRetryBackupVehicleEntry(20, 10, true, 30, true));
+    assert(!ShouldRetryBackupVehicleEntry(10, 10, true, 20, false));
+    assert(ShouldRetryBackupVehicleEntry(-1, 10, false, -1, false));
+    assert(ShouldRetryBackupVehicleEntry(-1, 10, true, 20, false));
+    assert(!ShouldRetryBackupVehicleEntry(-1, 10, true, 20, true));
     return 0;
 }
