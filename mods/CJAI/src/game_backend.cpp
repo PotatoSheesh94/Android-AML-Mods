@@ -2923,14 +2923,19 @@ namespace
             // Tie FAM2 dialogue directly to the successful original GTA gang-talk
             // animation. This covers ambient gestures, paired responses, and
             // conversations started by CJ AI without relying on one caller.
+            // Use the native general gang-chat bank for most ambient talk.
+            // Keep greetings as an occasional opener instead of requesting the
+            // same greeting category for every single talk animation.
+            const uint32_t voiceRoll = NextGangAmbientRandom() % 100U;
+            const uint16_t speechContext = voiceRoll < 75U
+                ? kSpeechContextChat : kSpeechContextPconvGreetMale;
             const uint32_t speechDelay = NextGangAmbientRandom() % 700U;
             const int16_t speechResult = gPedSay(
-                ped, kSpeechContextPconvGreetMale, speechDelay,
+                ped, speechContext, speechDelay,
                 1.0f, 1U, 1U, 0U);
             cjai::LogRuntimef(
                 "FAM2 talk animation voice: ped=%p animation=%d context=%u delay=%u result=%d.",
-                ped, animationId,
-                static_cast<unsigned>(kSpeechContextPconvGreetMale),
+                ped, animationId, static_cast<unsigned>(speechContext),
                 static_cast<unsigned>(speechDelay), static_cast<int>(speechResult));
         }
         return started;
