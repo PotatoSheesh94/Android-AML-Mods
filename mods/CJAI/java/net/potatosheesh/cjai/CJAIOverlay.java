@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -14,6 +15,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -36,8 +38,15 @@ public final class CJAIOverlay {
     private static native void onLeaveGroupButtonPressed();
 
     private FrameLayout root;
-    private ScrollView controlsScroll;
-    private LinearLayout controlsColumn;
+    private FrameLayout controlsCanvas;
+    private SharedPreferences layoutPreferences;
+    private Button editLayoutButton;
+    private boolean editLayoutEnabled;
+    private int nextButtonIndex;
+    private int columns = 1;
+    private int buttonWidthDp = 190;
+    private int buttonHeightDp = 40;
+    private int buttonGapDp = 4;
     private Button startButton;
     private Button stopButton;
     private Button rideButton;
@@ -151,34 +160,43 @@ public final class CJAIOverlay {
         root.setClickable(false);
         root.setFocusable(false);
 
-        controlsScroll = new ScrollView(activity);
-        controlsScroll.setFillViewport(false);
-        controlsScroll.setVerticalScrollBarEnabled(true);
-        controlsScroll.setBackgroundColor(Color.argb(150, 0, 0, 0));
-
-        controlsColumn = new LinearLayout(activity);
-        controlsColumn.setOrientation(LinearLayout.VERTICAL);
-        controlsColumn.setPadding(dp(activity, 5), dp(activity, 5),
-                dp(activity, 5), dp(activity, 5));
-        controlsScroll.addView(controlsColumn, new ScrollView.LayoutParams(
+        layoutPreferences = activity.getSharedPreferences("cjai_overlay_layout", Activity.MODE_PRIVATE);
+        controlsCanvas = new FrameLayout(activity);
+        controlsCanvas.setClipChildren(false);
+        controlsCanvas.setClipToPadding(false);
+        root.addView(controlsCanvas, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        startButton = addControlButton(activity, controlsColumn, "CJ AI",
+        int screenWidthDp = (int) (activity.getResources().getDisplayMetrics().widthPixels /
+                activity.getResources().getDisplayMetrics().density);
+        columns = screenWidthDp >= 650 ? 3 : (screenWidthDp >= 380 ? 2 : 1);
+        buttonWidthDp = columns == 3 ? 150 : (columns == 2 ? 170 : 190);
+        nextButtonIndex = 0;
+
+        editLayoutButton = addControlButton(activity, controlsCanvas, "EDIT BUTTONS: OFF",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        setEditLayoutMode(!editLayoutEnabled);
+                    }
+                });
+
+        addControlButton(activity, controlsCanvas, "CJ AI",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onAiButtonPressed(true);
                     }
                 });
-        stopButton = addControlButton(activity, controlsColumn, "STOP AI",
+        addControlButton(activity, controlsCanvas, "STOP AI",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onAiButtonPressed(false);
                     }
                 });
-        manualControlButton = addControlButton(activity, controlsColumn, "MANUAL CONTROL: ON",
+        manualControlButton = addControlButton(activity, controlsCanvas, "MANUAL CONTROL: ON",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -186,7 +204,7 @@ public final class CJAIOverlay {
                     }
                 });
 
-        rideButton = addControlButton(activity, controlsColumn, "RIDE WITH GROVE: OFF",
+        rideButton = addControlButton(activity, controlsCanvas, "RIDE WITH GROVE: OFF",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -197,7 +215,7 @@ public final class CJAIOverlay {
                                 : "RIDE WITH GROVE: OFF");
                     }
                 });
-        cigaretteButton = addControlButton(activity, controlsColumn, "CIGAR: OFF",
+        cigaretteButton = addControlButton(activity, controlsCanvas, "CIGAR: OFF",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -207,7 +225,7 @@ public final class CJAIOverlay {
                                 ? "CIGAR: ON" : "CIGAR: OFF");
                     }
                 });
-        beerButton = addControlButton(activity, controlsColumn, "BEER: OFF",
+        beerButton = addControlButton(activity, controlsCanvas, "BEER: OFF",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -217,7 +235,7 @@ public final class CJAIOverlay {
                     }
                 });
 
-        addControlButton(activity, controlsColumn, "WALK",
+        addControlButton(activity, controlsCanvas, "WALK",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -225,7 +243,7 @@ public final class CJAIOverlay {
                         onGangMovementButtonPressed(0);
                     }
                 });
-        addControlButton(activity, controlsColumn, "RUN",
+        addControlButton(activity, controlsCanvas, "RUN",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -233,7 +251,7 @@ public final class CJAIOverlay {
                         onGangMovementButtonPressed(1);
                     }
                 });
-        addControlButton(activity, controlsColumn, "WANDER",
+        addControlButton(activity, controlsCanvas, "WANDER",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -241,70 +259,62 @@ public final class CJAIOverlay {
                         onGangMovementButtonPressed(2);
                     }
                 });
-        addControlButton(activity, controlsColumn, "GREET",
+        addControlButton(activity, controlsCanvas, "GREET",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onGangActionButtonPressed(1);
                     }
                 });
-        addControlButton(activity, controlsColumn, "TALK",
+        addControlButton(activity, controlsCanvas, "TALK",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onGangActionButtonPressed(2);
                     }
                 });
-        addControlButton(activity, controlsColumn, "GANG SIGNS",
+        addControlButton(activity, controlsCanvas, "GANG SIGNS",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onGangActionButtonPressed(3);
                     }
                 });
-        addControlButton(activity, controlsColumn, "SMOKE",
+        addControlButton(activity, controlsCanvas, "SMOKE",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onGangActionButtonPressed(4);
                     }
                 });
-        addControlButton(activity, controlsColumn, "DRINK",
+        addControlButton(activity, controlsCanvas, "DRINK",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onGangActionButtonPressed(5);
                     }
                 });
-        addControlButton(activity, controlsColumn, "HANG OUT",
+        addControlButton(activity, controlsCanvas, "HANG OUT",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onGangActionButtonPressed(6);
                     }
                 });
-        addControlButton(activity, controlsColumn, "JOIN GROVE GROUP",
+        addControlButton(activity, controlsCanvas, "JOIN GROVE GROUP",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onJoinGroupButtonPressed();
                     }
                 });
-        addControlButton(activity, controlsColumn, "LEAVE GROUP",
+        addControlButton(activity, controlsCanvas, "LEAVE GROUP",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
                         onLeaveGroupButtonPressed();
                     }
                 });
-
-        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
-                dp(activity, 190), dp(activity, 360),
-                Gravity.TOP | Gravity.RIGHT);
-        controlsParams.topMargin = dp(activity, 90);
-        controlsParams.rightMargin = dp(activity, 12);
-        root.addView(controlsScroll, controlsParams);
-
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -319,18 +329,97 @@ public final class CJAIOverlay {
         onManualControlButtonPressed(enabled);
     }
 
-    private Button addControlButton(Activity activity, LinearLayout container,
+    private Button addControlButton(Activity activity, FrameLayout container,
                                     String text, View.OnClickListener listener) {
         Button button = makeButton(activity, text);
-        button.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 40)));
-        button.setOnClickListener(listener);
-        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
-        params.bottomMargin = dp(activity, 4);
+        button.setTag("cjai_button_" + text.replaceAll("[^A-Za-z0-9]+", "_"));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                dp(activity, buttonWidthDp), dp(activity, buttonHeightDp));
+        int index = nextButtonIndex++;
+        int defaultColumn = index % columns;
+        int defaultRow = index / columns;
+        int screenWidthDp = (int) (activity.getResources().getDisplayMetrics().widthPixels /
+                activity.getResources().getDisplayMetrics().density);
+        int defaultX = Math.max(dp(activity, 4),
+                screenWidthDp - dp(activity, (columns - defaultColumn) * buttonWidthDp +
+                        (columns - defaultColumn - 1) * buttonGapDp + 8));
+        int defaultY = dp(activity, 64 + defaultRow * (buttonHeightDp + buttonGapDp));
+        String key = String.valueOf(button.getTag());
+        params.leftMargin = layoutPreferences != null
+                ? layoutPreferences.getInt(key + "_x", defaultX) : defaultX;
+        params.topMargin = layoutPreferences != null
+                ? layoutPreferences.getInt(key + "_y", defaultY) : defaultY;
         container.addView(button, params);
+        button.setOnClickListener(listener);
+        button.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startLeft;
+            private int startTop;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (!editLayoutEnabled || view == editLayoutButton) {
+                    return false;
+                }
+                FrameLayout.LayoutParams layout =
+                        (FrameLayout.LayoutParams) view.getLayoutParams();
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    downRawX = event.getRawX();
+                    downRawY = event.getRawY();
+                    startLeft = layout.leftMargin;
+                    startTop = layout.topMargin;
+                    moved = false;
+                    return true;
+                }
+                if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                    int dx = (int) (event.getRawX() - downRawX);
+                    int dy = (int) (event.getRawY() - downRawY);
+                    if (Math.abs(dx) + Math.abs(dy) > dp(activity, 3)) {
+                        moved = true;
+                    }
+                    if (moved) {
+                        int maxX = Math.max(0, controlsCanvas.getWidth() - view.getWidth());
+                        int maxY = Math.max(0, controlsCanvas.getHeight() - view.getHeight());
+                        layout.leftMargin = Math.max(0, Math.min(maxX, startLeft + dx));
+                        layout.topMargin = Math.max(0, Math.min(maxY, startTop + dy));
+                        view.setLayoutParams(layout);
+                    }
+                    return true;
+                }
+                if (event.getAction() == MotionEvent.ACTION_UP ||
+                        event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    if (moved && layoutPreferences != null) {
+                        FrameLayout.LayoutParams finalLayout =
+                                (FrameLayout.LayoutParams) view.getLayoutParams();
+                        layoutPreferences.edit()
+                                .putInt(String.valueOf(view.getTag()) + "_x", finalLayout.leftMargin)
+                                .putInt(String.valueOf(view.getTag()) + "_y", finalLayout.topMargin)
+                                .apply();
+                    }
+                    return true;
+                }
+                return true;
+            }
+        });
         return button;
     }
 
+    private void setEditLayoutMode(boolean enabled) {
+        editLayoutEnabled = enabled;
+        if (editLayoutButton != null) {
+            editLayoutButton.setText(enabled ? "DONE EDITING" : "EDIT BUTTONS: OFF");
+        }
+        if (controlsCanvas != null) {
+            for (int i = 0; i < controlsCanvas.getChildCount(); i++) {
+                View child = controlsCanvas.getChildAt(i);
+                if (child != editLayoutButton) {
+                    child.setAlpha(enabled ? 0.78f : 1.0f);
+                }
+            }
+        }
+    }
     private Button makeButton(Activity activity, String text) {
         Button button = new Button(activity);
         button.setText(text);
@@ -363,8 +452,11 @@ public final class CJAIOverlay {
                 cigaretteButton = null;
                 beerButton = null;
                 manualControlButton = null;
-                controlsScroll = null;
-                controlsColumn = null;
+                controlsCanvas = null;
+                layoutPreferences = null;
+                editLayoutButton = null;
+                editLayoutEnabled = false;
+                nextButtonIndex = 0;
                 rideWithGroveEnabled = false;
                 cigaretteEnabled = false;
                 beerEnabled = false;
