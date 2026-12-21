@@ -14,7 +14,7 @@
 #include <mod/amlmod.h>
 #include <mod/logger.h>
 
-#if defined(AML64)
+#if defined(__aarch64__) || defined(AML64)
 #include <elf.h>
 #include <link.h>
 #endif
@@ -81,11 +81,13 @@ namespace
         int32_t sceneSkipIP;
         uint8_t isMission;
     };
+#if defined(__aarch64__)
     static_assert(sizeof(RunningScript) == 0x130, "2.11.311 script layout mismatch");
     static_assert(offsetof(RunningScript, currentIP) == 0x20, "script IP offset mismatch");
     static_assert(offsetof(RunningScript, locals) == 0x6C, "script locals offset mismatch");
     static_assert(offsetof(RunningScript, condResult) == 0x115, "script condition offset mismatch");
     static_assert(offsetof(RunningScript, isMission) == 0x12C, "script mission offset mismatch");
+#endif
 
     using ScriptInitFn = void (*)(RunningScript*);
     using ProcessOneCommandFn = int8_t (*)(RunningScript*);
@@ -302,7 +304,7 @@ namespace
             aml->ShowToast(false, "%s", message);
     }
 
-#if defined(AML64)
+#if defined(__aarch64__) || defined(AML64)
     struct BuildIdSearch
     {
         uintptr_t expectedBase;
@@ -366,7 +368,7 @@ namespace
 
     bool VerifyExactGameBuild()
     {
-#if defined(AML64)
+#if defined(__aarch64__) || defined(AML64)
         BuildIdSearch search{};
         search.expectedBase = g_gameBase;
         dl_iterate_phdr(FindBuildId, &search);
