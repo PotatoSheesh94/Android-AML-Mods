@@ -124,6 +124,7 @@ namespace
     using GetPedTypeFlagFn = uint32_t (*)(int);
     using GetAcquaintancesFn = uint32_t (*)(const void*, int);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
+    using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
 
     struct PedRecognitionSnapshot
     {
@@ -147,6 +148,7 @@ namespace
     GetAcquaintancesFn g_getAcquaintances = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
+    PedSayScriptFn g_pedSayScript = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
 
@@ -889,7 +891,7 @@ namespace
     }
 
     bool PlayPlayerPhoneCallAnimation(void* player);
-    void RequestBackupVoiceLine();
+    void RequestBackupVoiceLine(void* player);
 
     void RequestBackup(void* player, BackupAgency agency = BackupAgency::LAPD)
     {
@@ -926,7 +928,7 @@ namespace
 
         // Do not interrupt the player's manually controlled vehicle.
         PlayPlayerPhoneCallAnimation(player);
-        RequestBackupVoiceLine();
+        RequestBackupVoiceLine(player);
 
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
@@ -1689,8 +1691,20 @@ namespace
         return true;
     }
 
-    void RequestBackupVoiceLine()
+    void RequestBackupVoiceLine(void* player)
     {
+        if (player && g_pedSayScript)
+        {
+            // AE_SCRIPT_SLOT_SOLO_AA (36000) maps to SCRIPT Bank_171, sound 0:
+            // the original "Officer in need of backup" line.
+            g_pedSayScript(player, 36000, false, true, false);
+            WriteLog("INFO", "Issued native CPed::SayScript for AE_SCRIPT_SLOT_SOLO_AA (Bank_171, sound 0).");
+            return;
+        }
+
+        if (!g_pedSayScript)
+            WriteLog("WARN", "Native CPed::SayScript symbol unavailable. Falling back to mission-audio slot playback.");
+
         if (g_backupVoicePhase != 0)
             return;
 
@@ -2896,6 +2910,11 @@ namespace
     g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
     g_getAcquaintances = Resolve<GetAcquaintancesFn>("_ZNK13CAcquaintance16GetAcquaintancesEi");
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
+        g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
+        if (g_pedSayScript)
+            WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
+        else
+            WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         if (g_getPedWeaponSkill &&
             aml->Hook((void*)g_getPedWeaponSkill, (void*)HookGetPedWeaponSkill,
                       (void**)&g_originalGetPedWeaponSkill))
