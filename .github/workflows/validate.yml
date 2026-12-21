@@ -120,7 +120,13 @@ jobs:
           grep -q 'g_lastBackupEntryRetryMs' mods/PoliceAI/main.cpp
           ! grep -q 'joining you on foot' mods/PoliceAI/main.cpp
           grep -q 'if (!allInside)' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x020A).I(carHandle).I(3)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x020A).I(carHandle).I(1)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000)' mods/PoliceAI/main.cpp
+          grep -q 'UpdateAutomaticRideAlong(player, now)' mods/PoliceAI/main.cpp
+          grep -q 'g_rideAlongPendingSeats' mods/PoliceAI/main.cpp
+          grep -q 'originalCopRelations' mods/PoliceAI/main.cpp
+          grep -q 'g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, copFlag)' mods/PoliceAI/main.cpp
+          ! grep -q 'playerPedType = kCopPedType' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(carHandle).I(1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
