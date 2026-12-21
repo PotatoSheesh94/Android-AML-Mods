@@ -96,6 +96,10 @@ namespace
     using RemoveGroupMemberFn = void (*)(void* membership, void* member);
     using BeInGroupConstructorFn = void (*)(void* task, int groupId, bool isLeader);
     using GroupAllocatorGetTypeFn = int (*)(void* allocator);
+    using GetPedTypeFlagFn = uint32_t (*)(int pedType);
+    using GetAcquaintancesFn = uint32_t (*)(const void* acquaintance, int relationshipType);
+    using SetAsAcquaintanceFn = void (*)(void* acquaintance, int relationshipType, uint32_t pedTypeFlag);
+    using ClearAsAcquaintanceFn = void (*)(void* acquaintance, int relationshipType, uint32_t pedTypeFlag);
 
     struct Vec3
     {
@@ -107,6 +111,12 @@ namespace
     struct PartnerTaskEventStorage
     {
         alignas(16) uint8_t bytes[0x28];
+    };
+
+    struct GangRecognitionSnapshot
+    {
+        void* ped = nullptr;
+        uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
     };
 
     Vec3 PedPosition(void* ped);
@@ -204,6 +214,17 @@ namespace
     // Ped discovery uses CPools::ms_pPedPool, not the unverified scanner offset.
     constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
     constexpr size_t kPedTypeOffset = 0x720;
+    // Android 2.11.311 ARM64 CPed layout from AML PSDK Ped.h. The
+    // CPedAcquaintance member is at +0x640, before the weapon/render fields.
+    constexpr size_t kPedAcquaintanceOffset = 0x640;
+    constexpr int kPedTypePlayer = 0;
+    constexpr int kAcquaintanceRespect = 0;
+    constexpr int kAcquaintanceLike = 1;
+    constexpr int kAcquaintanceIgnore = 2;
+    constexpr int kAcquaintanceDislike = 3;
+    constexpr int kAcquaintanceHate = 4;
+    constexpr int kAcquaintanceTypeCount = 5;
+    constexpr uint32_t kGangRecognitionScanIntervalFrames = 90;
     constexpr size_t kPedCreatedByOffset = 0x548;
     constexpr size_t kPlaceableMatrixOffset = 0x18;
     constexpr size_t kPlaceablePositionOffset = 0x08;
@@ -312,6 +333,9 @@ namespace
     GetPedByRefFn gGetPedByRef = nullptr;
     void* gPedPoolPointerAddress = nullptr;
     bool gPedPoolLimitWarningLogged = false;
+    uint32_t gGangRecognitionScanFrames = 0;
+    bool gGangRecognitionLogged = false;
+    GangRecognitionSnapshot gGangRecognitionSnapshots[kMaximumPedPoolSlots]{};
     uint32_t gAwarenessScanFrames = 0;
     uint32_t gTacticalScanFrames = 0;
     uint32_t gTacticalLogFrames = 0;
@@ -396,6 +420,10 @@ namespace
     FindTaskByTypeFn gFindTaskByType = nullptr;
     EventGroupHasEventFn gEventGroupHasEvent = nullptr;
     CleanUpOldReferenceFn gCleanUpOldReference = nullptr;
+    GetPedTypeFlagFn gGetPedTypeFlag = nullptr;
+    GetAcquaintancesFn gGetAcquaintances = nullptr;
+    SetAsAcquaintanceFn gSetAsAcquaintance = nullptr;
+    ClearAsAcquaintanceFn gClearAsAcquaintance = nullptr;
     void* gPartnerEventVtable = nullptr;
     void* gRunAnimVtable = nullptr;
     void* gHandSignalVtable = nullptr;
@@ -1544,6 +1572,119 @@ namespace
             callback(candidate, slot);
         }
         return true;
+    }
+
+    void RestoreGangRecognitionForPed(GangRecognitionSnapshot& snapshot)
+    {
+        if (!snapshot.ped || !gClearAsAcquaintance || !gSetAsAcquaintance)
+            return;
+
+        void* acquaintance = static_cast<uint8_t*>(snapshot.ped) +
+            kPedAcquaintanceOffset;
+        const uint32_t playerFlag = gGetPedTypeFlag
+            ? gGetPedTypeFlag(kPedTypePlayer) : 0U;
+        if (!playerFlag)
+            return;
+
+        for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+            gClearAsAcquaintance(acquaintance, relation, playerFlag);
+        for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+        {
+            if (snapshot.originalPlayerRelations[relation])
+                gSetAsAcquaintance(acquaintance, relation, playerFlag);
+        }
+        snapshot = {};
+    }
+
+    void UpdateNativeGangRecognition(void* playerPed)
+    {
+        if (!playerPed || !gGetPedTypeFlag || !gGetAcquaintances ||
+            !gSetAsAcquaintance || !gClearAsAcquaintance)
+            return;
+
+        if (++gGangRecognitionScanFrames < kGangRecognitionScanIntervalFrames)
+            return;
+        gGangRecognitionScanFrames = 0;
+
+        const bool fam2Player =
+            ReadField<uint16_t>(playerPed, kPedModelIndexOffset) == kFam2ModelId;
+        const uint32_t playerFlag = gGetPedTypeFlag(kPedTypePlayer);
+        if (!playerFlag)
+        {
+            if (!gGangRecognitionLogged)
+            {
+                gGangRecognitionLogged = true;
+                cjai::LogRuntime("WARNING: FAM2 recognition could not resolve GTA's player ped-type flag.");
+            }
+            return;
+        }
+
+        bool seen[kMaximumPedPoolSlots]{};
+        int recognizedMembers = 0;
+        const bool scanned = ForEachPoolPed([&](void* candidate, int slot)
+        {
+            if (slot < 0 || slot >= kMaximumPedPoolSlots)
+                return;
+            seen[slot] = true;
+            GangRecognitionSnapshot& snapshot = gGangRecognitionSnapshots[slot];
+            if (snapshot.ped && snapshot.ped != candidate)
+                snapshot = {};
+
+            const bool groveStreet =
+                ReadField<int>(candidate, kPedTypeOffset) == kPedTypeGroveStreet &&
+                ReadField<float>(candidate, kPedHealthOffset) > 0.0f;
+            if (fam2Player && groveStreet)
+            {
+                if (!snapshot.ped)
+                {
+                    snapshot.ped = candidate;
+                    const void* acquaintance = static_cast<uint8_t*>(candidate) +
+                        kPedAcquaintanceOffset;
+                    for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                        snapshot.originalPlayerRelations[relation] =
+                            gGetAcquaintances(acquaintance, relation) & playerFlag;
+                }
+
+                void* acquaintance = static_cast<uint8_t*>(candidate) +
+                    kPedAcquaintanceOffset;
+                // Override only this Grove Street ped's relationship to the
+                // local player type. Other player types and all rival gangs
+                // retain their original relationship masks.
+                for (int relation = kAcquaintanceLike;
+                     relation < kAcquaintanceTypeCount; ++relation)
+                    gClearAsAcquaintance(acquaintance, relation, playerFlag);
+                gSetAsAcquaintance(acquaintance, kAcquaintanceRespect, playerFlag);
+                ++recognizedMembers;
+            }
+            else if (snapshot.ped == candidate)
+            {
+                RestoreGangRecognitionForPed(snapshot);
+            }
+        });
+
+        if (!scanned)
+            return;
+
+        // A missing pool slot means that pedestrian was removed. Drop its
+        // snapshot without dereferencing a potentially recycled pointer.
+        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
+        {
+            if (!seen[slot] && gGangRecognitionSnapshots[slot].ped)
+                gGangRecognitionSnapshots[slot] = {};
+        }
+
+        if (fam2Player && recognizedMembers > 0 && !gGangRecognitionLogged)
+        {
+            gGangRecognitionLogged = true;
+            cjai::LogRuntimef(
+                "FAM2 player recognition active: %d Grove Street peds now respect the player without changing PEDTYPE_PLAYER or rival-gang relationships.",
+                recognizedMembers);
+        }
+        else if (!fam2Player && gGangRecognitionLogged)
+        {
+            gGangRecognitionLogged = false;
+            cjai::LogRuntime("FAM2 player recognition restored original Grove Street relationships after the player changed skin.");
+        }
     }
 
     bool UpdateNativePassengerRide(void* ped)
@@ -4345,6 +4486,7 @@ namespace
         // This leaves the scanner's own storage and timing untouched.
         if (playerPed && gReady.load(std::memory_order_acquire))
         {
+            UpdateNativeGangRecognition(playerPed);
             UpdateNativeAwareness(playerPed);
             // Evaluate immediate weapon threats before the gang combat AI so
             // unarmed CJ can surrender or flee instead of initiating a fight.
@@ -4379,6 +4521,14 @@ namespace cjai
 
         gFindPlayerPed = reinterpret_cast<FindPlayerPedFn>(
             aml->GetSym(gameLibrary, "_Z13FindPlayerPedi"));
+        gGetPedTypeFlag = reinterpret_cast<GetPedTypeFlagFn>(
+            aml->GetSym(gameLibrary, "_ZN8CPedType10GetPedFlagEi"));
+        gGetAcquaintances = reinterpret_cast<GetAcquaintancesFn>(
+            aml->GetSym(gameLibrary, "_ZNK13CAcquaintance16GetAcquaintancesEi"));
+        gSetAsAcquaintance = reinterpret_cast<SetAsAcquaintanceFn>(
+            aml->GetSym(gameLibrary, "_ZN13CAcquaintance17SetAsAcquaintanceEij"));
+        gClearAsAcquaintance = reinterpret_cast<ClearAsAcquaintanceFn>(
+            aml->GetSym(gameLibrary, "_ZN13CAcquaintance19ClearAsAcquaintanceEij"));
         gGetTaskUseGun = reinterpret_cast<GetTaskUseGunFn>(
             aml->GetSym(gameLibrary, "_ZNK16CPedIntelligence13GetTaskUseGunEv"));
         gGetFirstAssocGroup = reinterpret_cast<GetFirstAssocGroupFn>(
@@ -4637,6 +4787,13 @@ namespace cjai
         gAddGroupFollower = reinterpret_cast<AddGroupFollowerFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership11AddFollowerEP4CPed"));
         gRemoveGroupMember = reinterpret_cast<RemoveGroupMemberFn>(aml->GetSym(gameLibrary, "_ZN19CPedGroupMembership12RemoveMemberEP4CPed"));
         void* groupProcess = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN9CPedGroup7ProcessEv"));
+        cjai::LogRuntimef(
+            "FAM2 native gang recognition symbols: ped_flag=%s acquaintance_get=%s acquaintance_set=%s acquaintance_clear=%s acquaintance_offset=0x%zx",
+            gGetPedTypeFlag ? "OK" : "MISSING",
+            gGetAcquaintances ? "OK" : "MISSING",
+            gSetAsAcquaintance ? "OK" : "MISSING",
+            gClearAsAcquaintance ? "OK" : "MISSING",
+            kPedAcquaintanceOffset);
         cjai::LogRuntimef("Native tactical AI symbols: kill_ped_ctor=%s kill_ped_vtable=%s retreat_goto_ctor=%s retreat_goto_vtable=%s duck_ctor=%s duck_vtable=%s",
             gKillPedTaskConstructor ? "OK" : "MISSING",
             gKillPedTaskVtable ? "OK" : "MISSING",
