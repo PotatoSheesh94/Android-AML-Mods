@@ -211,6 +211,8 @@ jobs:
           grep -q '_ZN7CWanted20SetWantedLevelNoDropE12eWantedLevel' mods/CJAI/src/game_backend.cpp
           grep -q 'HookSetWantedLevelNoDrop' mods/CJAI/src/game_backend.cpp
           grep -q 'GTA wanted-level increase requested:' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gOriginalCrimeReport(crimeType, victim, committedBy)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gOriginalSetWantedLevelNoDrop(wanted, level)' mods/CJAI/src/game_backend.cpp
           grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
           grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle,' mods/CJAI/src/game_backend.cpp
