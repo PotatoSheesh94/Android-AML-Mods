@@ -118,6 +118,16 @@ namespace
         uint32_t originalPlayerRelations[5]{};
     };
 
+    struct NativeAwarenessProfileSnapshot
+    {
+        void* ped = nullptr;
+        float originalHearingRange = 0.0f;
+        float originalSeeingRange = 0.0f;
+        uint32_t originalPedsToScan = 0;
+        float originalDecisionRadius = 0.0f;
+        bool valid = false;
+    };
+
     Vec3 PedPosition(void* ped);
     float DistanceSquared(const Vec3& a, const Vec3& b);
     void ReleaseOwnedGangProp(void* ped);
@@ -215,6 +225,11 @@ namespace
     // Android ARM64 CPedIntelligence layout: event group at 0xC8.
     // Ped discovery uses CPools::ms_pPedPool, not the unverified scanner offset.
     constexpr size_t kPedIntelligenceEventGroupOffset = 0xC8;
+    // AML PSDK CPedIntelligence Android ARM64 field offsets.
+    constexpr size_t kPedIntelligenceHearingRangeOffset = 0x168;
+    constexpr size_t kPedIntelligenceSeeingRangeOffset = 0x16C;
+    constexpr size_t kPedIntelligencePedsToScanOffset = 0x170;
+    constexpr size_t kPedIntelligenceDecisionRadiusOffset = 0x174;
     // CPedIntelligence scanner layouts from the AML PSDK Android ARM64 headers.
     // CEntityScanner is 0x98 bytes on ARM64 with count at +0x08, 16 entity
     // pointers at +0x10, and closest entity at +0x90.
@@ -367,6 +382,9 @@ namespace
     GangRecognitionSnapshot gGangRecognitionSnapshots[kMaximumPedPoolSlots]{};
     uint32_t gAwarenessScanFrames = 0;
     bool gAwarenessScannerWarningLogged = false;
+    NativeAwarenessProfileSnapshot gNativeAwarenessProfile{};
+    uint32_t gNativeAwarenessProfileRefreshFrames = 0;
+    bool gNativeAwarenessProfileLogged = false;
     uint32_t gTacticalScanFrames = 0;
     uint32_t gTacticalLogFrames = 0;
     uint32_t gTacticalCooldownFrames = 0;
@@ -1755,6 +1773,120 @@ namespace
                 callback(vehicle, static_cast<int>(i));
         }
         return true;
+    }
+
+    void RestoreNativeGangAwarenessProfile()
+    {
+        if (gNativeAwarenessProfile.valid && gNativeAwarenessProfile.ped &&
+            gIsPedPointerValid && gIsPedPointerValid(gNativeAwarenessProfile.ped))
+        {
+            void* intelligence = PedIntelligence(gNativeAwarenessProfile.ped);
+            if (intelligence)
+            {
+                WriteField<float>(intelligence, kPedIntelligenceHearingRangeOffset,
+                                  gNativeAwarenessProfile.originalHearingRange);
+                WriteField<float>(intelligence, kPedIntelligenceSeeingRangeOffset,
+                                  gNativeAwarenessProfile.originalSeeingRange);
+                WriteField<uint32_t>(intelligence, kPedIntelligencePedsToScanOffset,
+                                     gNativeAwarenessProfile.originalPedsToScan);
+                WriteField<float>(intelligence, kPedIntelligenceDecisionRadiusOffset,
+                                  gNativeAwarenessProfile.originalDecisionRadius);
+            }
+        }
+        if (gNativeAwarenessProfileLogged)
+            cjai::LogRuntime("CJ native awareness profile restored to the player's original GTA settings.");
+        gNativeAwarenessProfile = {};
+        gNativeAwarenessProfileRefreshFrames = 0;
+        gNativeAwarenessProfileLogged = false;
+    }
+
+    void UpdateNativeGangAwarenessProfile(void* playerPed)
+    {
+        if (!playerPed)
+            return;
+        const bool shouldUseGangProfile =
+            cjai::GetState() == cjai::State::Requested &&
+            ReadField<uint16_t>(playerPed, kPedModelIndexOffset) == kFam2ModelId &&
+            ReadField<float>(playerPed, kPedHealthOffset) > 0.0f;
+        if (!shouldUseGangProfile)
+        {
+            RestoreNativeGangAwarenessProfile();
+            return;
+        }
+
+        if (gNativeAwarenessProfile.ped != playerPed)
+        {
+            RestoreNativeGangAwarenessProfile();
+            void* intelligence = PedIntelligence(playerPed);
+            if (!intelligence)
+                return;
+            gNativeAwarenessProfile.ped = playerPed;
+            gNativeAwarenessProfile.originalHearingRange =
+                ReadField<float>(intelligence, kPedIntelligenceHearingRangeOffset);
+            gNativeAwarenessProfile.originalSeeingRange =
+                ReadField<float>(intelligence, kPedIntelligenceSeeingRangeOffset);
+            gNativeAwarenessProfile.originalPedsToScan =
+                ReadField<uint32_t>(intelligence, kPedIntelligencePedsToScanOffset);
+            gNativeAwarenessProfile.originalDecisionRadius =
+                ReadField<float>(intelligence, kPedIntelligenceDecisionRadiusOffset);
+            gNativeAwarenessProfile.valid = true;
+            gNativeAwarenessProfileRefreshFrames = 0;
+        }
+
+        if (!gNativeAwarenessProfile.valid ||
+            ++gNativeAwarenessProfileRefreshFrames < 300U)
+            return;
+        gNativeAwarenessProfileRefreshFrames = 0;
+
+        void* gangIntelligence = nullptr;
+        ForEachPoolPed([&](void* candidate, int)
+        {
+            if (gangIntelligence || candidate == playerPed ||
+                ReadField<int>(candidate, kPedTypeOffset) != kPedTypeGroveStreet ||
+                ReadField<float>(candidate, kPedHealthOffset) <= 0.0f)
+                return;
+            void* intelligence = PedIntelligence(candidate);
+            if (!intelligence)
+                return;
+            const float hearing = ReadField<float>(intelligence,
+                kPedIntelligenceHearingRangeOffset);
+            const float seeing = ReadField<float>(intelligence,
+                kPedIntelligenceSeeingRangeOffset);
+            if (std::isfinite(hearing) && hearing > 0.0f &&
+                std::isfinite(seeing) && seeing > 0.0f)
+                gangIntelligence = intelligence;
+        });
+        if (!gangIntelligence)
+            return;
+
+        const float hearing = ReadField<float>(gangIntelligence,
+            kPedIntelligenceHearingRangeOffset);
+        const float seeing = ReadField<float>(gangIntelligence,
+            kPedIntelligenceSeeingRangeOffset);
+        const uint32_t pedsToScan = ReadField<uint32_t>(gangIntelligence,
+            kPedIntelligencePedsToScanOffset);
+        const float decisionRadius = ReadField<float>(gangIntelligence,
+            kPedIntelligenceDecisionRadiusOffset);
+        if (!std::isfinite(hearing) || hearing <= 0.0f ||
+            !std::isfinite(seeing) || seeing <= 0.0f ||
+            pedsToScan == 0U || pedsToScan > 64U ||
+            !std::isfinite(decisionRadius) || decisionRadius <= 0.0f)
+            return;
+
+        void* playerIntelligence = PedIntelligence(playerPed);
+        if (!playerIntelligence)
+            return;
+        WriteField<float>(playerIntelligence, kPedIntelligenceHearingRangeOffset, hearing);
+        WriteField<float>(playerIntelligence, kPedIntelligenceSeeingRangeOffset, seeing);
+        WriteField<uint32_t>(playerIntelligence, kPedIntelligencePedsToScanOffset, pedsToScan);
+        WriteField<float>(playerIntelligence, kPedIntelligenceDecisionRadiusOffset, decisionRadius);
+        if (!gNativeAwarenessProfileLogged)
+        {
+            gNativeAwarenessProfileLogged = true;
+            cjai::LogRuntimef(
+                "CJ native awareness profile matched live Grove Street AI: hearing=%.1f seeing=%.1f peds_to_scan=%u decision_radius=%.1f. GTA's native scanners now use the same perception settings.",
+                hearing, seeing, static_cast<unsigned>(pedsToScan), decisionRadius);
+        }
     }
 
     void RestoreGangRecognitionForPed(GangRecognitionSnapshot& snapshot)
@@ -4661,6 +4793,7 @@ namespace
                     cjai::LogRuntime("CJ player intelligence matched. Native AI update loop is active.");
                 }
                 cjai::SetCrashStage(19);
+                UpdateNativeGangAwarenessProfile(ped);
                 UpdateNativeWander(ped);
             }
         }
