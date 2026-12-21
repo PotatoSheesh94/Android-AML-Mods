@@ -30,10 +30,12 @@ int main()
     assert(ShouldRetryBackupVehicleEntry(-1, 10, true, 20, false));
     assert(!ShouldRetryBackupVehicleEntry(-1, 10, true, 20, true));
     using policeai::ShouldDisembarkOnArrival;
-    assert(ShouldDisembarkOnArrival(true, false));
-    assert(ShouldDisembarkOnArrival(false, false));
-    assert(!ShouldDisembarkOnArrival(false, true));
-    assert(ShouldDisembarkOnArrival(true, true));
+    assert(ShouldDisembarkOnArrival(true, true, false));
+    assert(ShouldDisembarkOnArrival(true, false, false));
+    assert(!ShouldDisembarkOnArrival(true, false, true));
+    assert(ShouldDisembarkOnArrival(true, true, true));
+    assert(!ShouldDisembarkOnArrival(false, true, false));
+    assert(!ShouldDisembarkOnArrival(false, false, false));
 
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
