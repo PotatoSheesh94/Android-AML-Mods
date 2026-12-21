@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.5.9
+**Mod version:** 0.6.0
 
 An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The goal is to keep police behavior, weapons, animations, and speech inside the original GTA SA systems.
 
@@ -64,3 +64,14 @@ Diagnostics are written to `Download/policeai.log` when Android permits access. 
 - Corrected every `05CA TASK_ENTER_CAR_AS_PASSENGER` call to pass timeout before passenger seat index. The previous order supplied an invalid seat value and could cause failed or instant passenger-entry behavior.
 - Corrected `0503 CREATE_CHAR_ON_ROPE_WITH_PEDTYPE` to use its original mission ped type 27. This is a special requirement of the SWAT rope opcode and is not the normal cop ped type used when creating ground officers.
 - Kept the helicopter pilot aboard and retained the original two-rappeller deployment. The rope behavior still requires in-game confirmation on GTA SA Android 2.11.311.
+
+
+## Emergency transport and ride-along stability (0.6.0)
+
+- Reworked RIDE WITH ME to use GTA's native vehicle queries for the driver's seat, passenger capacity, seat availability, and officer vehicle occupancy. This removes ARM64-sensitive direct reads of vehicle passenger pointers from the button action that previously crashed.
+- Boarding tasks remain native GTA `05CA` tasks, with the Android SA:COOP argument convention of timeout followed by passenger seat index. Boarding requests now have a 30-second timeout and are not reissued while pending.
+- SWAT deployment is protected from overlapping backup requests. A second dispatch cannot overwrite the active helicopter's deployment state while rappel deployment is pending.
+- The helicopter follow task now targets 12 metres above the player, and the safe deployment window is 8–16 metres. The prior 35-metre target did not match the low-altitude deployment check.
+- If the SWAT helicopter pilot becomes unavailable, the mod aborts the deployment without issuing `TASK_LEAVE_CAR` to any helicopter occupant. This prevents the failure path from making officers jump out of the aircraft.
+- Ground response vehicles use native driving style 4, `DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS`, with a 28.0 cruise speed. This ignores traffic signals while still yielding to blocking cars, rather than blindly ploughing through traffic.
+- The native SWAT rope opcode `0503` and mission ped type 27 remain in use. Runtime rappel behavior still requires testing on GTA SA Android 2.11.311.
