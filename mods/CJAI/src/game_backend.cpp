@@ -224,6 +224,10 @@ namespace
     constexpr size_t kEntityScannerEntitiesOffset = 0x10;
     constexpr size_t kEntityScannerClosestEntityOffset = 0x90;
     constexpr int kNativeEntityScannerCapacity = 16;
+    static_assert(kPedIntelligenceVehicleScannerOffset + 0x98 <= 0x440,
+                  "Vehicle scanner exceeds the Android ARM64 intelligence layout");
+    static_assert(kPedIntelligencePedScannerOffset + 0x98 <= 0x440,
+                  "Pedestrian scanner exceeds the Android ARM64 intelligence layout");
     constexpr size_t kPedTypeOffset = 0x720;
     // Android 2.11.311 ARM64 CPed layout from AML PSDK Ped.h. The
     // CPedAcquaintance member is at +0x640, before the weapon/render fields.
