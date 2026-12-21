@@ -1377,9 +1377,6 @@ namespace
         // Grant the original police weapons once per player-ped allocation.
         // Keep PEDTYPE_PLAYER unchanged so missions, touch controls, and normal
         // player task processing continue to use the native player path.
-        if (g_lapd1LoadoutPed == player)
-            return;
-
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         void* resolvedPlayer = playerHandle >= 0 && g_getPed
             ? g_getPed(playerHandle) : nullptr;
@@ -1392,6 +1389,8 @@ namespace
             }
             return;
         }
+        if (g_lapd1LoadoutPed == player && g_lapd1LoadoutHandle == playerHandle)
+            return;
 
         const bool nightstickGranted = ScriptCommand(0x01B2)
             .I(playerHandle).I(3).I(999999).Run();
