@@ -101,6 +101,13 @@ jobs:
           grep -q 'LAPD_ARREST_001' mods/PoliceAI/VOICE_LINES.md
           grep -q 'LAPD_TRAFFIC_001' mods/PoliceAI/VOICE_LINES.md
           grep -q 'IsLAPD1Player' mods/PoliceAI/main.cpp
+          grep -q 'UpdateLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
+          grep -q 'RestoreLAPD1PoliceIdentity' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01F7).I(0).I(1).Run()' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0110).I(0).Run()' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0746).I(0).I(6).I(6).Run()' mods/PoliceAI/main.cpp
+          grep -q 'g_originalPlayerPedType' mods/PoliceAI/main.cpp
+          grep -q 'temporarily assigned the native COP pedestrian type' mods/PoliceAI/README.md
           grep -q 'FindNearestCriminal' mods/PoliceAI/main.cpp
           grep -q '0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat)' mods/PoliceAI/main.cpp
           grep -q '0x05DE).I(handle).Run()' mods/PoliceAI/main.cpp
