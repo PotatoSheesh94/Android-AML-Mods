@@ -39,7 +39,7 @@ The user-provided SHA-256 reference is a file hash. The runtime check uses the l
 - **GUARD AREA** positions officers around the player and has them maintain a perimeter.
 - **TRAFFIC CONTROL** cycles through GTA San Andreas police traffic-stop, come-forward, left-turn, and move-along animations.
 - **DISPATCH CRUISER** spawns a Los Santos police cruiser with an AI driver and orders it to approach and follow the player position.
-- **DISMISS CRUISER** removes the mod-created cruiser and its driver.
+- **DISMISS CRUISER** removes the mod-created cruiser and its driver. Cruiser dispatch is restricted to outdoor areas.
 
 ## Voice lines
 
