@@ -31,8 +31,8 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native timed passenger constructor order is (vehicle, timeoutMs, passengerIndex, carryOn).
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int timeMs, int passengerIndex, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, targetSeat, timeMs, carryOn).
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int targetSeat, int timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -1947,10 +1947,10 @@ namespace
             return false;
         }
 
-        // Native timed passenger constructor: vehicle, timeout, passenger seat index, carry-on.
-        // Pass the verified free seat index, not a timeout value in the seat argument.
-        gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,
-                                   targetPassengerIndex, true);
+        // Native timed passenger constructor: vehicle, target passenger seat, timeout, carry-on.
+        // Use the exact free passenger index found in CVehicle's passenger array.
+        gPassengerEnterConstructor(task, nearestVehicle, targetPassengerIndex,
+                                   kPassengerEnterTimeoutMs, true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
         gSetTask(taskManager, task, 3, true);
@@ -1969,7 +1969,7 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_index=%d timeout=%dms",
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm target_seat=%d timeout=%dms",
             std::sqrt(nearestDistanceSquared), targetPassengerIndex, kPassengerEnterTimeoutMs);
         return true;
     }
