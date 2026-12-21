@@ -175,9 +175,6 @@ namespace
     bool g_copRecognitionLogged = false;
     bool g_copRecognitionWarningLogged = false;
     bool g_copRecognitionPoolWarningLogged = false;
-    void* g_lapd1LoadoutPed = nullptr;
-    int g_lapd1LoadoutHandle = -1;
-    bool g_lapd1LoadoutWarningLogged = false;
     int g_pendingBackup = 0;
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
@@ -966,16 +963,11 @@ namespace
             return;
         }
 
-        ScriptCommand(0x072A).I(driverHandle).I(carHandle).Run(); // native put-char-in-driver-seat
-        if (!IsInVehicle(driver) ||
-            *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car)
-        {
-            ScriptCommand(0x009B).I(driverHandle).Run();
-            ScriptCommand(0x00A6).I(carHandle).Run();
-            Toast("Native police backup driver could not enter the vehicle.");
-            g_pendingBackup = 0;
-            return;
-        }
+        // Spawn beside the driver's door and let GTA perform its normal entry task.
+        const float driverSideAngle = heading + 1.57079633f;
+        const float driverSpawnX = spawn.x - std::cos(driverSideAngle) * 2.5f;
+        const float driverSpawnY = spawn.y - std::sin(driverSideAngle) * 2.5f;
+        ScriptCommand(0x05CB).I(driverHandle).I(carHandle).I(10000).Run(); // TASK_ENTER_CAR_AS_DRIVER
 
         ScriptCommand(0x01B2).I(driverHandle).I(3).I(999999).Run();  // native nightstick loadout
         ScriptCommand(0x01B2).I(driverHandle).I(22).I(999999).Run(); // native Colt .45 loadout
@@ -1021,6 +1013,7 @@ namespace
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = now;
         g_backupArrivalHandled = false;
+        g_lastBackupOrderMs = now;
         g_poolWarning = false;
         g_lastOrderMs = 0;
         Toast(created == 2
@@ -1091,6 +1084,40 @@ namespace
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
             WriteLog("WARN", "Backup driver unavailable. Remaining officers were ordered to leave the vehicle.");
+            return;
+        }
+
+        // Do not dispatch or disembark until the native driver-entry task has
+        // actually placed the officer in this vehicle. Retry using GTA's task.
+        const bool driverSeated =
+            *reinterpret_cast<void**>((uint8_t*)car + kVehicleDriver) == driver;
+        if (!driverSeated)
+        {
+            if (now - g_backupSpawnedAtMs < 20000)
+            {
+                if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 2500)
+                {
+                    ScriptCommand(0x05CB).I(g_backupDriverHandle).I(g_backupVehicleHandle).I(10000).Run();
+                    g_lastBackupOrderMs = now;
+                    WriteLog("INFO", "Retrying native backup driver vehicle-entry task. driver=%d vehicle=%d.",
+                        g_backupDriverHandle, g_backupVehicleHandle);
+                }
+                return;
+            }
+
+            const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && IsInVehicle(officer) &&
+                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car)
+                    ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
+            }
+            g_backupArrivalHandled = true;
+            SetMode(OfficerMode::Follow);
+            g_lastOrderMs = 0;
+            Toast("Backup driver could not reach the cruiser. Officers are joining you on foot.");
+            WriteLog("WARN", "Backup driver failed native vehicle entry after retries. Switching officers to on-foot support.");
             return;
         }
 
@@ -1362,56 +1389,6 @@ namespace
     bool IsLAPD1Player(void* player)
     {
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
-    }
-
-    void EnsureLAPD1PlayerLoadout(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            g_lapd1LoadoutPed = nullptr;
-            g_lapd1LoadoutHandle = -1;
-            g_lapd1LoadoutWarningLogged = false;
-            return;
-        }
-
-        // Grant the original police weapons once per player-ped allocation.
-        // Keep PEDTYPE_PLAYER unchanged so missions, touch controls, and normal
-        // player task processing continue to use the native player path.
-        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        void* resolvedPlayer = playerHandle >= 0 && g_getPed
-            ? g_getPed(playerHandle) : nullptr;
-        if (resolvedPlayer != player)
-        {
-            if (!g_lapd1LoadoutWarningLogged)
-            {
-                WriteLog("WARN", "LAPD1 loadout skipped because the player ped handle did not resolve safely.");
-                g_lapd1LoadoutWarningLogged = true;
-            }
-            return;
-        }
-        if (g_lapd1LoadoutPed == player && g_lapd1LoadoutHandle == playerHandle)
-            return;
-
-        const bool nightstickGranted = ScriptCommand(0x01B2)
-            .I(playerHandle).I(3).I(999999).Run();
-        const bool coltGranted = ScriptCommand(0x01B2)
-            .I(playerHandle).I(22).I(999999).Run();
-        if (!nightstickGranted || !coltGranted)
-        {
-            if (!g_lapd1LoadoutWarningLogged)
-            {
-                WriteLog("WARN", "LAPD1 native weapon grant was incomplete. nightstick=%d colt45=%d.",
-                    nightstickGranted ? 1 : 0, coltGranted ? 1 : 0);
-                g_lapd1LoadoutWarningLogged = true;
-            }
-            return;
-        }
-
-        g_lapd1LoadoutPed = player;
-        g_lapd1LoadoutHandle = playerHandle;
-        g_lapd1LoadoutWarningLogged = false;
-        WriteLog("INFO", "Granted native LAPD1 nightstick and Colt .45 using validated player ped handle=%d. Player ped type remains unchanged.",
-            playerHandle);
     }
 
     void RestoreCopRecognitionForPed(CopRecognitionSnapshot& snapshot)
@@ -2097,9 +2074,8 @@ namespace
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
-        // Preserve the local player's native player type. LAPD1 recognition is
-        // applied to COP pedestrians through their native acquaintance data.
-        EnsureLAPD1PlayerLoadout(player);
+        // Preserve the local player's selected weapon and native player type.
+        // LAPD1 recognition is applied to COP pedestrians through acquaintance data.
         UpdateNativeCopRecognition(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
