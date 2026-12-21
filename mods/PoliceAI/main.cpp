@@ -32,7 +32,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.1, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.2, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -234,7 +234,10 @@ namespace
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
     uint64_t g_lastRideAlongOrderMs = 0;
+    uint64_t g_rideAlongNextExitTaskAtMs = 0;
     int g_rideAlongVehicleHandle = -1;
+    bool g_rideAlongPlayerExited = false;
+    std::vector<int> g_groupWanderIssuedHandles;
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
@@ -654,56 +657,35 @@ namespace
         return bestHandle;
     }
 
-    int FindNearestAttacker(void* player, float maxDistance)
+    int FindNearestAttacker(void* victim, float maxDistance)
     {
-        if (!player || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
-            return -1;
-
+        if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress) return -1;
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-
+        if (!pool) return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        if (!map || size <= 0) return -1;
+        const int victimHandle = g_getPedRef(victim);
+        if (victimHandle < 0) return -1;
+        const Vec3 origin = PedPosition(victim);
+        const int8_t area = *(int8_t*)((uint8_t*)victim + kPedArea);
         float bestDistance = maxDistance * maxDistance;
         int bestHandle = -1;
-
         for (int i = 0; i < size; ++i)
         {
-            if (map[i] < 0)
-                continue;
-
+            if (map[i] < 0) continue;
             const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == playerHandle || IsOfficerHandle(handle))
-                continue;
-
+            if (handle == victimHandle || IsOfficerHandle(handle)) continue;
             void* ped = g_getPed(handle);
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                IsInVehicle(ped) ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
+                IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType <= 1 || pedType == kCopPedType)
+            if (pedType <= 1 || pedType == kCopPedType) continue;
+            const float distance = DistanceSquared(origin, PedPosition(ped));
+            if (distance >= bestDistance) continue;
+            const bool damagedVictim = ScriptCommand(0x051A).I(victimHandle).I(handle).Run();
+            if (!policeai::ShouldRetaliateToPed(damagedVictim, handle == victimHandle, IsOfficerHandle(handle)))
                 continue;
-            const float distance = DistanceSquared(origin, PedPosition(ped));            if (distance >= bestDistance)
-                continue;
-            // Nearby gunfire is not proof that the player is being attacked.
-            // Require GTA's direct damage attribution before officers retaliate.
-            const bool damagedPlayer = ScriptCommand(0x051A).I(playerHandle).I(handle).Run();
-            if (!policeai::ShouldRetaliateToPed(
-                damagedPlayer, handle == playerHandle, IsOfficerHandle(handle)))
-                continue;
-
             bestDistance = distance;
             bestHandle = handle;
         }
@@ -892,6 +874,9 @@ namespace
         g_rideAlongBoardedHandles.clear();
         g_rideAlongAttemptedHandles.clear();
         g_rideAlongVehicleHandle = -1;
+        g_rideAlongPlayerExited = false;
+        g_rideAlongNextExitTaskAtMs = 0;
+        g_groupWanderIssuedHandles.clear();
         g_lastRideAlongOrderMs = 0;
     }
 
@@ -987,6 +972,9 @@ namespace
         g_rideAlongBoardedHandles.clear();
         g_rideAlongAttemptedHandles.clear();
         g_rideAlongVehicleHandle = -1;
+        g_rideAlongPlayerExited = false;
+        g_rideAlongNextExitTaskAtMs = 0;
+        g_groupWanderIssuedHandles.clear();
         g_lastRideAlongOrderMs = 0;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
@@ -1075,23 +1063,17 @@ namespace
         if (!car || g_backupVehicleHandle < 0 || NowMs() < g_backupNextExitTaskAtMs)
             return;
 
-        // Arrival is a transport decision point. Do not eject the crew while
-        // the player is still choosing. Ride With Me keeps them in the response
-        // vehicle when it is the player's vehicle. Choosing another vehicle or
-        // the parked patrol option explicitly starts the disembark sequence.
-        if (g_backupTransportMode == BackupTransportMode::AwaitingChoice)
+        const bool awaitingChoice = g_backupTransportMode == BackupTransportMode::AwaitingChoice;
+        const bool ridingInResponseVehicle =
+            g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+            g_rideAlongVehicleHandle == g_backupVehicleHandle;
+        if (!policeai::ShouldDisembarkOnArrival(awaitingChoice, ridingInResponseVehicle))
+            return;
+        if (awaitingChoice)
         {
-            if (!policeai::ShouldDefaultToPatrolCruiser(
-                true, NowMs(), g_backupChoiceDeadlineAtMs))
-                return;
-
-            // Give the player a short window to choose Ride With Me. If no
-            // choice is made, default to the parked patrol-cruiser behavior
-            // and disembark the crew instead of leaving them trapped inside.
             g_backupTransportMode = BackupTransportMode::PatrolCruiser;
             g_backupChoiceDeadlineAtMs = 0;
-            Toast("Backup arrived. Officers are exiting and staying with their patrol cruiser.");
-            WriteLog("INFO", "No transport choice received before timeout. Defaulting to parked patrol cruiser and officer disembarkation.");
+            WriteLog("INFO", "Backup arrived. Defaulting immediately to officer disembarkation.");
         }
         if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
@@ -1173,6 +1155,9 @@ namespace
 
         g_backupTransportMode = BackupTransportMode::RideWithPlayer;
         g_backupChoiceDeadlineAtMs = 0;
+        g_rideAlongPlayerExited = false;
+        g_rideAlongNextExitTaskAtMs = 0;
+        g_rideAlongExitIssuedHandles.clear();
         g_backupPatrolWanderIssued = false;
         if (g_rideAlongVehicleHandle != vehicleHandle)
         {
@@ -1303,6 +1288,59 @@ namespace
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
+            if (!g_rideAlongPlayerExited && g_rideAlongVehicleHandle >= 0)
+            {
+                g_rideAlongPlayerExited = true;
+                g_rideAlongNextExitTaskAtMs = now;
+                g_rideAlongExitIssuedHandles.clear();
+                for (int handle : g_officers)
+                    if (GetPedVehicleHandle(handle) == g_rideAlongVehicleHandle &&
+                        std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                        g_rideAlongBoardedHandles.push_back(handle);
+                SetMode(OfficerMode::Follow);
+                WriteLog("INFO", "Player left the Ride With Me vehicle. Ordering seated officers to disembark and regroup on foot.");
+                Toast("Officers are exiting your vehicle and regrouping with you.");
+            }
+            if (g_rideAlongPlayerExited && now >= g_rideAlongNextExitTaskAtMs)
+            {
+                for (int handle : g_rideAlongBoardedHandles)
+                {
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (!officer || ScriptCommand(0x0118).I(handle).Run() || GetPedVehicleHandle(handle) < 0 ||
+                        std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) != g_rideAlongExitIssuedHandles.end())
+                        continue;
+                    ScriptCommand(0x0633).I(handle).Run();
+                    g_rideAlongExitIssuedHandles.push_back(handle);
+                    g_rideAlongNextExitTaskAtMs = now + 1200;
+                    WriteLog("INFO", "Ride-along officer exit task issued after player exited. officer=%d.", handle);
+                    return;
+                }
+            }
+            if (g_rideAlongPlayerExited)
+            {
+                bool allOut = true;
+                for (int handle : g_rideAlongBoardedHandles)
+                {
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (officer && !ScriptCommand(0x0118).I(handle).Run() && GetPedVehicleHandle(handle) >= 0)
+                    { allOut = false; break; }
+                }
+                if (allOut)
+                {
+                    g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+                    g_rideAlongVehicleHandle = -1;
+                    g_rideAlongPlayerExited = false;
+                    g_rideAlongNextExitTaskAtMs = 0;
+                    g_rideAlongPendingHandles.clear();
+                    g_rideAlongPendingSeats.clear();
+                    g_rideAlongPendingSinceMs.clear();
+                    g_rideAlongBoardedHandles.clear();
+                    g_rideAlongAttemptedHandles.clear();
+                    g_rideAlongExitIssuedHandles.clear();
+                    SetMode(OfficerMode::Follow);
+                    WriteLog("INFO", "Ride-along disembarkation complete. Officers returned to independent on-foot group behavior.");
+                }
+            }
             return;
         }
 
@@ -1941,7 +1979,7 @@ namespace
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
-            g_backupChoiceDeadlineAtMs = now + policeai::kBackupTransportChoiceTimeoutMs;
+            g_backupChoiceDeadlineAtMs = 0;
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
             g_backupLastDriveTarget = {};
@@ -1998,7 +2036,7 @@ namespace
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
-            g_backupChoiceDeadlineAtMs = now + policeai::kBackupTransportChoiceTimeoutMs;
+            g_backupChoiceDeadlineAtMs = 0;
             IssueBackupArrivalExitTasks(car);
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
@@ -2200,8 +2238,7 @@ namespace
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
-            g_backupChoiceDeadlineAtMs =
-                now + policeai::kBackupTransportChoiceTimeoutMs;
+            g_backupChoiceDeadlineAtMs = 0;
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off after arrival
             g_backupPatrolWanderIssued = false;
             g_lastOrderMs = 0;
@@ -2251,6 +2288,7 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect)
     {
+        g_groupWanderIssuedHandles.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
         g_lastOrderMs = 0;
@@ -2260,25 +2298,26 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player)
     {
-        if (!player || g_officers.empty())
+        if (!player || g_officers.empty()) return;
+        for (int officerHandle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run() || IsInVehicle(officer))
+                continue;
+            const int attackerHandle = FindNearestAttacker(officer, 55.0f);
+            if (attackerHandle < 0) continue;
+            ScriptCommand(0x054E).I(officerHandle).Run();
+            SetMode(OfficerMode::Protect, attackerHandle);
+            WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Nearby managed officers are assisting.", officerHandle, attackerHandle);
+            Toast("Police AI: officers assisting a teammate under attack.");
             return;
-
-        // Explicit Patrol, Investigate, Pursuit, and Arrest commands retain
-        // control. Automatic defense only overrides idle team states.
-        if (!policeai::ShouldAutoDefend(
-            g_mode == OfficerMode::Follow,
-            g_mode == OfficerMode::Guard,
-            g_mode == OfficerMode::Hold))
+        }
+        if (!policeai::ShouldAutoDefend(g_mode == OfficerMode::Follow, g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
-
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
-        if (attackerHandle < 0)
-            return;
-
+        if (attackerHandle < 0) return;
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        if (playerHandle >= 0)
-            ScriptCommand(0x054E).I(playerHandle).Run(); // consume player damage history
-
+        if (playerHandle >= 0) ScriptCommand(0x054E).I(playerHandle).Run();
         SetMode(OfficerMode::Protect, attackerHandle);
         WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
         Toast("Police AI: officers responding to an attacker who damaged you.");
@@ -2502,11 +2541,18 @@ namespace
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
-
-                    // Do not overwrite a native passenger-entry task while an officer is boarding.
-                    // Use GTA's native pedestrian follow task instead of
-                    // repeatedly resetting short point-to-point movement.
-                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
+                    const float distanceSquared = DistanceSquared(PedPosition(officer), playerPosition);
+                    const bool wandering = std::find(g_groupWanderIssuedHandles.begin(), g_groupWanderIssuedHandles.end(), handle) != g_groupWanderIssuedHandles.end();
+                    if (distanceSquared > 324.0f)
+                    {
+                        ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(4.0f).Run();
+                        g_groupWanderIssuedHandles.erase(std::remove(g_groupWanderIssuedHandles.begin(), g_groupWanderIssuedHandles.end(), handle), g_groupWanderIssuedHandles.end());
+                    }
+                    else if (distanceSquared <= 144.0f && !wandering)
+                    {
+                        ScriptCommand(0x05DE).I(handle).Run();
+                        g_groupWanderIssuedHandles.push_back(handle);
+                    }
                 }
             }
         }
@@ -2580,7 +2626,16 @@ namespace
         else if (g_mode == OfficerMode::Protect)
         {
             void* attacker = GetAttackerByHandle(g_suspectHandle, player);
-            if (!attacker || DistanceSquared(PedPosition(player), PedPosition(attacker)) > 8100.0f)
+            bool attackerNearTeam = attacker && DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
+            if (attacker && !attackerNearTeam)
+                for (int handle : g_officers)
+                {
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (officer && !ScriptCommand(0x0118).I(handle).Run() &&
+                        DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
+                    { attackerNearTeam = true; break; }
+                }
+            if (!attacker || !attackerNearTeam)
             {
                 SetMode(OfficerMode::Follow);
                 return;
