@@ -232,6 +232,8 @@ jobs:
           grep -Fq 'gIgnoredStaleVehicle = const_cast<void*>(trackedVehicle)' mods/CJAI/src/game_backend.cpp
           grep -Fq 'recovered from a stale vehicle pointer' mods/CJAI/src/game_backend.cpp
           grep -Fq 'No GTA primary task is active' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Preserve the bounded exit-recovery counter across quick' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Keep any partially elapsed stale-pointer recovery grace period' mods/CJAI/src/game_backend.cpp
           if grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp; then echo 'Passenger task expects a seat index, not a door ID'; exit 1; fi
           grep -Fq 'static_cast<int32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
           grep -q 'targetDoor < 0' mods/CJAI/src/game_backend.cpp
