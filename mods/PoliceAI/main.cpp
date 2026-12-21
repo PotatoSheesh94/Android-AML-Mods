@@ -13,6 +13,7 @@
 #include <vector>
 #include "include/ride_along_timing.h"
 #include "include/officer_combat_policy.h"
+#include "include/backup_arrival_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -156,6 +157,7 @@ namespace
     uint64_t g_backupRappelReleaseAtMs = 0;
     uint64_t g_backupNextExitTaskAtMs = 0;
     uint64_t g_backupArrivalHandledAtMs = 0;
+    uint64_t g_backupChoiceDeadlineAtMs = 0;
     uint64_t g_swatNextRappelAtMs = 0;
     uint64_t g_swatLastRappelAtMs = 0;
     uint64_t g_swatHeliLeaveStartedAtMs = 0;
@@ -347,8 +349,7 @@ namespace
             const size_t length = std::min<size_t>(std::strlen(value), 23);
             const uint8_t type[2] = {0x0E, (uint8_t)length};
             Put(type, sizeof(type));
-            Put(value, length);
-            return *this;
+            Put(value, length);            return *this;
         }
 
         ScriptCommand& Out(int32_t* value)
@@ -697,8 +698,7 @@ namespace
             if (pedType <= 1 || pedType == kCopPedType)
                 continue;
 
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance >= bestDistance)
+            const float distance = DistanceSquared(origin, PedPosition(ped));            if (distance >= bestDistance)
                 continue;
 
             // Nearby gunfire is not proof that the player is being attacked.
@@ -878,6 +878,7 @@ namespace
         g_backupSpawnedAtMs = 0;
         g_backupArrivalHandled = false;
         g_backupTransportMode = BackupTransportMode::AwaitingChoice;
+        g_backupChoiceDeadlineAtMs = 0;
         g_backupPatrolWanderIssued = false;
         g_backupArrivalExitIssuedHandles.clear();
         g_backupNextExitTaskAtMs = 0;
@@ -1047,8 +1048,7 @@ namespace
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
             return false;
 
-        const auto isManagedPed = [](int handle) {
-            return handle == g_backupDriverHandle ||
+        const auto isManagedPed = [](int handle) {            return handle == g_backupDriverHandle ||
                 handle == g_cruiserDriverHandle ||
                 std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
                 std::find(g_backupOfficerHandles.begin(), g_backupOfficerHandles.end(), handle) != g_backupOfficerHandles.end() ||
@@ -1085,7 +1085,19 @@ namespace
         // vehicle when it is the player's vehicle. Choosing another vehicle or
         // the parked patrol option explicitly starts the disembark sequence.
         if (g_backupTransportMode == BackupTransportMode::AwaitingChoice)
-            return;
+        {
+            if (!policeai::ShouldDefaultToPatrolCruiser(
+                true, NowMs(), g_backupChoiceDeadlineAtMs))
+                return;
+
+            // Give the player a short window to choose Ride With Me. If no
+            // choice is made, default to the parked patrol-cruiser behavior
+            // and disembark the crew instead of leaving them trapped inside.
+            g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+            g_backupChoiceDeadlineAtMs = 0;
+            Toast("Backup arrived. Officers are exiting and staying with their patrol cruiser.");
+            WriteLog("INFO", "No transport choice received before timeout. Defaulting to parked patrol cruiser and officer disembarkation.");
+        }
         if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
@@ -1165,6 +1177,7 @@ namespace
         }
 
         g_backupTransportMode = BackupTransportMode::RideWithPlayer;
+        g_backupChoiceDeadlineAtMs = 0;
         g_backupPatrolWanderIssued = false;
         if (g_rideAlongVehicleHandle != vehicleHandle)
         {
@@ -1397,8 +1410,7 @@ namespace
                     if (!exitAlreadyIssued &&
                         std::find(g_rideAlongBoardedHandles.begin(),
                             g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
-                        g_rideAlongBoardedHandles.push_back(handle);
-                    continue;
+                        g_rideAlongBoardedHandles.push_back(handle);                    continue;
                 }
 
                 // Ground backup vehicle exits are owned exclusively by
@@ -1747,8 +1759,7 @@ namespace
                 .F(g_swatHelicopterLeaveTarget.z)
                 .F(45.0f).I(0).I(497).I(4).Run();
         }
-        g_swatHelicopterLeaving = true;
-        g_swatHeliLeaveStartedAtMs = now;
+        g_swatHelicopterLeaving = true;        g_swatHeliLeaveStartedAtMs = now;
         WriteLog("INFO", "SWAT Police Maverick ordered to depart toward a distant waypoint after rappel deployment.");
     }
 
@@ -2097,7 +2108,6 @@ namespace
                 .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
                 .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z))
                 .Run();
-
             const Vec3 playerPosition = PedPosition(player);
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
             const bool helicopterOverhead =
@@ -2199,6 +2209,8 @@ namespace
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
+            g_backupChoiceDeadlineAtMs =
+                now + policeai::kBackupTransportChoiceTimeoutMs;
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off after arrival
             g_backupPatrolWanderIssued = false;
             g_lastOrderMs = 0;
@@ -2447,8 +2459,7 @@ namespace
         ScriptCommand(0x04ED).S("POLICE").Run();
         ScriptCommand(0x04ED).S("PED").Run();
         // The native colt_cop association group is backed by the COLT45 IFP
-        // block. Request it before allowing the COP weapon-skill override.
-        ScriptCommand(0x04ED).S("COLT45").Run();
+        // block. Request it before allowing the COP weapon-skill override.        ScriptCommand(0x04ED).S("COLT45").Run();
         g_colt45AnimationLoaded = false;
         g_lastColt45AnimationCheckMs = 0;
         WriteLog("INFO", "Requested COLT45 animation block for native LAPD1 COP weapon animations.");
@@ -2797,8 +2808,7 @@ namespace
         if (g_pendingCruiserSpawn)
         {
             Toast("Patrol cruiser is being prepared.");
-            return;
-        }
+            return;        }
 
         g_pendingCruiserSpawn = true;
         g_cruiserPoolWarning = false;
@@ -3147,8 +3157,7 @@ namespace
                 {
                     Toast("No nearby criminal ped found for pursuit.");
                 }
-                else
-                {
+                else                {
                     SetMode(OfficerMode::Pursuit, suspect);
                     Toast("Pursuit started against the nearest criminal ped.");
                 }
@@ -3190,6 +3199,7 @@ namespace
                     break;
                 }
                 g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+                g_backupChoiceDeadlineAtMs = 0;
                 g_rideAlongExitIssuedHandles.clear();
                 g_rideAlongPendingHandles.clear();
                 g_rideAlongPendingSeats.clear();
@@ -3497,8 +3507,7 @@ namespace
         if (!aml->Hook((void*)processAddress, (void*)HookRunningScriptProcess,
                        (void**)&g_originalScriptProcess))
         {
-            logger->Error("Police AI could not install its game-thread update hook.");
-            return false;
+            logger->Error("Police AI could not install its game-thread update hook.");            return false;
         }
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
