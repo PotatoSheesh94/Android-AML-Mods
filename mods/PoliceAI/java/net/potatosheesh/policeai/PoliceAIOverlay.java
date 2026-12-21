@@ -27,10 +27,10 @@ public final class PoliceAIOverlay {
 
     private static final String[] LABELS = {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM",
-        "RIDE WITH ME", "USE PATROL CAR", "EDIT BUTTONS"
+        "RIDE WITH ME", "USE PATROL CAR", "SWAT BACKUP", "FBI BACKUP", "EDIT BUTTONS"
     };
 
-    private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24 };
+    private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24, 25, 26 };
 
     private FrameLayout root;
     private Button editButton;
