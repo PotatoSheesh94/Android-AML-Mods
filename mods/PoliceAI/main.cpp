@@ -194,6 +194,8 @@ namespace
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
+    uint64_t g_lastRideAlongOrderMs = 0;
+    int g_rideAlongVehicleHandle = -1;
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
@@ -924,7 +926,7 @@ namespace
                 if (occupant || reserved[seat])
                     continue;
 
-                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(10000).I(seat).Run();
+                ScriptCommand(0x05CA).I(handle).I(vehicleHandle).I(seat).I(10000).Run();
                 reserved[seat] = true;
                 ++ordered;
                 break;
@@ -939,6 +941,74 @@ namespace
         {
             Toast("No available passenger seats or no officers ready to enter.");
         }
+    }
+
+    void UpdateAutomaticRideAlong(void* player, uint64_t now)
+    {
+        if (!player || !g_findPlayerVehicle || !g_getVehicleRef)
+            return;
+
+        void* vehicle = g_findPlayerVehicle(-1, false);
+        if (!vehicle || *reinterpret_cast<void**>((uint8_t*)vehicle + kVehicleDriver) != player)
+        {
+            g_rideAlongVehicleHandle = -1;
+            g_lastRideAlongOrderMs = 0;
+            return;
+        }
+
+        const int vehicleHandle = g_getVehicleRef(vehicle);
+        if (vehicleHandle < 0)
+            return;
+        if (vehicleHandle != g_rideAlongVehicleHandle)
+        {
+            g_rideAlongVehicleHandle = vehicleHandle;
+            g_lastRideAlongOrderMs = 0;
+        }
+        if (now - g_lastRideAlongOrderMs < 2500)
+            return;
+        g_lastRideAlongOrderMs = now;
+
+        const int maxPassengers = std::min<int>(
+            *reinterpret_cast<uint8_t*>((uint8_t*)vehicle + kVehicleMaxPassengers), 8);
+        if (maxPassengers <= 0)
+            return;
+
+        bool reserved[8] = {};
+        int ordered = 0;
+        for (int seat = 0; seat < maxPassengers; ++seat)
+        {
+            void* occupant = *reinterpret_cast<void**>(
+                (uint8_t*)vehicle + kVehiclePassengers + seat * sizeof(void*));
+            reserved[seat] = occupant != nullptr;
+        }
+
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || officer == player || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                continue;
+            if (IsInVehicle(officer))
+            {
+                if (*reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == vehicle)
+                    continue;
+                continue;
+            }
+
+            for (int seat = 0; seat < maxPassengers; ++seat)
+            {
+                if (reserved[seat])
+                    continue;
+                ScriptCommand(0x05CA)
+                    .I(handle).I(vehicleHandle).I(seat).I(10000).Run();
+                reserved[seat] = true;
+                ++ordered;
+                break;
+            }
+        }
+
+        if (ordered > 0)
+            WriteLog("INFO", "Automatic ride-along issued native passenger entry tasks. vehicle=%d officers=%d.",
+                vehicleHandle, ordered);
     }
 
     void OrderOfficersExitVehicles(void* player)
@@ -1093,7 +1163,7 @@ namespace
 
         // Script-created cars can inherit a locked-door state. Unlock before
         // officers begin their normal door-opening and enter-car tasks.
-        ScriptCommand(0x020A).I(carHandle).I(3).Run(); // unlocked for NPCs
+        ScriptCommand(0x020A).I(carHandle).I(1).Run(); // fully unlocked for player and NPC access
         ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
         ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep car AI off level transitions and stair paths
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
@@ -2337,6 +2407,7 @@ namespace
         UpdateBackupSpawning(player, now);
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
+        UpdateAutomaticRideAlong(player, now);
         ApplyMode(player, now);
     }
 
