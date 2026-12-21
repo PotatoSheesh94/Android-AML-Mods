@@ -1290,9 +1290,6 @@ namespace
         if (!vehicle)
         {
             g_lastRideAlongOrderMs = 0;
-            g_rideAlongPendingHandles.clear();
-            g_rideAlongPendingSeats.clear();
-            g_rideAlongPendingSinceMs.clear();
             if (!g_rideAlongPlayerExited && g_rideAlongVehicleHandle >= 0)
             {
                 g_rideAlongPlayerExited = true;
@@ -1302,9 +1299,37 @@ namespace
                     if (GetPedVehicleHandle(handle) == g_rideAlongVehicleHandle &&
                         std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                         g_rideAlongBoardedHandles.push_back(handle);
+                for (int handle : g_rideAlongPendingHandles)
+                    if (std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                        g_rideAlongBoardedHandles.push_back(handle);
                 SetMode(OfficerMode::Follow);
                 WriteLog("INFO", "Player left the Ride With Me vehicle. Ordering seated officers to disembark and regroup on foot.");
                 Toast("Officers are exiting your vehicle and regrouping with you.");
+            }
+            if (g_rideAlongPlayerExited)
+            {
+                // A passenger-entry task may still be running when the player
+                // exits. Keep those officers tracked until they either enter
+                // the car and can be told to leave, or the native entry task
+                // reaches its normal timeout.
+                for (size_t i = g_rideAlongPendingHandles.size(); i-- > 0;)
+                {
+                    const int handle = g_rideAlongPendingHandles[i];
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    const bool enteredVehicle = officer && GetPedVehicleHandle(handle) >= 0;
+                    const bool expired = policeai::HasTimedOut(
+                        now, g_rideAlongPendingSinceMs[i], policeai::kRideAlongMonitorTimeoutMs);
+                    if (enteredVehicle || !officer || expired)
+                    {
+                        if (!enteredVehicle)
+                            g_rideAlongBoardedHandles.erase(
+                                std::remove(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle),
+                                g_rideAlongBoardedHandles.end());
+                        g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
+                        g_rideAlongPendingSeats.erase(g_rideAlongPendingSeats.begin() + i);
+                        g_rideAlongPendingSinceMs.erase(g_rideAlongPendingSinceMs.begin() + i);
+                    }
+                }
             }
             if (g_rideAlongPlayerExited && now >= g_rideAlongNextExitTaskAtMs)
             {
