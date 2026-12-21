@@ -1747,12 +1747,10 @@ namespace
         {
             if (!gPassengerSymbolsWarningLogged)
             {
-                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_array=OK passenger_door=%s slow_jack_check=%s vehicle_driver=%s",
+                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_array=OK vehicle_driver=%s",
                     gTaskNew ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
                     gPassengerEnterConstructor ? "OK" : "MISSING",
                     gPassengerEnterVtable ? "OK" : "MISSING",
-                    gComputePassengerDoor ? "OK" : "MISSING",
-                    gComputeSlowJackedPed ? "OK" : "MISSING",
                     gVehicleIsDriver ? "OK" : "MISSING");
                 gPassengerSymbolsWarningLogged = true;
             }
