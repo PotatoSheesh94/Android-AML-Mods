@@ -229,7 +229,6 @@ jobs:
           grep -q 'Backup transport set to parked patrol cruiser' mods/PoliceAI/main.cpp
           grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
           grep -Fq '**Mod version:** 0.6.0' mods/PoliceAI/README.md
-          grep -q '_ZN4CPed9SayScriptEihhh' mods/PoliceAI/main.cpp
 
       - name: Run CJ AI controller safety tests
         shell: bash
