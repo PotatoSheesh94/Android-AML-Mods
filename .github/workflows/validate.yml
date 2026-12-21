@@ -208,14 +208,11 @@ jobs:
           grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
           grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle,' mods/CJAI/src/game_backend.cpp
-          grep -q 'GetVehiclePassengerDoorForSeat' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'case 0: return 8' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'case 1: return 11' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'case 2: return 9' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'static_cast<uint32_t>(targetPassengerDoor),' mods/CJAI/src/game_backend.cpp
-          if grep -Fq 'static_cast<uint32_t>(targetPassengerIndex),' mods/CJAI/src/game_backend.cpp; then echo 'Passenger slot index must not be passed as a door ID'; exit 1; fi
-          grep -Fq 'uint32_t targetDoor, uint32_t timeMs, bool carryOnAfterFallingOff' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp
+          grep -q 'IsSupportedPassengerSeatIndex' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'uint32_t targetSeat, uint32_t timeMs, bool carryOnAfterFallingOff' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'static_cast<uint32_t>(targetPassengerIndex),' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'static_cast<uint32_t>(targetPassengerDoor),' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'constructor_target_seat=%d' mods/CJAI/src/game_backend.cpp
           grep -Fq 'static_cast<uint32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
           grep -q 'targetPassengerIndex >= 3' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehiclePassengersOffset = 0x5B0' mods/CJAI/src/game_backend.cpp
