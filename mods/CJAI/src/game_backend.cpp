@@ -1832,10 +1832,14 @@ namespace
             gNativeAwarenessProfileRefreshFrames = 0;
         }
 
-        if (!gNativeAwarenessProfile.valid ||
-            ++gNativeAwarenessProfileRefreshFrames < 300U)
+        if (!gNativeAwarenessProfile.valid)
             return;
-        gNativeAwarenessProfileRefreshFrames = 0;
+        if (gNativeAwarenessProfileRefreshFrames > 0U)
+        {
+            --gNativeAwarenessProfileRefreshFrames;
+            return;
+        }
+        gNativeAwarenessProfileRefreshFrames = 300U;
 
         void* gangIntelligence = nullptr;
         ForEachPoolPed([&](void* candidate, int)
