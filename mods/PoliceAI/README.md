@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.6.0
+**Mod version:** 0.7.0
 
 An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The goal is to keep police behavior, weapons, animations, and speech inside the original GTA SA systems.
 
@@ -75,3 +75,14 @@ Diagnostics are written to `Download/policeai.log` when Android permits access. 
 - If the SWAT helicopter pilot becomes unavailable, the mod aborts the deployment without issuing `TASK_LEAVE_CAR` to any helicopter occupant. This prevents the failure path from making officers jump out of the aircraft.
 - Ground response vehicles use native driving style 4, `DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS`, with a 28.0 cruise speed. This ignores traffic signals while still yielding to blocking cars, rather than blindly ploughing through traffic.
 - The native SWAT rope opcode `0503` and mission ped type 27 remain in use. Runtime rappel behavior still requires testing on GTA SA Android 2.11.311.
+
+
+## Backup arrival and repeated dispatch (Police AI 0.7.0)
+
+- Ground backup officers now receive staggered native exit tasks, one officer at a time, instead of all officers being ordered out during the same game update. The dispatch slot is released after every living officer has left the response vehicle. The patrol cruiser remains parked.
+- Additional LAPD or FBI backup calls can be made after the previous ground unit has arrived and its officers have exited. Existing officers remain assigned to the player. The old four-officer team cap has been removed.
+- SWAT rappellers deploy sequentially rather than being created together. Their rope start positions are moved farther from the Police Maverick rotor disk, and the next rappeller waits until the previous one has descended clear of the aircraft or a safety interval has elapsed.
+- The helicopter remains in the area until living rappellers have descended to ground level. It then receives a departure waypoint and is removed only after it has moved at least 160 metres from the player. If it has not cleared the area, the departure task is reissued rather than deleting it nearby.
+- If no safe rappel position is reached, the helicopter leaves without ordering its crew to jump.
+
+These changes are compile-verified by the repository's ARM64 and ARMv7 jobs. In-game timing, rope attachment, rotor clearance, helicopter flight away from the player, and the original crash reproduction still require testing on GTA SA Android 2.11.311 with SA:COOP.
