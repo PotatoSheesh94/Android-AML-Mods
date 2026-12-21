@@ -5839,7 +5839,8 @@ namespace cjai
         }
         gGangGroupLeaveRequested.store(false, std::memory_order_release);
         gGangGroupJoinRequested.store(true, std::memory_order_release);
-        LogRuntime("FAM2 JOIN GROUP requested. Searching for a nearby NPC-led Grove Street group.");
+        LogRuntimef("FAM2 JOIN GROUP requested. Searching for a nearby NPC-led Grove Street group. manual_control=%s.",
+            gManualControlEnabled.load(std::memory_order_acquire) ? "ON" : "OFF");
     }
 
     void RequestGangGroupLeave()
