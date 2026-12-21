@@ -12,11 +12,11 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - Runtime gameplay remains ARM64-only until the exact ARMv7 game build is verified.
 - LAPD1 is checked by model ID 280.
 - The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
-- The local player always remains `PEDTYPE_PLAYER`. When model 280 is active, living COP pedestrians currently loaded in the game ped pool are configured through GTA's native acquaintance data to respect the player type. The mod does not change the player's ped type, wanted state, speech entity, or weapons. Original COP-to-player acquaintance settings are restored when the player changes away from LAPD1.
+- The local player always remains `PEDTYPE_PLAYER`. When model 280 is active, the mod grants the native nightstick and Colt .45 once per player-ped allocation using a validated pool handle. Living COP pedestrians currently loaded in the game ped pool are configured through GTA's native acquaintance data to respect the player type. Original COP-to-player acquaintance settings are restored when the player changes away from LAPD1.
 
 ## Native police loadout and animation
 
-- Backup officers receive the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22) with a very large ammunition reserve. The local player loadout is temporarily not modified in this crash-isolation build. The game still handles officer weapon selection, aiming, firing, and weapon animations.
+- LAPD1 player and backup officers receive the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22) with a very large ammunition reserve. The game still handles weapon selection, aiming, firing, and weapon animations. The local player remains `PEDTYPE_PLAYER`.
 - LAPD1 uses the game's SWAT animation group from its original model definition. No replacement aiming or firing animation is injected.
 - Backup officers use LAPD1 model 280 and native COP pedestrian type. The response vehicle is created with GTA's original vehicle and pedestrian commands. The driver uses the native car-driving task, passengers use the native enter-car task, and officers use the native leave-car and follow tasks when they arrive. Officers receive the original nightstick and Colt .45.
 
@@ -33,8 +33,8 @@ The overlay intentionally contains only these basic controls. Custom patrol, arr
 
 ## Native speech
 
-The mod does not use Android TextToSpeech or custom written dialogue. In this crash-isolation build, the local player's speech entity is left untouched. Backup LAPD1 peds rely on the voice group assigned by their original model definition. No Rockstar audio is extracted, copied, or redistributed.
+The mod does not use Android TextToSpeech or custom written dialogue. The local player's speech entity is still left untouched because the verified Android 2.11.311 speech-entity refresh path has not yet been established. Backup LAPD1 peds rely on the voice group assigned by their original model definition. Therefore the player's LAPD1-specific voice is not yet confirmed. No Rockstar audio is extracted, copied, or redistributed.
 
 ## Diagnostics and build
 
-Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The reported `CPad::GetSteeringMode` crash is being isolated by avoiding direct player ped-type, player weapon, and script relationship mutations. LAPD1 recognition now uses the same native acquaintance API as the working CJ AI, applied to COP pedestrians instead of mutating the player. CI does not prove in-game behavior. Device testing is still required.
+Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The reported `CPad::GetSteeringMode` crash is being isolated by avoiding direct player ped-type and global script relationship mutations. The native player weapon grant is restored separately after validating the player ped handle. LAPD1 recognition now uses the same native acquaintance API as the working CJ AI, applied to COP pedestrians instead of mutating the player. CI does not prove in-game behavior. Device testing is still required.
