@@ -175,6 +175,9 @@ namespace
     bool g_copRecognitionLogged = false;
     bool g_copRecognitionWarningLogged = false;
     bool g_copRecognitionPoolWarningLogged = false;
+    void* g_lapd1LoadoutPed = nullptr;
+    int g_lapd1LoadoutHandle = -1;
+    bool g_lapd1LoadoutWarningLogged = false;
     int g_pendingBackup = 0;
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
@@ -878,6 +881,44 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect = -1);
 
+    bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
+    {
+        // Search the road network well away from the player so the response
+        // starts as an approaching cruiser, not a vehicle appearing beside CJ.
+        const float offsets[] = {-0.75f, 0.0f, 0.75f, 1.50f, -1.50f};
+        for (float offset : offsets)
+        {
+            const float angle = playerHeading + 3.14159265f + offset;
+            const float candidateX = origin.x + std::cos(angle) * 95.0f;
+            const float candidateY = origin.y + std::sin(angle) * 95.0f;
+            float nodeX = 0.0f;
+            float nodeY = 0.0f;
+            float nodeZ = 0.0f;
+            float nodeHeading = 0.0f;
+            const bool found = ScriptCommand(0x03D3)
+                .F(candidateX)
+                .F(candidateY)
+                .F(origin.z)
+                .Out(reinterpret_cast<int32_t*>(&nodeX))
+                .Out(reinterpret_cast<int32_t*>(&nodeY))
+                .Out(reinterpret_cast<int32_t*>(&nodeZ))
+                .Out(reinterpret_cast<int32_t*>(&nodeHeading))
+                .Run();
+            if (!found)
+                continue;
+
+            const Vec3 candidate{nodeX, nodeY, nodeZ};
+            const float distance = DistanceSquared(origin, candidate);
+            if (distance < 3600.0f || distance > 22500.0f)
+                continue;
+
+            spawn = candidate;
+            spawnHeading = nodeHeading;
+            return true;
+        }
+        return false;
+    }
+
     void UpdateBackupSpawning(void* player, uint64_t now)
     {
         if (g_pendingBackup <= 0 || !player || g_backupVehicleHandle >= 0)
@@ -919,13 +960,16 @@ namespace
         }
 
         const Vec3 origin = PedPosition(player);
-        const float heading = *(float*)((uint8_t*)player + 0x6C4);
-        const float angle = heading + 3.14159265f;
-        Vec3 spawn{
-            origin.x + std::cos(angle) * 20.0f,
-            origin.y + std::sin(angle) * 20.0f,
-            origin.z
-        };
+        const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
+        Vec3 spawn{};
+        float spawnHeading = 0.0f;
+        if (!FindBackupRoadSpawn(origin, playerHeading, spawn, spawnHeading))
+        {
+            Toast("No nearby road node was found. Move to an accessible road and call backup again.");
+            g_pendingBackup = 0;
+            WriteLog("WARN", "Backup dispatch cancelled because no valid distant road node was found.");
+            return;
+        }
 
         int carHandle = -1;
         ScriptCommand(0x00A5)
@@ -943,8 +987,12 @@ namespace
             return;
         }
 
-        ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run();
+        // Script-created cars can inherit a locked-door state. Unlock before
+        // officers begin their normal door-opening and enter-car tasks.
+        ScriptCommand(0x020A).I(carHandle).I(0).Run();
+        ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
         g_backupOfficerHandles.clear();
+        const float heading = spawnHeading * 0.01745329252f;
         const float driverSideAngle = heading + 1.57079633f;
         const float driverSpawnX = spawn.x - std::cos(driverSideAngle) * 2.5f;
         const float driverSpawnY = spawn.y - std::sin(driverSideAngle) * 2.5f;
@@ -992,7 +1040,7 @@ namespace
                 .I(kLAPD1Model)
                 .F(passengerX)
                 .F(passengerY)
-                .F(spawn.z - 1.0f)
+                .F(spawn.z)
                 .Out(&passengerHandle)
                 .Run();
             void* passenger = passengerHandle >= 0 && g_getPed ? g_getPed(passengerHandle) : nullptr;
@@ -1000,7 +1048,8 @@ namespace
                 continue;
             ScriptCommand(0x01B2).I(passengerHandle).I(3).I(999999).Run();  // native nightstick loadout
             ScriptCommand(0x01B2).I(passengerHandle).I(22).I(999999).Run(); // native Colt .45 loadout
-            ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(12000).I(seat).Run();
+            // TASK_ENTER_CAR_AS_PASSENGER expects seat index before timeout.
+            ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(seat).I(12000).Run();
             g_officers.push_back(passengerHandle);
             g_backupOfficerHandles.push_back(passengerHandle);
             ++created;
@@ -1124,7 +1173,7 @@ namespace
         if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
 
-        if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 100.0f)
+        if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 196.0f)
         {
             int ordered = 0;
             const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
@@ -1160,7 +1209,7 @@ namespace
         if (!allInside && now - g_backupSpawnedAtMs < 12500)
             return;
 
-        if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 3500)
+        if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 5500)
         {
             const Vec3 target = PedPosition(player);
             ScriptCommand(0x05D1)
@@ -1169,7 +1218,7 @@ namespace
                 .F(target.x)
                 .F(target.y)
                 .F(target.z)
-                .F(13.0f)
+                .F(16.0f)
                 .I(0)
                 .I(0)
                 .I(0)
@@ -1389,6 +1438,48 @@ namespace
     bool IsLAPD1Player(void* player)
     {
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
+    }
+
+    void EnsureLAPD1PlayerLoadout(void* player)
+    {
+        if (!player || !g_getPedRef)
+            return;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return;
+        if (g_lapd1LoadoutPed == player && g_lapd1LoadoutHandle == playerHandle)
+            return;
+
+        // Identify the currently selected weapon before granting the police
+        // weapons. Restore it afterward so an unarmed player stays unarmed.
+        int selectedWeapon = -1;
+        for (int weapon = 0; weapon <= 46; ++weapon)
+        {
+            if (ScriptCommand(0x02D8).I(playerHandle).I(weapon).Run())
+            {
+                selectedWeapon = weapon;
+                break;
+            }
+        }
+
+        if (selectedWeapon < 0)
+        {
+            if (!g_lapd1LoadoutWarningLogged)
+            {
+                WriteLog("WARN", "Could not identify the player's selected weapon. Skipping player police loadout to preserve manual weapon control.");
+                g_lapd1LoadoutWarningLogged = true;
+            }
+            return;
+        }
+
+        ScriptCommand(0x01B2).I(playerHandle).I(3).I(999999).Run();
+        ScriptCommand(0x01B2).I(playerHandle).I(22).I(999999).Run();
+        ScriptCommand(0x01B9).I(playerHandle).I(selectedWeapon).Run();
+
+        g_lapd1LoadoutPed = player;
+        g_lapd1LoadoutHandle = playerHandle;
+        WriteLog("INFO", "Granted player LAPD1 nightstick and Colt .45 while restoring selected weapon %d.", selectedWeapon);
     }
 
     void RestoreCopRecognitionForPed(CopRecognitionSnapshot& snapshot)
@@ -2058,6 +2149,7 @@ namespace
             return;
         }
 
+        EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
