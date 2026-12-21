@@ -1042,7 +1042,8 @@ namespace
                 if (!officer || !IsInVehicle(officer) ||
                     *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
                     continue;
-                ScriptCommand(0x05CD).I(handle).I(g_backupVehicleHandle).Run();
+                const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
+                ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
                 ++ordered;
             }
             g_backupArrivalHandled = true;
