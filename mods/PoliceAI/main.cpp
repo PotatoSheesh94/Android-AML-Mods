@@ -16,6 +16,8 @@
 #include <mod/amlmod.h>
 #include <mod/logger.h>
 
+#include "police_crash_logger.h"
+
 #if defined(__aarch64__) || defined(AML64)
 #include <elf.h>
 #include <link.h>
@@ -2127,6 +2129,7 @@ ON_MOD_LOAD()
 {
     logger->SetTag("Police AI");
     InitLogFile();
+    InitializePoliceCrashLogger();
     WriteLog("INFO", "Mod load callback started.");
 
     if (!ValidateTargetGame())
@@ -2249,5 +2252,6 @@ ON_MOD_UNLOAD()
 
     g_overlay = nullptr;
     g_activity = nullptr;
+    ShutdownPoliceCrashLogger();
     CloseLogFile();
 }
