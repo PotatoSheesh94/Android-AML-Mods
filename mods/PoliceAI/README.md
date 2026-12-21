@@ -8,7 +8,7 @@ An independent AML mod for GTA San Andreas Android Classic 2.11.311. The player 
 - Version: \`2.11.311\`
 - Game library: \`libGame.so\`
 - Runtime gameplay is currently ARM64-only.
-- Runtime requires the exact GNU build ID documented by the SA:COOP Android 2.11.311 source reference.
+- Runtime requires GNU build ID `84a3af6e60203efe45dc9f06b77ce5ca9e9dacc9`, documented by the SA:COOP Android 2.11.311 source reference.
 - LAPD1 player model check: model 280.
 - The local player remains directly controlled at all times. The local player ped is never assigned tasks, moved, frozen, or added to an AI-controlled group.
 - No camera, pad, steering, accelerator, brake, weapon, or movement input is intercepted.
