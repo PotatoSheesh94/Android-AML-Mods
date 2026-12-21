@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace cjai
 {
     enum class State
@@ -14,4 +16,5 @@ namespace cjai
     void RequestStop();
     State GetState();
     bool IsGameplayBackendReady();
+    uint32_t GetActivationGeneration();
 }
