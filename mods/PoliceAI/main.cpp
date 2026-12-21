@@ -120,7 +120,7 @@ namespace
     using SetAsAcquaintanceFn = void (*)(void*, int, uint32_t);
     using ClearAsAcquaintanceFn = void (*)(void*, int, uint32_t);
 
-    struct CopRecognitionSnapshot
+    struct PedRecognitionSnapshot
     {
         void* ped = nullptr;
         int handle = -1;
@@ -154,6 +154,7 @@ namespace
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
+    std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_guardAnimated;
 
     enum class OfficerMode
@@ -171,11 +172,12 @@ namespace
 
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
-    CopRecognitionSnapshot g_copRecognitionSnapshots[kMaximumPedPoolSlots]{};
-    uint32_t g_copRecognitionScanTicks = 0;
-    bool g_copRecognitionLogged = false;
-    bool g_copRecognitionWarningLogged = false;
-    bool g_copRecognitionPoolWarningLogged = false;
+    bool g_neverWantedApplied = false;
+    PedRecognitionSnapshot g_pedRecognitionSnapshots[kMaximumPedPoolSlots]{};
+    uint32_t g_pedRecognitionScanTicks = 0;
+    bool g_pedRecognitionLogged = false;
+    bool g_pedRecognitionWarningLogged = false;
+    bool g_pedRecognitionPoolWarningLogged = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -191,6 +193,7 @@ namespace
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
+    uint64_t g_lastBackupEntryRetryMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
@@ -1094,6 +1097,7 @@ namespace
         ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep car AI off level transitions and stair paths
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
         g_backupOfficerHandles.clear();
+        g_backupPassengerSeats.clear();
         const float heading = spawnHeading * 0.01745329252f;
         const float driverSideAngle = heading + 1.57079633f;
         const float driverSpawnX = spawn.x - std::cos(driverSideAngle) * 2.5f;
@@ -1154,6 +1158,7 @@ namespace
             ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(seat).I(12000).Run();
             g_officers.push_back(passengerHandle);
             g_backupOfficerHandles.push_back(passengerHandle);
+            g_backupPassengerSeats.push_back(seat);
             ++created;
         }
 
@@ -1166,6 +1171,7 @@ namespace
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = now;
+        g_lastBackupEntryRetryMs = 0;
         g_backupArrivalHandled = false;
         g_lastBackupOrderMs = now;
         g_poolWarning = false;
@@ -1195,6 +1201,7 @@ namespace
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
             g_backupOfficerHandles.clear();
+            g_backupPassengerSeats.clear();
             return;
         }
 
@@ -1219,6 +1226,7 @@ namespace
                 g_backupArrivalNodeValid = false;
                 g_backupDriveTaskIssued = false;
                 g_backupOfficerHandles.clear();
+                g_backupPassengerSeats.clear();
                 WriteLog("INFO", "Backup officers disembarked. Native police vehicle left in the world.");
             }
             return;
@@ -1246,40 +1254,56 @@ namespace
             return;
         }
 
-        // Do not dispatch or disembark until the native driver-entry task has
-        // actually placed the officer in this vehicle. Retry using GTA's task.
+        // A vehicle backup must remain a vehicle backup. Never switch to
+        // on-foot support because an entry task is delayed. Retry the native
+        // GTA seat-entry tasks until every officer is physically in this car.
         const bool driverSeated =
             *reinterpret_cast<void**>((uint8_t*)car + kVehicleDriver) == driver;
-        if (!driverSeated)
+        if (now - g_lastBackupEntryRetryMs >= 2500)
         {
-            if (now - g_backupSpawnedAtMs < 20000)
+            if (!driverSeated)
             {
-                if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 2500)
-                {
-                    ScriptCommand(0x05CB).I(g_backupDriverHandle).I(g_backupVehicleHandle).I(10000).Run();
-                    g_lastBackupOrderMs = now;
-                    WriteLog("INFO", "Retrying native backup driver vehicle-entry task. driver=%d vehicle=%d.",
-                        g_backupDriverHandle, g_backupVehicleHandle);
-                }
-                return;
+                ScriptCommand(0x05CB)
+                    .I(g_backupDriverHandle).I(g_backupVehicleHandle).I(10000).Run();
+                WriteLog("INFO", "Retrying native cruiser driver entry. driver=%d vehicle=%d.",
+                    g_backupDriverHandle, g_backupVehicleHandle);
             }
 
-            const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
-            for (int handle : g_backupOfficerHandles)
+            for (size_t i = 1; i < g_backupOfficerHandles.size(); ++i)
             {
+                const int handle = g_backupOfficerHandles[i];
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && IsInVehicle(officer) &&
-                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car)
-                    ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
+                if (!officer || (IsInVehicle(officer) &&
+                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car))
+                    continue;
+                if (i - 1 < g_backupPassengerSeats.size())
+                {
+                    ScriptCommand(0x05CA)
+                        .I(handle).I(g_backupVehicleHandle)
+                        .I(g_backupPassengerSeats[i - 1]).I(12000).Run();
+                    WriteLog("INFO", "Retrying native cruiser passenger entry. officer=%d seat=%d vehicle=%d.",
+                        handle, g_backupPassengerSeats[i - 1], g_backupVehicleHandle);
+                }
             }
-            g_backupArrivalHandled = true;
-            ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
-            SetMode(OfficerMode::Follow);
-            g_lastOrderMs = 0;
-            Toast("Backup driver could not reach the cruiser. Officers are joining you on foot.");
-            WriteLog("WARN", "Backup driver failed native vehicle entry after retries. Switching officers to on-foot support.");
-            return;
+            g_lastBackupEntryRetryMs = now;
         }
+
+        if (!driverSeated)
+            return;
+
+        bool allInside = true;
+        for (int handle : g_backupOfficerHandles)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || !IsInVehicle(officer) ||
+                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+            {
+                allInside = false;
+                break;
+            }
+        }
+        if (!allInside)
+            return;
 
         if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
@@ -1325,21 +1349,7 @@ namespace
             return;
         }
 
-        // Let all requested passengers finish the game's native enter-car task before the driver moves.
-        bool allInside = true;
-        for (int handle : g_backupOfficerHandles)
-        {
-            void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || !IsInVehicle(officer) ||
-                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
-            {
-                allInside = false;
-                break;
-            }
-        }
-        if (!allInside && now - g_backupSpawnedAtMs < 12500)
-            return;
-
+        // Dispatch only after every officer has completed native seat entry.
         const Vec3 target = g_backupArrivalNode;
         if (!g_backupDriveTaskIssued ||
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
@@ -1642,7 +1652,32 @@ namespace
         WriteLog("INFO", "Granted player LAPD1 nightstick and Colt .45 while restoring selected weapon %d.", selectedWeapon);
     }
 
-    void RestoreCopRecognitionForPed(CopRecognitionSnapshot& snapshot)
+    void UpdateNeverWanted(void* player)
+    {
+        if (!player || !IsLAPD1Player(player))
+        {
+            if (g_neverWantedApplied)
+            {
+                ScriptCommand(0x01F0).I(6).Run();
+                g_neverWantedApplied = false;
+                WriteLog("INFO", "LAPD1 never-wanted protection ended. Restored the normal six-star ceiling.");
+            }
+            return;
+        }
+
+        if (!g_neverWantedApplied)
+        {
+            ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL 0
+            g_neverWantedApplied = true;
+            WriteLog("INFO", "LAPD1 never-wanted protection active. Maximum wanted level is zero.");
+        }
+
+        // Keep crime reports from producing or retaining a wanted star.
+        ScriptCommand(0x010D).I(0).I(0).Run(); // ALTER_WANTED_LEVEL player 0 to level 0
+        ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
+    }
+
+    void RestorePedRecognitionForPed(PedRecognitionSnapshot& snapshot)
     {
         if (!snapshot.ped)
             return;
@@ -1671,19 +1706,19 @@ namespace
         snapshot = {};
     }
 
-    void RestoreAllCopRecognition()
+    void RestoreAllPedRecognition()
     {
         for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
-            RestoreCopRecognitionForPed(g_copRecognitionSnapshots[slot]);
-        g_copRecognitionScanTicks = 0;
-        g_copRecognitionLogged = false;
+            RestorePedRecognitionForPed(g_pedRecognitionSnapshots[slot]);
+        g_pedRecognitionScanTicks = 0;
+        g_pedRecognitionLogged = false;
     }
 
-    void UpdateNativeCopRecognition(void* player)
+    void UpdateNativePedRecognition(void* player)
     {
         if (!player || !IsLAPD1Player(player))
         {
-            RestoreAllCopRecognition();
+            RestoreAllPedRecognition();
             return;
         }
 
@@ -1691,17 +1726,17 @@ namespace
             !g_getAcquaintances || !g_setAsAcquaintance ||
             !g_clearAsAcquaintance)
         {
-            if (!g_copRecognitionWarningLogged)
+            if (!g_pedRecognitionWarningLogged)
             {
                 WriteLog("WARN", "Native LAPD1 recognition is unavailable because one or more acquaintance symbols are missing.");
-                g_copRecognitionWarningLogged = true;
+                g_pedRecognitionWarningLogged = true;
             }
             return;
         }
 
-        if (++g_copRecognitionScanTicks < kCopRecognitionScanIntervalTicks)
+        if (++g_pedRecognitionScanTicks < kCopRecognitionScanIntervalTicks)
             return;
-        g_copRecognitionScanTicks = 0;
+        g_pedRecognitionScanTicks = 0;
 
         const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
         if (!playerFlag)
@@ -1717,14 +1752,14 @@ namespace
             static_cast<uint8_t*>(pool) + 0x10);
         if (!byteMap || poolSize <= 0 || poolSize > kMaximumPedPoolSlots)
         {
-            if (!g_copRecognitionPoolWarningLogged)
+            if (!g_pedRecognitionPoolWarningLogged)
             {
                 WriteLog("WARN", "Native LAPD1 recognition paused because the pedestrian pool layout or size was invalid.");
-                g_copRecognitionPoolWarningLogged = true;
+                g_pedRecognitionPoolWarningLogged = true;
             }
             return;
         }
-        g_copRecognitionPoolWarningLogged = false;
+        g_pedRecognitionPoolWarningLogged = false;
 
         bool seen[kMaximumPedPoolSlots]{};
         int recognizedCops = 0;
@@ -1740,20 +1775,18 @@ namespace
                 continue;
             seen[slot] = true;
 
-            CopRecognitionSnapshot& snapshot = g_copRecognitionSnapshots[slot];
+            PedRecognitionSnapshot& snapshot = g_pedRecognitionSnapshots[slot];
             if (snapshot.ped && snapshot.ped != candidate)
                 snapshot = {};
 
-            const bool livingCop = candidate != player &&
-                *reinterpret_cast<int32_t*>(
-                    static_cast<uint8_t*>(candidate) + kPedType) == kCopPedType &&
+            const bool livingPed = candidate != player &&
                 *reinterpret_cast<float*>(
                     static_cast<uint8_t*>(candidate) + kPedHealth) > 0.0f;
 
-            if (!livingCop)
+            if (!livingPed)
             {
                 if (snapshot.ped == candidate)
-                    RestoreCopRecognitionForPed(snapshot);
+                    RestorePedRecognitionForPed(snapshot);
                 continue;
             }
 
@@ -1781,14 +1814,14 @@ namespace
 
         for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
         {
-            if (!seen[slot] && g_copRecognitionSnapshots[slot].ped)
-                g_copRecognitionSnapshots[slot] = {};
+            if (!seen[slot] && g_pedRecognitionSnapshots[slot].ped)
+                g_pedRecognitionSnapshots[slot] = {};
         }
 
-        if (!g_copRecognitionLogged && recognizedCops > 0)
+        if (!g_pedRecognitionLogged && recognizedCops > 0)
         {
-            g_copRecognitionLogged = true;
-            WriteLog("INFO", "Native LAPD1 recognition active. %d COP pedestrians now respect PEDTYPE_PLAYER. Player ped type, weapons, speech entity, and controls were left untouched.", recognizedCops);
+            g_pedRecognitionLogged = true;
+            WriteLog("INFO", "Native LAPD1 recognition active. %d living pedestrians now respect PEDTYPE_PLAYER. Player ped type, weapons, speech entity, and controls were left untouched.", recognizedCops);
         }
     }
 
@@ -2328,7 +2361,8 @@ namespace
 
         // Preserve the local player's selected weapon and native player type.
         // LAPD1 recognition is applied to COP pedestrians through acquaintance data.
-        UpdateNativeCopRecognition(player);
+        UpdateNeverWanted(player);
+        UpdateNativePedRecognition(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
@@ -2562,6 +2596,11 @@ ON_MOD_UNLOAD()
     WriteLog("INFO", "Mod unload callback started.");
     g_unloading = true;
     g_enabled = false;
+    if (g_neverWantedApplied)
+    {
+        ScriptCommand(0x01F0).I(6).Run();
+        g_neverWantedApplied = false;
+    }
 
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
     if (env && g_overlay && g_activity)
