@@ -1723,15 +1723,48 @@ namespace
         {
             if (!g_backupIsHelicopter)
             {
+                static int arrivalTraceTicks = 0;
+                const bool traceArrival = arrivalTraceTicks < 12;
+                if (traceArrival)
+                    WriteLog("INFO", "Arrival-exit trace tick=%d begin. vehicle=%d officers=%d.",
+                        arrivalTraceTicks, g_backupVehicleHandle, (int)g_backupOfficerHandles.size());
+
+                if (traceArrival)
+                    WriteLog("INFO", "Arrival-exit trace tick=%d before exit-task scheduler.", arrivalTraceTicks);
                 IssueBackupArrivalExitTasks(car);
+                if (traceArrival)
+                    WriteLog("INFO", "Arrival-exit trace tick=%d after exit-task scheduler.", arrivalTraceTicks);
+
                 bool everyoneOut = true;
                 for (int handle : g_backupOfficerHandles)
                 {
-                    if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
+                    if (handle < 0)
                         continue;
-                    if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    if (traceArrival)
+                        WriteLog("INFO", "Arrival-exit trace tick=%d checking officer=%d before dead-ped query.",
+                            arrivalTraceTicks, handle);
+                    const bool dead = ScriptCommand(0x0118).I(handle).Run();
+                    if (traceArrival)
+                        WriteLog("INFO", "Arrival-exit trace tick=%d officer=%d dead-query=%d.",
+                            arrivalTraceTicks, handle, dead ? 1 : 0);
+                    if (dead)
+                        continue;
+                    if (traceArrival)
+                        WriteLog("INFO", "Arrival-exit trace tick=%d officer=%d before vehicle query.",
+                            arrivalTraceTicks, handle);
+                    const int occupiedVehicle = GetPedVehicleHandle(handle);
+                    if (traceArrival)
+                        WriteLog("INFO", "Arrival-exit trace tick=%d officer=%d vehicle=%d.",
+                            arrivalTraceTicks, handle, occupiedVehicle);
+                    if (occupiedVehicle == g_backupVehicleHandle)
                         everyoneOut = false;
                 }
+                if (traceArrival)
+                    WriteLog("INFO", "Arrival-exit trace tick=%d complete. everyone_out=%d.",
+                        arrivalTraceTicks, everyoneOut ? 1 : 0);
+                if (arrivalTraceTicks < 12)
+                    ++arrivalTraceTicks;
+
                 if (everyoneOut)
                 {
                     WriteLog("INFO", "All living ground backup officers exited. Dispatch slot released for another backup call.");
