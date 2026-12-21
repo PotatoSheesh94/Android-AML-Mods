@@ -186,6 +186,8 @@ namespace
     int g_backupRequestedCount = 0;
     Vec3 g_backupArrivalNode{};
     bool g_backupArrivalNodeValid = false;
+    Vec3 g_backupLastDriveTarget{};
+    bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
@@ -1151,6 +1153,8 @@ namespace
         g_backupVehicleHandle = carHandle;
         g_backupDriverHandle = driverHandle;
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading);
+        g_backupDriveTaskIssued = false;
+        g_backupLastDriveTarget = {};
         g_backupRequestedCount = created;
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
@@ -1181,6 +1185,8 @@ namespace
             g_backupRequestedCount = 0;
             g_backupSpawnedAtMs = 0;
             g_backupArrivalHandled = false;
+            g_backupArrivalNodeValid = false;
+            g_backupDriveTaskIssued = false;
             g_backupOfficerHandles.clear();
             return;
         }
@@ -1203,6 +1209,8 @@ namespace
                 g_backupRequestedCount = 0;
                 g_backupSpawnedAtMs = 0;
                 g_backupArrivalHandled = false;
+                g_backupArrivalNodeValid = false;
+                g_backupDriveTaskIssued = false;
                 g_backupOfficerHandles.clear();
                 WriteLog("INFO", "Backup officers disembarked. Native police vehicle left in the world.");
             }
@@ -1318,9 +1326,10 @@ namespace
         if (!allInside && now - g_backupSpawnedAtMs < 12500)
             return;
 
-        if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 5500)
+        const Vec3 target = g_backupArrivalNode;
+        if (!g_backupDriveTaskIssued ||
+            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
         {
-            const Vec3 target = g_backupArrivalNode;
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
@@ -1332,6 +1341,8 @@ namespace
                 .I(g_backupVehicleModel)
                 .I(0)
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
+            g_backupLastDriveTarget = target;
+            g_backupDriveTaskIssued = true;
             g_lastBackupOrderMs = now;
         }
     }
@@ -1398,9 +1409,6 @@ namespace
     void ApplyMode(void* player, uint64_t now)
     {
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
-            return;
-
-        if (g_mode == OfficerMode::Patrol && g_lastOrderMs != 0)
             return;
 
         const uint64_t interval =
@@ -1522,11 +1530,14 @@ namespace
                 return;
             }
 
-            for (int handle : g_officers)
+            if (firstOrder)
             {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && !IsInVehicle(officer))
-                    ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
+                for (int handle : g_officers)
+                {
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (officer && !IsInVehicle(officer))
+                        ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
+                }
             }
         }
         else if (g_mode == OfficerMode::Pursuit)
