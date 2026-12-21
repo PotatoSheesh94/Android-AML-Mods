@@ -2121,8 +2121,8 @@ namespace
         // vehicle pointer/seat transition or running the native exit task.
         if (gWanderSuppressed)
             return false;
-        const void* pedVehicle = ReadField<void*>(ped, kPedVehicleOffset);
-        if (pedVehicle && !IsPedActuallyInVehicle(ped, const_cast<void*>(pedVehicle)))
+        void* pedVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+        if (pedVehicle && !IsPedActuallyInVehicle(ped, pedVehicle))
             return false;
 
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
@@ -2549,7 +2549,7 @@ namespace
                     gVehicleIsDriver(gPassengerRideVehicle, gPassengerRideDriver);
                 const bool falsePassengerTheftReport =
                     crimeType == 6 && trackedGroveDriverStillDriving &&
-                    !isDriver && gPassengerRideVehicle == vehicle;
+                    !isDriver;
                 if (falsePassengerTheftReport)
                 {
                     cjai::LogRuntimef(
