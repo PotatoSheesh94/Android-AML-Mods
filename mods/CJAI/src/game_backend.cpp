@@ -4886,6 +4886,11 @@ namespace
 
         gGangGroupTask = nullptr;
         gGangGroupJoinRequested.store(false, std::memory_order_release);
+        // Joining a group is membership only. Keep the player in direct
+        // control instead of inheriting any control lock or follower behavior
+        // that the native membership manager may have left behind.
+        gManualControlEnabled.store(true, std::memory_order_release);
+        RestoreNativePlayerTaskControl();
         gWanderPed = ped;
         gWanderStarted = true;
         gWanderSuppressed = false;
@@ -5126,6 +5131,11 @@ namespace
         if (gGangGroup)
         {
             gGangGroupJoinRequested.store(false, std::memory_order_release);
+            // Group membership must never disable the player's movement
+            // controller. Social and ambient gang behaviors use secondary
+            // animations, while primary movement remains player-owned.
+            if (gManualControlEnabled.load(std::memory_order_acquire))
+                RestoreNativePlayerTaskControl();
             return;
         }
 
