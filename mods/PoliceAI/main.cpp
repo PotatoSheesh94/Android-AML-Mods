@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.1, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2240,6 +2240,12 @@ namespace
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
 
+        // Arrival exit tasks must finish before normal follow/protect tasks are
+        // allowed to touch the same peds. Replacing a vehicle-exit task while
+        // GTA is transitioning a ped out of a car can corrupt the task chain.
+        if (g_backupArrivalHandled && !g_backupIsHelicopter && g_backupVehicleHandle >= 0)
+            return;
+
         // Detect active attackers before the normal task-order cooldown. This prevents
         // officers from spending several seconds on a flee/follow task before defending.
         if (g_mode != OfficerMode::Protect)
@@ -3167,7 +3173,7 @@ namespace
         g_officers.erase(std::remove_if(g_officers.begin(), g_officers.end(),
             [](int handle) {
                 void* ped = g_getPed ? g_getPed(handle) : nullptr;
-                return !ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f;
+                return handle < 0 || !ped || ScriptCommand(0x0118).I(handle).Run();
             }), g_officers.end());
     }
 
@@ -3470,8 +3476,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.0 initialized. Backup exits are staggered, SWAT rappellers deploy sequentially outside the rotor disk, the helicopter departs after landing, and repeat backup calls are supported.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.0 native backend ready.");
+    logger->Info("Police AI 0.7.1 initialized. Ground backup exit tasks use TASK_LEAVE_ANY_CAR, officer pruning uses native dead checks, and follow tasks wait until the exit sequence completes.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.1 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
