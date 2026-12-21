@@ -1706,7 +1706,7 @@ namespace
         {
             // AE_SCRIPT_SLOT_SOLO_AA (36000) maps to SCRIPT Bank_171, sound 0:
             // the original "Officer in need of backup" line.
-            g_pedSayScript(player, 36000, false, true, false);
+            g_pedSayScript(player, 36000, true, true, false);
             WriteLog("INFO", "Issued native CPed::SayScript for AE_SCRIPT_SLOT_SOLO_AA (Bank_171, sound 0).");
             return;
         }
