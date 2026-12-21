@@ -112,7 +112,11 @@ jobs:
           grep -q 'ScriptCommand(0x00A5)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CB)' mods/PoliceAI/main.cpp
           grep -q 'driverSeated' mods/PoliceAI/main.cpp
-          grep -q 'Retrying native backup driver vehicle-entry task' mods/PoliceAI/main.cpp
+          grep -q 'Retrying native cruiser driver entry' mods/PoliceAI/main.cpp
+          grep -q 'Retrying native cruiser passenger entry' mods/PoliceAI/main.cpp
+          grep -q 'g_lastBackupEntryRetryMs' mods/PoliceAI/main.cpp
+          ! grep -q 'joining you on foot' mods/PoliceAI/main.cpp
+          grep -q 'if (!allInside)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x020A).I(carHandle).I(3)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(carHandle).I(1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0)' mods/PoliceAI/main.cpp
@@ -136,7 +140,13 @@ jobs:
           grep -q 'g_setAsAcquaintance = Resolve<SetAsAcquaintanceFn>' mods/PoliceAI/main.cpp
           grep -q 'g_clearAsAcquaintance = Resolve<ClearAsAcquaintanceFn>' mods/PoliceAI/main.cpp
           grep -q 'kPedAcquaintanceOffset = 0x640' mods/PoliceAI/main.cpp
-          grep -q 'UpdateNativeCopRecognition(player)' mods/PoliceAI/main.cpp
+          grep -q 'UpdateNativePedRecognition(player)' mods/PoliceAI/main.cpp
+          grep -q 'livingPed' mods/PoliceAI/main.cpp
+          grep -q 'Native LAPD1 recognition active. %d living pedestrians' mods/PoliceAI/main.cpp
+          grep -q 'UpdateNeverWanted(player)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x01F0).I(0)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x010D).I(0).I(0)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0110).I(0)' mods/PoliceAI/main.cpp
           ! grep -q '\*pedType = kCopPedType' mods/PoliceAI/main.cpp
           grep -q 'EnsureLAPD1PlayerLoadout' mods/PoliceAI/main.cpp
           grep -q 'g_lapd1LoadoutPed' mods/PoliceAI/main.cpp
