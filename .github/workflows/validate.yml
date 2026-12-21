@@ -98,6 +98,13 @@ jobs:
           grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/PoliceAI/main.cpp
           grep -q 'The local player remains directly controlled' mods/PoliceAI/README.md
           grep -q 'VOICE_EMG_LAPD1' mods/PoliceAI/VOICE_LINES.md
+          grep -q 'RequestBackupVoiceLine' mods/PoliceAI/main.cpp
+          grep -q 'UpdateBackupVoiceLine(now)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x03CF).I(36000).I(slot)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x03D0).I(g_backupVoiceSlot)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x03D1).I(g_backupVoiceSlot)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x03D2).I(g_backupVoiceSlot)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x040D).I(g_backupVoiceSlot)' mods/PoliceAI/main.cpp
           grep -q 'CountNearbyCriminals' mods/PoliceAI/main.cpp
           grep -q 'nearbyCriminals == 2' mods/PoliceAI/main.cpp
           grep -q 'nearbyCriminals >= 3' mods/PoliceAI/main.cpp
