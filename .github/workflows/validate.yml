@@ -184,9 +184,6 @@ jobs:
           grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
           grep -q 'kTaskGetTypeVtableIndex = 4' mods/CJAI/src/game_backend.cpp
-          grep -q 'kVehicleExitTaskRecoveryFrames = 180' mods/CJAI/src/game_backend.cpp
-          grep -q 'kTaskComplexLeaveCarAsPassengerWait = 730' mods/CJAI/src/game_backend.cpp
-          grep -q 'taskType == kTaskComplexLeaveCarAsPassengerWait' mods/CJAI/src/game_backend.cpp
           grep -q 'gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'GetActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'activationGeneration != gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
@@ -196,9 +193,6 @@ jobs:
           grep -q 'gActivationGeneration.fetch_add' mods/CJAI/src/ai_controller.cpp
           grep -q 'GetActivationGeneration' mods/CJAI/include/ai_controller.h
           grep -q 'firstActivation + 1U' mods/CJAI/tests/ai_controller_test.cpp
-          grep -q 'IsVehicleExitTaskType(taskType)' mods/CJAI/src/game_backend.cpp
-          grep -q 'Aborting only this stale GTA exit task' mods/CJAI/src/game_backend.cpp
-          grep -q 'CJ AI recovery: the blocking vehicle-exit task ended or was safely aborted' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedMoveWalk = 4' mods/CJAI/src/game_backend.cpp
           grep -q 'CurrentPrimaryTask(taskManager) != task' mods/CJAI/src/game_backend.cpp
           grep -q 'Native task control uses CPad' mods/CJAI/src/game_backend.cpp
@@ -220,8 +214,10 @@ jobs:
           grep -Fq 'static_cast<int32_t>(targetPassengerIndex),' mods/CJAI/src/game_backend.cpp
           grep -Fq 'targetSeatIndex, timeMs, carryOn' mods/CJAI/src/game_backend.cpp
           grep -Fq 'IsPedActuallyInVehicle' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'No task is aborted and no vehicle field is modified' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'memcpy(static_cast<uint8_t*>(ped) + kPedVehicleOffset' mods/CJAI/src/game_backend.cpp
+          ! grep -Fq 'Aborting only this stale GTA exit task' mods/CJAI/src/game_backend.cpp
           grep -Fq 'vehicle occupancy. Treating CJ as on foot' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'stale vehicle pointer after GTA removed CJ' mods/CJAI/src/game_backend.cpp
           if grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp; then echo 'Passenger task expects a seat index, not a door ID'; exit 1; fi
           grep -Fq 'static_cast<int32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
           grep -q 'targetPassengerIndex >= 3' mods/CJAI/src/game_backend.cpp
