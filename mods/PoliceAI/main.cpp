@@ -157,6 +157,7 @@ namespace
     int g_backupRequestedCount = 0;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
+    uint64_t g_backupSpawnedAtMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
@@ -686,6 +687,7 @@ namespace
         g_backupRequestedCount = 0;
         g_lastBackupModelRequestMs = 0;
         g_lastBackupOrderMs = 0;
+        g_backupSpawnedAtMs = 0;
         g_backupArrivalHandled = false;
     }
 
@@ -799,6 +801,7 @@ namespace
         g_backupVehicleModel = requested == 2 ? 596 : 427; // original LSPD cruiser or Enforcer
         g_lastBackupModelRequestMs = 0;
         g_lastBackupOrderMs = 0;
+        g_backupSpawnedAtMs = 0;
         g_backupArrivalHandled = false;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
@@ -1015,6 +1018,7 @@ namespace
         g_backupRequestedCount = created;
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
+        g_backupSpawnedAtMs = now;
         g_backupArrivalHandled = false;
         g_poolWarning = false;
         g_lastOrderMs = 0;
@@ -1058,6 +1062,7 @@ namespace
                 g_backupVehicleHandle = -1;
                 g_backupDriverHandle = -1;
                 g_backupRequestedCount = 0;
+                g_backupSpawnedAtMs = 0;
                 g_backupArrivalHandled = false;
                 WriteLog("INFO", "Backup officers disembarked. Native police vehicle left in the world.");
             }
@@ -1069,13 +1074,38 @@ namespace
 
         if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 100.0f)
         {
-            OrderOfficersExitVehicles(player);
+            int ordered = 0;
+            for (int handle : g_officers)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer || !IsInVehicle(officer) ||
+                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+                    continue;
+                ScriptCommand(0x05CD).I(handle).I(g_backupVehicleHandle).Run();
+                ++ordered;
+            }
             g_backupArrivalHandled = true;
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
-            Toast("Backup arrived. Officers are leaving the vehicle to assist you.");
+            Toast(ordered > 0 ? "Backup arrived. Officers are leaving the vehicle to assist you."
+                              : "Backup vehicle arrived.");
             return;
         }
+
+        // Let all requested passengers finish the game's native enter-car task before the driver moves.
+        bool allInside = true;
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || !IsInVehicle(officer) ||
+                *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+            {
+                allInside = false;
+                break;
+            }
+        }
+        if (!allInside && now - g_backupSpawnedAtMs < 7000)
+            return;
 
         if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 3500)
         {
