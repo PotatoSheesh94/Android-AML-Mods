@@ -826,6 +826,15 @@ namespace
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = 0;
         g_backupArrivalHandled = false;
+        g_backupTransportMode = BackupTransportMode::AwaitingChoice;
+        g_backupPatrolWanderIssued = false;
+        g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongPendingHandles.clear();
+        g_rideAlongPendingSeats.clear();
+        g_rideAlongPendingSinceMs.clear();
+        g_rideAlongBoardedHandles.clear();
+        g_rideAlongVehicleHandle = -1;
+        g_lastRideAlongOrderMs = 0;
     }
 
     int CountNearbyCriminals(void* player, float maxDistance)
@@ -905,6 +914,15 @@ namespace
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = 0;
         g_backupArrivalHandled = false;
+        g_backupTransportMode = BackupTransportMode::AwaitingChoice;
+        g_backupPatrolWanderIssued = false;
+        g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongPendingHandles.clear();
+        g_rideAlongPendingSeats.clear();
+        g_rideAlongPendingSinceMs.clear();
+        g_rideAlongBoardedHandles.clear();
+        g_rideAlongVehicleHandle = -1;
+        g_lastRideAlongOrderMs = 0;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
         Toast(requested == 2
