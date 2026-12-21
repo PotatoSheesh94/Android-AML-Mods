@@ -49,6 +49,7 @@ jobs:
           test -f mods/PoliceAI/Android.mk
           test -f mods/PoliceAI/Application.mk
           test -f mods/PoliceAI/include/ride_along_timing.h
+          test -f mods/PoliceAI/include/officer_combat_policy.h
           test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
           test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
@@ -73,15 +74,15 @@ jobs:
             -o build/tests/cjai-vehicle-threat-test
           ./build/tests/cjai-vehicle-threat-test
 
-      - name: Run Police AI ride-along timing regression tests
+      - name: Run Police AI ride-along and combat policy regression tests
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/tests
           c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
             mods/PoliceAI/tests/ride_along_timing_test.cpp \
-            -o build/tests/policeai-ride-along-timing-test
-          ./build/tests/policeai-ride-along-timing-test
+            -o build/tests/policeai-safety-policy-test
+          ./build/tests/policeai-safety-policy-test
 
       - name: Check for accidental empty project files
         shell: bash
