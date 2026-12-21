@@ -1800,7 +1800,7 @@ namespace
                 manualCurrentTask == gWanderTask && gSetTask)
                 gSetTask(manualTaskManager, nullptr, static_cast<int>(kPrimaryTaskSlot), false);
             gWanderTask = nullptr;
-            gWanderPed = gGangGroup ? ped : nullptr;
+            gWanderPed = ped;
             gWanderStarted = false;
             gWanderSuppressed = false;
             gTaskRetryFrames = 0;
@@ -4949,7 +4949,7 @@ namespace
                 // Return CJ to GTA's ordinary gang-member wander task so he
                 // chooses his own movement and can naturally meet other members.
                 gWanderTask = nullptr;
-                gWanderPed = gGangGroup ? ped : nullptr;
+                gWanderPed = ped;
                 gWanderStarted = false;
                 gWanderSuppressed = false;
                 if (gManualControlEnabled.load(std::memory_order_acquire))
@@ -4976,7 +4976,7 @@ namespace
                 ClearNativeGangGreeting();
                 gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
                 gWanderTask = nullptr;
-                gWanderPed = gGangGroup ? ped : nullptr;
+                gWanderPed = ped;
                 gWanderStarted = false;
                 gWanderSuppressed = false;
                 if (gManualControlEnabled.load(std::memory_order_acquire))
@@ -5014,7 +5014,7 @@ namespace
                 gGangGroupLeaveRequested.store(false, std::memory_order_release);
                 ReleaseGangGroupMembership(ped, true);
                 gWanderTask = nullptr;
-                gWanderPed = gManualControlEnabled.load(std::memory_order_acquire) ? nullptr : ped;
+                gWanderPed = ped;
                 gWanderStarted = false;
                 gWanderSuppressed = false;
                 gTaskRetryFrames = 0;
@@ -5032,7 +5032,7 @@ namespace
         {
             ReleaseGangGroupMembership(ped, true);
             gWanderTask = nullptr;
-            gWanderPed = gManualControlEnabled.load(std::memory_order_acquire) ? nullptr : ped;
+            gWanderPed = ped;
             gWanderStarted = false;
             gWanderSuppressed = false;
             gTaskRetryFrames = 0;
