@@ -2306,19 +2306,26 @@ namespace
                                    static_cast<int32_t>(kPassengerEnterTimeoutMs), true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
-        gSetTask(taskManager, task, 3, true);
 
-        if (CurrentPrimaryTask(taskManager) != task)
-        {
-            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
-            cjai::LogRuntime("GTA did not accept the native passenger-entry task. CJ will keep normal on-foot AI.");
-            return false;
-        }
-
+        // Publish the exact target before SetTask. GTA can emit native events
+        // while installing/starting the task, and the crime hook must already
+        // know this is a passenger entry with the original Grove driver intact.
         gPassengerRideTask = task;
         gPassengerRidePed = ped;
         gPassengerRideVehicle = nearestVehicle;
         gPassengerRideDriver = nearestDriver;
+        gSetTask(taskManager, task, 3, true);
+
+        if (CurrentPrimaryTask(taskManager) != task)
+        {
+            gPassengerRideTask = nullptr;
+            gPassengerRidePed = nullptr;
+            gPassengerRideVehicle = nullptr;
+            gPassengerRideDriver = nullptr;
+            gPassengerRideRetryFrames = kPassengerRideRetryFrames;
+            cjai::LogRuntime("GTA did not accept the native passenger-entry task. CJ will keep normal on-foot AI.");
+            return false;
+        }
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
