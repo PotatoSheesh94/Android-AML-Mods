@@ -1417,9 +1417,21 @@ namespace
             }
 
             g_originalPlayerPedType = *reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-            // LAPD1 carries the original GTA police sidearms. The game still controls aiming and firing.
-            ScriptCommand(0x01B2).I(-1).I(3).I(999999).Run();  // WEAPON_NIGHTSTICK
-            ScriptCommand(0x01B2).I(-1).I(22).I(999999).Run(); // WEAPON_COLT45
+            // 01B2 expects a real CPools pedestrian handle, not the special player slot ID (-1).
+            // SA:COOP also routes this opcode, so validate the handle round-trip before granting weapons.
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            void* resolvedPlayer = playerHandle >= 0 && g_getPed ? g_getPed(playerHandle) : nullptr;
+            if (resolvedPlayer == player)
+            {
+                // LAPD1 carries the original GTA police sidearms. The game still controls aiming and firing.
+                ScriptCommand(0x01B2).I(playerHandle).I(3).I(999999).Run();  // WEAPON_NIGHTSTICK
+                ScriptCommand(0x01B2).I(playerHandle).I(22).I(999999).Run(); // WEAPON_COLT45
+                WriteLog("INFO", "Granted native LAPD1 weapons using validated player ped handle=%d.", playerHandle);
+            }
+            else
+            {
+                WriteLog("WARN", "Skipped LAPD1 weapon grant because the player ped handle did not resolve safely.");
+            }
             g_lapd1IdentityPed = player;
             g_lapd1IdentityActive = true;
             g_copRespectConfigured = false;
