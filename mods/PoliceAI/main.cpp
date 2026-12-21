@@ -3656,8 +3656,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.1 initialized. Backup officers ignore ambient criminal targets and defend only against confirmed attacks on the player.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.1 native backend ready.");
+    logger->Info("Police AI 0.8.2 initialized. Backup officers use independent group wandering, immediate arrival disembarkation, and damage-confirmed team defense.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.2 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
