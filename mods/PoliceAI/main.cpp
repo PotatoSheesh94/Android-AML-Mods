@@ -1067,7 +1067,9 @@ namespace
         const bool ridingInResponseVehicle =
             g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
             g_rideAlongVehicleHandle == g_backupVehicleHandle;
-        if (!policeai::ShouldDisembarkOnArrival(awaitingChoice, ridingInResponseVehicle))
+        const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run();
+        if (!policeai::ShouldDisembarkOnArrival(
+            vehicleStopped, awaitingChoice, ridingInResponseVehicle))
             return;
         if (awaitingChoice)
         {
