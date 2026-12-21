@@ -1288,6 +1288,7 @@ namespace
             gWanderSuppressed = false;
             gCutscenePaused = false;
             gTaskRetryFrames = 0;
+            gVehicleExitRecoveryFrames = 0;
             gAllocationWarningLogged = false;
             cjai::SetCrashAiEnabled(false);
             return;
@@ -1412,6 +1413,7 @@ namespace
             gWanderStarted = false;
             gWanderSuppressed = false;
             gTaskRetryFrames = 0;
+            gVehicleExitRecoveryFrames = 0;
             return;
         }
 
