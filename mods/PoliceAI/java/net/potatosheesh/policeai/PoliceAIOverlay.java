@@ -119,6 +119,7 @@ public final class PoliceAIOverlay {
             }
         });
         root.addView(editButton, editParams);
+        installDrag(activity, editButton, LABELS.length - 1);
         editButton.bringToFront();
 
         activity.addContentView(root, new ViewGroup.LayoutParams(
@@ -236,6 +237,8 @@ public final class PoliceAIOverlay {
                             activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit()
                                     .putInt("button_" + index + "_x", params.leftMargin)
                                     .putInt("button_" + index + "_y", params.topMargin).apply();
+                        } else {
+                            button.performClick();
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
