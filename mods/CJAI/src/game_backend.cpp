@@ -1555,77 +1555,42 @@ namespace
             gWanderSuppressed = false;
         }
 
-        // Vehicle-exit tasks can remain in GTA's primary slot after the ped's
-        // vehicle pointer becomes null. Never clear arbitrary mission or combat
-        // tasks. If one of GTA's ordinary exit tasks gets stuck on foot, allow
-        // its normal animation time to finish, then abort only that known task.
+        // GTA owns the complete vehicle-exit transition. A failed passenger
+        // entry can temporarily leave CPed::m_pVehicle and the seat arrays out
+        // of sync while GTA is preparing CTaskComplexLeaveCar. Never write the
+        // vehicle pointer directly and never abort a LeaveCar task. Its native
+        // CreateFirstSubTask requires the original vehicle state to remain valid.
         if (gWanderSuppressed)
         {
             void* retryTaskManager = TaskManager(PedIntelligence(ped));
             void* retryPrimaryTask = retryTaskManager
                 ? CurrentPrimaryTask(retryTaskManager) : nullptr;
-            if (retryPrimaryTask)
+            const void* trackedVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+            if (retryPrimaryTask || trackedVehicle)
             {
-                const int taskType = NativeTaskType(retryPrimaryTask);
-                if (IsVehicleExitTaskType(taskType))
+                const int taskType = retryPrimaryTask
+                    ? NativeTaskType(retryPrimaryTask) : -1;
+                if (gWanderBlockDiagnosticFrames == 0U)
                 {
-                    if (++gVehicleExitRecoveryFrames < kVehicleExitTaskRecoveryFrames)
-                    {
-                        gWanderStarted = true;
-                        return;
-                    }
-
                     cjai::LogRuntimef(
-                        "CJ AI recovery: vehicle-exit task type %d remained active for %u frames after CJ was on foot. Aborting only this stale GTA exit task.",
-                        taskType, gVehicleExitRecoveryFrames);
-                    if (gSetTask)
-                        gSetTask(retryTaskManager, nullptr,
-                                 static_cast<int>(kPrimaryTaskSlot), true);
-                    retryPrimaryTask = CurrentPrimaryTask(retryTaskManager);
-                    if (retryPrimaryTask)
-                    {
-                        cjai::LogRuntimef(
-                            "WARNING: GTA retained primary task %p after the safe vehicle-exit abort attempt. CJ AI will continue yielding.",
-                            retryPrimaryTask);
-                        gWanderStarted = true;
-                        return;
-                    }
+                        "CJ AI is safely yielding to GTA's vehicle-exit transition. task=%p type=%d vehicle_pointer=%p. No task is aborted and no vehicle field is modified.",
+                        retryPrimaryTask, taskType, trackedVehicle);
+                    gWanderBlockDiagnosticFrames = 120U;
                 }
                 else
-                {
-                    // Unknown tasks may belong to a mission, combat response,
-                    // or scripted interaction. Preserve them and keep yielding.
-                    gVehicleExitRecoveryFrames = 0;
-                    if (gWanderBlockDiagnosticFrames == 0U)
-                    {
-                        cjai::LogRuntimef(
-                            "CJ AI is waiting for a GTA-owned task to finish after returning on foot. task=%p type=%d activation=%u. The task is preserved and will not be force-cleared.",
-                            retryPrimaryTask, taskType,
-                            cjai::GetActivationGeneration());
-                        gWanderBlockDiagnosticFrames = 120U;
-                    }
-                    else
-                        --gWanderBlockDiagnosticFrames;
-                    gWanderStarted = true;
-                    return;
-                }
+                    --gWanderBlockDiagnosticFrames;
+                gWanderStarted = true;
+                return;
             }
 
-            void* staleVehicle = ReadField<void*>(ped, kPedVehicleOffset);
-            if (staleVehicle && !IsPedActuallyInVehicle(ped, staleVehicle))
-            {
-                void* noVehicle = nullptr;
-                std::memcpy(static_cast<uint8_t*>(ped) + kPedVehicleOffset,
-                            &noVehicle, sizeof(noVehicle));
-                cjai::LogRuntime("CJ AI recovery: cleared CJ's stale vehicle pointer after GTA removed CJ from all vehicle seats.");
-            }
             gVehicleOccupancyMismatchLogged = false;
             gVehicleExitRecoveryFrames = 0;
             gWanderSuppressed = false;
             gWanderStarted = false;
             gTaskRetryFrames = 0;
+            gWanderBlockDiagnosticFrames = 0;
             RestoreNativePlayerTaskControl();
-            cjai::LogRuntime("CJ AI recovery: the blocking vehicle-exit task ended or was safely aborted. Restarting pedestrian AI.");
+            cjai::LogRuntime("CJ AI recovery: GTA completed the vehicle-exit transition and cleared the vehicle pointer. Restarting pedestrian AI.");
         }
 
         // Keep CJ in the selected native Grove Street group for as long as
