@@ -31,9 +31,9 @@ namespace
                                             uint16_t duckDuration, int16_t whizzingCounter);
     using GetZoneInfoFn = void* (*)(const Vec3* position, void** zoneOut);
     using VehicleDriveWanderConstructorFn = void (*)(void* task, void* vehicle, int drivingStyle, float cruiseSpeed);
-    // Native timed passenger constructor order is (vehicle, targetSeatIndex, timeMs, carryOn).
-    // The seat index is not a door ID. Seat index 0 means any passenger seat.
-    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int32_t targetSeatIndex, int32_t timeMs, bool carryOnAfterFallingOff);
+    // Native timed passenger constructor order is (vehicle, targetDoor, timeMs, carryOn).
+    // targetDoor is a GTA CAR_DOOR_* node, not a passenger-array index.
+    using PassengerEnterConstructorFn = void (*)(void* task, void* vehicle, int32_t targetDoor, int32_t timeMs, bool carryOnAfterFallingOff);
     using PadBoolGetterFn = bool (*)(void* pad);
     using PadBoolGetterWithArgFn = bool (*)(void* pad, bool argument);
     using PadByteGetterFn = uint8_t (*)(void* pad);
@@ -787,9 +787,24 @@ namespace
         if (!vehicle || !kVehiclePassengerLayoutAvailable)
             return 0;
         const int count = ReadField<uint8_t>(vehicle, kVehicleMaxPassengersOffset);
-        // CCarEnterExit's passenger-seat resolver supports the three regular
-        // car passenger slots. Do not pass an unverified seat index.
+        // CCarEnterExit passenger slots 0..2 map to the three regular car doors.
         return count < 3 ? count : 3;
+    }
+
+    // GTA's passenger task constructor expects a door node, not the passenger
+    // pointer-array index. For ordinary four-wheel Grove Street cars:
+    // passenger[0] = front-right door 8, passenger[1] = rear-left door 11,
+    // passenger[2] = rear-right door 9. Passing 0 was an invalid door and could
+    // make GTA choose an incorrect entry path, including a driver-side theft event.
+    int PassengerSeatIndexToCarDoor(int passengerIndex)
+    {
+        switch (passengerIndex)
+        {
+        case 0: return 8;  // CAR_DOOR_RF
+        case 1: return 11; // CAR_DOOR_LR
+        case 2: return 9;  // CAR_DOOR_RR
+        default: return -1;
+        }
     }
 
     void* GetVehiclePassengerFromLayout(const void* vehicle, int passengerIndex)
@@ -2083,19 +2098,32 @@ namespace
         {
             if (gPassengerRideTask && gPassengerRidePed == ped)
             {
-                if (taskManager && currentTask == gPassengerRideTask && gSetTask)
-                    gSetTask(taskManager, nullptr, 3, true);
+                // Never abort GTA's native enter/leave-car transition. Let an
+                // already-running passenger task finish, even if the option is
+                // switched off mid-entry. The normal completion path clears refs.
+                if (currentTask == gPassengerRideTask)
+                {
+                    EnableNativePlayerTaskControl();
+                    return true;
+                }
                 gPassengerRideTask = nullptr;
                 gPassengerRidePed = nullptr;
                 gPassengerRideVehicle = nullptr;
                 gPassengerRideDriver = nullptr;
                 gPassengerRideRetryFrames = 0;
                 gWanderStarted = false;
-                gWanderSuppressed = false;
-                cjai::LogRuntime("Grove Street passenger preference disabled. Any active passenger-entry task was cancelled.");
+                cjai::LogRuntime("Grove Street passenger preference disabled. GTA-owned vehicle transition was left untouched.");
             }
             return false;
         }
+
+        // Do not schedule another passenger task while GTA is reconciling a
+        // vehicle pointer/seat transition or running the native exit task.
+        if (gWanderSuppressed)
+            return false;
+        const void* pedVehicle = ReadField<void*>(ped, kPedVehicleOffset);
+        if (pedVehicle && !IsPedActuallyInVehicle(ped, const_cast<void*>(pedVehicle)))
+            return false;
 
         if (!gTaskNew || !gSetTask || !gPassengerEnterConstructor ||
             !gPassengerEnterVtable || !gVehicleIsDriver)
@@ -2235,7 +2263,8 @@ namespace
             nearestPassengerIndex);
 
         const int targetPassengerIndex = nearestPassengerIndex;
-        if (targetPassengerIndex < 0 || targetPassengerIndex >= 3)
+        const int targetDoor = PassengerSeatIndexToCarDoor(targetPassengerIndex);
+        if (targetDoor < 0)
         {
             cjai::LogRuntimef("Ride with Grove rejected unsupported passenger seat index=%d.",
                 targetPassengerIndex);
@@ -2270,11 +2299,10 @@ namespace
             return false;
         }
 
-        // Native constructor order: (vehicle, targetSeatIndex, timeMs, carryOn).
-        // This argument is the passenger-array slot, not a vehicle door ID.
-        // Seat index 0 is GTA's "any passenger seat" selector.
+        // The timed native task requires a CAR_DOOR_* target, not a seat index.
+        // Pass the exact passenger-side door selected from the vehicle's empty seat.
         gPassengerEnterConstructor(task, nearestVehicle,
-                                   static_cast<int32_t>(targetPassengerIndex),
+                                   static_cast<int32_t>(targetDoor),
                                    static_cast<int32_t>(kPassengerEnterTimeoutMs), true);
         *reinterpret_cast<void**>(task) =
             reinterpret_cast<uint8_t*>(gPassengerEnterVtable) + 16;
@@ -2294,8 +2322,8 @@ namespace
         gWanderStarted = true;
         gWanderSuppressed = false;
         EnableNativePlayerTaskControl();
-        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d timeout=%dms",
-            std::sqrt(nearestDistanceSquared), targetPassengerIndex,
+        cjai::LogRuntimef("CJ is walking to a nearby Grove Street member's vehicle to enter as a passenger. Distance=%.1fm passenger_slot=%d target_door=%d timeout=%dms",
+            std::sqrt(nearestDistanceSquared), targetPassengerIndex, targetDoor,
             kPassengerEnterTimeoutMs);
         return true;
     }
@@ -2514,6 +2542,21 @@ namespace
                     gVehicleIsDriver(vehicle, playerPed);
                 const bool passengerEntryActive =
                     gPassengerRideTask && gPassengerRidePed == playerPed;
+                const bool trackedGroveDriverStillDriving =
+                    passengerEntryActive && gPassengerRideVehicle &&
+                    victim == gPassengerRideVehicle && gPassengerRideDriver &&
+                    gVehicleIsDriver &&
+                    gVehicleIsDriver(gPassengerRideVehicle, gPassengerRideDriver);
+                const bool falsePassengerTheftReport =
+                    crimeType == 6 && trackedGroveDriverStillDriving &&
+                    !isDriver && gPassengerRideVehicle == vehicle;
+                if (falsePassengerTheftReport)
+                {
+                    cjai::LogRuntimef(
+                        "Suppressed false-positive vehicle-theft crime report during native Grove passenger entry. crime_type=%d vehicle=%p Grove_driver=%p CJ_is_driver=NO. No GTA wanted-level crime is registered for this passenger action.",
+                        crimeType, gPassengerRideVehicle, gPassengerRideDriver);
+                    return;
+                }
                 cjai::LogRuntimef(
                     "GTA crime report for CJ: crime_type=%d victim=%p vehicle=%p in_vehicle=%s driver=%s passenger_entry_task=%s tracked_vehicle_match=%s.",
                     crimeType, victim, vehicle, vehicle ? "YES" : "NO",
