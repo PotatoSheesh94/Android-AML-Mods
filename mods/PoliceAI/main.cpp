@@ -1010,13 +1010,21 @@ namespace
             return;
         }
 
-        if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
+        void* existingCar = g_cruiserHandle >= 0 && g_getVehicle ? g_getVehicle(g_cruiserHandle) : nullptr;
+        void* existingDriver = g_cruiserDriverHandle >= 0 && g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
+        if (existingCar && existingDriver &&
+            *(float*)((uint8_t*)existingDriver + kPedHealth) > 0.0f &&
+            IsInVehicle(existingDriver) &&
+            *reinterpret_cast<void**>((uint8_t*)existingDriver + kPedVehicle) == existingCar)
         {
             g_lastCruiserOrderMs = 0;
             QueueSpeech("Dispatch, redirecting the patrol cruiser to my location.");
             Toast("Patrol cruiser redirected.");
             return;
         }
+
+        if (g_cruiserHandle >= 0 || g_cruiserDriverHandle >= 0)
+            DeleteCruiser();
 
         if (g_pendingCruiserSpawn)
         {
@@ -1025,6 +1033,7 @@ namespace
         }
 
         g_pendingCruiserSpawn = true;
+        g_cruiserPoolWarning = false;
         g_lastCruiserModelRequestMs = 0;
         QueueSpeech("Dispatch, send a patrol cruiser to my location.");
         Toast("Patrol cruiser requested.");
@@ -1157,7 +1166,7 @@ namespace
             return;
         }
 
-        if (now - g_lastCruiserOrderMs < 5000)
+        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < 5000)
             return;
 
         const Vec3 playerPosition = PedPosition(player);
