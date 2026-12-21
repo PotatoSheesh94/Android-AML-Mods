@@ -1988,38 +1988,15 @@ namespace
     {
         const uint64_t now = NowMs();
 
-        // Crash isolation: leave the local player's native identity untouched while
-        // investigating the CPad::GetSteeringMode touch-input crash.
-        // Police AI overlay, officer logic, and backup behavior remain available.
-        // No player ped type, speech entity, relationship, wanted state, or weapon mutation runs here.
-        static bool identityIsolationLogged = false;
-        if (!identityIsolationLogged)
-        {
-            WriteLog("WARN", "LAPD1 identity layer temporarily disabled for crash isolation. Player ped and touch controls are left untouched.");
-            identityIsolationLogged = true;
-        }
-
         if (now - g_lastTickMs < 120)
             return;
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
-        // Restore only LAPD1's original native voice bank during this diagnostic step.
-        // Keep ped type, relationships, wanted state, police-ignore state, and player
-        // weapons untouched until the speech-only change has been device-tested.
-        if (IsLAPD1Player(player))
-        {
-            if (g_lapd1SpeechPed != player)
-            {
-                ReinitializeNativePedSpeech(player, kLAPD1Model);
-                g_lapd1SpeechPed = player;
-            }
-        }
-        else
-        {
-            g_lapd1SpeechPed = nullptr;
-        }
+        // Restore the complete native LAPD1 identity layer. The Download crash logger
+        // remains active so any fatal signal is recorded for diagnosis.
+        UpdateLAPD1PoliceIdentity(player);
 
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
