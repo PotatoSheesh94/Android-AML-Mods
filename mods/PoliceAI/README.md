@@ -1,6 +1,11 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.0
+**Mod version:** 0.8.1
+
+### 0.8.1 backup arrival correction
+- Ground backup officers now receive a six-second transport-choice window after arrival. If the player does not select Ride With Me or Use Patrol Car, the mod defaults to the parked patrol cruiser and starts the staggered officer exit sequence.
+- Choosing Ride With Me during the grace period cancels the default disembark action. The existing passenger ownership protections remain active to prevent officers from repeatedly entering and exiting vehicles.
+
 
 ### 0.8.0 combat behavior correction
 - Backup officers now spawn as isolated `PEDTYPE_MISSION4` actors instead of native `PEDTYPE_COP` actors. Their police models, uniforms, weapons, and vehicle seats are unchanged, but GTA's ambient `CCopPed` criminal-hunting behavior no longer assigns them unrelated gang or criminal targets.
@@ -56,7 +61,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
-The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup. Officers remain inside the response cruiser while the transport choice is pending. **RIDE WITH ME** keeps them aboard if the player is driving that same cruiser. If the player is driving another vehicle, officers leave the response cruiser in a staggered sequence and then enter reserved passenger seats in the player's vehicle. **USE PATROL CAR** orders officers out and leaves the response cruiser parked at the arrival location. The mod no longer sends the cruiser driver away on a wander task. SWAT helicopter transport remains aboard the helicopter. The overlay avoids unrelated police systems and custom player-vehicle control.
+The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup. Officers wait inside the response cruiser for up to six seconds while the transport choice is pending. If no option is selected, they exit and remain with the parked patrol cruiser. **RIDE WITH ME** keeps them aboard if the player selects it during that window and is driving that same cruiser. If the player is driving another vehicle, officers leave the response cruiser in a staggered sequence and then enter reserved passenger seats in the player's vehicle. **USE PATROL CAR** orders officers out and leaves the response cruiser parked at the arrival location. The mod no longer sends the cruiser driver away on a wander task. SWAT helicopter transport remains aboard the helicopter. The overlay avoids unrelated police systems and custom player-vehicle control.
 
 ## Native speech
 
