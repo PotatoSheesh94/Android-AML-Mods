@@ -129,6 +129,13 @@ jobs:
           grep -q 'ForEachPoolPed' mods/CJAI/src/game_backend.cpp
           ! grep -q 'kPedScannerEntitiesOffset' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedTypeOffset = 0x720' mods/CJAI/src/game_backend.cpp
+          grep -q 'kPedAcquaintanceOffset = 0x640' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN8CPedType10GetPedFlagEi' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZNK13CAcquaintance16GetAcquaintancesEi' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN13CAcquaintance17SetAsAcquaintanceEij' mods/CJAI/src/game_backend.cpp
+          grep -q '_ZN13CAcquaintance19ClearAsAcquaintanceEij' mods/CJAI/src/game_backend.cpp
+          grep -q 'UpdateNativeGangRecognition' mods/CJAI/src/game_backend.cpp
+          grep -q 'FAM2 player recognition active' mods/CJAI/src/game_backend.cpp
           grep -q 'kPedCreatedByOffset = 0x548' mods/CJAI/src/game_backend.cpp
           grep -q '_ZNK12CTaskManager14FindTaskByTypeEii' mods/CJAI/src/game_backend.cpp
           grep -q '_ZNK11CEventGroup8HasEventEPK6CEvent' mods/CJAI/src/game_backend.cpp
