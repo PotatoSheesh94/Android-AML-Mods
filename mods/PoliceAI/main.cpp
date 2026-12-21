@@ -27,7 +27,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.4.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -145,9 +145,7 @@ namespace
     };
 
     OfficerMode g_mode = OfficerMode::Off;
-    bool g_enabled = false;
-    bool g_voiceEnabled = true;
-    bool g_lapd1IdentityActive = false;
+    bool g_enabled = false;    bool g_lapd1IdentityActive = false;
     bool g_copRespectConfigured = false;
     void* g_lapd1IdentityPed = nullptr;
     int32_t g_originalPlayerPedType = 0;
@@ -323,80 +321,6 @@ namespace
         int32_t* m_outputs[8]{};
         bool m_overflow = false;
     };
-
-    struct JavaRequest
-    {
-        bool changeEnabled = false;
-        bool enabled = true;
-        char line[192]{};
-    };
-
-    void RunJavaRequest(void* data)
-    {
-        JavaRequest* request = static_cast<JavaRequest*>(data);
-        if (!request)
-            return;
-
-        JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
-        if (!env || !g_overlay)
-        {
-            delete request;
-            return;
-        }
-
-        jclass cls = env->GetObjectClass(g_overlay);
-        if (!cls)
-        {
-            delete request;
-            return;
-        }
-
-        if (request->changeEnabled)
-        {
-            jmethodID method = env->GetMethodID(cls, "setVoiceEnabled", "(Z)V");
-            if (method)
-                env->CallVoidMethod(g_overlay, method, request->enabled ? JNI_TRUE : JNI_FALSE);
-        }
-
-        if (request->line[0] != '\0')
-        {
-            jmethodID method = env->GetMethodID(cls, "speakLine", "(Ljava/lang/String;)V");
-            if (method)
-            {
-                jstring line = env->NewStringUTF(request->line);
-                if (line)
-                {
-                    env->CallVoidMethod(g_overlay, method, line);
-                    env->DeleteLocalRef(line);
-                }
-            }
-        }
-
-        if (env->ExceptionCheck())
-            env->ExceptionClear();
-        env->DeleteLocalRef(cls);
-        delete request;
-    }
-
-    void QueueSpeech(const char* line)
-    {
-        if (!g_voiceEnabled || !line || !line[0])
-            return;
-
-        JavaRequest* request = new JavaRequest();
-        std::snprintf(request->line, sizeof(request->line), "%s", line);
-        if (!aml->PushToJavaUIThread(RunJavaRequest, request))
-            delete request;
-    }
-
-    void QueueVoiceState()
-    {
-        JavaRequest* request = new JavaRequest();
-        request->changeEnabled = true;
-        request->enabled = g_voiceEnabled;
-        if (!aml->PushToJavaUIThread(RunJavaRequest, request))
-            delete request;
-    }
 
     void Toast(const char* message)
     {
@@ -802,7 +726,6 @@ namespace
         g_pendingBackup += requested;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
-        QueueSpeech("Dispatch, requesting additional units to my location.");
     }
 
     bool IsInVehicle(void* ped)
@@ -858,7 +781,6 @@ namespace
 
         if (ordered > 0)
         {
-            QueueSpeech("Units, get in as passengers. The driver remains in control.");
             Toast("Officers are entering available passenger seats. Your driving stays manual.");
         }
         else
@@ -1163,6 +1085,9 @@ namespace
             }
 
             g_originalPlayerPedType = *reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
+            // LAPD1 carries the original GTA police sidearms. The game still controls aiming and firing.
+            ScriptCommand(0x01B2).I(-1).I(3).I(999999).Run();  // WEAPON_NIGHTSTICK
+            ScriptCommand(0x01B2).I(-1).I(22).I(999999).Run(); // WEAPON_COLT45
             g_lapd1IdentityPed = player;
             g_lapd1IdentityActive = true;
             g_copRespectConfigured = false;
@@ -1217,7 +1142,6 @@ namespace
             *reinterpret_cast<void**>((uint8_t*)existingDriver + kPedVehicle) == existingCar)
         {
             g_lastCruiserOrderMs = 0;
-            QueueSpeech("Dispatch, redirecting the patrol cruiser to my location.");
             Toast("Patrol cruiser redirected.");
             return;
         }
@@ -1238,7 +1162,6 @@ namespace
         g_pendingCruiserSpawn = true;
         g_cruiserPoolWarning = false;
         g_lastCruiserModelRequestMs = 0;
-        QueueSpeech("Dispatch, send a patrol cruiser to my location.");
         Toast("Patrol cruiser requested.");
     }
 
@@ -1378,7 +1301,6 @@ namespace
         {
             WriteLog("INFO", "Vehicle pursuit target %d is no longer valid. Returning cruiser to player.", g_cruiserTargetHandle);
             g_cruiserTargetHandle = -1;
-            QueueSpeech("Suspect vehicle is no longer visible. Returning to my position.");
         }
 
         const bool pursuing = suspect != nullptr;
@@ -1446,8 +1368,6 @@ namespace
             DispatchCruiser(player);
         else
             g_lastCruiserOrderMs = 0;
-
-        QueueSpeech("Dispatch, suspect vehicle fleeing. Patrol cruiser in pursuit.");
         WriteLog("INFO", "Vehicle pursuit started. Suspect handle=%d.", suspectHandle);
         Toast("Patrol cruiser is pursuing the nearest criminal vehicle.");
     }
@@ -1467,17 +1387,6 @@ namespace
 
     void HandleAction(int action, void* player)
     {
-        if (action == 12)
-        {
-            g_voiceEnabled = !g_voiceEnabled;
-            QueueVoiceState();
-            if (g_voiceEnabled)
-                QueueSpeech("Radio communications are back online.");
-            else
-                Toast("Police AI voice lines disabled.");
-            return;
-        }
-
         if (action == 0)
         {
             if (g_enabled)
@@ -1497,7 +1406,6 @@ namespace
             g_enabled = true;
             SetMode(OfficerMode::Follow);
             RequestPoliceAnimations();
-            QueueSpeech("Dispatch, this is LAPD one. I am on patrol and available.");
             Toast("Police AI enabled. Your character remains under your control.");
             return;
         }
@@ -1505,7 +1413,6 @@ namespace
         if (action == 1)
         {
             DisablePoliceAI(true);
-            QueueSpeech("Dispatch, unit standing down.");
             Toast("Police AI stopped. Your controls were not changed.");
             return;
         }
@@ -1537,27 +1444,22 @@ namespace
                     RequestBackup(2);
                 else
                     SetMode(OfficerMode::Follow);
-                QueueSpeech("Units, form up and stay with my position.");
                 Toast("Officer team following.");
                 break;
             case 4:
                 SetMode(OfficerMode::Hold);
-                QueueSpeech("Units, hold your positions.");
                 Toast("Officer team ordered to hold position.");
                 break;
             case 5:
                 SetMode(OfficerMode::Patrol);
-                QueueSpeech("Units, resume area patrol.");
                 Toast("Officers are patrolling independently.");
                 break;
             case 6:
                 SetMode(OfficerMode::Follow);
-                QueueSpeech("Partner, stay close and watch our surroundings.");
                 Toast("Officers following your position.");
                 break;
             case 7:
                 SetMode(OfficerMode::Hold);
-                QueueSpeech("Hold this position. Keep watch.");
                 Toast("Officers holding position.");
                 break;
             case 8:
@@ -1573,7 +1475,6 @@ namespace
                 else
                 {
                     SetMode(OfficerMode::Investigate, suspect);
-                    QueueSpeech("Dispatch, investigating a possible criminal in the area.");
                     Toast("Officers investigating the nearest criminal ped.");
                 }
                 break;
@@ -1588,7 +1489,6 @@ namespace
                 else
                 {
                     SetMode(OfficerMode::Pursuit, suspect);
-                    QueueSpeech("Suspect refusing to stop. Units, move in.");
                     Toast("Pursuit started against the nearest criminal ped.");
                 }
                 break;
@@ -1603,7 +1503,6 @@ namespace
                 else
                 {
                     SetMode(OfficerMode::Arrest, suspect);
-                    QueueSpeech("Police. Stop where you are and put your hands up.");
                     Toast("Officers approaching. The suspect will be ordered to raise their hands.");
                 }
                 break;
@@ -1611,7 +1510,6 @@ namespace
             case 11:
                 PlayAnimationForOfficers("Coplook_watch", "COP_AMBIENT", false, 2000);
                 g_actionHoldUntilMs = NowMs() + 2400;
-                QueueSpeech("Dispatch, this is LAPD one. Requesting a status check and available units.");
                 Toast("Radio transmission sent.");
                 break;
             case 13:
@@ -1624,20 +1522,16 @@ namespace
                 SetMode(OfficerMode::Guard);
                 PlayAnimationForOfficers("Coplook_nod", "COP_AMBIENT", false, 5300);
                 g_actionHoldUntilMs = NowMs() + 5600;
-                QueueSpeech("Good to see you, partner. Stay sharp out there.");
                 Toast("Officers greeted you and are keeping watch.");
                 break;
             case 16:
                 SetMode(OfficerMode::Guard);
                 PlayAnimationForOfficers("Coplook_think", "COP_AMBIENT", false, 3300);
                 g_actionHoldUntilMs = NowMs() + 3800;
-                QueueSpeech("You holding up, partner? We have the area covered.");
-                QueueSpeech("All clear on my side. Let me know if you need backup.");
                 Toast("Officer conversation started.");
                 break;
             case 17:
                 SetMode(OfficerMode::Guard);
-                QueueSpeech("Units, secure this area and keep watch.");
                 Toast("Officers are taking positions around you.");
                 break;
             case 19:
@@ -1662,7 +1556,6 @@ namespace
                 }
                 g_trafficGestureIndex = (g_trafficGestureIndex + 1) % 4;
                 g_actionHoldUntilMs = NowMs() + 3000;
-                QueueSpeech(lines[(g_trafficGestureIndex + 3) % 4]);
                 Toast(played ? "Officer traffic signal animation played." : "Traffic animation data is loading or no officer is on foot.");
                 break;
             }
@@ -1828,11 +1721,6 @@ namespace
         }
         else
         {
-            jmethodID voiceMethod = env->GetMethodID(overlayClass, "isVoiceEnabled", "()Z");
-            if (voiceMethod)
-                g_voiceEnabled = env->CallBooleanMethod(g_overlay, voiceMethod) == JNI_TRUE;
-            else if (env->ExceptionCheck())
-                env->ExceptionClear();
             logger->Info("Police AI control panel attached.");
             WriteLog("INFO", "Android overlay successfully attached.");
         }
