@@ -2251,6 +2251,18 @@ namespace
 
             if (helicopterOverhead)
             {
+                if (!g_findSwatPositionRelativeToHeli)
+                {
+                    g_backupArrivalHandled = true;
+                    g_backupArrivalHandledAtMs = now;
+                    g_swatDeploymentPending = false;
+                    g_backupRappelReleaseAtMs = 0;
+                    WriteLog("ERROR", "SWAT rappel cancelled because the native helicopter rope-anchor helper is unavailable. Refusing to spawn rappellers at guessed coordinates.");
+                    BeginSwatHelicopterDeparture(player, now);
+                    Toast("SWAT rappel support is unavailable. The helicopter is leaving without making officers jump.");
+                    return;
+                }
+
                 const int rappellersRequested = std::max(0, g_backupRequestedCount);
                 if (g_swatRappellersCreated < rappellersRequested && now >= g_swatNextRappelAtMs)
                 {
@@ -2265,25 +2277,21 @@ namespace
                     {
                     const int i = g_swatRappellersCreated;
                     int rappellerHandle = -1;
-                    Vec3 ropeStart{};
-                    if (g_findSwatPositionRelativeToHeli)
+                    // Use the game's own CHeli rope-anchor calculation. A guessed
+                    // point beside the aircraft can leave the ped outside the rope
+                    // attachment and make the descent look like a jump.
+                    const NativeCVectorResult nativeRopeStart =
+                        g_findSwatPositionRelativeToHeli(car, i);
+                    const Vec3 ropeStart{
+                        nativeRopeStart.x, nativeRopeStart.y, nativeRopeStart.z
+                    };
+                    if (!std::isfinite(ropeStart.x) || !std::isfinite(ropeStart.y) ||
+                        !std::isfinite(ropeStart.z) ||
+                        DistanceSquared(ropeStart, helicopterPosition) > 400.0f)
                     {
-                        // Use the game's own CHeli rope-anchor calculation. A guessed
-                        // point beside the aircraft can leave the ped outside the rope
-                        // attachment and make the descent look like a jump.
-                        const NativeCVectorResult nativeRopeStart =
-                            g_findSwatPositionRelativeToHeli(car, i);
-                        ropeStart = {nativeRopeStart.x, nativeRopeStart.y, nativeRopeStart.z};
-                    }
-                    else
-                    {
-                        const float sideOffset = (i % 2 == 0) ? -5.0f : 5.0f;
-                        ropeStart = {
-                            helicopterPosition.x + sideOffset,
-                            helicopterPosition.y,
-                            helicopterPosition.z - 2.5f
-                        };
-                        WriteLog("WARN", "Native SWAT rope-anchor helper unavailable. Using fallback rope start position.");
+                        WriteLog("ERROR", "Native SWAT rope-anchor helper returned an invalid point. Skipping this rappeller instead of spawning it off-rope. index=%d.", i);
+                        g_swatNextRappelAtMs = now + 2500;
+                        return;
                     }
                     // Native SCM 0503 creates a SWAT actor on the helicopter rope
                     // and assigns GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task.
