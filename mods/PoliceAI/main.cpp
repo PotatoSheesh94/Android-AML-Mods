@@ -44,14 +44,10 @@ namespace
 
     constexpr int kLAPD1Model = 280;
     constexpr int kCopPedType = 6;
-    constexpr int kRelationshipRespect = 0;
     constexpr int kPedTypePlayer = 0;
     constexpr size_t kPedAcquaintanceOffset = 0x640;
     constexpr int kAcquaintanceRespect = 0;
     constexpr int kAcquaintanceLike = 1;
-    constexpr int kAcquaintanceIgnore = 2;
-    constexpr int kAcquaintanceDislike = 3;
-    constexpr int kAcquaintanceHate = 4;
     constexpr int kAcquaintanceTypeCount = 5;
     constexpr int kMaximumPedPoolSlots = 512;
     constexpr uint8_t kPoolFlagIsFree = 0x80;
@@ -189,7 +185,6 @@ namespace
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
-    uint64_t g_lastIdentityTickMs = 0;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
     uint64_t g_actionHoldUntilMs = 0;
