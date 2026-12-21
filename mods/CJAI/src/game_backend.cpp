@@ -218,9 +218,6 @@ namespace
     constexpr size_t kBeInGroupTaskSize = 0x48;
     constexpr int kRandomGroup = 0;
     constexpr int kRandomGroupTaskAllocator = 5;
-    // Native GangFollower makes the player trail a randomly selected group
-    // leader. Keep CJ independent and use gang wander plus sideways hangouts.
-    constexpr bool kJoinNativeGangGroups = false;
     constexpr int kMaximumGroupMembers = 8;
     constexpr uint16_t kFam2ModelId = 106;
 
@@ -564,6 +561,11 @@ namespace
     bool gGangPassIkActive = false;
     uint32_t gGangScanDiagnosticCount = 0;
     std::atomic<bool> gReady{false};
+    std::atomic<int> gPendingGangAction{0};
+    std::atomic<int> gPendingGangMoveStyle{-1};
+    std::atomic<int> gGangMoveState{kPedMoveWalk};
+    std::atomic<bool> gGangGroupJoinRequested{false};
+    std::atomic<bool> gGangGroupLeaveRequested{false};
 
     template <typename T>
     T ReadField(const void* object, size_t offset)
@@ -1312,13 +1314,13 @@ namespace
         {
             // Match the native task assigned to ordinary Grove Street gang peds.
             // This is the regular gang-ped wander task, not a leadership task.
-            gGangWanderConstructor(task, kPedMoveWalk, 0, 5000, true, 0.5f);
+            gGangWanderConstructor(task, gGangMoveState.load(std::memory_order_acquire), 0, 5000, true, 0.5f);
             *reinterpret_cast<void**>(task) =
                 static_cast<uint8_t*>(gGangWanderVtable) + 16;
         }
         else
         {
-            gWanderStandardConstructor(task, kPedMoveWalk, 0, true);
+            gWanderStandardConstructor(task, gGangMoveState.load(std::memory_order_acquire), 0, true);
             *reinterpret_cast<void**>(task) =
                 static_cast<uint8_t*>(gWanderStandardVtable) + 16;
         }
@@ -4694,8 +4696,6 @@ namespace
 
     bool TryJoinNearbyNativeGangGroup(void* ped)
     {
-        if (!kJoinNativeGangGroups)
-            return false;
         if (!ped || gGangGroup || gGangGroupTask ||
             ReadField<uint16_t>(ped, kPedModelIndexOffset) != kFam2ModelId ||
             !IsPlayerEligibleForWander(ped) || !gTaskNew || !gSetTask ||
@@ -4736,37 +4736,19 @@ namespace
         gRegisterReference(leader,
             reinterpret_cast<void**>(&gGangGroupLeader));
 
-        // This is the same order used by CPedGroupPlacer::PlaceRandomGroup:
-        // update the group allocator first, then attach a non-leader BeInGroup
-        // task to the new member. CJ never occupies the leader slot.
+        // Keep GTA's native group membership and allocator, but do not attach
+        // CTaskComplexBeInGroup. That wrapper turns the player into a rigid
+        // GangFollower. CJ remains a non-leader member while his own native
+        // CTaskComplexWanderGang continues to choose independent paths.
         gOriginalGroupProcess(group);
         if (gGangGroupOriginalCreatedBy == kRandomGroup)
         {
             *reinterpret_cast<int8_t*>(static_cast<uint8_t*>(group) + kGroupCreatedByOffset) = 1;
             cjai::LogRuntime("FAM2 group persistence: disabled GTA's random-group auto-leave rule for CJ's joined group.");
         }
-        void* groupTask = gTaskNew(kBeInGroupTaskSize);
-        if (!groupTask)
-        {
-            ReleaseGangGroupMembership(ped, true);
-            cjai::LogRuntime("FAM2 native gang-group task allocation failed. Independent gang wandering remains active.");
-            return false;
-        }
 
-        std::memset(groupTask, 0, kBeInGroupTaskSize);
-        gBeInGroupConstructor(groupTask, groupId, false);
-        *reinterpret_cast<void**>(groupTask) =
-            static_cast<uint8_t*>(gBeInGroupVtable) + 16;
-        gSetTask(taskManager, groupTask, static_cast<int>(kPrimaryTaskSlot), false);
-        if (CurrentPrimaryTask(taskManager) != groupTask)
-        {
-            ReleaseGangGroupMembership(ped, true);
-            cjai::LogRuntime("FAM2 native gang-group task was not accepted. CJ remains on independent gang wandering.");
-            return false;
-        }
-
-        gGangGroupTask = groupTask;
-        gWanderTask = nullptr;
+        gGangGroupTask = nullptr;
+        gGangGroupJoinRequested.store(false, std::memory_order_release);
         gWanderPed = ped;
         gWanderStarted = true;
         gWanderSuppressed = false;
