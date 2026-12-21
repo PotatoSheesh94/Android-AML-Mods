@@ -189,7 +189,7 @@ jobs:
           grep -q 'activationGeneration != gObservedActivationGeneration' mods/CJAI/src/game_backend.cpp
           grep -q 'gWanderBlockDiagnosticFrames' mods/CJAI/src/game_backend.cpp
           grep -q 'CJ AI cannot start pedestrian wandering yet' mods/CJAI/src/game_backend.cpp
-          grep -q 'CJ AI is waiting for a GTA-owned task to finish' mods/CJAI/src/game_backend.cpp
+          grep -q 'CJ AI is safely yielding to GTA' mods/CJAI/src/game_backend.cpp
           grep -q 'gActivationGeneration.fetch_add' mods/CJAI/src/ai_controller.cpp
           grep -q 'GetActivationGeneration' mods/CJAI/include/ai_controller.h
           grep -q 'firstActivation + 1U' mods/CJAI/tests/ai_controller_test.cpp
