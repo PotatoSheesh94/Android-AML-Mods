@@ -1071,9 +1071,12 @@ namespace
         if (!car || g_backupVehicleHandle < 0 || NowMs() < g_backupNextExitTaskAtMs)
             return;
 
-        // Officers should disembark automatically when the response cruiser
-        // arrives, even before the player selects a transport option. Keep them
-        // seated only when Ride With Me explicitly uses this same response car.
+        // Arrival is a transport decision point. Do not eject the crew while
+        // the player is still choosing. Ride With Me keeps them in the response
+        // vehicle when it is the player's vehicle. Choosing another vehicle or
+        // the parked patrol option explicitly starts the disembark sequence.
+        if (g_backupTransportMode == BackupTransportMode::AwaitingChoice)
+            return;
         if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
@@ -1223,12 +1226,18 @@ namespace
                 if (reserved[seat] || !IsVehiclePassengerSeatFree(vehicleHandle, seat))
                     continue;
 
+                const uint64_t taskIssuedAtMs = NowMs();
+                WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=button.",
+                    handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
+                const uint64_t taskIssuedAtMs = NowMs();
+                WriteLog("INFO", "RIDE-ALONG entry task issued. officer=%d vehicle=%d seat=%d issued_at_ms=%llu source=scheduler.",
+                    handle, vehicleHandle, seat, (unsigned long long)taskIssuedAtMs);
                 ScriptCommand(0x05CA)
                     .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
                 reserved[seat] = true;
                 g_rideAlongPendingHandles.push_back(handle);
                 g_rideAlongPendingSeats.push_back(seat);
-                g_rideAlongPendingSinceMs.push_back(NowMs());
+                g_rideAlongPendingSinceMs.push_back(taskIssuedAtMs);
                 if (std::find(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle) == g_rideAlongAttemptedHandles.end())
                     g_rideAlongAttemptedHandles.push_back(handle);
                 ++ordered;
@@ -1307,7 +1316,11 @@ namespace
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             const int occupiedVehicleHandle = officer ? GetPedVehicleHandle(handle) : -1;
             const bool seated = occupiedVehicleHandle == vehicleHandle;
-            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 12000;
+            const uint64_t pendingSinceMs = g_rideAlongPendingSinceMs[i];
+            // now can be captured before a button callback queues a task in the
+            // same game tick. Unsigned subtraction would wrap and expire it
+            // immediately. Require chronological ordering before measuring age.
+            const bool expired = now >= pendingSinceMs && now - pendingSinceMs >= 12000;
             if (seated && std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                 g_rideAlongBoardedHandles.push_back(handle);
@@ -1316,8 +1329,9 @@ namespace
                 if (expired && officer && !seated && rideAlongStateDiagnostics < 32)
                 {
                     ++rideAlongStateDiagnostics;
-                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d current_vehicle=%d. Automatic retry disabled to prevent enter/exit loops. Tap RIDE WITH ME to retry.",
-                        handle, vehicleHandle, occupiedVehicleHandle);
+                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d seat=%d current_vehicle=%d elapsed_ms=%llu. Automatic retry disabled to prevent enter/exit loops.",
+                        handle, vehicleHandle, i < g_rideAlongPendingSeats.size() ? g_rideAlongPendingSeats[i] : -1,
+                        occupiedVehicleHandle, (unsigned long long)(now - pendingSinceMs));
                 }
                 g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
                 g_rideAlongPendingSeats.erase(g_rideAlongPendingSeats.begin() + i);
@@ -2143,8 +2157,10 @@ namespace
             {
                 Toast("Backup arrived. Officers are exiting. Choose RIDE WITH ME or USE PATROL CAR.");
             }
-            WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s.",
-                g_backupTransportMode == BackupTransportMode::RideWithPlayer ? "ride_with_player" : "patrol_cruiser");
+            const char* transportName =
+                g_backupTransportMode == BackupTransportMode::AwaitingChoice ? "awaiting_choice" :
+                g_backupTransportMode == BackupTransportMode::RideWithPlayer ? "ride_with_player" : "patrol_cruiser";
+            WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s.", transportName);
             return;
         }
 
@@ -3353,8 +3369,12 @@ namespace
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
         ProcessActionQueue(player);
-        UpdateBackupVoiceLine(now);
-        UpdatePoliceAI(now);
+        // Actions can create timed tasks using NowMs(). Refresh the tick time
+        // after processing them so every scheduler sees a timestamp that is
+        // not older than the work just queued in this same frame.
+        const uint64_t updateNow = NowMs();
+        UpdateBackupVoiceLine(updateNow);
+        UpdatePoliceAI(updateNow);
     }
  
     void HookRunningScriptProcess(void* script)
