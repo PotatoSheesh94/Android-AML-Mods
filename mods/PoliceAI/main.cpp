@@ -169,11 +169,12 @@ namespace
 
     enum class BackupTransportMode
     {
+        AwaitingChoice,
         PatrolCruiser,
         RideWithPlayer
     };
 
-    BackupTransportMode g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+    BackupTransportMode g_backupTransportMode = BackupTransportMode::AwaitingChoice;
     bool g_backupPatrolWanderIssued = false;
 
     enum class OfficerMode
@@ -947,6 +948,11 @@ namespace
             return;
         }
 
+        if (g_backupPatrolWanderIssued)
+        {
+            Toast("The patrol cruiser has already departed. Request fresh backup to change transport.");
+            return;
+        }
         g_backupTransportMode = BackupTransportMode::RideWithPlayer;
         g_backupPatrolWanderIssued = false;
         if (g_rideAlongVehicleHandle != vehicleHandle)
@@ -1509,9 +1515,13 @@ namespace
                 g_backupPatrolWanderIssued = true;
                 Toast("Backup arrived. Officers are continuing in their patrol cruiser.");
             }
+            else if (g_backupTransportMode == BackupTransportMode::RideWithPlayer)
+            {
+                Toast("Backup arrived. Officers are preparing to board your vehicle.");
+            }
             else
             {
-                Toast("Backup arrived. Select RIDE WITH ME to board your vehicle.");
+                Toast("Backup arrived. Choose RIDE WITH ME or USE PATROL CAR.");
             }
             WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s.",
                 g_backupTransportMode == BackupTransportMode::RideWithPlayer ? "ride_with_player" : "patrol_cruiser");
@@ -2517,6 +2527,14 @@ namespace
                 OrderRideAlong(player);
                 break;
             case 24:
+                if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+                    (!g_rideAlongExitIssuedHandles.empty() ||
+                     !g_rideAlongPendingHandles.empty() ||
+                     !g_rideAlongBoardedHandles.empty()))
+                {
+                    Toast("Officers have already started boarding. Request fresh backup to choose another transport.");
+                    break;
+                }
                 g_backupTransportMode = BackupTransportMode::PatrolCruiser;
                 g_rideAlongExitIssuedHandles.clear();
                 g_rideAlongPendingHandles.clear();
@@ -2524,15 +2542,11 @@ namespace
                 g_rideAlongPendingSinceMs.clear();
                 g_rideAlongBoardedHandles.clear();
                 g_lastRideAlongOrderMs = 0;
+                g_backupPatrolWanderIssued = false;
                 if (g_backupVehicleHandle < 0 || !g_backupArrivalHandled)
-                {
                     Toast("Backup will use its own patrol cruiser after it arrives.");
-                }
                 else
-                {
-                    g_backupPatrolWanderIssued = false;
-                    Toast("Officers will remain in their own patrol cruiser.");
-                }
+                    Toast("Officers will continue in their own patrol cruiser.");
                 WriteLog("INFO", "Backup transport set to own patrol cruiser.");
                 break;
             case 14:
