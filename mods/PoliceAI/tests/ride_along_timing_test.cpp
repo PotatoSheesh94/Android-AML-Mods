@@ -1,4 +1,5 @@
 #include "ride_along_timing.h"
+#include "officer_combat_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -27,5 +28,19 @@ int main()
     assert(ShouldRetryBackupVehicleEntry(-1, 10, false, -1, false));
     assert(ShouldRetryBackupVehicleEntry(-1, 10, true, 20, false));
     assert(!ShouldRetryBackupVehicleEntry(-1, 10, true, 20, true));
+    // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
+    using policeai::ShouldRetaliateToPed;
+    assert(!ShouldRetaliateToPed(false, false, false));
+    assert(!ShouldRetaliateToPed(true, true, false));
+    assert(!ShouldRetaliateToPed(true, false, true));
+    assert(ShouldRetaliateToPed(true, false, false));
+
+    // Automatic defense only interrupts idle team modes.
+    using policeai::ShouldAutoDefend;
+    assert(ShouldAutoDefend(true, false, false));
+    assert(ShouldAutoDefend(false, true, false));
+    assert(ShouldAutoDefend(false, false, true));
+    assert(!ShouldAutoDefend(false, false, false));
+
     return 0;
 }
