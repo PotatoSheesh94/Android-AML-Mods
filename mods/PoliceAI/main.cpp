@@ -238,6 +238,7 @@ namespace
     int g_rideAlongVehicleHandle = -1;
     bool g_rideAlongPlayerExited = false;
     std::vector<int> g_groupWanderIssuedHandles;
+    std::vector<int> g_protectTaskIssuedHandles;
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
@@ -2292,6 +2293,7 @@ namespace
     void SetMode(OfficerMode mode, int suspect)
     {
         g_groupWanderIssuedHandles.clear();
+        g_protectTaskIssuedHandles.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
         g_lastOrderMs = 0;
@@ -2551,7 +2553,7 @@ namespace
                         ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(4.0f).Run();
                         g_groupWanderIssuedHandles.erase(std::remove(g_groupWanderIssuedHandles.begin(), g_groupWanderIssuedHandles.end(), handle), g_groupWanderIssuedHandles.end());
                     }
-                    else if (distanceSquared <= 144.0f && !wandering)
+                    else if (distanceSquared <= 324.0f && !wandering)
                     {
                         ScriptCommand(0x05DE).I(handle).Run();
                         g_groupWanderIssuedHandles.push_back(handle);
@@ -2644,14 +2646,14 @@ namespace
                 return;
             }
 
-            if (firstOrder)
+            for (int handle : g_officers)
             {
-                for (int handle : g_officers)
-                {
-                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (officer && !IsInVehicle(officer))
-                        ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
-                }
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer || ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
+                    std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
+                    continue;
+                ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
+                g_protectTaskIssuedHandles.push_back(handle);
             }
         }
         else if (g_mode == OfficerMode::Pursuit)
