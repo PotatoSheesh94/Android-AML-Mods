@@ -541,6 +541,23 @@ namespace
         return ped;
     }
 
+    void* GetAttackerByHandle(int handle, void* player)
+    {
+        if (handle < 0 || !player || !g_getPed)
+            return nullptr;
+        void* ped = g_getPed(handle);
+        if (!ped || ped == player ||
+            *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+            IsInVehicle(ped) ||
+            *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
+            return nullptr;
+        const int type = *(int32_t*)((uint8_t*)ped + kPedType);
+        if (type <= 1 || type == kCopPedType || IsOfficerHandle(handle))
+            return nullptr;
+        return ped;
+    }
+
     int FindNearestCriminal(void* player, float maxDistance)
     {
         if (!player || !g_getPed)
@@ -626,6 +643,7 @@ namespace
 
             void* ped = g_getPed(handle);
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                IsInVehicle(ped) ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != area)
                 continue;
 
@@ -975,15 +993,15 @@ namespace
         for (float offset : offsets)
         {
             const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 155.0f;
-            const float candidateY = origin.y + std::sin(angle) * 155.0f;
+            const float candidateX = origin.x + std::cos(angle) * 180.0f;
+            const float candidateY = origin.y + std::sin(angle) * 180.0f;
             Vec3 candidate{};
             float heading = 0.0f;
             if (!FindClosestBackupRoadNode({candidateX, candidateY, origin.z}, candidate, heading))
                 continue;
 
             const float distance = DistanceSquared(origin, candidate);
-            if (distance < 10000.0f || distance > 40000.0f)
+            if (distance < 14400.0f || distance > 48400.0f)
                 continue;
 
             spawn = candidate;
@@ -1400,7 +1418,7 @@ namespace
         const Vec3 playerPosition = PedPosition(player);
         const float heading = *(float*)((uint8_t*)player + 0x6C4);
 
-        if (g_mode == OfficerMode::Follow)
+        if (g_mode != OfficerMode::Protect)
         {
             const int attacker = FindNearestAttacker(player, 55.0f);
             if (attacker >= 0)
@@ -1409,7 +1427,10 @@ namespace
                 Toast("Police backup engaging an attacker.");
                 return;
             }
+        }
 
+        if (g_mode == OfficerMode::Follow)
+        {
             const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
             if (playerHandle >= 0)
             {
@@ -1494,7 +1515,7 @@ namespace
         }
         else if (g_mode == OfficerMode::Protect)
         {
-            void* attacker = GetSuspectByHandle(g_suspectHandle);
+            void* attacker = GetAttackerByHandle(g_suspectHandle, player);
             if (!attacker || DistanceSquared(PedPosition(player), PedPosition(attacker)) > 8100.0f)
             {
                 SetMode(OfficerMode::Follow);
