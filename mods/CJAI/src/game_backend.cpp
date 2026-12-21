@@ -4440,10 +4440,10 @@ namespace
 
         if (!gWanderTask || gWanderPed != ped)
         {
-            // Keep the gang animation block and prop during a tracked native
-            // paired conversation. Release them if some unrelated GTA task
-            // takes control instead.
-            if (gGangGreetingTrackingFrames == 0 &&
+            // Manual mode keeps explicitly selected cigarette and beer props
+            // available without installing an autonomous wander task.
+            if (!gManualControlEnabled.load(std::memory_order_acquire) &&
+                gGangGreetingTrackingFrames == 0 &&
                 (gGangHeldObjectOwner == ped || gGangAnimBlockReferenced))
                 ReleaseOwnedGangProp(ped);
             return;
@@ -4850,10 +4850,16 @@ namespace
                 // Return CJ to GTA's ordinary gang-member wander task so he
                 // chooses his own movement and can naturally meet other members.
                 gWanderTask = nullptr;
-                gWanderPed = nullptr;
+                gWanderPed = gGangGroup ? ped : nullptr;
                 gWanderStarted = false;
                 gWanderSuppressed = false;
-                if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
+                if (gManualControlEnabled.load(std::memory_order_acquire))
+                {
+                    RestoreNativePlayerTaskControl();
+                    cjai::LogRuntime("FAM2 paired interaction completed. Manual player control remains active.");
+                    ReleaseGangGreetingTracking();
+                }
+                else if (IsPlayerEligibleForWander(ped) && StartNativeWander(ped))
                 {
                     cjai::LogRuntime("FAM2 paired interaction completed. CJ resumed independent native Grove Street gang wandering.");
                     ReleaseGangGreetingTracking();
@@ -4871,10 +4877,12 @@ namespace
                 ClearNativeGangGreeting();
                 gGangGreetingCooldownFrames = kGangGreetingCooldownFrames;
                 gWanderTask = nullptr;
-                gWanderPed = nullptr;
+                gWanderPed = gGangGroup ? ped : nullptr;
                 gWanderStarted = false;
                 gWanderSuppressed = false;
-                if (IsPlayerEligibleForWander(ped))
+                if (gManualControlEnabled.load(std::memory_order_acquire))
+                    RestoreNativePlayerTaskControl();
+                else if (IsPlayerEligibleForWander(ped))
                     StartNativeWander(ped);
             }
         }
@@ -4907,13 +4915,16 @@ namespace
                 gGangGroupLeaveRequested.store(false, std::memory_order_release);
                 ReleaseGangGroupMembership(ped, true);
                 gWanderTask = nullptr;
-                gWanderPed = ped;
+                gWanderPed = gManualControlEnabled.load(std::memory_order_acquire) ? nullptr : ped;
                 gWanderStarted = false;
                 gWanderSuppressed = false;
                 gTaskRetryFrames = 0;
-                if (!StartNativeWander(ped))
+                if (!gManualControlEnabled.load(std::memory_order_acquire) && !StartNativeWander(ped))
                     gTaskRetryFrames = 30U;
-                cjai::LogRuntime("FAM2 manually left the Grove Street group. Independent native gang wandering resumed.");
+                RestoreNativePlayerTaskControl();
+                cjai::LogRuntime(gManualControlEnabled.load(std::memory_order_acquire)
+                    ? "FAM2 manually left the Grove Street group. Manual player control remains active."
+                    : "FAM2 manually left the Grove Street group. Independent native gang wandering resumed.");
                 return;
             }
         }
@@ -4922,13 +4933,16 @@ namespace
         {
             ReleaseGangGroupMembership(ped, true);
             gWanderTask = nullptr;
-            gWanderPed = ped;
+            gWanderPed = gManualControlEnabled.load(std::memory_order_acquire) ? nullptr : ped;
             gWanderStarted = false;
             gWanderSuppressed = false;
             gTaskRetryFrames = 0;
-            if (!StartNativeWander(ped))
+            if (!gManualControlEnabled.load(std::memory_order_acquire) && !StartNativeWander(ped))
                 gTaskRetryFrames = 30U;
-            cjai::LogRuntime("FAM2 left the ambient Grove Street group safely. Ordinary gang wandering will resume.");
+            RestoreNativePlayerTaskControl();
+            cjai::LogRuntime(gManualControlEnabled.load(std::memory_order_acquire)
+                ? "FAM2 left the ambient Grove Street group safely. Manual player control remains active."
+                : "FAM2 left the ambient Grove Street group safely. Ordinary gang wandering will resume.");
             return;
         }
 
