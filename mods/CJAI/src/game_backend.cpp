@@ -290,6 +290,10 @@ namespace
     constexpr size_t kVehiclePassengersOffset = 0x5B0;
     constexpr size_t kVehicleMaxPassengersOffset = 0x5F4;
     constexpr int kMaximumVehiclePassengerSlots = 8;
+    constexpr bool kVehiclePassengerLayoutAvailable = sizeof(void*) == 8;
+    static_assert(kVehicleMaxPassengersOffset == kVehiclePassengersOffset +
+                  kMaximumVehiclePassengerSlots * sizeof(void*) + 4,
+                  "Unexpected Android 2.11.311 vehicle passenger layout");
     constexpr float kPassengerRideRadiusSquared = 2500.0f;
     constexpr uint32_t kPassengerRideRetryFrames = 90;
     constexpr int kPassengerEnterTimeoutMs = 25000;
@@ -722,7 +726,7 @@ namespace
 
     int GetVehiclePassengerSeatCount(const void* vehicle)
     {
-        if (!vehicle)
+        if (!vehicle || !kVehiclePassengerLayoutAvailable)
             return 0;
         const int count = ReadField<uint8_t>(vehicle, kVehicleMaxPassengersOffset);
         return count < kMaximumVehiclePassengerSlots
@@ -731,7 +735,7 @@ namespace
 
     void* GetVehiclePassengerFromLayout(const void* vehicle, int passengerIndex)
     {
-        if (!vehicle || passengerIndex < 0 ||
+        if (!vehicle || !kVehiclePassengerLayoutAvailable || passengerIndex < 0 ||
             passengerIndex >= kMaximumVehiclePassengerSlots)
             return nullptr;
         return ReadField<void*>(vehicle, kVehiclePassengersOffset +
@@ -1742,7 +1746,7 @@ namespace
         {
             if (!gPassengerSymbolsWarningLogged)
             {
-                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_getter=%s passenger_door=%s slow_jack_check=%s vehicle_driver=%s",
+                cjai::LogRuntimef("WARNING: Ride with Grove Street is ON but passenger support is unavailable. task_alloc=%s set_task=%s constructor=%s vtable=%s passenger_array=OK passenger_door=%s slow_jack_check=%s vehicle_driver=%s",
                     gTaskNew ? "OK" : "MISSING", gSetTask ? "OK" : "MISSING",
                     gPassengerEnterConstructor ? "OK" : "MISSING",
                     gPassengerEnterVtable ? "OK" : "MISSING",
@@ -1859,7 +1863,7 @@ namespace
                     availablePassengerIndex = passengerIndex;
                     break;
                 }
-                if (availableDoor < 0)
+                if (availablePassengerIndex < 0)
                     return;
                 ++vehiclesWithFreeSeats;
 
