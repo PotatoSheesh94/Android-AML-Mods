@@ -1,6 +1,7 @@
 package net.potatosheesh.policeai;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -13,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.SeekBar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,19 +30,21 @@ public final class PoliceAIOverlay {
     private static final String PREFS = "police_ai_overlay_layout";
     private static final String EDIT_KEY = "edit_mode";
     private static final String VOICE_KEY = "voice_enabled";
+    private static final String VOICE_VOLUME_KEY = "voice_volume";
 
     private static final String[] LABELS = {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM",
         "LEAVE TEAM", "PATROL", "FOLLOW PARTNER", "HOLD POSITION",
         "INVESTIGATE", "PURSUIT", "ARREST", "RADIO",
         "VOICE ON/OFF", "RIDE ALONG", "EXIT VEHICLE",
-        "GREET PARTNER", "OFFICER CHAT", "GUARD AREA", "EDIT BUTTONS"
+        "GREET PARTNER", "OFFICER CHAT", "GUARD AREA", "VOICE VOLUME", "EDIT BUTTONS"
     };
 
     private FrameLayout root;
     private Button editButton;
     private boolean editMode;
     private boolean voiceEnabled = true;
+    private float voiceVolume = 0.82f;
     private boolean ttsReady;
     private String pendingSpeech;
     private TextToSpeech textToSpeech;
@@ -78,6 +82,7 @@ public final class PoliceAIOverlay {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         editMode = prefs.getBoolean(EDIT_KEY, false);
         voiceEnabled = prefs.getBoolean(VOICE_KEY, true);
+        voiceVolume = prefs.getInt(VOICE_VOLUME_KEY, 82) / 100.0f;
         initializeVoice(activity);
 
         for (int i = 0; i < LABELS.length - 1; i++) {
@@ -96,7 +101,10 @@ public final class PoliceAIOverlay {
             }
             button.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
-                    if (!editMode) onPoliceAction(action);
+                    if (!editMode) {
+                        if (action == 18) showVoiceVolumeDialog(activity);
+                        else onPoliceAction(action);
+                    }
                 }
             });
             installDrag(activity, button, i);
@@ -149,7 +157,7 @@ public final class PoliceAIOverlay {
     private void speakNow(String line) {
         if (textToSpeech == null || !ttsReady || !voiceEnabled || line == null || line.length() == 0) return;
         Bundle parameters = new Bundle();
-        parameters.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.82f);
+        parameters.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, voiceVolume);
         textToSpeech.speak(line, TextToSpeech.QUEUE_ADD, parameters,
                 "police_ai_" + System.nanoTime());
     }
@@ -161,6 +169,27 @@ public final class PoliceAIOverlay {
         } else {
             pendingSpeech = line;
         }
+    }
+
+    private void showVoiceVolumeDialog(final Activity activity) {
+        final SeekBar volume = new SeekBar(activity);
+        volume.setMax(100);
+        volume.setProgress(Math.round(voiceVolume * 100.0f));
+        int padding = dp(activity, 18);
+        FrameLayout container = new FrameLayout(activity);
+        container.setPadding(padding, padding, padding, padding);
+        container.addView(volume, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(activity)
+                .setTitle("Police voice volume")
+                .setView(container)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    voiceVolume = volume.getProgress() / 100.0f;
+                    activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                            .edit().putInt(VOICE_VOLUME_KEY, volume.getProgress()).apply();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     public boolean isVoiceEnabled() {
