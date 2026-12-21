@@ -1102,7 +1102,7 @@ namespace
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
                 g_rideAlongExitIssuedHandles.push_back(handle);
-            WriteLog("INFO", "Native TASK_LEAVE_ANY_CAR accepted for backup officer. ped=%d transport=%d.",
+            WriteLog("INFO", "Native TASK_LEAVE_ANY_CAR issued for backup officer. ped=%d transport=%d.",
                 handle, (int)g_backupTransportMode);
             return;
         }
@@ -1179,6 +1179,7 @@ namespace
 
         int ordered = 0;
         int exitOrdered = 0;
+        int alreadySeated = 0;
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
@@ -1201,7 +1202,10 @@ namespace
                     if (!exitAlreadyIssued &&
                         std::find(g_rideAlongBoardedHandles.begin(),
                             g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                    {
                         g_rideAlongBoardedHandles.push_back(handle);
+                        ++alreadySeated;
+                    }
                     continue;
                 }
 
@@ -1211,7 +1215,10 @@ namespace
                 // would bypass the staggered TASK_LEAVE_ANY_CAR sequence.
                 if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
                     occupiedVehicleHandle == g_backupVehicleHandle)
+                {
+                    ++exitOrdered;
                     continue;
+                }
                 continue;
             }
 
@@ -1246,6 +1253,8 @@ namespace
             Toast("Officers are walking to available passenger seats. Your driving stays manual.");
         else if (exitOrdered > 0)
             Toast("Officers are leaving the backup cruiser before boarding your vehicle.");
+        else if (alreadySeated > 0)
+            Toast("Backup officers are already riding with you.");
         else if (g_backupVehicleHandle >= 0 && !g_backupArrivalHandled)
             Toast("Backup will board your vehicle after reaching your location.");
         else
