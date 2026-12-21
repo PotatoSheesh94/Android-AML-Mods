@@ -13,13 +13,13 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - LAPD1 is checked by model ID 280.
 - The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
 - The local player always remains `PEDTYPE_PLAYER`. When Police AI is enabled, the mod grants the player the native nightstick and Colt .45 once per player ped, then restores the weapon that was selected before the grant. This means unarmed stays selected if it was selected, and weapon switching remains manual.
-- Every living pedestrian currently loaded in the game ped pool, including gang members, civilians, and police, is configured through GTA's native acquaintance data to respect `PEDTYPE_PLAYER` and the native COP relationship category. Original relationships for both categories are saved and restored when the player changes away from LAPD1. The player remains `PEDTYPE_PLAYER` to preserve the Android player controller and avoid unsafe direct player-type mutation.
+- The player remains `PEDTYPE_PLAYER`. Directly editing every pedestrian's acquaintance memory was removed because the 2.11.311 Android field offset and call path have not been independently verified against the supplied launcher source. The mod does not claim that all pedestrians recognize the player as a cop yet.
 
 ## LAPD1 wanted-level and pedestrian response
 
 - While the player uses LAPD1 model 280, the mod sets GTA's maximum wanted level to zero and repeatedly clears the current wanted level. Crime reports therefore cannot produce a wanted star while this protection is active.
 - The mod uses GTA's native wanted-level script commands. It does not add a custom crime detector or custom wanted system. When the player changes away from LAPD1 or the mod unloads, the normal six-star ceiling is restored.
-- Pedestrian respect uses GTA's native acquaintance relationships for both the player category and the COP category. The mod does not change the player's internal ped type to COP and does not replace pedestrian AI. The gang 'Where are you from?' line is a separate scripted gang conversation, so relationship changes alone do not guarantee that this greeting is suppressed.
+- No player ped-type mutation or unverified per-ped acquaintance-memory access is performed. The gang 'Where are you from?' conversation remains unresolved because it is a separate scripted conversation path.
 
 ## Native police loadout and animation
 
@@ -44,4 +44,4 @@ The mod does not use Android TextToSpeech or custom written dialogue. The local 
 
 ## Diagnostics and build
 
-Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The reported `CPad::GetSteeringMode` crash is being isolated by avoiding direct player ped-type and global script relationship mutations. The player police loadout is granted once per player ped and the previously selected weapon is restored immediately. LAPD1 recognition uses the same native acquaintance API as the working CJ AI, applied to COP pedestrians instead of mutating the player. CI does not prove in-game behavior. Device testing is still required.
+Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The latest crash-isolation change removes direct calls through the unverified `CAcquaintance` memory offset and adds a re-entry guard around the `CRunningScript::Process` update hook. The supplied SA:COOP source confirms the script-process hook signature and the relevant `CPed` health, vehicle, and intelligence offsets. This is a safer basis for continued work, but it does not prove the earlier crash is fully resolved. Device testing and a fresh crash log are still required.
