@@ -1734,8 +1734,13 @@ namespace
         void* pilot = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
         if (!pilot || *(float*)((uint8_t*)pilot + kPedHealth) <= 0.0f)
         {
-            WriteLog("WARN", "SWAT rappellers are clear, but the pilot is unavailable. Removing the empty helicopter without issuing an exit task.");
-            ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+            const bool preserveOccupiedHelicopter =
+                HasExternalVehicleOccupant(g_backupVehicleHandle);
+            WriteLog("WARN", "SWAT rappellers are clear, but the pilot is unavailable. occupied=%d. %s",
+                preserveOccupiedHelicopter ? 1 : 0,
+                preserveOccupiedHelicopter ? "Preserving the helicopter without issuing an exit task." : "Removing the empty helicopter.");
+            if (!preserveOccupiedHelicopter)
+                ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
             g_backupVehicleHandle = -1;
             g_backupDriverHandle = -1;
             g_backupVehicleModel = 0;
@@ -1822,8 +1827,13 @@ namespace
             const float distanceSq = DistanceSquared(heliPos, PedPosition(player));
             if (distanceSq >= 25600.0f)
             {
-                WriteLog("INFO", "SWAT Police Maverick departed deployment area. distance_sq=%.2f. Removing helicopter.", distanceSq);
-                ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+                const bool preserveOccupiedHelicopter =
+                    HasExternalVehicleOccupant(g_backupVehicleHandle);
+                WriteLog("INFO", "SWAT Police Maverick departed deployment area. distance_sq=%.2f occupied=%d. %s",
+                    distanceSq, preserveOccupiedHelicopter ? 1 : 0,
+                    preserveOccupiedHelicopter ? "Preserving occupied helicopter." : "Removing empty helicopter.");
+                if (!preserveOccupiedHelicopter)
+                    ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
                 g_backupVehicleHandle = -1;
                 g_backupDriverHandle = -1;
                 g_backupVehicleModel = 0;
