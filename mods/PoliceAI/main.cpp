@@ -1969,9 +1969,15 @@ namespace
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
-        // Restore the complete native LAPD1 identity layer. The Download crash logger
-        // remains active so any fatal signal is recorded for diagnosis.
-        UpdateLAPD1PoliceIdentity(player);
+        // Crash isolation: do not mutate the local player's ped type, weapons,
+        // police relationships, wanted state, or speech entity. Keep the player
+        // identity path completely inactive while isolating the native crash.
+        static bool isolationLogged = false;
+        if (!isolationLogged)
+        {
+            WriteLog("INFO", "Crash isolation active: local-player identity mutations are disabled.");
+            isolationLogged = true;
+        }
 
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
@@ -2187,7 +2193,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.0 initialized. LAPD1 identity and native speech are automatic while model 280 is active.");
+    logger->Info("Police AI 0.5.0 initialized. Local-player identity mutations are disabled for crash isolation.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
