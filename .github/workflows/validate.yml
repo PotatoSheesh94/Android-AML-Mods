@@ -144,6 +144,9 @@ jobs:
           grep -q 'ForEachNativeScannedVehicle' mods/CJAI/src/game_backend.cpp
           grep -q 'FAM2 native awareness interaction scan' mods/CJAI/src/game_backend.cpp
           grep -q 'scannerAvailable = ForEachNativeScannedPed' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed(ped,' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed(playerPed,' mods/CJAI/src/game_backend.cpp
+          grep -q 'ForEachNativeScannedPed(scannerPed,' mods/CJAI/src/game_backend.cpp
           grep -q 'CJ native awareness:' mods/CJAI/src/game_backend.cpp
           grep -q 'ordinary pedestrians and native gang members' mods/CJAI/src/game_backend.cpp
           ! grep -A90 'void UpdateNativeAwareness' mods/CJAI/src/game_backend.cpp | grep -q 'ForEachPoolPed'
