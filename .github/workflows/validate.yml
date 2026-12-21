@@ -160,6 +160,21 @@ jobs:
           grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
           grep -q 'g_backupVehicleModel = 596' mods/PoliceAI/main.cpp
           grep -q 'UpdateNeverWanted(player)' mods/PoliceAI/main.cpp
+          grep -q 'kColt45WeaponType = 22' mods/PoliceAI/main.cpp
+          grep -q 'kColt45CopWeaponSkill = 3' mods/PoliceAI/main.cpp
+          grep -q '_ZN4CPed14GetWeaponSkillE11eWeaponType' mods/PoliceAI/main.cpp
+          grep -q '_ZN4CPed14SetWeaponSkillE11eWeaponTypea' mods/PoliceAI/main.cpp
+          grep -q 'UpdateLAPD1ColtWeaponSkill(player)' mods/PoliceAI/main.cpp
+          grep -q 'g_setPedWeaponSkill(target, kColt45WeaponType, g_originalColt45Skill)' mods/PoliceAI/main.cpp
+          grep -q 'Mod version:\*\* 0.5.4' mods/PoliceAI/README.md
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          tick = source[source.index("void GameThreadTick()"):source.index("void HookRunningScriptProcess")]
+          assert tick.index("UpdateLAPD1ColtWeaponSkill(player)") < tick.index("ProcessActionQueue(player)")
+          unload = source[source.index("ON_MOD_UNLOAD()"):]
+          assert unload.index("RestoreLAPD1ColtWeaponSkill(player)") < unload.index("g_unloading = true")
+          PY
           grep -q 'ScriptCommand(0x01F0).I(0)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x010D).I(0).I(0)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x0110).I(0)' mods/PoliceAI/main.cpp
