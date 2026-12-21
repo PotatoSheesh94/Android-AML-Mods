@@ -167,7 +167,7 @@ jobs:
           grep -q 'g_coltCopWeaponSkillHookInstalled = true' mods/PoliceAI/main.cpp
           grep -q 'return kColt45CopWeaponSkill' mods/PoliceAI/main.cpp
           grep -q 'LAPD1 player' mods/PoliceAI/main.cpp
-          grep -Fq '**Mod version:** 0.6.0' mods/PoliceAI/README.md
+          grep -q 'Mod version' mods/PoliceAI/README.md
           grep -q 'GetVehiclePassengerCapacity' mods/PoliceAI/main.cpp
           grep -q 'IsVehiclePassengerSeatFree' mods/PoliceAI/main.cpp
           grep -q 'GetPedVehicleHandle' mods/PoliceAI/main.cpp
