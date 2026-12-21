@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -49,11 +50,15 @@ public final class PoliceAIOverlay {
 
     public void attach(final Activity activity) {
         if (activity == null) return;
-        activity.runOnUiThread(new Runnable() {
-            @Override public void run() {
-                install(activity);
-            }
-        });
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            install(activity);
+        } else {
+            activity.runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    install(activity);
+                }
+            });
+        }
     }
 
     private int dp(Activity activity, int value) {
