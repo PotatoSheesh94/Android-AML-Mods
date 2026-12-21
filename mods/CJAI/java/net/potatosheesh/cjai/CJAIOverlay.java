@@ -249,6 +249,27 @@ public final class CJAIOverlay {
                         onGangActionButtonPressed(3);
                     }
                 });
+        addControlButton(activity, controlsColumn, "SMOKE",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangActionButtonPressed(4);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "DRINK",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangActionButtonPressed(5);
+                    }
+                });
+        addControlButton(activity, controlsColumn, "HANG OUT",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        onGangActionButtonPressed(6);
+                    }
+                });
         addControlButton(activity, controlsColumn, "JOIN GROVE GROUP",
                 new View.OnClickListener() {
                     @Override
