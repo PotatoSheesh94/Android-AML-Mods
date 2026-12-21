@@ -299,6 +299,8 @@ namespace
     ComputeSlowJackedPedFn gComputeSlowJackedPed = nullptr;
     void* gPassengerEnterVtable = nullptr;
     std::atomic<bool> gRideWithGroveEnabled{false};
+    std::atomic<bool> gGangCigaretteEnabled{false};
+    std::atomic<bool> gGangBeerEnabled{false};
     void* gPassengerRideTask = nullptr;
     void* gPassengerRidePed = nullptr;
     void* gPassengerRideVehicle = nullptr;
@@ -2857,35 +2859,46 @@ namespace
 
     void TryAssignNativeGangProp(void* ped)
     {
-        if (!ped || gGangPropAssignmentAttempted || !IsPedUnarmedForGangAmbient(ped) ||
-            !gGiveObjectToPedToHold || !gGetHeldEntity || !gRegisterReference ||
-            !gGetHoldingTask || !gHoldEntityPlayAnim || !gDropHeldEntity)
+        if (!ped || !gGiveObjectToPedToHold || !gGetHeldEntity ||
+            !gRegisterReference || !gGetHoldingTask ||
+            !gHoldEntityPlayAnim || !gDropHeldEntity)
             return;
 
+        ResolveGangPropModels();
+        const bool cigaretteEnabled =
+            gGangCigaretteEnabled.load(std::memory_order_acquire);
+        const bool beerEnabled =
+            gGangBeerEnabled.load(std::memory_order_acquire);
+        const uint16_t heldModel = GetHeldGangPropModel(ped);
+        const bool heldPropDisabled =
+            (heldModel == gGangSmokeModelId && !cigaretteEnabled) ||
+            (heldModel == gGangDrinkModelId && !beerEnabled);
+        if (heldPropDisabled)
+        {
+            if (gGangHeldObjectOwner == ped)
+                ReleaseOwnedGangProp(ped);
+            else if (gDropHeldEntity)
+                gDropHeldEntity(ped, 1U);
+            gGangPropAssignmentAttempted = false;
+            gGangPlayerPropRetryFrames = 0;
+        }
+
+        if (gGangPropAssignmentAttempted || !IsPedUnarmedForGangAmbient(ped))
+            return;
         if (gGetHeldEntity(ped))
         {
             gGangPropAssignmentAttempted = true;
             return;
         }
-        ResolveGangPropModels();
-        if (gGangSmokeModelId == 0xFFFFU && gGangDrinkModelId == 0xFFFFU)
+        if (!cigaretteEnabled && !beerEnabled)
+            return;
+        if ((!cigaretteEnabled || gGangSmokeModelId == 0xFFFFU) &&
+            (!beerEnabled || gGangDrinkModelId == 0xFFFFU))
             return;
 
-        const uint32_t roll = NextGangAmbientRandom() % 100U;
-        // CJ only occasionally starts a hangout with a cigarette or beer.
-        // Most assignment attempts deliberately leave him unarmed and empty-handed.
-        if (roll >= 18U)
-        {
-            gGangPropAssignmentAttempted = true;
-            gGangPlayerPropRetryFrames = 1800U;
-            return;
-        }
-
-        bool cigarette = (NextGangAmbientRandom() % 100U) < 50U;
-        if (cigarette && gGangSmokeModelId == 0xFFFFU)
-            cigarette = false;
-        else if (!cigarette && gGangDrinkModelId == 0xFFFFU)
-            cigarette = true;
+        const bool cigarette = cigaretteEnabled && gGangSmokeModelId != 0xFFFFU &&
+            (!beerEnabled || gGangDrinkModelId == 0xFFFFU ||
+             (NextGangAmbientRandom() & 1U) == 0U);
         const uint16_t modelId = cigarette ? gGangSmokeModelId : gGangDrinkModelId;
         const char* modelName = cigarette ? "CJ_CIGGY" : "CJ_BEAR_BOTTLE";
         if (modelId == 0xFFFFU)
@@ -2894,11 +2907,11 @@ namespace
         gGangPropAssignmentAttempted = true;
         if (!CreateGangPropForPed(ped, modelId, true))
         {
-            gGangPlayerPropRetryFrames = 900U;
-            cjai::LogRuntimef("WARNING: GTA did not create the native FAM2 prop %s.", modelName);
+            gGangPlayerPropRetryFrames = 120U;
+            cjai::LogRuntimef("WARNING: GTA did not create the enabled FAM2 prop %s.", modelName);
             return;
         }
-        cjai::LogRuntimef("FAM2 native gang prop created: %s.", modelName);
+        cjai::LogRuntimef("FAM2 enabled native gang prop created: %s.", modelName);
     }
 
     bool StartNativeGangTalkAnimation(void* ped, int animationId)
@@ -3655,11 +3668,14 @@ namespace
         // when both sides of the native chat have been queued successfully.
         if (gPedSay)
         {
+            // The paired CEventChatPartner tasks animate both pedestrians.
+            // Use the FAM2 general chat bank and stagger the NPC reply so the
+            // exchange sounds like a response rather than two greetings at once.
             const int16_t playerSpeech = gPedSay(
-                playerPed, kSpeechContextPconvGreetMale, 0U,
+                playerPed, kSpeechContextChat, 0U,
                 1.0f, 1U, 1U, 0U);
             const int16_t partnerSpeech = gPedSay(
-                gangPed, kSpeechContextPconvGreetMale, 1400U,
+                gangPed, kSpeechContextChat, 1800U,
                 1.0f, 1U, 1U, 0U);
             cjai::LogRuntimef(
                 "FAM2 native partner-chat voice: CJ result=%d, Grove Street member result=%d.",
@@ -4648,6 +4664,22 @@ namespace cjai
     {
         gRideWithGroveEnabled.store(enabled, std::memory_order_release);
         LogRuntimef("Ride with Grove Street passenger option: %s", enabled ? "ENABLED" : "DISABLED");
+    }
+
+    void SetGangCigaretteEnabled(bool enabled)
+    {
+        gGangCigaretteEnabled.store(enabled, std::memory_order_release);
+        gGangPropAssignmentAttempted = false;
+        gGangPlayerPropRetryFrames = 0;
+        LogRuntimef("CJ FAM2 cigarette prop: %s", enabled ? "ENABLED" : "DISABLED");
+    }
+
+    void SetGangBeerEnabled(bool enabled)
+    {
+        gGangBeerEnabled.store(enabled, std::memory_order_release);
+        gGangPropAssignmentAttempted = false;
+        gGangPlayerPropRetryFrames = 0;
+        LogRuntimef("CJ FAM2 beer prop: %s", enabled ? "ENABLED" : "DISABLED");
     }
 
     void ShutdownGameBackend()
