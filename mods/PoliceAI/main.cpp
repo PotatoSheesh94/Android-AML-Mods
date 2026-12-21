@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.1, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.2, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1267,18 +1267,48 @@ namespace
         if (maxPassengers <= 0)
             return;
 
+        // A boarded marker is valid only while the officer is still in this
+        // exact player vehicle. GTA or another synchronized task can make an
+        // officer leave after the entry task completes. Reconcile that state
+        // before building the next passenger-entry batch so the officer can
+        // be sent back to an available seat instead of becoming permanently
+        // blocked by a stale boarded marker.
+        static uint32_t rideAlongStateDiagnostics = 0;
+        for (size_t i = g_rideAlongBoardedHandles.size(); i-- > 0;)
+        {
+            const int handle = g_rideAlongBoardedHandles[i];
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            const int occupiedVehicleHandle = officer ? GetPedVehicleHandle(handle) : -1;
+            if (!officer || occupiedVehicleHandle != vehicleHandle)
+            {
+                g_rideAlongBoardedHandles.erase(g_rideAlongBoardedHandles.begin() + i);
+                if (rideAlongStateDiagnostics < 32)
+                {
+                    ++rideAlongStateDiagnostics;
+                    WriteLog("INFO", "RIDE-ALONG officer=%d left player vehicle=%d (current_vehicle=%d). Boarding eligibility restored.",
+                        handle, vehicleHandle, occupiedVehicleHandle);
+                }
+            }
+        }
+
         for (size_t i = g_rideAlongPendingHandles.size(); i-- > 0;)
         {
             const int handle = g_rideAlongPendingHandles[i];
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             const int occupiedVehicleHandle = officer ? GetPedVehicleHandle(handle) : -1;
             const bool seated = occupiedVehicleHandle == vehicleHandle;
-            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 60000;
+            const bool expired = now - g_rideAlongPendingSinceMs[i] >= 12000;
             if (seated && std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                 g_rideAlongBoardedHandles.push_back(handle);
             if (seated || !officer || expired)
             {
+                if (expired && officer && !seated && rideAlongStateDiagnostics < 32)
+                {
+                    ++rideAlongStateDiagnostics;
+                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d current_vehicle=%d. Retrying.",
+                        handle, vehicleHandle, occupiedVehicleHandle);
+                }
                 g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
                 g_rideAlongPendingSeats.erase(g_rideAlongPendingSeats.begin() + i);
                 g_rideAlongPendingSinceMs.erase(g_rideAlongPendingSinceMs.begin() + i);
@@ -1333,13 +1363,28 @@ namespace
                 if (reserved[seat] || !IsVehiclePassengerSeatFree(vehicleHandle, seat))
                     continue;
 
-                ScriptCommand(0x05CA)
-                    .I(handle).I(vehicleHandle).I(-1).I(seat).Run();
-                reserved[seat] = true;
-                g_rideAlongPendingHandles.push_back(handle);
-                g_rideAlongPendingSeats.push_back(seat);
-                g_rideAlongPendingSinceMs.push_back(now);
-                ++ordered;
+                const bool taskAccepted = ScriptCommand(0x05CA)
+                    .I(handle).I(vehicleHandle).I(12000).I(seat).Run();
+                if (taskAccepted)
+                {
+                    reserved[seat] = true;
+                    g_rideAlongPendingHandles.push_back(handle);
+                    g_rideAlongPendingSeats.push_back(seat);
+                    g_rideAlongPendingSinceMs.push_back(now);
+                    ++ordered;
+                    if (rideAlongStateDiagnostics < 32)
+                    {
+                        ++rideAlongStateDiagnostics;
+                        WriteLog("INFO", "RIDE-ALONG passenger entry issued. officer=%d vehicle=%d seat=%d.",
+                            handle, vehicleHandle, seat);
+                    }
+                }
+                else if (rideAlongStateDiagnostics < 32)
+                {
+                    ++rideAlongStateDiagnostics;
+                    WriteLog("WARN", "RIDE-ALONG passenger entry task was rejected. officer=%d vehicle=%d seat=%d.",
+                        handle, vehicleHandle, seat);
+                }
                 break;
             }
         }
@@ -2318,6 +2363,7 @@ namespace
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
                     if (!officer || officer == player || IsInVehicle(officer) ||
+                        g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
 
@@ -3549,8 +3595,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.1 initialized. Ground backup exit tasks use TASK_LEAVE_ANY_CAR, officer pruning uses native dead checks, and follow tasks wait until the exit sequence completes.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.1 native backend ready.");
+    logger->Info("Police AI 0.7.2 initialized. Ride-along passenger state is reconciled and retried. Ground backup exit tasks use TASK_LEAVE_ANY_CAR, officer pruning uses native dead checks, and follow tasks wait until the exit sequence completes.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.2 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
