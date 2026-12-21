@@ -1771,14 +1771,15 @@ namespace
         {
             case 2:
                 RequestBackup(player);
-                Toast("Backup requested.");
                 break;
             case 3:
                 if (g_officers.empty())
                     RequestBackup(player);
                 else
+                {
                     SetMode(OfficerMode::Follow);
-                Toast("Officer team following.");
+                    Toast("Officer team following.");
+                }
                 break;
             case 4:
                 SetMode(OfficerMode::Hold);
