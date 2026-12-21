@@ -120,7 +120,6 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using ScriptProcessFn = void (*)(void*);
-    using GetPedTypeFlagFn = uint32_t (*)(int);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
 
@@ -141,7 +140,6 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
-    GetPedTypeFlagFn g_getPedTypeFlag = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
@@ -2634,7 +2632,7 @@ namespace
             return;
         }
 
-        if (!g_getPed || !g_pedPoolSlotAddress || !g_getPedTypeFlag)
+        if (!g_getPed || !g_pedPoolSlotAddress)
         {
             if (!g_pedRecognitionWarningLogged)
             {
@@ -2647,10 +2645,6 @@ namespace
         if (++g_pedRecognitionScanTicks < kPedRecognitionScanIntervalTicks)
             return;
         g_pedRecognitionScanTicks = 0;
-
-        const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
-        if (!playerFlag)
-            return;
 
         void* pool = *reinterpret_cast<void**>(g_pedPoolSlotAddress);
         if (!pool)
@@ -3433,7 +3427,6 @@ namespace
     bool BindGameplayBackend()
     {
         g_scriptInit = Resolve<ScriptInitFn>("_ZN14CRunningScript4InitEv");
-    g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
         if (g_pedSayScript)
@@ -3479,10 +3472,7 @@ namespace
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
-        WriteLog("INFO", "Relationship symbols: pedTypeFlag=%s acquaintances=%s mobileAcquaintanceOffset=0x%zx.",
-            g_getPedTypeFlag ? "OK" : "MISSING",
-            "SCRIPT_ONLY",
-            kPedAcquaintanceOffset);
+        WriteLog("INFO", "Relationship handling: script opcodes only. No native acquaintance pointers or accessors are used.");
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
         return true;
