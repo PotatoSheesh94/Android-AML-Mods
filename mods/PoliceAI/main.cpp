@@ -147,6 +147,7 @@ namespace
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
+    bool g_coltCopSkillUseLogged = false;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -1896,7 +1897,14 @@ namespace
         // task receives the game's native COP weapon info and colt_cop animations.
         if (ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
             IsLAPD1Player(ped) && weaponType == kColt45WeaponType)
+        {
+            if (!g_coltCopSkillUseLogged)
+            {
+                WriteLog("INFO", "LAPD1 player's Colt .45 requested native COP weapon skill 3.");
+                g_coltCopSkillUseLogged = true;
+            }
             return kColt45CopWeaponSkill;
+        }
 
         return originalSkill;
     }
