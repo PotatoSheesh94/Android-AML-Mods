@@ -91,7 +91,7 @@ namespace
 
     void JNICALL OnGangActionButtonPressed(JNIEnv*, jclass, jint action)
     {
-        if (action < 1 || action > 3)
+        if (action < 1 || action > 6)
             return;
         if (cjai::GetState() != cjai::State::Requested)
         {
@@ -99,10 +99,13 @@ namespace
             return;
         }
         cjai::RequestGangAction(static_cast<cjai::GangAction>(action));
-        aml->ShowToast(false, action == 1
-            ? "Greet a nearby Grove Street member."
+        const char* message = action == 1 ? "Greet a nearby Grove Street member."
             : action == 2 ? "Start a Grove Street conversation."
-                          : "Show Grove Street gang signs.");
+            : action == 3 ? "Show Grove Street gang signs."
+            : action == 4 ? "Smoke using the enabled cigar option."
+            : action == 5 ? "Drink using the enabled beer option."
+                          : "Move beside a nearby Grove Street group.";
+        aml->ShowToast(false, message);
     }
 
     void JNICALL OnGangMovementButtonPressed(JNIEnv*, jclass, jint movement)
