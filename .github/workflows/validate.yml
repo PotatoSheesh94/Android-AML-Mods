@@ -234,6 +234,14 @@ jobs:
           grep -Fq 'No GTA primary task is active' mods/CJAI/src/game_backend.cpp
           grep -Fq 'Preserve the bounded exit-recovery counter across quick' mods/CJAI/src/game_backend.cpp
           grep -Fq 'Keep any partially elapsed stale-pointer recovery grace period' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'kTaskSimplePlayerOnFoot = 0' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'retryTaskType != kTaskSimplePlayerOnFoot' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'blockingTaskType == kTaskSimplePlayerOnFoot' mods/CJAI/src/game_backend.cpp
+          grep -Fq '_ZN4CPed31RemoveWeaponWhenEnteringVehicleEi' mods/CJAI/src/game_backend.cpp
+          grep -Fq '_ZN4CPed31ReplaceWeaponWhenExitingVehicleEv' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gRemoveWeaponWhenEnteringVehicle(ped, 0)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gReplaceWeaponWhenExitingVehicle(ped)' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'Native vehicle weapon handling: hide=' mods/CJAI/src/game_backend.cpp
           if grep -Fq 'static_cast<uint32_t>(targetPassengerDoor)' mods/CJAI/src/game_backend.cpp; then echo 'Passenger task expects a seat index, not a door ID'; exit 1; fi
           grep -Fq 'static_cast<int32_t>(kPassengerEnterTimeoutMs), true' mods/CJAI/src/game_backend.cpp
           grep -q 'targetDoor < 0' mods/CJAI/src/game_backend.cpp
