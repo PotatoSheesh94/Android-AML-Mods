@@ -199,8 +199,6 @@ namespace
     int g_rideAlongVehicleHandle = -1;
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
-    bool g_backupCallAnimationPending = false;
-    uint64_t g_backupCallAnimationExpiresMs = 0;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
@@ -843,9 +841,6 @@ namespace
         return std::min(count, 3);
     }
 
-    void PlayPlayerBackupCallAnimation(void* player);
-    void UpdatePlayerBackupCallAnimation(void* player, uint64_t now);
-
     void RequestBackup(void* player)
     {
         if (!player)
@@ -872,7 +867,6 @@ namespace
             return;
         }
 
-        PlayPlayerBackupCallAnimation(player);
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
         g_backupVehicleModel = 596; // original four-seat LSPD cruiser
@@ -1496,58 +1490,6 @@ namespace
             .I(duration)
             .Run();
         return true;
-    }
-
-    void PlayPlayerBackupCallAnimation(void* player)
-    {
-        if (!player || !g_getPedRef || IsInVehicle(player))
-            return;
-
-        if (!EnsureAnimationLoaded("COP_AMBIENT"))
-        {
-            g_backupCallAnimationPending = true;
-            g_backupCallAnimationExpiresMs = NowMs() + 4000;
-            WriteLog("INFO", "Loading native police animation block for backup call.");
-            return;
-        }
-
-        const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0)
-            return;
-
-        // Reuse the game's original police radio-style gesture without changing
-        // player type, movement input, camera, or weapon controls.
-        const bool played = ScriptCommand(0x0605)
-            .I(playerHandle)
-            .S("Coplook_watch")
-            .S("COP_AMBIENT")
-            .F(4.0f)
-            .I(0)
-            .I(0)
-            .I(0)
-            .I(0)
-            .I(2200)
-            .Run();
-
-        WriteLog(played ? "INFO" : "WARN",
-            played ? "Native player backup-call gesture started." :
-                     "Native player backup-call gesture command was rejected.");
-    }
-
-    void UpdatePlayerBackupCallAnimation(void* player, uint64_t now)
-    {
-        if (!g_backupCallAnimationPending)
-            return;
-        if (!player || IsInVehicle(player) || now >= g_backupCallAnimationExpiresMs)
-        {
-            g_backupCallAnimationPending = false;
-            return;
-        }
-        if (EnsureAnimationLoaded("COP_AMBIENT"))
-        {
-            g_backupCallAnimationPending = false;
-            PlayPlayerBackupCallAnimation(player);
-        }
     }
 
     int PlayAnimationForOfficers(const char* animation, const char* block, bool loop, int duration)
@@ -2497,7 +2439,6 @@ namespace
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
         ProcessActionQueue(player);
-        UpdatePlayerBackupCallAnimation(player, now);
         UpdatePoliceAI(now);
     }
  
