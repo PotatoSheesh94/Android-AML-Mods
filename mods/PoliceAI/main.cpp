@@ -1067,12 +1067,11 @@ namespace
         if (!car || g_backupVehicleHandle < 0 || NowMs() < g_backupNextExitTaskAtMs)
             return;
 
-        // Arrival is a transport-choice checkpoint. Never eject the crew before
-        // the player chooses a transport mode. If the player is driving the
-        // response vehicle itself, its officers are already riding with them.
-        if (g_backupTransportMode == BackupTransportMode::AwaitingChoice ||
-            (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
-             g_rideAlongVehicleHandle == g_backupVehicleHandle))
+        // Officers should disembark automatically when the response cruiser
+        // arrives, even before the player selects a transport option. Keep them
+        // seated only when Ride With Me explicitly uses this same response car.
+        if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+            g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
 
         for (int handle : g_backupOfficerHandles)
