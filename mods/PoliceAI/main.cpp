@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.5.6, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.5.7, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -162,6 +162,8 @@ namespace
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
+    std::vector<int> g_backupRappelHandles;
+    uint64_t g_backupRappelReleaseAtMs = 0;
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
     std::vector<int> g_rideAlongPendingSeats;
@@ -829,6 +831,15 @@ namespace
         }
         g_officers.clear();
         g_backupOfficerHandles.clear();
+        for (int handle : g_backupRappelHandles)
+        {
+            void* ped = g_getPed ? g_getPed(handle) : nullptr;
+            void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            if (ped && ped != player)
+                ScriptCommand(0x009B).I(handle).Run();
+        }
+        g_backupRappelHandles.clear();
+        g_backupRappelReleaseAtMs = 0;
         if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
             ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
         g_backupVehicleHandle = -1;
@@ -1391,8 +1402,9 @@ namespace
         g_officers.push_back(driverHandle);
         g_backupOfficerHandles.push_back(driverHandle);
         int created = 1;
-        const int passengerCount = std::min(g_pendingBackup - 1,
-            std::min<int>(*(uint8_t*)((uint8_t*)car + kVehicleMaxPassengers), 3));
+        const int passengerCount = g_backupIsHelicopter ? 0 :
+            std::min(g_pendingBackup - 1,
+                std::min<int>(*(uint8_t*)((uint8_t*)car + kVehicleMaxPassengers), 3));
         for (int seat = 0; seat < passengerCount; ++seat)
         {
             int passengerHandle = -1;
@@ -1421,7 +1433,7 @@ namespace
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading, 18.0f);
         g_backupDriveTaskIssued = false;
         g_backupLastDriveTarget = {};
-        g_backupRequestedCount = created;
+        g_backupRequestedCount = g_backupIsHelicopter ? g_backupRequestedCount : created;
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = now;
@@ -1431,7 +1443,7 @@ namespace
         g_poolWarning = false;
         g_lastOrderMs = 0;
         if (g_backupAgency == BackupAgency::SWAT)
-            Toast("SWAT team dispatched in a Police Maverick helicopter.");
+            Toast("SWAT Police Maverick dispatched. Officers will rappel when it reaches your area.");
         else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
         else
@@ -1465,9 +1477,35 @@ namespace
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
             g_backupPatrolWanderIssued = false;
+            for (int handle : g_backupRappelHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f)
+                    g_officers.push_back(handle);
+            }
+            g_backupRappelHandles.clear();
+            g_backupRappelReleaseAtMs = 0;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
             return;
+        }
+
+        if (!g_backupRappelHandles.empty() && now >= g_backupRappelReleaseAtMs)
+        {
+            int released = 0;
+            for (int handle : g_backupRappelHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                    continue;
+                if (std::find(g_officers.begin(), g_officers.end(), handle) == g_officers.end())
+                    g_officers.push_back(handle);
+                ++released;
+            }
+            g_backupRappelHandles.clear();
+            g_backupRappelReleaseAtMs = 0;
+            g_lastOrderMs = 0;
+            WriteLog("INFO", "Native SWAT rope descent window elapsed. %d surviving rappellers are now assigned to Police AI.", released);
         }
 
         if (g_backupArrivalHandled)
@@ -1579,9 +1617,73 @@ namespace
                     .F(35.0f)
                     .Run(); // native POLICE_HELI_CHASE_ENTITY
                 g_backupDriveTaskIssued = true;
+                WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior before SWAT rope deployment.");
+            }
+
+            Vec3 helicopterPosition{};
+            ScriptCommand(0x00AA)
+                .I(g_backupVehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
+                .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
+                .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z))
+                .Run();
+
+            const Vec3 playerPosition = PedPosition(player);
+            const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
+            const bool helicopterOverhead =
+                DistanceSquared(helicopterPosition, playerPosition) <= 3600.0f &&
+                altitudeAbovePlayer >= 18.0f;
+
+            if (helicopterOverhead)
+            {
+                const int rappellersRequested = std::max(0, g_backupRequestedCount - 1);
+                for (int i = 0; i < rappellersRequested; ++i)
+                {
+                    int rappellerHandle = -1;
+                    const float sideOffset = i == 0 ? -1.25f : 1.25f;
+                    // Native SCM 0503 CREATE_SWAT_ROPE creates a SWAT ped with
+                    // GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task.
+                    ScriptCommand(0x0503)
+                        .I(27) // original SWAT ped type
+                        .I(285)
+                        .F(helicopterPosition.x + sideOffset)
+                        .F(helicopterPosition.y)
+                        .F(helicopterPosition.z - 1.0f)
+                        .Out(&rappellerHandle)
+                        .Run();
+
+                    void* rappeller = rappellerHandle >= 0 && g_getPed
+                        ? g_getPed(rappellerHandle) : nullptr;
+                    if (!rappeller)
+                    {
+                        WriteLog("WARN", "Native CREATE_SWAT_ROPE failed to create SWAT rappeller %d.", i + 1);
+                        continue;
+                    }
+
+                    ScriptCommand(0x01B2).I(rappellerHandle).I(3).I(999999).Run();
+                    ScriptCommand(0x01B2).I(rappellerHandle).I(22).I(999999).Run();
+                    g_backupOfficerHandles.push_back(rappellerHandle);
+                    g_backupRappelHandles.push_back(rappellerHandle);
+                    WriteLog("INFO", "Native SWAT rope rappeller created. ped=%d rope_start=(%.2f, %.2f, %.2f).",
+                        rappellerHandle, helicopterPosition.x + sideOffset,
+                        helicopterPosition.y, helicopterPosition.z - 1.0f);
+                }
+
+                if (!g_backupRappelHandles.empty())
+                {
+                    g_backupRappelReleaseAtMs = now + 12000;
+                    g_backupArrivalHandled = true;
+                    Toast("SWAT officers are rappelling from the Police Maverick.");
+                    WriteLog("INFO", "SWAT rappel deployment started. rappellers=%zu altitude=%.2f.",
+                        g_backupRappelHandles.size(), altitudeAbovePlayer);
+                }
+            }
+            else if (now - g_backupSpawnedAtMs > 60000)
+            {
                 g_backupArrivalHandled = true;
-                Toast("SWAT helicopter is tracking your position overhead.");
-                WriteLog("INFO", "Native Police Maverick assigned police-helicopter follow behavior for SWAT backup.");
+                Toast("SWAT helicopter arrived, but could not find a safe height to deploy its ropes.");
+                WriteLog("WARN", "SWAT rappel deployment skipped after 60 seconds because the helicopter did not reach a safe overhead position. distance_sq=%.2f altitude=%.2f.",
+                    DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
             }
             return;
         }
@@ -3065,7 +3167,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.6 initialized. Native LAPD1 Colt COP animations, traffic-aware LAPD backup, SWAT Police Maverick support, FBI Rancher dispatch, passenger transport, and native scripted backup speech are enabled.");
+    logger->Info("Police AI 0.5.7 initialized. Native LAPD1 Colt COP animations, traffic-aware LAPD backup, SWAT Police Maverick rope rappelling, FBI Rancher dispatch, passenger transport, and native scripted backup speech are enabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
