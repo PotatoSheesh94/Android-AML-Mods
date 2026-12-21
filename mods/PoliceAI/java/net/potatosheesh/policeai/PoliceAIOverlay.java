@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -13,16 +15,18 @@ import android.widget.FrameLayout;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Movable Police AI prototype controls injected through AML.
- * Button positions are saved independently on the device.
+ * Movable Police AI controls injected through AML.
+ * Button positions and voice preference are saved independently on the device.
  */
 public final class PoliceAIOverlay {
     private static native void onPoliceAction(int action);
 
     private static final String PREFS = "police_ai_overlay_layout";
     private static final String EDIT_KEY = "edit_mode";
+    private static final String VOICE_KEY = "voice_enabled";
 
     private static final String[] LABELS = {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM",
@@ -34,6 +38,10 @@ public final class PoliceAIOverlay {
     private FrameLayout root;
     private Button editButton;
     private boolean editMode;
+    private boolean voiceEnabled = true;
+    private boolean ttsReady;
+    private String pendingSpeech;
+    private TextToSpeech textToSpeech;
     private final List<Button> controls = new ArrayList<Button>();
 
     public PoliceAIOverlay() {
@@ -63,6 +71,8 @@ public final class PoliceAIOverlay {
 
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         editMode = prefs.getBoolean(EDIT_KEY, false);
+        voiceEnabled = prefs.getBoolean(VOICE_KEY, true);
+        initializeVoice(activity);
 
         for (int i = 0; i < LABELS.length - 1; i++) {
             final int action = i;
@@ -107,6 +117,59 @@ public final class PoliceAIOverlay {
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void initializeVoice(final Activity activity) {
+        if (textToSpeech != null) return;
+        textToSpeech = new TextToSpeech(activity.getApplicationContext(), new TextToSpeech.OnInitListener() {
+            @Override public void onInit(int status) {
+                if (status == TextToSpeech.SUCCESS && textToSpeech != null) {
+                    int language = textToSpeech.setLanguage(Locale.US);
+                    ttsReady = language != TextToSpeech.LANG_MISSING_DATA
+                            && language != TextToSpeech.LANG_NOT_SUPPORTED;
+                    textToSpeech.setSpeechRate(0.94f);
+                    textToSpeech.setPitch(0.84f);
+                    if (ttsReady && voiceEnabled && pendingSpeech != null) {
+                        speakNow(pendingSpeech);
+                        pendingSpeech = null;
+                    }
+                }
+            }
+        });
+    }
+
+    private void speakNow(String line) {
+        if (textToSpeech == null || !ttsReady || !voiceEnabled || line == null || line.length() == 0) return;
+        Bundle parameters = new Bundle();
+        parameters.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.82f);
+        textToSpeech.speak(line, TextToSpeech.QUEUE_ADD, parameters,
+                "police_ai_" + System.nanoTime());
+    }
+
+    public void speakLine(final String line) {
+        if (!voiceEnabled || line == null || line.length() == 0) return;
+        if (ttsReady) {
+            speakNow(line);
+        } else {
+            pendingSpeech = line;
+        }
+    }
+
+    public void setVoiceEnabled(final boolean enabled) {
+        voiceEnabled = enabled;
+        if (root != null && root.getContext() != null) {
+            root.getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                    .edit().putBoolean(VOICE_KEY, enabled).apply();
+        }
+        if (!enabled && textToSpeech != null) {
+            textToSpeech.stop();
+        } else if (enabled && pendingSpeech != null && ttsReady) {
+            speakNow(pendingSpeech);
+            pendingSpeech = null;
+        }
+        if (controls.size() > 12) {
+            controls.get(12).setText(enabled ? "VOICE ON" : "VOICE OFF");
+        }
     }
 
     private int clamp(int value, int min, int max) {
@@ -193,6 +256,11 @@ public final class PoliceAIOverlay {
             @Override public void run() {
                 if (root != null && root.getParent() instanceof ViewGroup) {
                     ((ViewGroup) root.getParent()).removeView(root);
+                }
+                if (textToSpeech != null) {
+                    textToSpeech.stop();
+                    textToSpeech.shutdown();
+                    textToSpeech = null;
                 }
                 root = null;
                 editButton = null;

@@ -1,9 +1,20 @@
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <mutex>
+#include <vector>
 
 #include <jni.h>
 #include <mod/amlmod.h>
 #include <mod/logger.h>
+
+#if defined(AML64)
+#include <elf.h>
+#include <link.h>
+#endif
 
 #include "police_ai_overlay_dex.h"
 
@@ -11,7 +22,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.1.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.2.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -24,39 +35,929 @@ namespace
     constexpr const char* kGameVersion = "2.11.311";
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
-    jobject gOverlay = nullptr;
-    jobject gActivity = nullptr;
+    constexpr int kLAPD1Model = 280;
+    constexpr int kOfficerModels[] = {280, 284};
+    constexpr int kPedModel = 0x32;
+    constexpr int kPedArea = 0x4B;
+    constexpr int kPedHealth = 0x6AC;
+    constexpr int kPedType = 0x720;
+    constexpr int kCriminalPedType = 20;
+    constexpr int kPedMatrix = 0x18;
+    constexpr int kPedPlacement = 0x08;
+    constexpr int kPedPoolKeepFree = 8;
+
+    struct Vec3
+    {
+        float x;
+        float y;
+        float z;
+    };
+
+    struct RunningScript
+    {
+        void* next;
+        void* prev;
+        char name[8];
+        uint8_t* baseIP;
+        uint8_t* currentIP;
+        uint8_t* stack[8];
+        uint16_t sp;
+        int32_t locals[40];
+        int32_t timers[2];
+        uint8_t isActive;
+        uint8_t condResult;
+        uint8_t useMissionCleanup;
+        uint8_t isExternal;
+        uint8_t textBlockOverride;
+        int8_t brainType;
+        uint32_t wakeTime;
+        uint16_t logicalOp;
+        uint8_t notFlag;
+        uint8_t wastedBustedCheck;
+        uint8_t wastedOrBusted;
+        int32_t sceneSkipIP;
+        uint8_t isMission;
+    };
+    static_assert(sizeof(RunningScript) == 0x130, "2.11.311 script layout mismatch");
+    static_assert(offsetof(RunningScript, currentIP) == 0x20, "script IP offset mismatch");
+    static_assert(offsetof(RunningScript, locals) == 0x6C, "script locals offset mismatch");
+    static_assert(offsetof(RunningScript, condResult) == 0x115, "script condition offset mismatch");
+    static_assert(offsetof(RunningScript, isMission) == 0x12C, "script mission offset mismatch");
+
+    using ScriptInitFn = void (*)(RunningScript*);
+    using ProcessOneCommandFn = int8_t (*)(RunningScript*);
+    using FindPlayerPedFn = void* (*)(int);
+    using GetPedFn = void* (*)(int);
+    using GetPedRefFn = int (*)(void*);
+    using ScriptProcessFn = void (*)(void*);
+
+    uintptr_t g_gameBase = 0;
+    ScriptInitFn g_scriptInit = nullptr;
+    ProcessOneCommandFn g_processOneCommand = nullptr;
+    FindPlayerPedFn g_findPlayerPed = nullptr;
+    GetPedFn g_getPed = nullptr;
+    GetPedRefFn g_getPedRef = nullptr;
+    ScriptProcessFn g_originalScriptProcess = nullptr;
+
+    alignas(16) RunningScript g_script{};
+    jobject g_overlay = nullptr;
+    jobject g_activity = nullptr;
+
+    std::mutex g_actionMutex;
+    std::deque<int> g_actionQueue;
+    std::vector<int> g_officers;
+
+    enum class OfficerMode
+    {
+        Off,
+        Follow,
+        Patrol,
+        Hold,
+        Investigate,
+        Pursuit,
+        Arrest
+    };
+
+    OfficerMode g_mode = OfficerMode::Off;
+    bool g_enabled = false;
+    bool g_voiceEnabled = true;
+    int g_pendingBackup = 0;
+    int g_suspectHandle = -1;
+    uint64_t g_lastTickMs = 0;
+    uint64_t g_lastOrderMs = 0;
+    uint64_t g_lastPlayerMissingMs = 0;
+    bool g_unloading = false;
+
+    uint64_t NowMs()
+    {
+        return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    template <typename T>
+    T Resolve(const char* symbol)
+    {
+        return reinterpret_cast<T>(aml->GetSym(g_gameBase, symbol));
+    }
+
+    class ScriptCommand
+    {
+    public:
+        explicit ScriptCommand(uint16_t opcode)
+        {
+            Put(&opcode, sizeof(opcode));
+        }
+
+        ScriptCommand& I(int32_t value)
+        {
+            const uint8_t type = 0x01;
+            Put(&type, 1);
+            Put(&value, sizeof(value));
+            return *this;
+        }
+
+        ScriptCommand& F(float value)
+        {
+            const uint8_t type = 0x06;
+            Put(&type, 1);
+            Put(&value, sizeof(value));
+            return *this;
+        }
+
+        ScriptCommand& Out(int32_t* value)
+        {
+            if (m_outputCount >= 8)
+            {
+                m_overflow = true;
+                return *this;
+            }
+            const uint8_t type = 0x03;
+            const uint16_t index = (uint16_t)m_outputCount;
+            Put(&type, 1);
+            Put(&index, sizeof(index));
+            m_outputs[m_outputCount++] = value;
+            return *this;
+        }
+
+        bool Run()
+        {
+            if (m_overflow || !g_scriptInit || !g_processOneCommand)
+                return false;
+
+            std::memset(&g_script, 0, sizeof(g_script));
+            g_scriptInit(&g_script);
+            std::memcpy(g_script.name, "policeai", 8);
+            g_script.baseIP = m_code;
+            g_script.currentIP = m_code;
+            g_script.isMission = 0;
+            g_processOneCommand(&g_script);
+
+            for (int i = 0; i < m_outputCount; ++i)
+            {
+                if (m_outputs[i])
+                    *m_outputs[i] = g_script.locals[i];
+            }
+            return g_script.condResult != 0;
+        }
+
+    private:
+        void Put(const void* data, size_t size)
+        {
+            if (m_size + size > sizeof(m_code))
+            {
+                m_overflow = true;
+                return;
+            }
+            std::memcpy(m_code + m_size, data, size);
+            m_size += size;
+        }
+
+        uint8_t m_code[128]{};
+        size_t m_size = 0;
+        int m_outputCount = 0;
+        int32_t* m_outputs[8]{};
+        bool m_overflow = false;
+    };
+
+    struct JavaRequest
+    {
+        bool changeEnabled = false;
+        bool enabled = true;
+        char line[192]{};
+    };
+
+    void RunJavaRequest(void* data)
+    {
+        JavaRequest* request = static_cast<JavaRequest*>(data);
+        if (!request)
+            return;
+
+        JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
+        if (!env || !g_overlay)
+        {
+            delete request;
+            return;
+        }
+
+        jclass cls = env->GetObjectClass(g_overlay);
+        if (!cls)
+        {
+            delete request;
+            return;
+        }
+
+        if (request->changeEnabled)
+        {
+            jmethodID method = env->GetMethodID(cls, "setVoiceEnabled", "(Z)V");
+            if (method)
+                env->CallVoidMethod(g_overlay, method, request->enabled ? JNI_TRUE : JNI_FALSE);
+        }
+
+        if (request->line[0] != '\0')
+        {
+            jmethodID method = env->GetMethodID(cls, "speakLine", "(Ljava/lang/String;)V");
+            if (method)
+            {
+                jstring line = env->NewStringUTF(request->line);
+                if (line)
+                {
+                    env->CallVoidMethod(g_overlay, method, line);
+                    env->DeleteLocalRef(line);
+                }
+            }
+        }
+
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+        env->DeleteLocalRef(cls);
+        delete request;
+    }
+
+    void QueueSpeech(const char* line)
+    {
+        if (!g_voiceEnabled || !line || !line[0])
+            return;
+
+        JavaRequest* request = new JavaRequest();
+        std::snprintf(request->line, sizeof(request->line), "%s", line);
+        if (!aml->PushToJavaUIThread(RunJavaRequest, request))
+            delete request;
+    }
+
+    void QueueVoiceState()
+    {
+        JavaRequest* request = new JavaRequest();
+        request->changeEnabled = true;
+        request->enabled = g_voiceEnabled;
+        if (!aml->PushToJavaUIThread(RunJavaRequest, request))
+            delete request;
+    }
+
+    void Toast(const char* message)
+    {
+        if (aml && message)
+            aml->ShowToast(false, "%s", message);
+    }
+
+#if defined(AML64)
+    struct BuildIdSearch
+    {
+        uintptr_t expectedBase;
+        bool foundLibrary = false;
+        bool matched = false;
+    };
+
+    int FindBuildId(struct dl_phdr_info* info, size_t, void* opaque)
+    {
+        BuildIdSearch* search = static_cast<BuildIdSearch*>(opaque);
+        if (!info || !info->dlpi_name || !std::strstr(info->dlpi_name, "libGame.so"))
+            return 0;
+
+        if (search->expectedBase && (uintptr_t)info->dlpi_addr != search->expectedBase)
+            return 0;
+
+        search->foundLibrary = true;
+        static const uint8_t expected[] = {
+            0x84, 0xA3, 0xAF, 0x6E, 0x60, 0x20, 0x3E, 0xFE, 0x45, 0xDC,
+            0x9F, 0x06, 0xB7, 0x7C, 0xE5, 0xCA, 0x9E, 0x9D, 0xAC, 0xC9
+        };
+
+        for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
+        {
+            const ElfW(Phdr)& ph = info->dlpi_phdr[i];
+            if (ph.p_type != PT_NOTE || ph.p_memsz < sizeof(ElfW(Nhdr)))
+                continue;
+
+            const uint8_t* cursor = reinterpret_cast<const uint8_t*>(info->dlpi_addr + ph.p_vaddr);
+            size_t remaining = (size_t)ph.p_memsz;
+
+            while (remaining >= sizeof(ElfW(Nhdr)))
+            {
+                const ElfW(Nhdr)* note = reinterpret_cast<const ElfW(Nhdr)*>(cursor);
+                cursor += sizeof(ElfW(Nhdr));
+                remaining -= sizeof(ElfW(Nhdr));
+
+                const size_t nameSize = (note->n_namesz + 3u) & ~3u;
+                const size_t descSize = (note->n_descsz + 3u) & ~3u;
+                if (nameSize + descSize > remaining)
+                    break;
+
+                const uint8_t* name = cursor;
+                const uint8_t* desc = cursor + nameSize;
+                if (note->n_type == NT_GNU_BUILD_ID &&
+                    note->n_namesz >= 3 &&
+                    std::memcmp(name, "GNU", 3) == 0 &&
+                    note->n_descsz == sizeof(expected))
+                {
+                    search->matched = std::memcmp(desc, expected, sizeof(expected)) == 0;
+                    return 1;
+                }
+
+                cursor += nameSize + descSize;
+                remaining -= nameSize + descSize;
+            }
+        }
+        return 1;
+    }
+#endif
+
+    bool VerifyExactGameBuild()
+    {
+#if defined(AML64)
+        BuildIdSearch search{};
+        search.expectedBase = g_gameBase;
+        dl_iterate_phdr(FindBuildId, &search);
+        if (!search.foundLibrary)
+        {
+            logger->Error("Could not inspect the loaded libGame.so ELF build ID.");
+            return false;
+        }
+        if (!search.matched)
+        {
+            logger->Error("libGame.so build ID does not match the verified GTA SA 2.11.311 ARM64 reference.");
+            return false;
+        }
+        return true;
+#else
+        logger->Error("Police AI gameplay is disabled on ARMv7 because only the exact ARM64 game build is verified.");
+        return false;
+#endif
+    }
+
+    Vec3 PedPosition(void* ped)
+    {
+        Vec3 result{};
+        if (!ped)
+            return result;
+
+        uint8_t* matrix = *reinterpret_cast<uint8_t**>((uint8_t*)ped + kPedMatrix);
+        if (matrix)
+            result = *reinterpret_cast<Vec3*>(matrix + 0x30);
+        else
+            result = *reinterpret_cast<Vec3*>((uint8_t*)ped + kPedPlacement);
+        return result;
+    }
+
+    float DistanceSquared(const Vec3& a, const Vec3& b)
+    {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        const float dz = a.z - b.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    bool IsOfficerHandle(int handle)
+    {
+        for (int officer : g_officers)
+            if (officer == handle)
+                return true;
+        return false;
+    }
+
+    bool PedPoolHasRoom()
+    {
+        uintptr_t poolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
+        if (!poolSlotAddress)
+            return false;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(poolSlotAddress);
+        if (!pool)
+            return false;
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return false;
+
+        int used = 0;
+        for (int i = 0; i < size; ++i)
+            if (map[i] >= 0)
+                ++used;
+
+        return (size - used) > kPedPoolKeepFree;
+    }
+
+    void* GetSuspectByHandle(int handle)
+    {
+        if (handle < 0 || !g_getPed)
+            return nullptr;
+        void* ped = g_getPed(handle);
+        if (!ped || (int16_t)*(int16_t*)((uint8_t*)ped + kPedModel) < 0)
+            return nullptr;
+        if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            return nullptr;
+        if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
+            return nullptr;
+        return ped;
+    }
+
+    int FindNearestCriminal(void* player, float maxDistance)
+    {
+        if (!player || !g_getPed)
+            return -1;
+
+        uintptr_t poolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
+        if (!poolSlotAddress)
+            return -1;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(poolSlotAddress);
+        if (!pool)
+            return -1;
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1;
+
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        float bestDistance = maxDistance * maxDistance;
+        int bestHandle = -1;
+
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (IsOfficerHandle(handle))
+                continue;
+
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player)
+                continue;
+            if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
+                continue;
+            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+                continue;
+            if (*(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
+
+            const float distance = DistanceSquared(origin, PedPosition(ped));
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestHandle = handle;
+            }
+        }
+        return bestHandle;
+    }
+
+    void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
+    {
+        if (officer < 0 || !g_getPed)
+            return;
+
+        void* ped = g_getPed(officer);
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!ped || ped == player)
+            return;
+
+        ScriptCommand(0x05D3)
+            .I(officer)
+            .F(target.x)
+            .F(target.y)
+            .F(target.z)
+            .I(movement)
+            .I(duration)
+            .Run();
+    }
+
+    void LookAt(int officer, int target)
+    {
+        if (officer < 0 || target < 0 || !g_getPed)
+            return;
+
+        void* ped = g_getPed(officer);
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!ped || ped == player || !g_getPed(target))
+            return;
+
+        ScriptCommand(0x05BF).I(officer).I(target).I(2500).Run();
+    }
+
+    void DeleteOfficers()
+    {
+        for (int handle : g_officers)
+        {
+            void* ped = g_getPed ? g_getPed(handle) : nullptr;
+            void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            if (ped && ped != player)
+                ScriptCommand(0x009B).I(handle).Run();
+        }
+        g_officers.clear();
+    }
+
+    bool SpawnOfficer(int model, const Vec3& position)
+    {
+        if (!PedPoolHasRoom())
+        {
+            Toast("Police AI: pedestrian pool is nearly full.");
+            return false;
+        }
+
+        if (!ScriptCommand(0x0248).I(model).Run())
+        {
+            ScriptCommand(0x0247).I(model).Run();
+            return false;
+        }
+
+        int handle = -1;
+        ScriptCommand(0x009A)
+            .I(6)
+            .I(model)
+            .F(position.x)
+            .F(position.y)
+            .F(position.z - 1.0f)
+            .Out(&handle)
+            .Run();
+
+        if (handle < 0 || !g_getPed || !g_getPed(handle))
+        {
+            logger->Warn("Police AI could not create officer model %d.", model);
+            return false;
+        }
+
+        g_officers.push_back(handle);
+        logger->Info("Police AI spawned LAPD officer model %d with handle %d.", model, handle);
+        return true;
+    }
+
+    void RequestBackup(int count)
+    {
+        g_pendingBackup = std::min(4, g_pendingBackup + count);
+        g_mode = OfficerMode::Follow;
+        g_lastOrderMs = 0;
+        QueueSpeech("Dispatch, requesting additional units to my location.");
+    }
+
+    void UpdateBackupSpawning(void* player)
+    {
+        if (g_pendingBackup <= 0 || !player)
+            return;
+
+        const Vec3 origin = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const int index = (int)g_officers.size();
+        const int model = kOfficerModels[index % 2];
+        const float angle = heading + 3.14159265f + (float)index * 0.75f;
+        Vec3 spawn{
+            origin.x + std::cos(angle) * 5.0f,
+            origin.y + std::sin(angle) * 5.0f,
+            origin.z
+        };
+
+        if (SpawnOfficer(model, spawn))
+            --g_pendingBackup;
+    }
+
+    void SetMode(OfficerMode mode, int suspect = -1)
+    {
+        g_mode = mode;
+        g_suspectHandle = suspect;
+        g_lastOrderMs = 0;
+    }
+
+    void ApplyMode(void* player, uint64_t now)
+    {
+        if (!player || g_officers.empty() || now - g_lastOrderMs < 1300)
+            return;
+
+        const Vec3 playerPosition = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+
+        if (g_mode == OfficerMode::Follow)
+        {
+            for (size_t i = 0; i < g_officers.size(); ++i)
+            {
+                const float angle = heading + 3.14159265f + ((float)i - 0.5f) * 0.55f;
+                Vec3 target{
+                    playerPosition.x + std::cos(angle) * 3.8f,
+                    playerPosition.y + std::sin(angle) * 3.8f,
+                    playerPosition.z
+                };
+                GoTo(g_officers[i], target, 4, 1800);
+                if (g_findPlayerPed && g_getPedRef)
+                {
+                    void* currentPlayer = g_findPlayerPed(-1);
+                    const int playerHandle = currentPlayer ? g_getPedRef(currentPlayer) : -1;
+                    if (playerHandle >= 0)
+                        LookAt(g_officers[i], playerHandle);
+                }
+            }
+        }
+        else if (g_mode == OfficerMode::Patrol)
+        {
+            for (int handle : g_officers)
+                ScriptCommand(0x0729).I(handle).Run(); // TASK_WANDER_STANDARD
+        }
+        else if (g_mode == OfficerMode::Hold)
+        {
+            for (int handle : g_officers)
+                ScriptCommand(0x05B9).I(handle).I(3000).Run(); // TASK_STAND_STILL
+        }
+        else if (g_mode == OfficerMode::Investigate)
+        {
+            void* suspect = GetSuspectByHandle(g_suspectHandle);
+            if (!suspect)
+            {
+                SetMode(OfficerMode::Hold);
+                Toast("Police AI: no active suspect remains nearby.");
+                return;
+            }
+
+            const Vec3 suspectPosition = PedPosition(suspect);
+            for (size_t i = 0; i < g_officers.size(); ++i)
+            {
+                const float side = (i % 2 == 0) ? -2.5f : 2.5f;
+                Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
+                GoTo(g_officers[i], target, 4, 2200);
+                LookAt(g_officers[i], g_suspectHandle);
+            }
+        }
+        else if (g_mode == OfficerMode::Pursuit)
+        {
+            if (!GetSuspectByHandle(g_suspectHandle))
+            {
+                SetMode(OfficerMode::Follow);
+                Toast("Police AI: pursuit target is no longer available.");
+                return;
+            }
+
+            for (int handle : g_officers)
+                ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // TASK_KILL_CHAR_ON_FOOT
+        }
+        else if (g_mode == OfficerMode::Arrest)
+        {
+            void* suspect = GetSuspectByHandle(g_suspectHandle);
+            if (!suspect)
+            {
+                SetMode(OfficerMode::Follow);
+                Toast("Police AI: suspect is no longer available.");
+                return;
+            }
+
+            const Vec3 suspectPosition = PedPosition(suspect);
+            ScriptCommand(0x05C4).I(g_suspectHandle).I(15000).Run(); // TASK_HANDS_UP
+            for (size_t i = 0; i < g_officers.size(); ++i)
+            {
+                const float side = (i % 2 == 0) ? -1.8f : 1.8f;
+                Vec3 target{suspectPosition.x + side, suspectPosition.y - 1.5f, suspectPosition.z};
+                GoTo(g_officers[i], target, 4, 2200);
+                LookAt(g_officers[i], g_suspectHandle);
+            }
+        }
+
+        g_lastOrderMs = now;
+    }
+
+    bool IsLAPD1Player(void* player)
+    {
+        return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
+    }
+
+    void DisablePoliceAI(bool deleteOfficers)
+    {
+        g_enabled = false;
+        g_pendingBackup = 0;
+        g_suspectHandle = -1;
+        SetMode(OfficerMode::Off);
+        if (deleteOfficers)
+            DeleteOfficers();
+    }
+
+    void HandleAction(int action, void* player)
+    {
+        if (action == 12)
+        {
+            g_voiceEnabled = !g_voiceEnabled;
+            QueueVoiceState();
+            if (g_voiceEnabled)
+                QueueSpeech("Radio communications are back online.");
+            else
+                Toast("Police AI voice lines disabled.");
+            return;
+        }
+
+        if (action == 0)
+        {
+            if (g_enabled)
+            {
+                DisablePoliceAI(true);
+                Toast("Police AI disabled.");
+                return;
+            }
+
+            if (!IsLAPD1Player(player))
+            {
+                Toast("Police AI requires the LAPD1 player model, ID 280.");
+                return;
+            }
+
+            g_enabled = true;
+            SetMode(OfficerMode::Follow);
+            QueueSpeech("Dispatch, this is LAPD one. I am on patrol and available.");
+            Toast("Police AI enabled. Your character remains under your control.");
+            return;
+        }
+
+        if (action == 1)
+        {
+            DisablePoliceAI(true);
+            QueueSpeech("Dispatch, unit standing down.");
+            Toast("Police AI stopped. Your controls were not changed.");
+            return;
+        }
+
+        if (!g_enabled || !IsLAPD1Player(player))
+        {
+            Toast("Enable Police AI while using LAPD1 first.");
+            return;
+        }
+
+        switch (action)
+        {
+            case 2:
+                RequestBackup(2);
+                Toast("Backup requested.");
+                break;
+            case 3:
+                if (g_officers.empty())
+                    RequestBackup(2);
+                else
+                    SetMode(OfficerMode::Follow);
+                QueueSpeech("Units, form up and stay with my position.");
+                Toast("Officer team following.");
+                break;
+            case 4:
+                SetMode(OfficerMode::Hold);
+                QueueSpeech("Units, hold your positions.");
+                Toast("Officer team ordered to hold position.");
+                break;
+            case 5:
+                SetMode(OfficerMode::Patrol);
+                QueueSpeech("Units, resume area patrol.");
+                Toast("Officers are patrolling independently.");
+                break;
+            case 6:
+                SetMode(OfficerMode::Follow);
+                QueueSpeech("Partner, stay close and watch our surroundings.");
+                Toast("Officers following your position.");
+                break;
+            case 7:
+                SetMode(OfficerMode::Hold);
+                QueueSpeech("Hold this position. Keep watch.");
+                Toast("Officers holding position.");
+                break;
+            case 8:
+            {
+                const int suspect = FindNearestCriminal(player, 65.0f);
+                if (suspect < 0)
+                {
+                    SetMode(OfficerMode::Hold);
+                    for (int handle : g_officers)
+                        ScriptCommand(0x05C8).I(handle).Run(); // TASK_LOOK_AROUND
+                    Toast("No nearby criminal ped found to investigate.");
+                }
+                else
+                {
+                    SetMode(OfficerMode::Investigate, suspect);
+                    QueueSpeech("Dispatch, investigating a possible criminal in the area.");
+                    Toast("Officers investigating the nearest criminal ped.");
+                }
+                break;
+            }
+            case 9:
+            {
+                const int suspect = FindNearestCriminal(player, 90.0f);
+                if (suspect < 0)
+                {
+                    Toast("No nearby criminal ped found for pursuit.");
+                }
+                else
+                {
+                    SetMode(OfficerMode::Pursuit, suspect);
+                    QueueSpeech("Suspect refusing to stop. Units, move in.");
+                    Toast("Pursuit started against the nearest criminal ped.");
+                }
+                break;
+            }
+            case 10:
+            {
+                const int suspect = FindNearestCriminal(player, 45.0f);
+                if (suspect < 0)
+                {
+                    Toast("No nearby criminal ped found for arrest.");
+                }
+                else
+                {
+                    SetMode(OfficerMode::Arrest, suspect);
+                    QueueSpeech("Police. Stop where you are and put your hands up.");
+                    Toast("Officers approaching. The suspect will be ordered to raise their hands.");
+                }
+                break;
+            }
+            case 11:
+                QueueSpeech("Dispatch, this is LAPD one. Requesting a status check and available units.");
+                Toast("Radio transmission sent.");
+                break;
+            default:
+                break;
+        }
+    }
+
+    void ProcessActionQueue(void* player)
+    {
+        for (;;)
+        {
+            int action = -1;
+            {
+                std::lock_guard<std::mutex> lock(g_actionMutex);
+                if (g_actionQueue.empty())
+                    break;
+                action = g_actionQueue.front();
+                g_actionQueue.pop_front();
+            }
+            HandleAction(action, player);
+        }
+    }
+
+    void UpdatePoliceAI(uint64_t now)
+    {
+        if (!g_enabled)
+            return;
+
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!player)
+        {
+            if (!g_lastPlayerMissingMs)
+                g_lastPlayerMissingMs = now;
+            if (now - g_lastPlayerMissingMs > 8000)
+            {
+                logger->Warn("Police AI disabled because the player ped remained unavailable.");
+                DisablePoliceAI(true);
+            }
+            return;
+        }
+
+        g_lastPlayerMissingMs = 0;
+        if (!IsLAPD1Player(player))
+        {
+            logger->Info("Police AI stopped because the player no longer uses LAPD1 model 280.");
+            DisablePoliceAI(true);
+            Toast("Police AI stopped. Switch back to LAPD1 to use it.");
+            return;
+        }
+
+        UpdateBackupSpawning(player);
+        ApplyMode(player, now);
+    }
+
+    void GameThreadTick()
+    {
+        const uint64_t now = NowMs();
+        if (now - g_lastTickMs < 120)
+            return;
+        g_lastTickMs = now;
+
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        ProcessActionQueue(player);
+        UpdatePoliceAI(now);
+    }
+
+    void HookRunningScriptProcess(void* script)
+    {
+        if (g_originalScriptProcess)
+            g_originalScriptProcess(script);
+
+        if (!g_unloading)
+            GameThreadTick();
+    }
 
     void JNICALL OnPoliceAction(JNIEnv*, jclass, jint action)
     {
-        // The UI is intentionally isolated from gameplay until the exact
-        // 2.11.311 player-ped, task, group, dispatch, and audio interfaces
-        // have been verified. Never take control of the local player here.
-        logger->Info("Police AI UI action requested: %d. Gameplay backend is not enabled yet.", action);
-        aml->ShowToast(false, "Police AI prototype: gameplay features are not active yet.");
+        std::lock_guard<std::mutex> lock(g_actionMutex);
+        if (g_actionQueue.size() < 16)
+            g_actionQueue.push_back((int)action);
     }
 
     void AttachOverlayOnUiThread(void*)
     {
         JNIEnv* env = aml->GetJNIEnvironment();
-        if (!env || !gOverlay || !gActivity)
+        if (!env || !g_overlay || !g_activity)
         {
             logger->Error("Could not attach Police AI controls. JNI references are unavailable.");
             return;
         }
 
-        jclass overlayClass = env->GetObjectClass(gOverlay);
+        jclass overlayClass = env->GetObjectClass(g_overlay);
         if (!overlayClass)
         {
             logger->Error("Could not resolve Police AI overlay class.");
             return;
         }
 
-        jmethodID attachMethod = env->GetMethodID(
-            overlayClass,
-            "attach",
-            "(Landroid/app/Activity;)V");
-
+        jmethodID attachMethod = env->GetMethodID(overlayClass, "attach", "(Landroid/app/Activity;)V");
         if (!attachMethod)
         {
             if (env->ExceptionCheck()) env->ExceptionClear();
@@ -65,7 +966,7 @@ namespace
             return;
         }
 
-        env->CallVoidMethod(gOverlay, attachMethod, gActivity);
+        env->CallVoidMethod(g_overlay, attachMethod, g_activity);
         if (env->ExceptionCheck())
         {
             env->ExceptionDescribe();
@@ -76,7 +977,6 @@ namespace
         {
             logger->Info("Police AI control panel attached.");
         }
-
         env->DeleteLocalRef(overlayClass);
     }
 
@@ -93,17 +993,43 @@ namespace
         if (!versionName || std::strcmp(versionName, kGameVersion) != 0)
         {
             logger->Error("Unsupported GTA SA version. Expected %s, detected %s.",
-                          kGameVersion,
-                          versionName ? versionName : "<unknown>");
+                          kGameVersion, versionName ? versionName : "<unknown>");
             return false;
         }
 
-        if (!aml->GetLib("libGame.so"))
+        g_gameBase = aml->GetLib("libGame.so");
+        if (!g_gameBase)
         {
             logger->Error("GTA SA 2.11.311 libGame.so was not found.");
             return false;
         }
 
+        return VerifyExactGameBuild();
+    }
+
+    bool BindGameplayBackend()
+    {
+        g_scriptInit = Resolve<ScriptInitFn>("_ZN14CRunningScript4InitEv");
+        g_processOneCommand = Resolve<ProcessOneCommandFn>("_ZN14CRunningScript17ProcessOneCommandEv");
+        g_findPlayerPed = Resolve<FindPlayerPedFn>("_Z13FindPlayerPedi");
+        g_getPed = Resolve<GetPedFn>("_ZN6CPools6GetPedEi");
+        g_getPedRef = Resolve<GetPedRefFn>("_ZN6CPools9GetPedRefEP4CPed");
+
+        const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
+        if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef || !processAddress)
+        {
+            logger->Error("Police AI could not resolve every required 2.11.311 game symbol.");
+            return false;
+        }
+
+        if (!aml->Hook((void*)processAddress, (void*)HookRunningScriptProcess,
+                       (void**)&g_originalScriptProcess))
+        {
+            logger->Error("Police AI could not install its game-thread update hook.");
+            return false;
+        }
+
+        logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         return true;
     }
 }
@@ -113,7 +1039,16 @@ ON_MOD_LOAD()
     logger->SetTag("Police AI");
 
     if (!ValidateTargetGame())
+    {
+        logger->Error("Police AI gameplay remains disabled because the exact game build was not verified.");
         return;
+    }
+
+    if (!BindGameplayBackend())
+    {
+        logger->Error("Police AI gameplay backend could not be initialized.");
+        return;
+    }
 
     JNIEnv* env = aml->GetJNIEnvironment();
     if (!env)
@@ -164,16 +1099,16 @@ ON_MOD_LOAD()
         return;
     }
 
-    gOverlay = env->NewGlobalRef(overlayLocal);
-    gActivity = env->NewGlobalRef(activity);
+    g_overlay = env->NewGlobalRef(overlayLocal);
+    g_activity = env->NewGlobalRef(activity);
     env->DeleteLocalRef(overlayClass);
 
-    if (!gOverlay || !gActivity)
+    if (!g_overlay || !g_activity)
     {
-        if (gOverlay) env->DeleteGlobalRef(gOverlay);
-        if (gActivity) env->DeleteGlobalRef(gActivity);
-        gOverlay = nullptr;
-        gActivity = nullptr;
+        if (g_overlay) env->DeleteGlobalRef(g_overlay);
+        if (g_activity) env->DeleteGlobalRef(g_activity);
+        g_overlay = nullptr;
+        g_activity = nullptr;
         logger->Error("Could not retain the Police AI UI references.");
         return;
     }
@@ -184,25 +1119,24 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI UI prototype initialized for GTA SA Classic 2.11.311.");
+    logger->Info("Police AI 0.2.0 initialized. Gameplay actions only target mod-created officers, never the player ped.");
 }
 
 ON_MOD_UNLOAD()
 {
+    g_unloading = true;
+    g_enabled = false;
+
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
-    if (env && gOverlay && gActivity)
+    if (env && g_overlay && g_activity)
     {
-        jclass overlayClass = env->GetObjectClass(gOverlay);
+        jclass overlayClass = env->GetObjectClass(g_overlay);
         if (overlayClass)
         {
-            jmethodID detachMethod = env->GetMethodID(
-                overlayClass,
-                "detach",
-                "(Landroid/app/Activity;)V");
-
+            jmethodID detachMethod = env->GetMethodID(overlayClass, "detach", "(Landroid/app/Activity;)V");
             if (detachMethod)
             {
-                env->CallVoidMethod(gOverlay, detachMethod, gActivity);
+                env->CallVoidMethod(g_overlay, detachMethod, g_activity);
                 if (env->ExceptionCheck()) env->ExceptionClear();
             }
             else if (env->ExceptionCheck())
@@ -212,10 +1146,10 @@ ON_MOD_UNLOAD()
             env->DeleteLocalRef(overlayClass);
         }
 
-        env->DeleteGlobalRef(gOverlay);
-        env->DeleteGlobalRef(gActivity);
+        env->DeleteGlobalRef(g_overlay);
+        env->DeleteGlobalRef(g_activity);
     }
 
-    gOverlay = nullptr;
-    gActivity = nullptr;
+    g_overlay = nullptr;
+    g_activity = nullptr;
 }

@@ -1,55 +1,50 @@
-# Police AI
+# LAPD1 Police AI
 
-Police AI is a separate Android Mod Loader (AML) project for Grand Theft Auto: San Andreas Classic Android. It is designed around the LAPD1 player model and NPC-style police behavior while preserving direct player control.
+An independent AML mod for GTA San Andreas Android Classic 2.11.311. The player uses LAPD1 (model 280) and retains full direct control. Police AI commands operate only on pedestrians spawned and tracked by this mod, plus a selected criminal pedestrian for investigation, pursuit, or surrender behavior.
 
-## Target
+## Target and safety checks
 
-- Game package: `com.rockstargames.gtasa`
-- Exact game version: `2.11.311`
-- Game library: `libGame.so`
-- AML API headers: pinned 1.5.0
-- Runtime target ABI: `arm64-v8a`
-- CI compile checks: `armeabi-v7a` and `arm64-v8a`
+- Package: \`com.rockstargames.gtasa\`
+- Version: \`2.11.311\`
+- Game library: \`libGame.so\`
+- Runtime gameplay is currently ARM64-only.
+- Runtime requires the exact GNU build ID documented by the SA:COOP Android 2.11.311 source reference.
+- LAPD1 player model check: model 280.
+- The local player ped is never assigned tasks, moved, frozen, or added to an AI-controlled group.
+- No camera, pad, steering, accelerator, brake, weapon, or movement input is intercepted.
+- The native command queue is drained from the game's script-processing thread, not from the Android overlay callback.
 
-This mod does not patch or redistribute the game APK or game libraries.
+The user-provided SHA-256 reference is a file hash. The runtime check uses the loaded ELF GNU build ID from the 2.11.311 launcher reference. These are different fingerprints and are not interchangeable.
 
-## Non-negotiable player-control rule
+## Implemented gameplay actions
 
-The local player remains directly controlled. Police AI must never silently replace player movement, camera, weapon, vehicle, steering, accelerator, brake, or handbrake input. Joining a police team must not recruit the player as an AI-controlled follower. AI tasks are intended for surrounding police officers and explicitly requested contextual actions only.
+- **POLICE AI** enables or disables the system after checking that the player model is LAPD1.
+- **STOP AI** removes the mod-created officers and stops the system.
+- **CALL BACKUP** streams and creates up to four LAPD officers near the player, subject to pedestrian pool capacity.
+- **JOIN TEAM** orders the spawned officers to follow the player's position.
+- **LEAVE TEAM** orders the officers to hold position.
+- **PATROL** gives officers the game's standard wander task.
+- **FOLLOW PARTNER** orders officers to maintain a loose walking formation near the player.
+- **HOLD POSITION** gives officers a stand-still task.
+- **INVESTIGATE** searches the nearby pedestrian pool for a living criminal-type ped and sends officers toward that ped.
+- **PURSUIT** assigns the game's on-foot combat task to the nearest living criminal-type ped.
+- **ARREST** orders the nearest living criminal-type ped to put their hands up and sends officers to approach and watch them.
+- **RADIO** speaks an original dispatch line.
+- **VOICE ON/OFF** enables or disables the original spoken lines.
 
-The first gameplay release must verify the active player model is LAPD1 (model ID 280) before enabling LAPD1-specific behavior. Until the exact 2.11.311 player-ped accessor and model-check path are verified, the prototype does not install gameplay hooks or issue game tasks.
+## Voice lines
 
-## Planned systems
+The spoken lines are original dialogue delivered through Android TextToSpeech. Voice availability, accent, and quality depend on the device's installed TTS engine and language data. These are not Rockstar voice recordings and are not inserted into the game's audio banks. The included \`VOICE_LINES.md\` contains the dialogue script.
 
-1. **Player-safe police profile** - LAPD1 identity detection, police animation/voice profile, and contextual reactions without replacing player controls.
-2. **Officer teamwork** - join/leave a nearby officer team, partner spacing, follow-partner and hold-position commands, and natural regrouping.
-3. **Dispatch and backup** - radio call state, nearby officer discovery, backup request queue, response coordination, and cancellation.
-4. **Police routines** - patrol, observation, radio gestures, greetings, conversations, investigation, and return-to-duty behavior.
-5. **Incident response** - contextual warnings, suspect pursuit, arrest interactions, threat reactions, and officer protection. Mission automation is out of scope.
-6. **Police vehicles** - officer passenger/driver coordination and safe vehicle entry/exit, with manual player driving preserved.
-7. **Voice system** - contextual police voice events, cooldowns, anti-repeat logic, volume controls, and optional voice mute.
+## Current limitations
 
-## Voice assets and authenticity
+- Backup officers are on-foot LAPD peds. Police vehicle dispatch, police car driving, passenger coordination, and vehicle escort are not implemented yet.
+- Criminal detection currently uses the game's criminal ped type and proximity. It is not a full crime-event scanner.
+- ARREST currently orders a suspect to raise their hands and sends officers to approach. It does not yet run a complete cuffing, escort, or police-station booking sequence.
+- PURSUIT uses the game's standard on-foot combat task. A full wanted-level, cover, tactical movement, and non-lethal arrest decision system is not yet implemented.
+- Greetings, conversations, radio hand gestures, cover positions, and ambient officer social behavior are not implemented yet.
+- CI builds verify compilation only. In-game behavior, task safety, streaming behavior, and crash resistance still require device testing.
 
-An original LAPD1 dialogue script is maintained in [VOICE_LINES.md](VOICE_LINES.md). It provides the initial line IDs and contextual phrases for future recording and playback integration.
+## Build
 
-Use game-owned audio already present in the installed game where it can be safely referenced through verified runtime interfaces. New LAPD1-specific lines must be original recordings or user-provided assets. Do not redistribute extracted Rockstar audio, game banks, APK contents, or copyrighted game libraries. Voice event IDs and playback functions must be verified for this exact game build before use.
-
-## Current implementation status
-
-The first commit is an isolated UI and AML loading prototype only:
-- Validates the exact package, version, and presence of `libGame.so`.
-- Injects an independent Police AI control panel.
-- Provides independently draggable buttons with saved screen positions.
-- Registers action callbacks but deliberately does not issue gameplay tasks.
-- Does not yet verify the live player ped model, control officer AI, request backup, or play voice audio.
-
-The UI labels are a roadmap, not claims that these gameplay features are implemented. The prototype reports that gameplay is not active when a control is pressed.
-
-## Safety and compatibility
-
-- No guessed game offsets or unverified function signatures.
-- No player-control hooks in the UI milestone.
-- No mission automation.
-- Missing or unverified game interfaces must leave gameplay disabled.
-- CI compilation does not prove live in-game behavior. Device testing on the exact 2.11.311 build is required.
+The repository workflow builds the Police AI native library and Java overlay for both ABIs. The gameplay backend intentionally refuses to activate on ARMv7 until that exact library build is verified for that ABI.
