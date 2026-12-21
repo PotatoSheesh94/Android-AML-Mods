@@ -2120,6 +2120,7 @@ namespace
         int otherPeds = 0;
         int armedPeds = 0;
         int occupiedVehicles = 0;
+        int scannedVehicles = 0;
         float nearestPedSquared = 0.0f;
         float nearestVehicleSquared = 0.0f;
         const Vec3 playerPosition = PedPosition(playerPed);
@@ -2161,11 +2162,12 @@ namespace
         const bool vehicleScanValid = ForEachNativeScannedVehicle(playerPed,
             [&](void* vehicle, int)
             {
+                ++scannedVehicles;
                 const Vec3 position = PedPosition(vehicle);
                 const float distanceSquared = DistanceSquared(playerPosition, position);
                 if (!std::isfinite(distanceSquared))
                     return;
-                if (occupiedVehicles == 0 || distanceSquared < nearestVehicleSquared)
+                if (scannedVehicles == 1 || distanceSquared < nearestVehicleSquared)
                     nearestVehicleSquared = distanceSquared;
             });
 
@@ -2199,7 +2201,7 @@ namespace
             cjai::LogRuntimef(
                 "CJ native awareness: scanned_peds=%d grove_friendly=%d hostile_gangs=%d police=%d other=%d armed=%d scanned_vehicles=%d occupied_vehicles=%d nearest_ped=%.1f nearest_vehicle=%.1f",
                 nearbyPeds, groveStreetPeds, hostileGangPeds, policePeds,
-                otherPeds, armedPeds, occupiedVehicles, occupiedVehicles,
+                otherPeds, armedPeds, scannedVehicles, occupiedVehicles,
                 gAwarenessNearestPedDistance, gAwarenessNearestVehicleDistance);
         }
     }
