@@ -756,7 +756,7 @@ namespace
 
         g_pendingBackup = requested;
         g_backupRequestedCount = requested;
-        g_backupVehicleModel = requested == 2 ? 596 : 427; // original LSPD cruiser or Enforcer
+        g_backupVehicleModel = 596; // original four-seat LSPD cruiser
         g_lastBackupModelRequestMs = 0;
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = 0;
