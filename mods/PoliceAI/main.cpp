@@ -151,6 +151,13 @@ namespace
     void* g_lapd1IdentityPed = nullptr;
     int32_t g_originalPlayerPedType = 0;
     int g_pendingBackup = 0;
+    int g_backupVehicleHandle = -1;
+    int g_backupDriverHandle = -1;
+    int g_backupVehicleModel = 0;
+    int g_backupRequestedCount = 0;
+    uint64_t g_lastBackupModelRequestMs = 0;
+    uint64_t g_lastBackupOrderMs = 0;
+    bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastIdentityTickMs = 0;
@@ -671,6 +678,15 @@ namespace
                 ScriptCommand(0x009B).I(handle).Run();
         }
         g_officers.clear();
+        if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
+            ScriptCommand(0x00A6).I(g_backupVehicleHandle).Run();
+        g_backupVehicleHandle = -1;
+        g_backupDriverHandle = -1;
+        g_backupVehicleModel = 0;
+        g_backupRequestedCount = 0;
+        g_lastBackupModelRequestMs = 0;
+        g_lastBackupOrderMs = 0;
+        g_backupArrivalHandled = false;
     }
 
     bool SpawnOfficer(int model, const Vec3& position)
@@ -715,18 +731,82 @@ namespace
         return true;
     }
 
-    void RequestBackup(int count)
+    int CountNearbyCriminals(void* player, float maxDistance)
     {
-        const int remaining = std::max(0, 4 - (int)g_officers.size() - g_pendingBackup);
-        const int requested = std::min(count, remaining);
-        if (requested <= 0)
+        if (!player || !g_getPed || !g_pedPoolSlotAddress)
+            return 0;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return 0;
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return 0;
+
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        const float maxDistanceSquared = maxDistance * maxDistance;
+        int count = 0;
+        for (int i = 0; i < size; ++i)
         {
-            Toast("Your officer team is already at its four-unit limit.");
+            if (map[i] < 0)
+                continue;
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (IsOfficerHandle(handle))
+                continue;
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player ||
+                *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
+            if (DistanceSquared(origin, PedPosition(ped)) <= maxDistanceSquared)
+                ++count;
+        }
+        return std::min(count, 3);
+    }
+
+    void RequestBackup(void* player)
+    {
+        if (!player)
+            return;
+        if (g_pendingBackup > 0 || g_backupVehicleHandle >= 0)
+        {
+            Toast("A police backup vehicle is already preparing or responding.");
             return;
         }
-        g_pendingBackup += requested;
+
+        int requested = 2;
+        const int nearbyCriminals = CountNearbyCriminals(player, 70.0f);
+        if (nearbyCriminals == 2)
+            requested = 3;
+        else if (nearbyCriminals >= 3)
+            requested = 4;
+
+        if (!g_officers.empty())
+            requested = std::min(2, 4 - (int)g_officers.size());
+
+        if (requested < 2)
+        {
+            Toast("Your officer team is already at its four-officer limit.");
+            return;
+        }
+
+        g_pendingBackup = requested;
+        g_backupRequestedCount = requested;
+        g_backupVehicleModel = requested == 2 ? 596 : 427; // original LSPD cruiser or Enforcer
+        g_lastBackupModelRequestMs = 0;
+        g_lastBackupOrderMs = 0;
+        g_backupArrivalHandled = false;
         g_mode = OfficerMode::Follow;
         g_lastOrderMs = 0;
+        Toast(requested == 2
+            ? "Two-officer patrol car requested."
+            : requested == 3
+                ? "Three-officer police backup requested."
+                : "Four-officer police backup requested.");
     }
 
     bool IsInVehicle(void* ped)
@@ -811,24 +891,208 @@ namespace
         Toast(ordered > 0 ? "Officers are leaving their vehicles." : "No officers are currently in vehicles.");
     }
 
-    void UpdateBackupSpawning(void* player)
+    void UpdateBackupSpawning(void* player, uint64_t now)
     {
-        if (g_pendingBackup <= 0 || !player)
+        if (g_pendingBackup <= 0 || !player || g_backupVehicleHandle >= 0)
             return;
+        if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
+        {
+            Toast("Police vehicle backup is available outdoors only.");
+            g_pendingBackup = 0;
+            return;
+        }
+        if (!VehiclePoolHasRoom() || !PedPoolHasRoom())
+        {
+            if (!g_poolWarning)
+            {
+                Toast("Police AI: not enough world space for a backup vehicle and its officers.");
+                g_poolWarning = true;
+            }
+            return;
+        }
+
+        const int carModel = g_backupVehicleModel;
+        if (!ScriptCommand(0x0248).I(carModel).Run())
+        {
+            if (now - g_lastBackupModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(carModel).Run();
+                g_lastBackupModelRequestMs = now;
+            }
+            return;
+        }
+        if (!ScriptCommand(0x0248).I(kLAPD1Model).Run())
+        {
+            if (now - g_lastBackupModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(kLAPD1Model).Run();
+                g_lastBackupModelRequestMs = now;
+            }
+            return;
+        }
 
         const Vec3 origin = PedPosition(player);
         const float heading = *(float*)((uint8_t*)player + 0x6C4);
-        const int index = (int)g_officers.size();
-        const int model = kOfficerModels[index % 2];
-        const float angle = heading + 3.14159265f + (float)index * 0.75f;
+        const float angle = heading + 3.14159265f;
         Vec3 spawn{
-            origin.x + std::cos(angle) * 5.0f,
-            origin.y + std::sin(angle) * 5.0f,
+            origin.x + std::cos(angle) * 20.0f,
+            origin.y + std::sin(angle) * 20.0f,
             origin.z
         };
 
-        if (SpawnOfficer(model, spawn))
-            --g_pendingBackup;
+        int carHandle = -1;
+        ScriptCommand(0x00A5)
+            .I(carModel)
+            .F(spawn.x)
+            .F(spawn.y)
+            .F(spawn.z)
+            .Out(&carHandle)
+            .Run();
+        void* car = carHandle >= 0 && g_getVehicle ? g_getVehicle(carHandle) : nullptr;
+        if (!car)
+        {
+            Toast("Native police backup vehicle could not be created.");
+            g_pendingBackup = 0;
+            return;
+        }
+
+        ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run();
+        int driverHandle = -1;
+        ScriptCommand(0x009A)
+            .I(kCopPedType)
+            .I(kLAPD1Model)
+            .F(spawn.x)
+            .F(spawn.y)
+            .F(spawn.z - 1.0f)
+            .Out(&driverHandle)
+            .Run();
+        void* driver = driverHandle >= 0 && g_getPed ? g_getPed(driverHandle) : nullptr;
+        if (!driver)
+        {
+            ScriptCommand(0x00A6).I(carHandle).Run();
+            Toast("Native police backup driver could not be created.");
+            g_pendingBackup = 0;
+            return;
+        }
+
+        ScriptCommand(0x072A).I(driverHandle).I(carHandle).Run(); // native put-char-in-driver-seat
+        if (!IsInVehicle(driver) ||
+            *reinterpret_cast<void**>((uint8_t*)driver + kPedVehicle) != car)
+        {
+            ScriptCommand(0x009B).I(driverHandle).Run();
+            ScriptCommand(0x00A6).I(carHandle).Run();
+            Toast("Native police backup driver could not enter the vehicle.");
+            g_pendingBackup = 0;
+            return;
+        }
+
+        g_officers.push_back(driverHandle);
+        int created = 1;
+        const int passengerCount = std::min(g_pendingBackup - 1,
+            std::min<int>(*(uint8_t*)((uint8_t*)car + kVehicleMaxPassengers), 3));
+        for (int seat = 0; seat < passengerCount; ++seat)
+        {
+            const float side = (seat % 2 == 0) ? -1.2f : 1.2f;
+            int passengerHandle = -1;
+            ScriptCommand(0x009A)
+                .I(kCopPedType)
+                .I(kLAPD1Model)
+                .F(spawn.x + side)
+                .F(spawn.y)
+                .F(spawn.z - 1.0f)
+                .Out(&passengerHandle)
+                .Run();
+            void* passenger = passengerHandle >= 0 && g_getPed ? g_getPed(passengerHandle) : nullptr;
+            if (!passenger)
+                continue;
+            ScriptCommand(0x05CA).I(passengerHandle).I(carHandle).I(12000).I(seat).Run();
+            g_officers.push_back(passengerHandle);
+            ++created;
+        }
+
+        g_backupVehicleHandle = carHandle;
+        g_backupDriverHandle = driverHandle;
+        g_backupRequestedCount = created;
+        g_pendingBackup = 0;
+        g_lastBackupOrderMs = 0;
+        g_backupArrivalHandled = false;
+        g_poolWarning = false;
+        g_lastOrderMs = 0;
+        Toast(created == 2
+            ? "Two LAPD1 officers are responding in a patrol car."
+            : created == 3
+                ? "Three LAPD1 officers are responding in a police vehicle."
+                : "Four LAPD1 officers are responding in an Enforcer.");
+        WriteLog("INFO", "Native backup vehicle %d created with %d LAPD1 officers.", carHandle, created);
+    }
+
+    void UpdateBackupVehicle(void* player, uint64_t now)
+    {
+        if (g_backupVehicleHandle < 0 || !player)
+            return;
+
+        void* car = g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr;
+        void* driver = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
+        if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
+        {
+            WriteLog("WARN", "Native backup vehicle or driver became unavailable.");
+            g_backupVehicleHandle = -1;
+            g_backupDriverHandle = -1;
+            g_backupRequestedCount = 0;
+            g_backupArrivalHandled = false;
+            return;
+        }
+
+        if (g_backupArrivalHandled)
+        {
+            bool anyoneStillInside = false;
+            for (int handle : g_officers)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && IsInVehicle(officer) &&
+                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car)
+                    anyoneStillInside = true;
+            }
+            if (!anyoneStillInside)
+            {
+                g_backupVehicleHandle = -1;
+                g_backupDriverHandle = -1;
+                g_backupRequestedCount = 0;
+                g_backupArrivalHandled = false;
+                WriteLog("INFO", "Backup officers disembarked. Native police vehicle left in the world.");
+            }
+            return;
+        }
+
+        if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
+            return;
+
+        if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 100.0f)
+        {
+            OrderOfficersExitVehicles(player);
+            g_backupArrivalHandled = true;
+            SetMode(OfficerMode::Follow);
+            g_lastOrderMs = 0;
+            Toast("Backup arrived. Officers are leaving the vehicle to assist you.");
+            return;
+        }
+
+        if (g_lastBackupOrderMs == 0 || now - g_lastBackupOrderMs >= 3500)
+        {
+            const Vec3 target = PedPosition(player);
+            ScriptCommand(0x05D1)
+                .I(g_backupDriverHandle)
+                .I(g_backupVehicleHandle)
+                .F(target.x)
+                .F(target.y)
+                .F(target.z)
+                .F(13.0f)
+                .I(0)
+                .I(0)
+                .I(0)
+                .Run(); // original TASK_CAR_DRIVE_TO_COORD
+            g_lastBackupOrderMs = now;
+        }
     }
 
     void SetMode(OfficerMode mode, int suspect = -1)
@@ -1477,12 +1741,12 @@ namespace
         switch (action)
         {
             case 2:
-                RequestBackup(2);
+                RequestBackup(player);
                 Toast("Backup requested.");
                 break;
             case 3:
                 if (g_officers.empty())
-                    RequestBackup(2);
+                    RequestBackup(player);
                 else
                     SetMode(OfficerMode::Follow);
                 Toast("Officer team following.");
@@ -1686,7 +1950,8 @@ namespace
             g_lastAutoExitMs = now;
         }
 
-        UpdateBackupSpawning(player);
+        UpdateBackupSpawning(player, now);
+        UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
         ApplyMode(player, now);
     }
