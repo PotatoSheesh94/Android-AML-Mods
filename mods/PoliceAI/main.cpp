@@ -48,8 +48,6 @@ namespace
     constexpr int kCopPedType = 6;
     constexpr int kSwatRopeMissionPedType = 27;
     constexpr int kPedTypePlayer = 0;
-    // Mobile ARM64 CPed layout: m_acquaintance begins at 0x63C.
-    constexpr size_t kPedAcquaintanceOffset = 0x63C;
     constexpr int kAcquaintanceRespect = 0;
     constexpr int kAcquaintanceTypeCount = 5;
     constexpr int kMaximumPedPoolSlots = 512;
@@ -123,7 +121,6 @@ namespace
     using GetVehicleFn = void* (*)(int);
     using ScriptProcessFn = void (*)(void*);
     using GetPedTypeFlagFn = uint32_t (*)(int);
-    using GetAcquaintancesFn = uint32_t (*)(const void*, int);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
 
@@ -131,7 +128,6 @@ namespace
     {
         void* ped = nullptr;
         int handle = -1;
-        uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
     };
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -146,7 +142,6 @@ namespace
     GetVehicleFn g_getVehicle = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
     GetPedTypeFlagFn g_getPedTypeFlag = nullptr;
-    GetAcquaintancesFn g_getAcquaintances = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
@@ -2617,21 +2612,9 @@ namespace
 
     void RestorePedRecognitionForPed(PedRecognitionSnapshot& snapshot)
     {
-        if (!snapshot.ped)
-            return;
-
-        void* currentPed = g_getPed && snapshot.handle >= 0
-            ? g_getPed(snapshot.handle) : nullptr;
-        if (currentPed == snapshot.ped)
-        {
-            // Restore the exact pre-Police-AI relationship mask for PEDTYPE_PLAYER.
-            for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-            {
-                ScriptCommand(0x0747).I(snapshot.handle).I(relation).I(kPedTypePlayer).Run();
-                if (snapshot.originalPlayerRelations[relation])
-                    ScriptCommand(0x0746).I(snapshot.handle).I(relation).I(kPedTypePlayer).Run();
-            }
-        }
+        // Do not call CA acquaintance accessors directly. Their mobile object
+        // layout is not validated for this build. Script relationship opcodes
+        // are the only supported mutation path in this mod.
         snapshot = {};
     }
 
@@ -2651,7 +2634,7 @@ namespace
             return;
         }
 
-        if (!g_getPed || !g_pedPoolSlotAddress || !g_getPedTypeFlag || !g_getAcquaintances)
+        if (!g_getPed || !g_pedPoolSlotAddress || !g_getPedTypeFlag)
         {
             if (!g_pedRecognitionWarningLogged)
             {
@@ -2717,10 +2700,6 @@ namespace
             {
                 snapshot.ped = candidate;
                 snapshot.handle = handle;
-                const void* acquaintance = static_cast<uint8_t*>(candidate) + kPedAcquaintanceOffset;
-                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                    snapshot.originalPlayerRelations[relation] =
-                        g_getAcquaintances(acquaintance, relation) & playerFlag;
             }
 
             // GTA relationship opcodes operate on the ped handle and preserve PEDTYPE_PLAYER.
@@ -3455,7 +3434,6 @@ namespace
     {
         g_scriptInit = Resolve<ScriptInitFn>("_ZN14CRunningScript4InitEv");
     g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
-    g_getAcquaintances = Resolve<GetAcquaintancesFn>("_ZNK13CAcquaintance16GetAcquaintancesEi");
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
         if (g_pedSayScript)
@@ -3503,7 +3481,7 @@ namespace
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
         WriteLog("INFO", "Relationship symbols: pedTypeFlag=%s acquaintances=%s mobileAcquaintanceOffset=0x%zx.",
             g_getPedTypeFlag ? "OK" : "MISSING",
-            g_getAcquaintances ? "OK" : "MISSING",
+            "SCRIPT_ONLY",
             kPedAcquaintanceOffset);
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
