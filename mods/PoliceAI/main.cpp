@@ -3213,13 +3213,38 @@ namespace
         if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateNativePedRecognition.", traceTick);
         UpdateBackupSpawning(player, now);
         if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateBackupSpawning.", traceTick);
+        static uint32_t arrivalPipelineTraceTicks = 0;
+        const bool traceArrivalPipeline = g_backupArrivalHandled &&
+            !g_backupIsHelicopter && arrivalPipelineTraceTicks < 24;
+        const uint32_t arrivalPipelineTick = traceArrivalPipeline
+            ? ++arrivalPipelineTraceTicks : 0;
+
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before UpdateBackupVehicle.", arrivalPipelineTick);
         UpdateBackupVehicle(player, now);
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after UpdateBackupVehicle.", arrivalPipelineTick);
         if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateBackupVehicle.", traceTick);
+
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before UpdateCruiser.", arrivalPipelineTick);
         UpdateCruiser(player, now);
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after UpdateCruiser.", arrivalPipelineTick);
         if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateCruiser.", traceTick);
+
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before UpdateAutomaticRideAlong.", arrivalPipelineTick);
         UpdateAutomaticRideAlong(player, now);
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after UpdateAutomaticRideAlong.", arrivalPipelineTick);
         if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after UpdateAutomaticRideAlong.", traceTick);
+
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u before ApplyMode.", arrivalPipelineTick);
         ApplyMode(player, now);
+        if (traceArrivalPipeline)
+            WriteLog("INFO", "ARRIVAL-PIPELINE tick=%u after ApplyMode.", arrivalPipelineTick);
         if (traceBackupTick) WriteLog("INFO", "POSTSPAWN tick=%u after ApplyMode.", traceTick);
     }
 
