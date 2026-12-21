@@ -47,11 +47,9 @@ The mod does not use Android TextToSpeech or custom written dialogue. The local 
 Diagnostics are written to `Download/policeai.log` when Android permits access. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The `CRunningScript::Process` update hook has a re-entry guard. Relationship snapshots use the AML PSDK's Android ARM64 acquaintance layout at offset `0x63C`, while relationship changes themselves go through GTA's native script opcodes. The PSDK layout is documented for Android 2.10, so the acquaintance offset still needs runtime confirmation on the exact 2.11.311 build. The emergency driving style and passenger task argument order are native GTA behavior. Device testing and a fresh log are still required.
 
 
-## Backup call animation
-
-When the player requests backup on foot, Police AI plays the original GTA SA `PED/phone_talk` phone-conversation animation for 2.2 seconds. The `PED` animation block is requested when Police AI is enabled. The animation is skipped while the player is in a vehicle so manual driving controls are not interrupted. This is a visual phone-call gesture and does not trigger the unverified LSPD spoken backup phrase.
-
 ## Backup call animation and voice
 
-- The original GTA San Andreas `COP_AMBIENT` animations do not contain a dedicated radio-call gesture. `Coplook_watch` is a watch-checking animation, so it is not used as a fake radio animation.
-- The requested LSPD line “Officer in need of backup” exists in the original game audio. Its exact native trigger or speech-table mapping for a player-controlled LAPD1 ped has not yet been verified. No unrelated audio-table entry, synthesized speech, or custom audio is substituted.
+- When the player successfully requests backup on foot, Police AI plays the original GTA SA `PED/phone_talk` phone-conversation animation for 2.2 seconds. The `PED` animation block is requested when Police AI is enabled.
+- The animation is skipped while the player is in a vehicle so manual driving controls are not interrupted.
+- This is a visual phone-call gesture. It does not trigger the original LSPD spoken line “Officer in need of backup”. The phrase exists in the original emergency pedestrian audio content, but its exact native trigger or speech-table mapping for a player-controlled LAPD1 ped remains unverified.
+- No dedicated radio-call gesture has been verified in the original `COP_AMBIENT` set. `Coplook_watch` is a watch-checking animation and is not used.
