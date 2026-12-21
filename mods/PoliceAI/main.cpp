@@ -1103,7 +1103,16 @@ namespace
         {
             if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                 continue;
-            if (GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+            const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
+            if (occupiedVehicleHandle != g_backupVehicleHandle)
+                continue;
+
+            // Once Ride With Me has assigned an officer to the player's vehicle,
+            // the backup-arrival exit scheduler must never issue another exit task
+            // for that officer, even if the dispatch vehicle is still being tracked.
+            if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+                (occupiedVehicleHandle == g_rideAlongVehicleHandle ||
+                 std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end()))
                 continue;
 
             if (std::find(g_backupArrivalExitIssuedHandles.begin(),
@@ -1467,6 +1476,10 @@ namespace
             const int vehicleHandle = vehicle && g_getVehicleRef ? g_getVehicleRef(vehicle) : -1;
             if (vehicleHandle >= 0)
             {
+                if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+                    (vehicleHandle == g_rideAlongVehicleHandle ||
+                     std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end()))
+                    continue;
                 ScriptCommand(0x05CD).I(handle).I(vehicleHandle).Run();
                 ++ordered;
             }
@@ -2027,8 +2040,20 @@ namespace
             {
                 const int handle = g_backupOfficerHandles[i];
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                if (!officer)
                     continue;
+
+                const int currentVehicleHandle = GetPedVehicleHandle(handle);
+                const bool rideAlongTracked =
+                    std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
+                    std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end() ||
+                    std::find(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle) != g_rideAlongAttemptedHandles.end();
+                if (!policeai::ShouldRetryBackupVehicleEntry(
+                    currentVehicleHandle, g_backupVehicleHandle,
+                    g_backupTransportMode == BackupTransportMode::RideWithPlayer,
+                    g_rideAlongVehicleHandle, rideAlongTracked))
+                    continue;
+
                 if (i - 1 < g_backupPassengerSeats.size())
                 {
                     ScriptCommand(0x05CA)
