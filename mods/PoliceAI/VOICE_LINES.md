@@ -27,6 +27,10 @@ These are original dialogue lines for the Police AI overlay. The current prototy
 - LAPD_CHAT_001: "You holding up, partner? We have the area covered."
 - LAPD_CHAT_002: "All clear on my side. Let me know if you need backup."
 - LAPD_GUARD_001: "Units, secure this area and keep watch."
+- LAPD_TRAFFIC_001: "Traffic, stop. Hold your position."
+- LAPD_TRAFFIC_002: "Traffic, move forward when clear."
+- LAPD_TRAFFIC_003: "Directing traffic to the left."
+- LAPD_TRAFFIC_004: "Traffic, move along."
 
 ## Voice behavior
 - Lines are queued through Android TextToSpeech.
