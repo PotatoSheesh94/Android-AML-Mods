@@ -108,10 +108,14 @@ jobs:
           grep -q 'ScriptCommand(0x05D1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CD)' mods/PoliceAI/main.cpp
           grep -q 'g_backupVehicleModel = 596' mods/PoliceAI/main.cpp
-          grep -q 'g_getPedRef(player)' mods/PoliceAI/main.cpp
-          grep -q 'g_getPed(playerHandle)' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x01B2).I(playerHandle).I(3).I(999999).Run()' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x01B2).I(playerHandle).I(22).I(999999).Run()' mods/PoliceAI/main.cpp
+          grep -q 'g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>' mods/PoliceAI/main.cpp
+          grep -q 'g_getAcquaintances = Resolve<GetAcquaintancesFn>' mods/PoliceAI/main.cpp
+          grep -q 'g_setAsAcquaintance = Resolve<SetAsAcquaintanceFn>' mods/PoliceAI/main.cpp
+          grep -q 'g_clearAsAcquaintance = Resolve<ClearAsAcquaintanceFn>' mods/PoliceAI/main.cpp
+          grep -q 'kPedAcquaintanceOffset = 0x640' mods/PoliceAI/main.cpp
+          grep -q 'UpdateNativeCopRecognition(player)' mods/PoliceAI/main.cpp
+          ! grep -q '\*pedType = kCopPedType' mods/PoliceAI/main.cpp
+          ! grep -q 'ScriptCommand(0x01B2).I(playerHandle)' mods/PoliceAI/main.cpp
           ! grep -q 'ScriptCommand(0x01B2).I(-1)' mods/PoliceAI/main.cpp
           grep -q 'CALL BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'JOIN TEAM' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
