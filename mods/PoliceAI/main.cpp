@@ -1223,7 +1223,7 @@ namespace
             return;
         }
 
-        if (!IsInVehicle(player) && now - g_lastAutoExitMs > 1000)
+        if (!IsInVehicle(player) && now - g_lastAutoExitMs > 3000)
         {
             bool anyOfficerInVehicle = false;
             for (int handle : g_officers)
