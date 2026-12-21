@@ -29,7 +29,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.5, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.6, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1187,8 +1187,17 @@ namespace
             {
                 if (occupiedVehicleHandle == vehicleHandle)
                 {
-                    if (std::find(g_rideAlongBoardedHandles.begin(),
-                        g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                    // Arrival may already have issued TASK_LEAVE_ANY_CAR before
+                    // the player selected Ride With Me. Do not mistake the
+                    // still-seated ped for a completed passenger. Let the exit
+                    // task finish, then the automatic scheduler can board them.
+                    const bool exitAlreadyIssued = std::find(
+                        g_backupArrivalExitIssuedHandles.begin(),
+                        g_backupArrivalExitIssuedHandles.end(), handle) !=
+                        g_backupArrivalExitIssuedHandles.end();
+                    if (!exitAlreadyIssued &&
+                        std::find(g_rideAlongBoardedHandles.begin(),
+                            g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                         g_rideAlongBoardedHandles.push_back(handle);
                     continue;
                 }
@@ -1339,8 +1348,17 @@ namespace
             {
                 if (occupiedVehicleHandle == vehicleHandle)
                 {
-                    if (std::find(g_rideAlongBoardedHandles.begin(),
-                        g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                    // Arrival may already have issued TASK_LEAVE_ANY_CAR before
+                    // the player selected Ride With Me. Do not mistake the
+                    // still-seated ped for a completed passenger. Let the exit
+                    // task finish, then the automatic scheduler can board them.
+                    const bool exitAlreadyIssued = std::find(
+                        g_backupArrivalExitIssuedHandles.begin(),
+                        g_backupArrivalExitIssuedHandles.end(), handle) !=
+                        g_backupArrivalExitIssuedHandles.end();
+                    if (!exitAlreadyIssued &&
+                        std::find(g_rideAlongBoardedHandles.begin(),
+                            g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                         g_rideAlongBoardedHandles.push_back(handle);
                     continue;
                 }
@@ -3580,8 +3598,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.5 initialized. Passenger-entry attempts are locked per officer to prevent repeated enter/exit tasks.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.5 native backend ready.");
+    logger->Info("Police AI 0.7.6 initialized. Arrival-exit tasks are resolved before passenger boarding is considered complete.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.6 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
