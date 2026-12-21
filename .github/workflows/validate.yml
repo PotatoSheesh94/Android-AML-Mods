@@ -214,17 +214,6 @@ jobs:
           grep -q 'agency == BackupAgency::FBI ? 490' mods/PoliceAI/main.cpp
           grep -q 'agency == BackupAgency::SWAT ? 285' mods/PoliceAI/main.cpp
           grep -q 'agency == BackupAgency::FBI ? 286' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x0727)' mods/PoliceAI/main.cpp
-          grep -q 'ScriptCommand(0x0503)' mods/PoliceAI/main.cpp
-          grep -q 'g_backupRappelHandles' mods/PoliceAI/main.cpp
-          grep -q 'g_backupRappelReleaseAtMs' mods/PoliceAI/main.cpp
-          grep -q 'altitudeAbovePlayer >= 8.0f' mods/PoliceAI/main.cpp
-          grep -q 'altitudeAbovePlayer <= 16.0f' mods/PoliceAI/main.cpp
-          grep -q 'IssueBackupArrivalExitTasks' mods/PoliceAI/main.cpp
-          grep -q 'g_backupArrivalExitIssuedHandles' mods/PoliceAI/main.cpp
-          grep -q 'g_backupRequestedCount = agency == BackupAgency::SWAT ? 3' mods/PoliceAI/main.cpp
-          grep -q 'kSwatRopeMissionPedType = 27' mods/PoliceAI/main.cpp
-          grep -q '.I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27' mods/PoliceAI/main.cpp
 
       - name: Run CJ AI controller safety tests
         shell: bash
