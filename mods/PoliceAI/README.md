@@ -33,6 +33,9 @@ The user-provided SHA-256 reference is a file hash. The runtime check uses the l
 - **VOICE ON/OFF** enables or disables the original spoken lines.
 - **RIDE ALONG** orders mod-created officers into available passenger seats while the player is driving. The player remains the driver.
 - **EXIT VEHICLE** orders the mod-created officers to leave their current vehicles.
+- **GREET PARTNER** turns officers toward the player and plays an original greeting line.
+- **OFFICER CHAT** starts a short original TTS conversation while officers keep watch.
+- **GUARD AREA** positions officers around the player and has them maintain a perimeter.
 
 ## Voice lines
 
@@ -44,7 +47,7 @@ The spoken lines are original dialogue delivered through Android TextToSpeech. V
 - Criminal detection currently uses the game's criminal ped type and proximity. It is not a full crime-event scanner.
 - ARREST currently orders a suspect to raise their hands and sends officers to approach. It does not yet run a complete cuffing, escort, or police-station booking sequence.
 - PURSUIT uses the game's standard on-foot combat task. A full wanted-level, cover, tactical movement, and non-lethal arrest decision system is not yet implemented.
-- Greetings, conversations, radio hand gestures, cover positions, and ambient officer social behavior are not implemented yet.
+- Radio hand gestures, physical conversation animations, tactical cover behind world objects, and ambient social behaviors are not implemented yet. GUARD AREA is a basic perimeter, not tactical cover.
 - CI builds verify compilation only. In-game behavior, task safety, streaming behavior, and crash resistance still require device testing.
 
 ## Build
