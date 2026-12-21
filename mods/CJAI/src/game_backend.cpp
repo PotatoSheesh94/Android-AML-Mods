@@ -39,6 +39,7 @@ namespace
     using PadAxisGetterFn = int16_t (*)(void* pad);
     using PedIntelligenceProcessFn = void (*)(void* intelligence);
     using WeaponFireFn = bool (*)(void*, void*, void*, void*, void*, void*, void*);
+    using CrimeReportFn = void (*)(int crimeType, void* victim, void* committedBy);
     using GetTaskUseGunFn = void* (*)(void*);
     using GetFirstAssocGroupFn = int (*)(const char*);
     using GetAnimAssociationByNameFn = void* (*)(int, const char*);
@@ -428,6 +429,7 @@ namespace
     PadAxisGetterFn gOriginalPadGetLookUpDown = nullptr;
     PedIntelligenceProcessFn gOriginalPedIntelligenceProcess = nullptr;
     WeaponFireFn gOriginalWeaponFire = nullptr;
+    CrimeReportFn gOriginalCrimeReport = nullptr;
     GetTaskUseGunFn gGetTaskUseGun = nullptr;
     GetFirstAssocGroupFn gGetFirstAssocGroup = nullptr;
     GetAnimAssociationByNameFn gGetAnimAssociationByName = nullptr;
@@ -2508,6 +2510,29 @@ namespace
         gFearGunshotPosition = shooterPosition;
         gFearGunshotPositionValid = true;
         return fired;
+    }
+
+    void HookCrimeReport(int crimeType, void* victim, void* committedBy)
+    {
+        if (gOriginalCrimeReport && gFindPlayerPed)
+        {
+            void* playerPed = gFindPlayerPed(-1);
+            if (playerPed && committedBy == playerPed)
+            {
+                void* vehicle = ReadField<void*>(playerPed, kPedVehicleOffset);
+                const bool isDriver = vehicle && gVehicleIsDriver &&
+                    gVehicleIsDriver(vehicle, playerPed);
+                const bool passengerEntryActive =
+                    gPassengerRideTask && gPassengerRidePed == playerPed;
+                cjai::LogRuntimef(
+                    "GTA crime report for CJ: crime_type=%d victim=%p vehicle=%p in_vehicle=%s driver=%s passenger_entry_task=%s tracked_vehicle_match=%s.",
+                    crimeType, victim, vehicle, vehicle ? "YES" : "NO",
+                    isDriver ? "YES" : (vehicle ? "NO" : "N/A"),
+                    passengerEntryActive ? "YES" : "NO",
+                    vehicle && vehicle == gPassengerRideVehicle ? "YES" : "NO");
+            }
+            gOriginalCrimeReport(crimeType, victim, committedBy);
+        }
     }
 
     bool StartNativeFearAnimation(void* playerPed, void* taskManager,
@@ -4980,6 +5005,13 @@ namespace cjai
         void* lookUpDown = reinterpret_cast<void*>(aml->GetSym(gameLibrary, "_ZN4CPad16LookAroundUpDownEv"));
         void* weaponFire = reinterpret_cast<void*>(aml->GetSym(
             gameLibrary, "_ZN7CWeapon4FireEP7CEntityP7CVectorS3_S1_S3_S3_"));
+        void* crimeReport = reinterpret_cast<void*>(aml->GetSym(
+            gameLibrary, "_ZN6CCrime11ReportCrimeE10eCrimeTypeP7CEntityP4CPed"));
+        const bool crimeReportHooked = crimeReport &&
+            aml->Hook(crimeReport, reinterpret_cast<void*>(&HookCrimeReport),
+                      reinterpret_cast<void**>(&gOriginalCrimeReport)) && gOriginalCrimeReport;
+        cjai::LogRuntimef("Native crime-report diagnostics: %s. Passenger-related wanted-level reports can now be identified by crime_type.",
+            crimeReportHooked ? "HOOK INSTALLED" : "UNAVAILABLE");
         if (weaponFire && aml->Hook(weaponFire, reinterpret_cast<void*>(&HookWeaponFire),
                                     reinterpret_cast<void**>(&gOriginalWeaponFire)) && gOriginalWeaponFire)
             cjai::LogRuntime("Fear AI: native CWeapon::Fire hook installed for gunshot awareness.");
