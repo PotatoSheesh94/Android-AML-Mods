@@ -1057,6 +1057,7 @@ namespace
         }
         bool reserved[8] = {};
         int ordered = 0;
+        int exitOrdered = 0;
         for (int handle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
@@ -1081,6 +1082,7 @@ namespace
                         ScriptCommand(0x05CD).I(handle).I(occupiedRef).Run();
                         g_rideAlongExitIssuedHandles.push_back(handle);
                         g_backupArrivalExitIssuedHandles.push_back(handle);
+                        ++exitOrdered;
                         break;
                     }
                 }
@@ -1114,6 +1116,14 @@ namespace
         if (ordered > 0)
         {
             Toast("Officers are entering available passenger seats. Your driving stays manual.");
+        }
+        else if (exitOrdered > 0)
+        {
+            Toast("Officers are exiting the backup vehicle, then they will board your vehicle.");
+        }
+        else if (g_backupVehicleHandle >= 0 && !g_backupArrivalHandled)
+        {
+            Toast("Backup will board your vehicle after reaching your location.");
         }
         else
         {
