@@ -1,54 +1,37 @@
 package net.potatosheesh.policeai;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
-import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.os.Bundle;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.SeekBar;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
- * Movable Police AI controls injected through AML.
- * Button positions and voice preference are saved independently on the device.
+ * Minimal LAPD1 police controls injected through AML.
+ * Button positions are saved independently on the device. Speech remains in GTA's native ped audio.
  */
 public final class PoliceAIOverlay {
     private static native void onPoliceAction(int action);
 
     private static final String PREFS = "police_ai_overlay_layout";
     private static final String EDIT_KEY = "edit_mode";
-    private static final String VOICE_KEY = "voice_enabled";
-    private static final String VOICE_VOLUME_KEY = "voice_volume";
 
     private static final String[] LABELS = {
-        "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM",
-        "LEAVE TEAM", "PATROL", "FOLLOW PARTNER", "HOLD POSITION",
-        "INVESTIGATE", "PURSUIT", "ARREST", "RADIO",
-        "VOICE ON/OFF", "RIDE ALONG", "EXIT VEHICLE",
-        "GREET PARTNER", "OFFICER CHAT", "GUARD AREA", "VOICE VOLUME", "TRAFFIC CONTROL", "DISPATCH CRUISER", "DISMISS CRUISER", "VEHICLE PURSUIT", "EDIT BUTTONS"
+        "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM", "EDIT BUTTONS"
     };
 
     private FrameLayout root;
     private Button editButton;
     private boolean editMode;
-    private boolean voiceEnabled = true;
-    private float voiceVolume = 0.82f;
-    private boolean ttsReady;
-    private final List<String> pendingSpeeches = new ArrayList<String>();
-    private TextToSpeech textToSpeech;
     private final List<Button> controls = new ArrayList<Button>();
 
     public PoliceAIOverlay() {
@@ -82,15 +65,11 @@ public final class PoliceAIOverlay {
 
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         editMode = prefs.getBoolean(EDIT_KEY, false);
-        voiceEnabled = prefs.getBoolean(VOICE_KEY, true);
-        voiceVolume = prefs.getInt(VOICE_VOLUME_KEY, 82) / 100.0f;
-        initializeVoice(activity);
 
         for (int i = 0; i < LABELS.length - 1; i++) {
             final int action = i;
             final Button button = makeButton(activity, LABELS[i]);
             controls.add(button);
-            if (i == 12) button.setText(voiceEnabled ? "VOICE ON" : "VOICE OFF");
             FrameLayout.LayoutParams params = defaultParams(activity, i);
             String key = "button_" + i;
             if (prefs.contains(key + "_x") && prefs.contains(key + "_y")) {
@@ -103,8 +82,7 @@ public final class PoliceAIOverlay {
             button.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     if (!editMode) {
-                        if (action == 18) showVoiceVolumeDialog(activity);
-                        else onPoliceAction(action);
+                        onPoliceAction(action);
                     }
                 }
             });
@@ -134,87 +112,6 @@ public final class PoliceAIOverlay {
         activity.addContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-    }
-
-    private void initializeVoice(final Activity activity) {
-        if (textToSpeech != null) return;
-        textToSpeech = new TextToSpeech(activity.getApplicationContext(), new TextToSpeech.OnInitListener() {
-            @Override public void onInit(int status) {
-                if (status == TextToSpeech.SUCCESS && textToSpeech != null) {
-                    int language = textToSpeech.setLanguage(Locale.US);
-                    ttsReady = language != TextToSpeech.LANG_MISSING_DATA
-                            && language != TextToSpeech.LANG_NOT_SUPPORTED;
-                    textToSpeech.setSpeechRate(0.94f);
-                    textToSpeech.setPitch(0.84f);
-                    if (ttsReady && voiceEnabled) {
-                        for (String line : pendingSpeeches) speakNow(line);
-                        pendingSpeeches.clear();
-                    }
-                }
-            }
-        });
-    }
-
-    private void speakNow(String line) {
-        if (textToSpeech == null || !ttsReady || !voiceEnabled || line == null || line.length() == 0) return;
-        Bundle parameters = new Bundle();
-        parameters.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, voiceVolume);
-        textToSpeech.speak(line, TextToSpeech.QUEUE_ADD, parameters,
-                "police_ai_" + System.nanoTime());
-    }
-
-    public void speakLine(final String line) {
-        if (!voiceEnabled || line == null || line.length() == 0) return;
-        if (ttsReady) {
-            speakNow(line);
-        } else {
-            pendingSpeeches.add(line);
-        }
-    }
-
-    private void showVoiceVolumeDialog(final Activity activity) {
-        final SeekBar volume = new SeekBar(activity);
-        volume.setMax(100);
-        volume.setProgress(Math.round(voiceVolume * 100.0f));
-        int padding = dp(activity, 18);
-        FrameLayout container = new FrameLayout(activity);
-        container.setPadding(padding, padding, padding, padding);
-        container.addView(volume, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(activity)
-                .setTitle("Police voice volume")
-                .setView(container)
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        voiceVolume = volume.getProgress() / 100.0f;
-                        activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
-                                .edit().putInt(VOICE_VOLUME_KEY, volume.getProgress()).apply();
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    public boolean isVoiceEnabled() {
-        return voiceEnabled;
-    }
-
-    public void setVoiceEnabled(final boolean enabled) {
-        voiceEnabled = enabled;
-        if (root != null && root.getContext() != null) {
-            root.getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
-                    .edit().putBoolean(VOICE_KEY, enabled).apply();
-        }
-        if (!enabled) {
-            pendingSpeeches.clear();
-            if (textToSpeech != null) textToSpeech.stop();
-        } else if (ttsReady && !pendingSpeeches.isEmpty()) {
-            for (String line : pendingSpeeches) speakNow(line);
-            pendingSpeeches.clear();
-        }
-        if (controls.size() > 12) {
-            controls.get(12).setText(enabled ? "VOICE ON" : "VOICE OFF");
-        }
     }
 
     private int clamp(int value, int min, int max) {
@@ -304,12 +201,6 @@ public final class PoliceAIOverlay {
                 if (root != null && root.getParent() instanceof ViewGroup) {
                     ((ViewGroup) root.getParent()).removeView(root);
                 }
-                if (textToSpeech != null) {
-                    textToSpeech.stop();
-                    textToSpeech.shutdown();
-                    textToSpeech = null;
-                }
-                pendingSpeeches.clear();
                 root = null;
                 editButton = null;
                 controls.clear();
