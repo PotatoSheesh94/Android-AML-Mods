@@ -30,7 +30,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.8, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.7.9, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3704,8 +3704,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.6 initialized. Arrival-exit tasks are resolved before passenger boarding is considered complete.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.6 native backend ready.");
+    logger->Info("Police AI 0.7.9 initialized. Ride-along passenger ownership is protected from backup seat-recovery tasks.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.9 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
