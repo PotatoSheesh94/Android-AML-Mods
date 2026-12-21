@@ -15,4 +15,22 @@ namespace policeai
     {
         return nowMs >= startedAtMs && nowMs - startedAtMs >= timeoutMs;
     }
+
+    // Do not let the backup-spawn retry scheduler pull a rider back out of
+    // the player's vehicle or replace a passenger task already owned by the
+    // ride-along scheduler.
+    inline bool ShouldRetryBackupVehicleEntry(
+        int currentVehicleHandle,
+        int backupVehicleHandle,
+        bool rideAlongActive,
+        int rideAlongVehicleHandle,
+        bool rideAlongTracked) noexcept
+    {
+        if (currentVehicleHandle == backupVehicleHandle)
+            return false;
+        if (rideAlongActive &&
+            (currentVehicleHandle == rideAlongVehicleHandle || rideAlongTracked))
+            return false;
+        return true;
+    }
 }
