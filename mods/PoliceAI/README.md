@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.7.0
+**Mod version:** 0.7.1
 
 An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The goal is to keep police behavior, weapons, animations, and speech inside the original GTA SA systems.
 
@@ -77,7 +77,7 @@ Diagnostics are written to `Download/policeai.log` when Android permits access. 
 - The native SWAT rope opcode `0503` and mission ped type 27 remain in use. Runtime rappel behavior still requires testing on GTA SA Android 2.11.311.
 
 
-## Backup arrival and repeated dispatch (Police AI 0.7.0)
+## Backup arrival and repeated dispatch (Police AI 0.7.1)
 
 - Ground backup officers now receive staggered native exit tasks, one officer at a time, instead of all officers being ordered out during the same game update. The dispatch slot is released after every living officer has left the response vehicle. The patrol cruiser remains parked.
 - Additional LAPD or FBI backup calls can be made after the previous ground unit has arrived and its officers have exited. Existing officers remain assigned to the player. The old four-officer team cap has been removed.
@@ -86,3 +86,13 @@ Diagnostics are written to `Download/policeai.log` when Android permits access. 
 - If no safe rappel position is reached, the helicopter leaves without ordering its crew to jump.
 
 These changes are compile-verified by the repository's ARM64 and ARMv7 jobs. In-game timing, rope attachment, rotor clearance, helicopter flight away from the player, and the original crash reproduction still require testing on GTA SA Android 2.11.311 with SA:COOP.
+
+
+## Ground backup exit crash follow-up (Police AI 0.7.1)
+
+- Replaced the two-argument `TASK_LEAVE_CAR` opcode used during backup arrival with native `TASK_LEAVE_ANY_CAR` (SCM 0633), which only takes the pedestrian handle.
+- Ground backup exit tasks remain staggered, now with a 1.2-second interval.
+- Normal follow, protect, and other officer task orders are paused while the ground backup exit sequence is active. This prevents Police AI from replacing the exit task while GTA is transitioning the officer out of the vehicle.
+- Officer pruning and arrival checks use GTA's native dead-ped query instead of reading ped health memory during the exit sequence.
+
+This is a targeted crash mitigation based on the repeated crash immediately after the backup exit-task logs. ARM64 and ARMv7 CI must pass, and the exit sequence still requires on-device testing on GTA SA Android 2.11.311 with SA:COOP.
