@@ -524,7 +524,7 @@ namespace
 
         void* ped = g_getPed(officer);
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        if (!ped || ped == player)
+        if (!ped || ped == player || IsInVehicle(ped))
             return;
 
         ScriptCommand(0x05D3)
@@ -758,12 +758,20 @@ namespace
         else if (g_mode == OfficerMode::Patrol)
         {
             for (int handle : g_officers)
-                ScriptCommand(0x0729).I(handle).Run(); // TASK_WANDER_STANDARD
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && !IsInVehicle(officer))
+                    ScriptCommand(0x0729).I(handle).Run(); // TASK_WANDER_STANDARD
+            }
         }
         else if (g_mode == OfficerMode::Hold)
         {
             for (int handle : g_officers)
-                ScriptCommand(0x05B9).I(handle).I(3000).Run(); // TASK_STAND_STILL
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && !IsInVehicle(officer))
+                    ScriptCommand(0x05B9).I(handle).I(3000).Run(); // TASK_STAND_STILL
+            }
         }
         else if (g_mode == OfficerMode::Investigate)
         {
@@ -794,7 +802,11 @@ namespace
             }
 
             for (int handle : g_officers)
-                ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // TASK_KILL_CHAR_ON_FOOT
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && !IsInVehicle(officer))
+                    ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // TASK_KILL_CHAR_ON_FOOT
+            }
         }
         else if (g_mode == OfficerMode::Arrest)
         {
