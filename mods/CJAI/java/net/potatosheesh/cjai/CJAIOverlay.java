@@ -172,6 +172,8 @@ public final class CJAIOverlay {
                 activity.getResources().getDisplayMetrics().density);
         columns = screenWidthDp >= 650 ? 3 : (screenWidthDp >= 380 ? 2 : 1);
         buttonWidthDp = columns == 3 ? 150 : (columns == 2 ? 170 : 190);
+        buttonHeightDp = columns == 1 ? 34 : 40;
+        buttonGapDp = columns == 1 ? 2 : 4;
         nextButtonIndex = 0;
 
         editLayoutButton = addControlButton(activity, controlsCanvas, "EDIT BUTTONS: OFF",
@@ -343,7 +345,8 @@ public final class CJAIOverlay {
         int defaultX = Math.max(dp(activity, 4),
                 dp(activity, screenWidthDp - ((columns - defaultColumn) * buttonWidthDp +
                         (columns - defaultColumn - 1) * buttonGapDp + 8)));
-        int defaultY = dp(activity, 64 + defaultRow * (buttonHeightDp + buttonGapDp));
+        int defaultY = dp(activity, (columns == 1 ? 40 : 64) +
+                defaultRow * (buttonHeightDp + buttonGapDp));
         String key = String.valueOf(button.getTag());
         int maxX = Math.max(0, activity.getResources().getDisplayMetrics().widthPixels -
                 dp(activity, buttonWidthDp));
