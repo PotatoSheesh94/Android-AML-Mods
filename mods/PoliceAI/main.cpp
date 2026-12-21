@@ -127,6 +127,7 @@ namespace
         Follow,
         Patrol,
         Hold,
+        Guard,
         Investigate,
         Pursuit,
         Arrest
@@ -727,6 +728,7 @@ namespace
             g_mode == OfficerMode::Pursuit ? 2500 :
             g_mode == OfficerMode::Arrest ? 2200 :
             g_mode == OfficerMode::Hold ? 2600 :
+            g_mode == OfficerMode::Guard ? 2200 :
             g_mode == OfficerMode::Investigate ? 2200 : 1800;
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
@@ -771,6 +773,23 @@ namespace
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
                     ScriptCommand(0x05B9).I(handle).I(3000).Run(); // TASK_STAND_STILL
+            }
+        }
+        else if (g_mode == OfficerMode::Guard)
+        {
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            const float count = (float)std::max<size_t>(1, g_officers.size());
+            for (size_t i = 0; i < g_officers.size(); ++i)
+            {
+                const float angle = ((float)i / count) * 6.2831853f;
+                Vec3 target{
+                    playerPosition.x + std::cos(angle) * 4.5f,
+                    playerPosition.y + std::sin(angle) * 4.5f,
+                    playerPosition.z
+                };
+                GoTo(g_officers[i], target, 4, 2200);
+                if (playerHandle >= 0)
+                    LookAt(g_officers[i], playerHandle);
             }
         }
         else if (g_mode == OfficerMode::Investigate)
@@ -988,6 +1007,22 @@ namespace
                 break;
             case 14:
                 OrderOfficersExitVehicles(player);
+                break;
+            case 15:
+                SetMode(OfficerMode::Guard);
+                QueueSpeech("Good to see you, partner. Stay sharp out there.");
+                Toast("Officers greeted you and are keeping watch.");
+                break;
+            case 16:
+                SetMode(OfficerMode::Guard);
+                QueueSpeech("You holding up, partner? We have the area covered.");
+                QueueSpeech("All clear on my side. Let me know if you need backup.");
+                Toast("Officer conversation started.");
+                break;
+            case 17:
+                SetMode(OfficerMode::Guard);
+                QueueSpeech("Units, secure this area and keep watch.");
+                Toast("Officers are taking positions around you.");
                 break;
             default:
                 break;
