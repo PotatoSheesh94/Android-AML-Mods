@@ -1010,14 +1010,15 @@ namespace
             return;
 
         void* car = g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr;
-        void* driver = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
-        if (!car || !driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
+        if (!car)
         {
-            WriteLog("WARN", "Native backup vehicle or driver became unavailable.");
+            WriteLog("WARN", "Native backup vehicle became unavailable.");
             g_backupVehicleHandle = -1;
             g_backupDriverHandle = -1;
             g_backupRequestedCount = 0;
+            g_backupSpawnedAtMs = 0;
             g_backupArrivalHandled = false;
+            g_backupOfficerHandles.clear();
             return;
         }
 
@@ -1027,7 +1028,8 @@ namespace
             for (int handle : g_backupOfficerHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && IsInVehicle(officer) &&
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    IsInVehicle(officer) &&
                     *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) == car)
                     anyoneStillInside = true;
             }
@@ -1044,19 +1046,40 @@ namespace
             return;
         }
 
+        void* driver = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
+        if (!driver || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
+        {
+            const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer || officer == driver ||
+                    *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                    !IsInVehicle(officer) ||
+                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
+                    continue;
+                ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
+            }
+            g_backupArrivalHandled = true;
+            SetMode(OfficerMode::Follow);
+            g_lastOrderMs = 0;
+            WriteLog("WARN", "Backup driver unavailable. Remaining officers were ordered to leave the vehicle.");
+            return;
+        }
+
         if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
 
         if (DistanceSquared(PedPosition(car), PedPosition(player)) <= 100.0f)
         {
             int ordered = 0;
+            const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
             for (int handle : g_backupOfficerHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || !IsInVehicle(officer) ||
                     *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
                     continue;
-                const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
                 ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
                 ++ordered;
             }
