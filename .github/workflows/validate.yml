@@ -175,8 +175,8 @@ jobs:
           grep -q 'UpdateNativePassengerRide' mods/CJAI/src/game_backend.cpp
           grep -q 'kPassengerRideRadiusSquared = 2500.0f' mods/CJAI/src/game_backend.cpp
           grep -q '_ZN36CTaskComplexEnterCarAsPassengerTimedC2EP8CVehicleiib' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle, targetPassengerIndex,' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'targetSeat, int timeMs' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'gPassengerEnterConstructor(task, nearestVehicle, kPassengerEnterTimeoutMs,' mods/CJAI/src/game_backend.cpp
+          grep -Fq 'int timeMs, int targetPassengerIndex' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehiclePassengersOffset = 0x5B0' mods/CJAI/src/game_backend.cpp
           grep -q 'kVehicleMaxPassengersOffset = 0x5F4' mods/CJAI/src/game_backend.cpp
           grep -q 'GetVehiclePassengerFromLayout' mods/CJAI/src/game_backend.cpp
