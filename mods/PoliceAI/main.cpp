@@ -1526,7 +1526,6 @@ namespace
         Toast(ordered > 0 ? "Officers are leaving their vehicles." : "No officers are currently in vehicles.");
     }
 
-    void SetMode(OfficerMode mode, int suspect = -1);
 
     bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
         float maxHeightDifference = 5.5f)
