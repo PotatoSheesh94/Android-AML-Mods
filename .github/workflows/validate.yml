@@ -107,6 +107,8 @@ jobs:
           grep -q 'ScriptCommand(0x03D3)' mods/PoliceAI/main.cpp
           grep -q 'candidate.z - origin.z' mods/PoliceAI/main.cpp
           grep -q 'origin.x + std::cos(angle) \* 180.0f' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x00C2)' mods/PoliceAI/main.cpp
+          grep -q 'ScriptCommand(0x0428).I(carHandle).I(1)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x00A5)' mods/PoliceAI/main.cpp
           grep -q 'ScriptCommand(0x05CB)' mods/PoliceAI/main.cpp
           grep -q 'driverSeated' mods/PoliceAI/main.cpp
