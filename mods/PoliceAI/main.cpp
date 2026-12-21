@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
+#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -574,7 +577,7 @@ namespace
 
         if (handle < 0 || !g_getPed || !g_getPed(handle))
         {
-            logger->Warn("Police AI could not create officer model %d.", model);
+            logger->Print(LogP_Warn, "Police AI could not create officer model %d.", model);
             return false;
         }
 
@@ -894,7 +897,7 @@ namespace
                 g_lastPlayerMissingMs = now;
             if (now - g_lastPlayerMissingMs > 8000)
             {
-                logger->Warn("Police AI disabled because the player ped remained unavailable.");
+                logger->Print(LogP_Warn, "Police AI disabled because the player ped remained unavailable.");
                 DisablePoliceAI(true);
             }
             return;
