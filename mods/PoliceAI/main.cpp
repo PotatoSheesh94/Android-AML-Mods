@@ -30,7 +30,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.7.9, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -48,13 +48,11 @@ namespace
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kCopPedType = 6;
+    // Managed backup officers use a reserved mission ped type, not native
+    // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
+    // Their police appearance and loadout remain unchanged.
+    constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
     constexpr int kSwatRopeMissionPedType = 27;
-    constexpr int kPedTypePlayer = 0;
-    constexpr int kAcquaintanceRespect = 0;
-    constexpr int kAcquaintanceTypeCount = 5;
-    constexpr int kMaximumPedPoolSlots = 512;
-    constexpr uint8_t kPoolFlagIsFree = 0x80;
-    constexpr uint32_t kPedRecognitionScanIntervalTicks = 12;
     constexpr float kBackupResponseCruiseSpeed = 28.0f;
     // GTA SA CAutoPilot::DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS.
     // Responds through traffic signals while still yielding to obstructing cars.
@@ -122,11 +120,6 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
 
-    struct PedRecognitionSnapshot
-    {
-        void* ped = nullptr;
-        int handle = -1;
-    };
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
@@ -213,11 +206,6 @@ namespace
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
     bool g_neverWantedApplied = false;
-    PedRecognitionSnapshot g_pedRecognitionSnapshots[kMaximumPedPoolSlots]{};
-    uint32_t g_pedRecognitionScanTicks = 0;
-    bool g_pedRecognitionLogged = false;
-    bool g_pedRecognitionWarningLogged = false;
-    bool g_pedRecognitionPoolWarningLogged = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -712,9 +700,10 @@ namespace
             if (distance >= bestDistance)
                 continue;
 
-            const bool shooting = ScriptCommand(0x02E0).I(handle).Run();
+            // Nearby gunfire is not proof that the player is being attacked.
+            // Require GTA's direct damage attribution before officers retaliate.
             const bool damagedPlayer = ScriptCommand(0x051A).I(playerHandle).I(handle).Run();
-            if (!shooting && !damagedPlayer)
+            if (!damagedPlayer)
                 continue;
 
             bestDistance = distance;
@@ -1634,7 +1623,7 @@ namespace
         int driverHandle = -1;
         ScriptCommand(0x0129)
             .I(carHandle)
-            .I(kCopPedType)
+            .I(kBackupOfficerPedType)
             .I(g_backupPedModel)
             .Out(&driverHandle)
             .Run(); // CREATE_CHAR_INSIDE_CAR
@@ -1662,7 +1651,7 @@ namespace
             int passengerHandle = -1;
             ScriptCommand(0x01C8)
                 .I(carHandle)
-                .I(kCopPedType)
+                .I(kBackupOfficerPedType)
                 .I(g_backupPedModel)
                 .I(seat)
                 .Out(&passengerHandle)
@@ -2264,6 +2253,31 @@ namespace
         g_guardAnimated.clear();
     }
 
+    void UpdateAutomaticPlayerDefense(void* player)
+    {
+        if (!player || g_officers.empty())
+            return;
+
+        // Explicit Patrol, Investigate, Pursuit, and Arrest commands retain
+        // control. Automatic defense only overrides idle team states.
+        if (g_mode != OfficerMode::Follow &&
+            g_mode != OfficerMode::Guard &&
+            g_mode != OfficerMode::Hold)
+            return;
+
+        const int attackerHandle = FindNearestAttacker(player, 55.0f);
+        if (attackerHandle < 0)
+            return;
+
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle >= 0)
+            ScriptCommand(0x054E).I(playerHandle).Run(); // consume player damage history
+
+        SetMode(OfficerMode::Protect, attackerHandle);
+        WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
+        Toast("Police AI: officers responding to an attacker who damaged you.");
+    }
+
     bool EnsureAnimationLoaded(const char* block)
     {
         if (ScriptCommand(0x04EE).S(block).Run())
@@ -2725,122 +2739,6 @@ namespace
 
 
 
-    void RestorePedRecognitionForPed(PedRecognitionSnapshot& snapshot)
-    {
-        // Do not call CA acquaintance accessors directly. Their mobile object
-        // layout is not validated for this build. Clear only this mod's
-        // relationship overrides through GTA's script interface, and only if
-        // the handle still resolves to the exact ped we originally tracked.
-        if (snapshot.ped && snapshot.handle >= 0 && g_getPed &&
-            g_getPed(snapshot.handle) == snapshot.ped)
-        {
-            for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
-                ScriptCommand(0x0747).I(snapshot.handle).I(relation).I(kPedTypePlayer).Run();
-        }
-        snapshot = {};
-    }
-
-    void RestoreAllPedRecognition()
-    {
-        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
-            RestorePedRecognitionForPed(g_pedRecognitionSnapshots[slot]);
-        g_pedRecognitionScanTicks = 0;
-        g_pedRecognitionLogged = false;
-    }
-
-    void UpdateNativePedRecognition(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            RestoreAllPedRecognition();
-            return;
-        }
-
-        if (!g_getPed || !g_pedPoolSlotAddress)
-        {
-            if (!g_pedRecognitionWarningLogged)
-            {
-                WriteLog("WARN", "LAPD1 pedestrian recognition is unavailable because a native relationship symbol is missing.");
-                g_pedRecognitionWarningLogged = true;
-            }
-            return;
-        }
-
-        if (++g_pedRecognitionScanTicks < kPedRecognitionScanIntervalTicks)
-            return;
-        g_pedRecognitionScanTicks = 0;
-
-        void* pool = *reinterpret_cast<void**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return;
-
-        uint8_t* byteMap = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(pool) + 0x08);
-        const int32_t poolSize = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(pool) + 0x10);
-        if (!byteMap || poolSize <= 0 || poolSize > kMaximumPedPoolSlots)
-        {
-            if (!g_pedRecognitionPoolWarningLogged)
-            {
-                WriteLog("WARN", "LAPD1 recognition paused because the pedestrian pool layout or size was invalid.");
-                g_pedRecognitionPoolWarningLogged = true;
-            }
-            return;
-        }
-        g_pedRecognitionPoolWarningLogged = false;
-
-        bool seen[kMaximumPedPoolSlots]{};
-        int recognizedPeds = 0;
-        for (int slot = 0; slot < poolSize; ++slot)
-        {
-            const uint8_t flags = byteMap[slot];
-            if ((flags & kPoolFlagIsFree) != 0)
-                continue;
-
-            const int handle = (slot << 8) | flags;
-            void* candidate = g_getPed(handle);
-            if (!candidate)
-                continue;
-            seen[slot] = true;
-
-            PedRecognitionSnapshot& snapshot = g_pedRecognitionSnapshots[slot];
-            if (snapshot.ped && snapshot.ped != candidate)
-                RestorePedRecognitionForPed(snapshot);
-
-            const bool livingPed = candidate != player &&
-                *reinterpret_cast<float*>(static_cast<uint8_t*>(candidate) + kPedHealth) > 0.0f;
-            if (!livingPed)
-            {
-                if (snapshot.ped == candidate)
-                    RestorePedRecognitionForPed(snapshot);
-                continue;
-            }
-
-            if (!snapshot.ped)
-            {
-                snapshot.ped = candidate;
-                snapshot.handle = handle;
-            }
-
-            // GTA relationship opcodes operate on the ped handle and preserve PEDTYPE_PLAYER.
-            // Remove hostile/neutral relationship categories toward the player type, then mark respect.
-            for (int relation = 1; relation < kAcquaintanceTypeCount; ++relation)
-                ScriptCommand(0x0747).I(handle).I(relation).I(kPedTypePlayer).Run();
-            ScriptCommand(0x0746).I(handle).I(kAcquaintanceRespect).I(kPedTypePlayer).Run();
-            ++recognizedPeds;
-        }
-
-        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
-        {
-            if (!seen[slot] && g_pedRecognitionSnapshots[slot].ped)
-                RestorePedRecognitionForPed(g_pedRecognitionSnapshots[slot]);
-        }
-
-        if (!g_pedRecognitionLogged && recognizedPeds > 0)
-        {
-            g_pedRecognitionLogged = true;
-            WriteLog("INFO", "Native LAPD1 recognition active. %d living pedestrians now respect PEDTYPE_PLAYER.", recognizedPeds);
-        }
-    }
-
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
@@ -3125,7 +3023,6 @@ namespace
 
     void DisablePoliceAI(bool deleteOfficers)
     {
-        RestoreAllPedRecognition();
         g_enabled = false;
         g_colt45AnimationLoaded = false;
         g_lastColt45AnimationCheckMs = 0;
@@ -3433,11 +3330,11 @@ namespace
         }
 
         EnsureLAPD1PlayerLoadout(player);
-        UpdateNativePedRecognition(player);
         UpdateBackupSpawning(player, now);
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
         UpdateAutomaticRideAlong(player, now);
+        UpdateAutomaticPlayerDefense(player);
         ApplyMode(player, now);
     }
 
@@ -3704,8 +3601,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.7.9 initialized. Ride-along passenger ownership is protected from backup seat-recovery tasks.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.7.9 native backend ready.");
+    logger->Info("Police AI 0.8.0 initialized. Backup officers ignore ambient criminal targets and defend only against confirmed attacks on the player.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.0 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
