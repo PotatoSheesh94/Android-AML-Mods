@@ -1668,8 +1668,7 @@ namespace
                 if (PedPosition(officer).z > playerPos.z + 3.0f)
                     allLanded = false;
             }
-            const bool descentTimedOut = now - g_swatLastRappelAtMs > 35000;
-            if (allLanded || descentTimedOut)
+            if (allLanded)
             {
                 int released = 0;
                 for (int handle : g_backupRappelHandles)
@@ -1684,7 +1683,7 @@ namespace
                 g_backupRappelReleaseAtMs = 0;
                 g_swatDeploymentPending = false;
                 g_lastOrderMs = 0;
-                WriteLog("INFO", "SWAT rappel descent completed. %d living rappellers assigned. landed=%d timeout=%d.", released, allLanded ? 1 : 0, descentTimedOut ? 1 : 0);
+                WriteLog("INFO", "SWAT rappel descent completed. %d living rappellers confirmed below helicopter height.", released);
 
                 ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
                 const Vec3 playerPosition = PedPosition(player);
@@ -1762,18 +1761,10 @@ namespace
                 return;
             }
             ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
-            const int vehicleRef = g_getVehicleRef ? g_getVehicleRef(car) : g_backupVehicleHandle;
-            for (int handle : g_backupOfficerHandles)
-            {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || officer == driver ||
-                    *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                    !IsInVehicle(officer) ||
-                    *reinterpret_cast<void**>((uint8_t*)officer + kPedVehicle) != car)
-                    continue;
-                ScriptCommand(0x05CD).I(handle).I(vehicleRef).Run();
-            }
             g_backupArrivalHandled = true;
+            g_backupArrivalHandledAtMs = now;
+            g_backupNextExitTaskAtMs = now;
+            IssueBackupArrivalExitTasks(car);
             SetMode(OfficerMode::Follow);
             g_lastOrderMs = 0;
             WriteLog("WARN", "Backup driver unavailable. Remaining officers were ordered to leave the vehicle.");
@@ -1906,23 +1897,23 @@ namespace
                         g_swatNextRappelAtMs = now + 2500;
                     }
                     else
+                    {
+                        ScriptCommand(0x01B2).I(rappellerHandle).I(3).I(999999).Run();
+                        ScriptCommand(0x01B2).I(rappellerHandle).I(22).I(999999).Run();
+                        g_backupOfficerHandles.push_back(rappellerHandle);
+                        g_backupRappelHandles.push_back(rappellerHandle);
+                        g_swatRappellersCreated++;
+                        g_swatLastRappelHandle = rappellerHandle;
+                        g_swatLastRappelAtMs = now;
+                        g_swatNextRappelAtMs = now + 4500;
+                        g_backupRappelReleaseAtMs = now + 18000;
+                        g_backupArrivalHandled = g_swatRappellersCreated >= rappellersRequested;
+                        g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
+                        Toast("SWAT officers are rappelling one at a time from the Police Maverick.");
+                        WriteLog("INFO", "Native SWAT rope rappeller created away from rotor disk. ped=%d index=%d rope_start=(%.2f, %.2f, %.2f).",
+                            rappellerHandle, g_swatRappellersCreated, helicopterPosition.x + sideOffset,
+                            helicopterPosition.y, helicopterPosition.z - 2.5f);
                     }
-
-                    ScriptCommand(0x01B2).I(rappellerHandle).I(3).I(999999).Run();
-                    ScriptCommand(0x01B2).I(rappellerHandle).I(22).I(999999).Run();
-                    g_backupOfficerHandles.push_back(rappellerHandle);
-                    g_backupRappelHandles.push_back(rappellerHandle);
-                    g_swatRappellersCreated++;
-                    g_swatLastRappelHandle = rappellerHandle;
-                    g_swatLastRappelAtMs = now;
-                    g_swatNextRappelAtMs = now + 4500;
-                    g_backupRappelReleaseAtMs = now + 18000;
-                    g_backupArrivalHandled = g_swatRappellersCreated >= rappellersRequested;
-                    g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
-                    Toast("SWAT officers are rappelling one at a time from the Police Maverick.");
-                    WriteLog("INFO", "Native SWAT rope rappeller created away from rotor disk. ped=%d index=%d rope_start=(%.2f, %.2f, %.2f).",
-                        rappellerHandle, g_swatRappellersCreated, helicopterPosition.x + sideOffset,
-                        helicopterPosition.y, helicopterPosition.z - 2.5f);
                     }
                 }
             }
