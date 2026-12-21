@@ -5824,6 +5824,8 @@ namespace cjai
         }
         gManualControlEnabled.store(false, std::memory_order_release);
         gPendingGangMoveStyle.store(value, std::memory_order_release);
+        LogRuntimef("FAM2 movement preset requested: %s. Manual control switched OFF.",
+            value == 1 ? "RUN" : value == 2 ? "WANDER" : "WALK");
     }
 
     void RequestGangGroupJoin()
