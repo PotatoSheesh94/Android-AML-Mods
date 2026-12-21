@@ -3065,7 +3065,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.6 initialized. Native LAPD1 Colt COP animations, player-type recognition, emergency backup driving, passenger boarding, and the original on-foot backup-call animation are enabled.");
+    logger->Info("Police AI 0.5.6 initialized. Native LAPD1 Colt COP animations, traffic-aware LAPD backup, SWAT Police Maverick support, FBI Rancher dispatch, passenger transport, and native scripted backup speech are enabled.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
