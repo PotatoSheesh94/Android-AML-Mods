@@ -45,6 +45,17 @@ namespace
     constexpr int kLAPD1Model = 280;
     constexpr int kCopPedType = 6;
     constexpr int kRelationshipRespect = 0;
+    constexpr int kPedTypePlayer = 0;
+    constexpr size_t kPedAcquaintanceOffset = 0x640;
+    constexpr int kAcquaintanceRespect = 0;
+    constexpr int kAcquaintanceLike = 1;
+    constexpr int kAcquaintanceIgnore = 2;
+    constexpr int kAcquaintanceDislike = 3;
+    constexpr int kAcquaintanceHate = 4;
+    constexpr int kAcquaintanceTypeCount = 5;
+    constexpr int kMaximumPedPoolSlots = 512;
+    constexpr uint8_t kPoolFlagIsFree = 0x80;
+    constexpr uint32_t kCopRecognitionScanIntervalTicks = 12;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -108,6 +119,17 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using ScriptProcessFn = void (*)(void*);
+    using GetPedTypeFlagFn = uint32_t (*)(int);
+    using GetAcquaintancesFn = uint32_t (*)(const void*, int);
+    using SetAsAcquaintanceFn = void (*)(void*, int, uint32_t);
+    using ClearAsAcquaintanceFn = void (*)(void*, int, uint32_t);
+
+    struct CopRecognitionSnapshot
+    {
+        void* ped = nullptr;
+        int handle = -1;
+        uint32_t originalPlayerRelations[kAcquaintanceTypeCount]{};
+    };
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -121,6 +143,10 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     ScriptProcessFn g_originalScriptProcess = nullptr;
+    GetPedTypeFlagFn g_getPedTypeFlag = nullptr;
+    GetAcquaintancesFn g_getAcquaintances = nullptr;
+    SetAsAcquaintanceFn g_setAsAcquaintance = nullptr;
+    ClearAsAcquaintanceFn g_clearAsAcquaintance = nullptr;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -148,10 +174,10 @@ namespace
 
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
-    bool g_lapd1IdentityActive = false;
-    bool g_copRespectConfigured = false;
-    void* g_lapd1IdentityPed = nullptr;
-    int32_t g_originalPlayerPedType = 0;
+    CopRecognitionSnapshot g_copRecognitionSnapshots[kMaximumPedPoolSlots]{};
+    uint32_t g_copRecognitionScanTicks = 0;
+    bool g_copRecognitionLogged = false;
+    bool g_copRecognitionWarningLogged = false;
     int g_pendingBackup = 0;
     int g_backupVehicleHandle = -1;
     int g_backupDriverHandle = -1;
@@ -1339,100 +1365,153 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
-    void RestoreLAPD1PoliceIdentity(void* player)
+    void RestoreCopRecognitionForPed(CopRecognitionSnapshot& snapshot)
     {
-        if (g_lapd1IdentityActive)
+        if (!snapshot.ped)
+            return;
+
+        // Resolve the handle again before touching the saved pointer. A deleted
+        // pedestrian may have had its pool slot reused since the last scan.
+        void* currentPed = g_getPed && snapshot.handle >= 0
+            ? g_getPed(snapshot.handle) : nullptr;
+        if (currentPed == snapshot.ped && g_getPedTypeFlag &&
+            g_setAsAcquaintance && g_clearAsAcquaintance)
         {
-            if (player && player == g_lapd1IdentityPed)
+            const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
+            if (playerFlag)
             {
-                int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-                if (*pedType == kCopPedType)
-                    *pedType = g_originalPlayerPedType;
-                // Do not rebuild the native speech entity during identity restoration.
-                // Its lifetime is owned by the game and the previous manual reinitialization
-                // may leave audio processing with an invalid internal pointer.
+                void* acquaintance = static_cast<uint8_t*>(currentPed) +
+                    kPedAcquaintanceOffset;
+                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                    g_clearAsAcquaintance(acquaintance, relation, playerFlag);
+                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                {
+                    if (snapshot.originalPlayerRelations[relation])
+                        g_setAsAcquaintance(acquaintance, relation, playerFlag);
+                }
             }
-
-            // The ignore flag belongs to the local player slot, not the CPed allocation.
-            ScriptCommand(0x01F7).I(0).I(0).Run(); // SET_POLICE_IGNORE_PLAYER off
-            WriteLog("INFO", "Restored player pedestrian type when safe and disabled police-ignore state.");
         }
-
-        g_lapd1IdentityActive = false;
-        g_lapd1IdentityPed = nullptr;
-        g_copRespectConfigured = false;
+        snapshot = {};
     }
 
-    void UpdateLAPD1PoliceIdentity(void* player)
+    void RestoreAllCopRecognition()
     {
-        if (!player)
+        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
+            RestoreCopRecognitionForPed(g_copRecognitionSnapshots[slot]);
+        g_copRecognitionScanTicks = 0;
+        g_copRecognitionLogged = false;
+    }
+
+    void UpdateNativeCopRecognition(void* player)
+    {
+        if (!player || !IsLAPD1Player(player))
+        {
+            RestoreAllCopRecognition();
+            return;
+        }
+
+        if (!g_getPed || !g_pedPoolSlotAddress || !g_getPedTypeFlag ||
+            !g_getAcquaintances || !g_setAsAcquaintance ||
+            !g_clearAsAcquaintance)
+        {
+            if (!g_copRecognitionWarningLogged)
+            {
+                WriteLog("WARN", "Native LAPD1 recognition is unavailable because one or more acquaintance symbols are missing.");
+                g_copRecognitionWarningLogged = true;
+            }
+            return;
+        }
+
+        if (++g_copRecognitionScanTicks < kCopRecognitionScanIntervalTicks)
+            return;
+        g_copRecognitionScanTicks = 0;
+
+        const uint32_t playerFlag = g_getPedTypeFlag(kPedTypePlayer);
+        if (!playerFlag)
             return;
 
-        if (!IsLAPD1Player(player))
+        void* pool = *reinterpret_cast<void**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+
+        uint8_t* byteMap = *reinterpret_cast<uint8_t**>(
+            static_cast<uint8_t*>(pool) + 0x08);
+        const int32_t poolSize = *reinterpret_cast<int32_t*>(
+            static_cast<uint8_t*>(pool) + 0x10);
+        if (!byteMap || poolSize <= 0 || poolSize > kMaximumPedPoolSlots)
         {
-            RestoreLAPD1PoliceIdentity(player);
+            if (!g_poolWarning)
+            {
+                WriteLog("WARN", "Native LAPD1 recognition paused because the pedestrian pool layout or size was invalid.");
+                g_poolWarning = true;
+            }
             return;
         }
+        g_poolWarning = false;
 
-        if (!g_lapd1IdentityActive || g_lapd1IdentityPed != player)
+        bool seen[kMaximumPedPoolSlots]{};
+        int recognizedCops = 0;
+        for (int slot = 0; slot < poolSize; ++slot)
         {
-            if (g_lapd1IdentityActive && g_lapd1IdentityPed != player)
+            const uint8_t flags = byteMap[slot];
+            if ((flags & kPoolFlagIsFree) != 0)
+                continue;
+
+            const int handle = (slot << 8) | flags;
+            void* candidate = g_getPed(handle);
+            if (!candidate)
+                continue;
+            seen[slot] = true;
+
+            CopRecognitionSnapshot& snapshot = g_copRecognitionSnapshots[slot];
+            if (snapshot.ped && snapshot.ped != candidate)
+                snapshot = {};
+
+            const bool livingCop = candidate != player &&
+                *reinterpret_cast<int32_t*>(
+                    static_cast<uint8_t*>(candidate) + kPedType) == kCopPedType &&
+                *reinterpret_cast<float*>(
+                    static_cast<uint8_t*>(candidate) + kPedHealth) > 0.0f;
+
+            if (!livingCop)
             {
-                // A respawn can replace the player-ped allocation. Never dereference the old pointer.
-                ScriptCommand(0x01F7).I(0).I(0).Run();
-                g_lapd1IdentityActive = false;
+                if (snapshot.ped == candidate)
+                    RestoreCopRecognitionForPed(snapshot);
+                continue;
             }
 
-            g_originalPlayerPedType = *reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-            // 01B2 expects a real CPools pedestrian handle, not the special player slot ID (-1).
-            // SA:COOP also routes this opcode, so validate the handle round-trip before granting weapons.
-            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            void* resolvedPlayer = playerHandle >= 0 && g_getPed ? g_getPed(playerHandle) : nullptr;
-            if (resolvedPlayer == player)
+            if (!snapshot.ped)
             {
-                // LAPD1 carries the original GTA police sidearms. The game still controls aiming and firing.
-                ScriptCommand(0x01B2).I(playerHandle).I(3).I(999999).Run();  // WEAPON_NIGHTSTICK
-                ScriptCommand(0x01B2).I(playerHandle).I(22).I(999999).Run(); // WEAPON_COLT45
-                WriteLog("INFO", "Granted native LAPD1 weapons using validated player ped handle=%d.", playerHandle);
+                snapshot.ped = candidate;
+                snapshot.handle = handle;
+                const void* acquaintance = static_cast<uint8_t*>(candidate) +
+                    kPedAcquaintanceOffset;
+                for (int relation = 0; relation < kAcquaintanceTypeCount; ++relation)
+                    snapshot.originalPlayerRelations[relation] =
+                        g_getAcquaintances(acquaintance, relation) & playerFlag;
             }
-            else
-            {
-                WriteLog("WARN", "Skipped LAPD1 weapon grant because the player ped handle did not resolve safely.");
-            }
-            g_lapd1IdentityPed = player;
-            g_lapd1IdentityActive = true;
-            g_copRespectConfigured = false;
-            WriteLog("INFO", "LAPD1 identity activated. Original player ped type=%d.", g_originalPlayerPedType);
+
+            void* acquaintance = static_cast<uint8_t*>(candidate) +
+                kPedAcquaintanceOffset;
+            // Match the proven CJ AI method. Change only how this COP ped
+            // regards PEDTYPE_PLAYER. Never change the local player's ped type.
+            for (int relation = kAcquaintanceLike;
+                 relation < kAcquaintanceTypeCount; ++relation)
+                g_clearAsAcquaintance(acquaintance, relation, playerFlag);
+            g_setAsAcquaintance(acquaintance, kAcquaintanceRespect, playerFlag);
+            ++recognizedCops;
         }
 
-        // Treat LAPD1 as a real COP ped so native police-to-police reactions apply.
-        int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)player + kPedType);
-        if (*pedType != kCopPedType)
-            *pedType = kCopPedType;
-
-        // Keep the game's speech entity untouched during crash isolation.
-        // Native speech reinitialization is intentionally disabled until its lifetime
-        // and the Android 2.11.311 object layout can be verified.
-        if (!g_copRespectConfigured)
+        for (int slot = 0; slot < kMaximumPedPoolSlots; ++slot)
         {
-            // Keep the game's existing speech entity untouched. Manually calling
-            // CAEPedSpeechAudioEntity::Initialise on the live player ped is unsafe here.
-            // LAPD1 voice selection is deferred until a verified native model-change path exists.
-            ScriptCommand(0x0746).I(kRelationshipRespect).I(kCopPedType).I(kCopPedType).Run(); // COP respects COP
-            g_copRespectConfigured = true;
-            WriteLog("INFO", "Configured COP-to-COP respect relationship.");
-            WriteLog("INFO", "LAPD1 speech entity left untouched for crash isolation.");
+            if (!seen[slot] && g_copRecognitionSnapshots[slot].ped)
+                g_copRecognitionSnapshots[slot] = {};
         }
 
-        // Do not issue player-slot police-ignore or wanted-level opcodes here.
-        // On this Android build both commands report a false condition result and
-        // the game subsequently faults in native code. Keep the safe LAPD1 identity
-        // pieces active without repeatedly invoking those unsafe script opcodes.
-        static bool identityUpdateLogged = false;
-        if (!identityUpdateLogged)
+        if (!g_copRecognitionLogged && recognizedCops > 0)
         {
-            WriteLog("INFO", "LAPD1 identity update completed without player-slot opcodes.");
-            identityUpdateLogged = true;
+            g_copRecognitionLogged = true;
+            WriteLog("INFO", "Native LAPD1 recognition active. %d COP pedestrians now respect PEDTYPE_PLAYER. Player ped type, weapons, speech entity, and controls were left untouched.", recognizedCops);
         }
     }
 
@@ -1969,16 +2048,9 @@ namespace
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
-        // Crash isolation: do not mutate the local player's ped type, weapons,
-        // police relationships, wanted state, or speech entity. Keep the player
-        // identity path completely inactive while isolating the native crash.
-        static bool isolationLogged = false;
-        if (!isolationLogged)
-        {
-            WriteLog("INFO", "Crash isolation active: local-player identity mutations are disabled.");
-            isolationLogged = true;
-        }
-
+        // Preserve the local player's native player type. LAPD1 recognition is
+        // applied to nearby COP pedestrians through their native acquaintance data.
+        UpdateNativeCopRecognition(player);
         ProcessActionQueue(player);
         UpdatePoliceAI(now);
     }
@@ -2076,6 +2148,10 @@ namespace
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
+        g_getPedTypeFlag = Resolve<GetPedTypeFlagFn>("_ZN8CPedType10GetPedFlagEi");
+        g_getAcquaintances = Resolve<GetAcquaintancesFn>("_ZNK13CAcquaintance16GetAcquaintancesEi");
+        g_setAsAcquaintance = Resolve<SetAsAcquaintanceFn>("_ZN13CAcquaintance17SetAsAcquaintanceEij");
+        g_clearAsAcquaintance = Resolve<ClearAsAcquaintanceFn>("_ZN13CAcquaintance19ClearAsAcquaintanceEij");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
@@ -2096,6 +2172,12 @@ namespace
         }
 
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
+        WriteLog("INFO", "Native acquaintance symbols: ped_flag=%s get=%s set=%s clear=%s offset=0x%zx.",
+            g_getPedTypeFlag ? "OK" : "MISSING",
+            g_getAcquaintances ? "OK" : "MISSING",
+            g_setAsAcquaintance ? "OK" : "MISSING",
+            g_clearAsAcquaintance ? "OK" : "MISSING",
+            kPedAcquaintanceOffset);
         WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
         return true;
     }
@@ -2193,7 +2275,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.5.0 initialized. Local-player identity mutations are disabled for crash isolation.");
+    logger->Info("Police AI 0.5.0 initialized. LAPD1 recognition uses native COP acquaintance relationships without changing the player ped type.");
     WriteLog("INFO", "Overlay attachment scheduled. Native backend ready.");
 }
 
