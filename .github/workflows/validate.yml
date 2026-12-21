@@ -167,7 +167,7 @@ jobs:
           grep -q 'g_coltCopWeaponSkillHookInstalled = true' mods/PoliceAI/main.cpp
           grep -q 'return kColt45CopWeaponSkill' mods/PoliceAI/main.cpp
           grep -q 'LAPD1 player' mods/PoliceAI/main.cpp
-          grep -Fq '**Mod version:** 0.5.7' mods/PoliceAI/README.md
+          grep -Fq '**Mod version:** 0.5.8' mods/PoliceAI/README.md
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
@@ -211,9 +211,15 @@ jobs:
           grep -q 'ScriptCommand(0x0503)' mods/PoliceAI/main.cpp
           grep -q 'g_backupRappelHandles' mods/PoliceAI/main.cpp
           grep -q 'g_backupRappelReleaseAtMs' mods/PoliceAI/main.cpp
-          grep -q 'altitudeAbovePlayer >= 18.0f' mods/PoliceAI/main.cpp
+          grep -q 'altitudeAbovePlayer >= 10.0f' mods/PoliceAI/main.cpp
+          grep -q 'altitudeAbovePlayer <= 14.0f' mods/PoliceAI/main.cpp
+          grep -q 'IssueBackupArrivalExitTasks' mods/PoliceAI/main.cpp
+          grep -q 'g_backupArrivalExitIssuedHandles' mods/PoliceAI/main.cpp
+          grep -q 'g_backupRequestedCount = agency == BackupAgency::SWAT ? 3' mods/PoliceAI/main.cpp
+          grep -q '.I(kCopPedType) // SWAT model 285' mods/PoliceAI/main.cpp
+          grep -q 'Backup transport set to parked patrol cruiser' mods/PoliceAI/main.cpp
           grep -q 'CREATE_SWAT_ROPE' mods/PoliceAI/main.cpp
-          grep -Fq '**Mod version:** 0.5.7' mods/PoliceAI/README.md
+          grep -Fq '**Mod version:** 0.5.8' mods/PoliceAI/README.md
           grep -q '_ZN4CPed9SayScriptEihhh' mods/PoliceAI/main.cpp
           grep -q 'SWAT BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -q 'FBI BACKUP' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
