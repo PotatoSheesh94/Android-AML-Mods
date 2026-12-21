@@ -166,7 +166,7 @@ jobs:
           grep -q '_ZN4CPed14SetWeaponSkillE11eWeaponTypea' mods/PoliceAI/main.cpp
           grep -q 'UpdateLAPD1ColtWeaponSkill(player)' mods/PoliceAI/main.cpp
           grep -q 'g_setPedWeaponSkill(target, kColt45WeaponType, g_originalColt45Skill)' mods/PoliceAI/main.cpp
-          grep -q 'Mod version:\*\* 0.5.4' mods/PoliceAI/README.md
+          grep -Fq '**Mod version:** 0.5.4' mods/PoliceAI/README.md
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
