@@ -400,6 +400,7 @@ namespace
         int seat;
         uint64_t startedAtMs;
         bool boarded;
+        uint64_t mismatchSinceMs = 0;
     };
     std::vector<ConvoyRider> g_convoyRiders; // passengers in escort cars
     std::vector<int> g_convoyRetiredVehicleHandles;
@@ -3262,9 +3263,18 @@ namespace
                 [&rider](const ConvoyCruiser& unit) { return unit.vehicleHandle == rider.vehicleHandle; });
             const bool seated = GetPedVehicleHandle(handle) == rider.vehicleHandle;
             if (seated)
+            {
                 rider.boarded = true;
-            const bool failed = !seated &&
-                (rider.boarded || policeai::HasTimedOut(now, rider.startedAtMs, 20000));
+                rider.mismatchSinceMs = 0;
+            }
+            else if (rider.boarded && !rider.mismatchSinceMs)
+                rider.mismatchSinceMs = now;
+            const bool leftAfterBoarding = !seated && rider.boarded &&
+                rider.mismatchSinceMs && now >= rider.mismatchSinceMs &&
+                now - rider.mismatchSinceMs >= policeai::kConvoyAssignmentRecoveryGraceMs;
+            const bool entryTimedOut = !seated && !rider.boarded &&
+                policeai::HasTimedOut(now, rider.startedAtMs, 20000);
+            const bool failed = leftAfterBoarding || entryTimedOut;
             if (!carHasDriver || failed)
             {
                 if (!seated)
@@ -3424,8 +3434,9 @@ namespace
                     QueueConvoyOfficer(releasedOfficer);
                     continue;
                 }
-                if (GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle &&
-                    currentDriver == unit.officerHandle)
+                if (currentDriver == unit.officerHandle &&
+                    (GetPedVehicleHandle(unit.officerHandle) < 0 ||
+                     GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle))
                 {
                     unit.boarding = false;
                     unit.lastOrderMs = 0;
@@ -3463,8 +3474,8 @@ namespace
             {
                 const int officerVehicleHandle = GetPedVehicleHandle(unit.officerHandle);
                 const int assignedVehicleDriver = GetVehicleDriverHandle(unit.vehicleHandle);
-                const bool officerStillAssigned = officerVehicleHandle == unit.vehicleHandle &&
-                    assignedVehicleDriver == unit.officerHandle;
+                const bool officerStillAssigned = assignedVehicleDriver == unit.officerHandle &&
+                    (officerVehicleHandle < 0 || officerVehicleHandle == unit.vehicleHandle);
                 if (officerStillAssigned)
                 {
                     unit.mismatchSinceMs = 0;
@@ -3475,30 +3486,30 @@ namespace
                     // or GTA briefly disagrees about the ped/vehicle link.
                     // If both sides say the driver seat is empty, retry entry
                     // into this same car instead of selecting another model.
-                    const bool vehicleSeatIsActuallyEmpty = officerVehicleHandle < 0 &&
-                        assignedVehicleDriver < 0;
-                    if (vehicleSeatIsActuallyEmpty)
+                    if (!unit.mismatchSinceMs)
+                        unit.mismatchSinceMs = now;
+                    const uint64_t mismatchAge = now >= unit.mismatchSinceMs
+                        ? now - unit.mismatchSinceMs : 0;
+                    if (mismatchAge < policeai::kConvoyAssignmentRecoveryGraceMs)
                     {
-                        if (!unit.mismatchSinceMs)
-                            unit.mismatchSinceMs = now;
-                        const uint64_t mismatchAge = now >= unit.mismatchSinceMs
-                            ? now - unit.mismatchSinceMs : 0;
-                        if (mismatchAge < policeai::kConvoyAssignmentRecoveryGraceMs)
+                        // Only issue a new entry task when both the ped and
+                        // vehicle pool report an empty driver seat. Otherwise
+                        // retain the reservation and let the native seat state
+                        // settle without sending the officer to another car.
+                        if (officerVehicleHandle < 0 && assignedVehicleDriver < 0 &&
+                            (!unit.lastOrderMs || now < unit.lastOrderMs ||
+                             now - unit.lastOrderMs >= policeai::kConvoyAssignmentReentryRetryMs))
                         {
-                            if (!unit.lastOrderMs || now < unit.lastOrderMs ||
-                                now - unit.lastOrderMs >= policeai::kConvoyAssignmentReentryRetryMs)
-                            {
-                                ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run();
-                                ScriptCommand(0x05CB).I(unit.officerHandle)
-                                    .I(unit.vehicleHandle).I(15000).Run();
-                                unit.lastOrderMs = now;
-                                WriteLog("INFO", "Recovering escort officer into the same reserved vehicle. officer=%d vehicle=%d recovery_ms=%llu.",
-                                    unit.officerHandle, unit.vehicleHandle,
-                                    (unsigned long long)mismatchAge);
-                            }
-                            ++i;
-                            continue;
+                            ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run();
+                            ScriptCommand(0x05CB).I(unit.officerHandle)
+                                .I(unit.vehicleHandle).I(15000).Run();
+                            unit.lastOrderMs = now;
+                            WriteLog("INFO", "Recovering escort officer into the same reserved vehicle. officer=%d vehicle=%d recovery_ms=%llu.",
+                                unit.officerHandle, unit.vehicleHandle,
+                                (unsigned long long)mismatchAge);
                         }
+                        ++i;
+                        continue;
                     }
 
                     WriteLog("WARN", "Escort vehicle assignment lost after recovery grace. driver=%d vehicle=%d officer_vehicle=%d assigned_driver=%d.",
