@@ -5218,10 +5218,9 @@ namespace
             return false;
         }
 
-        // SA:COOP's player-model implementation uses this exact CPed layout:
-        // m_pedSpeech begins at 0x294 and occupies 0x100 bytes. Stop the old
-        // speech slot, rebuild from model 280, and restore the previous entity
-        // if the model has no initialized voice.
+        // SA:COOP's player-model implementation uses this exact mobile CPed layout:
+        // m_pedSpeech begins at 0x340. Rebuild it from model 280, then verify
+        // that its original emergency voice configuration was loaded.
         uint8_t* speech = (uint8_t*)player + kPedSpeechOffset;
         g_pedSpeechStop(speech);
         uint8_t previousSpeech[kPedSpeechSize]{};
@@ -5238,6 +5237,17 @@ namespace
 
         const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
         const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
+        if (voiceType != kEmergencyAudioPedType || voiceId != kLAPD1EmergencyVoiceId)
+        {
+            std::memcpy(speech, previousSpeech, sizeof(previousSpeech));
+            if (!g_lapd1SpeechInitWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 model 280 speech entity initialized with unexpected voice data. type=%d voice=%d expected_type=%d expected_voice=%d.",
+                    voiceType, voiceId, kEmergencyAudioPedType, kLAPD1EmergencyVoiceId);
+                g_lapd1SpeechInitWarningLogged = true;
+            }
+            return false;
+        }
         g_lapd1SpeechReady = true;
         WriteLog("INFO", "Initialized LAPD1 native speech entity using Android layout. ped_speech=0x%zx initialized=0x%zx voice_type=%d voice_id=%d.",
             kPedSpeechOffset, kPedSpeechInitializedOffset, voiceType, voiceId);
@@ -5320,9 +5330,9 @@ namespace
 
         if (g_lapd1PendingKillVoice && now - g_lapd1LastKillVoiceMs >= 1800)
         {
-            g_lapd1LastKillVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextShoot))
             {
+                g_lapd1LastKillVoiceMs = now;
                 g_lapd1PendingKillVoice = false;
                 WriteLog("INFO", "Played LAPD1 native police shoot response after confirmed player kill.");
                 return;
@@ -5348,9 +5358,9 @@ namespace
         if (nearbyCriminal >= 0 && speed >= 1.4f &&
             now - g_lapd1LastChaseVoiceMs >= 14000)
         {
-            g_lapd1LastChaseVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
             {
+                g_lapd1LastChaseVoiceMs = now;
                 WriteLog("INFO", "Played LAPD1 native police foot-pursuit voice context. suspect=%d speed=%.2f.",
                     nearbyCriminal, speed);
                 return;
@@ -5359,11 +5369,13 @@ namespace
 
         // Ambient patrol/search comments are intentionally infrequent and only
         // occur while the player is actually moving on foot.
-        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 45000)
+        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 30000)
         {
-            g_lapd1LastWalkVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
+            {
+                g_lapd1LastWalkVoiceMs = now;
                 WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
+            }
         }
     }
 
