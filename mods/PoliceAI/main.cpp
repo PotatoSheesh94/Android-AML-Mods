@@ -5180,7 +5180,6 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr int16_t kEmergencyAudioPedType = 1; // PED_TYPE_EMG
     constexpr int16_t kLAPD1EmergencyVoiceId = 13; // VOICE_EMG_LAPD1 (0x0D in the emergency voice enum)
-    constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShoot = 184; // CTX_GLOBAL_SHOOT_GENERIC has the emergency-ped mapping.
     // GTA SA Android 2.11.311 / SA:COOP mobile CPed layout. The speech
@@ -5369,16 +5368,11 @@ namespace
             }
         }
 
-        // Ambient patrol/search comments are intentionally infrequent and only
-        // occur while the player is actually moving on foot.
-        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 30000)
-        {
-            if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
-            {
-                g_lapd1LastWalkVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
-            }
-        }
+        // Do not play CTX_GLOBAL_SEARCH for ordinary walking. The emergency
+        // voice bank maps that context to assertive police search chatter, which
+        // sounds like the officer is already dealing with a suspect. LAPD1 stays
+        // quiet during relaxed free-roam patrol. Chase and confirmed-kill lines
+        // remain tied to their actual gameplay triggers.
     }
 
     void UpdateNeverWanted(void* player)
