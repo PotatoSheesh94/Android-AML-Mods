@@ -1,6 +1,14 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.1
+**Mod version:** 0.9.2
+
+### 0.9.2 SWAT deployment release, escort, and combat corrections
+- Apply the original PED/abseil secondary animation fallback immediately when the native blend is not visible. Do not suppress the fallback just because the officer is already close to the ground.
+- Release each grounded rappeller independently so one delayed rope task cannot keep the other officers out of the follow and protection controller.
+- Add a bounded 30-second landing grace after all four native SWAT peds have been tracked. If a rope task remains stuck, the Maverick departs without clearing the remaining officer's native rope task.
+- Replace the previous footstep-trail task with GTA's native TASK_GOTO_CHAR_ON_FOOT targeting the player. This makes officers move toward the player's current position instead of following stale footsteps.
+- Keep the Micro SMG selected after landing and let the SWAT team acquire nearby criminal peds for protection. The existing native TASK_KILL_CHAR_ON_FOOT task is used to engage those threats.
+- Avoid re-clearing and re-issuing the landing task every frame. Each grounded SWAT officer is released once, then normal follow orders take over.
 
 ### 0.9.1 SWAT animation, weapons, follow, and helicopter gun safety
 - Request and wait for the Micro SMG weapon model (model 352) before dispatching the SWAT Maverick. Explicitly grant weapon type 28 and select it for every native model-285 rappeller, then re-apply the loadout after landing.
