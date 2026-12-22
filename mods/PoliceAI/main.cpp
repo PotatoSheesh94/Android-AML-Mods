@@ -1990,15 +1990,44 @@ namespace
             const int slot = unit.formationSlot % 3;
             const float backDistance = 18.0f + (unit.formationSlot / 3) * 12.0f;
             const float lateralDistance = slot == 1 ? -8.0f : slot == 2 ? 8.0f : 0.0f;
-            const Vec3 desired{
-                playerPosition.x - forwardX * backDistance + rightX * lateralDistance,
-                playerPosition.y - forwardY * backDistance + rightY * lateralDistance,
-                playerPosition.z
-            };
             Vec3 roadTarget{};
             float roadHeading = 0.0f;
-            if (FindClosestBackupRoadNode(desired, roadTarget, roadHeading) &&
-                DistanceSquared(desired, roadTarget) <= 900.0f)
+            bool foundSeparatedRoadTarget = false;
+            // On narrow streets, project a wing slot farther back until it
+            // reaches a distinct road node instead of stacking cruisers.
+            for (int attempt = 0; attempt < 4 && !foundSeparatedRoadTarget; ++attempt)
+            {
+                const float adjustedBack = backDistance + attempt * 8.0f;
+                const Vec3 desired{
+                    playerPosition.x - forwardX * adjustedBack + rightX * lateralDistance,
+                    playerPosition.y - forwardY * adjustedBack + rightY * lateralDistance,
+                    playerPosition.z
+                };
+                Vec3 candidateTarget{};
+                float candidateHeading = 0.0f;
+                if (!FindClosestBackupRoadNode(desired, candidateTarget, candidateHeading) ||
+                    DistanceSquared(desired, candidateTarget) > 900.0f)
+                    continue;
+
+                bool separated = true;
+                for (const ConvoyCruiser& other : g_convoyCruisers)
+                {
+                    if (other.officerHandle == unit.officerHandle || !other.taskIssued)
+                        continue;
+                    if (DistanceSquared(candidateTarget, other.lastTarget) < 100.0f)
+                    {
+                        separated = false;
+                        break;
+                    }
+                }
+                if (separated)
+                {
+                    roadTarget = candidateTarget;
+                    roadHeading = candidateHeading;
+                    foundSeparatedRoadTarget = true;
+                }
+            }
+            if (foundSeparatedRoadTarget)
             {
                 const bool targetMoved = !unit.taskIssued ||
                     DistanceSquared(roadTarget, unit.lastTarget) >= 100.0f;
@@ -2020,7 +2049,7 @@ namespace
                     unit.lastTarget = roadTarget;
                     unit.lastOrderMs = now;
                     unit.taskIssued = true;
-                    WriteLog("INFO", "Escort cruiser received native road-following task. driver=%d vehicle=%d slot=%d target=(%.2f, %.2f, %.2f) speed=%.1f driving_style=%d.",
+                    WriteLog("INFO", "Escort vehicle received native road-following task. driver=%d vehicle=%d slot=%d target=(%.2f, %.2f, %.2f) speed=%.1f driving_style=%d.",
                         unit.officerHandle, unit.vehicleHandle, unit.formationSlot,
                         roadTarget.x, roadTarget.y, roadTarget.z,
                         kBackupConvoyCruiseSpeed, kBackupConvoyDrivingStyle);
@@ -2089,34 +2118,54 @@ namespace
         const int slot = formationSlot % 3;
         const float spawnBack = 28.0f + (formationSlot / 3) * 14.0f;
         const float spawnLateral = slot == 1 ? -10.0f : slot == 2 ? 10.0f : 0.0f;
-        const Vec3 spawnAnchor{
-            playerPosition.x - forwardX * spawnBack + rightX * spawnLateral,
-            playerPosition.y - forwardY * spawnBack + rightY * spawnLateral,
-            playerPosition.z
-        };
         Vec3 spawn{};
         float spawnHeading = headingDegrees;
-        if (!FindClosestBackupRoadNode(spawnAnchor, spawn, spawnHeading) ||
-            DistanceSquared(spawnAnchor, spawn) > 900.0f)
+        bool foundSafeSpawnNode = false;
+        // Try progressively farther road nodes if a lane is occupied or the
+        // nearest node would place a new vehicle too close to the player.
+        for (int attempt = 0; attempt < 4 && !foundSafeSpawnNode; ++attempt)
+        {
+            const float adjustedBack = spawnBack + attempt * 12.0f;
+            const Vec3 spawnAnchor{
+                playerPosition.x - forwardX * adjustedBack + rightX * spawnLateral,
+                playerPosition.y - forwardY * adjustedBack + rightY * spawnLateral,
+                playerPosition.z
+            };
+            Vec3 candidateSpawn{};
+            float candidateHeading = headingDegrees;
+            if (!FindClosestBackupRoadNode(spawnAnchor, candidateSpawn, candidateHeading) ||
+                DistanceSquared(spawnAnchor, candidateSpawn) > 900.0f ||
+                DistanceSquared(playerPosition, candidateSpawn) < 144.0f ||
+                DistanceSquared(playerPosition, candidateSpawn) > 3600.0f)
+                continue;
+
+            bool separated = true;
+            for (const ConvoyCruiser& unit : g_convoyCruisers)
+            {
+                Vec3 existingPosition{};
+                ScriptCommand(0x00AA)
+                    .I(unit.vehicleHandle)
+                    .Out(reinterpret_cast<int32_t*>(&existingPosition.x))
+                    .Out(reinterpret_cast<int32_t*>(&existingPosition.y))
+                    .Out(reinterpret_cast<int32_t*>(&existingPosition.z))
+                    .Run();
+                if (DistanceSquared(candidateSpawn, existingPosition) < 100.0f)
+                {
+                    separated = false;
+                    break;
+                }
+            }
+            if (separated)
+            {
+                spawn = candidateSpawn;
+                spawnHeading = candidateHeading;
+                foundSafeSpawnNode = true;
+            }
+        }
+        if (!foundSafeSpawnNode)
         {
             g_convoyNextSpawnAtMs = now + 1200;
             return;
-        }
-
-        for (const ConvoyCruiser& unit : g_convoyCruisers)
-        {
-            Vec3 existingPosition{};
-            ScriptCommand(0x00AA)
-                .I(unit.vehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&existingPosition.x))
-                .Out(reinterpret_cast<int32_t*>(&existingPosition.y))
-                .Out(reinterpret_cast<int32_t*>(&existingPosition.z))
-                .Run();
-            if (DistanceSquared(spawn, existingPosition) < 100.0f)
-            {
-                g_convoyNextSpawnAtMs = now + 1200;
-                return;
-            }
         }
 
         int carHandle = -1;
