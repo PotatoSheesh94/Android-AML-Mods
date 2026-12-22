@@ -1825,16 +1825,19 @@ namespace
                     continue;
                 }
 
-                // The backup response vehicle has its own staggered exit
-                // controller. All other vehicles are released here, including
-                // escort cruisers left over from an earlier USE CRUISER mode.
-                if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
+                // Never pull officers out of a moving backup response vehicle.
+                // Once it has arrived, its staggered exit controller transfers
+                // the crew to the player's selected vehicle.
+                if (g_backupVehicleHandle >= 0 &&
                     occupiedVehicleHandle == g_backupVehicleHandle)
                 {
-                    IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
+                    if (g_backupArrivalHandled)
+                        IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
                     continue;
                 }
 
+                // Previous escort cruisers or unrelated vehicles are released
+                // with a timed retry before passenger boarding can begin.
                 auto exitIt = std::find(g_rideAlongExitIssuedHandles.begin(),
                     g_rideAlongExitIssuedHandles.end(), handle);
                 bool retryExit = exitIt == g_rideAlongExitIssuedHandles.end();
