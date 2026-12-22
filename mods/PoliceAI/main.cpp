@@ -2381,7 +2381,9 @@ namespace
         if (!player)
             return;
         const int suspectHandle = FindNearestCriminal(player, 220.0f);
-        if (suspectHandle >= 0 && suspectHandle != g_airSupportTargetHandle)
+        if (suspectHandle >= 0 && suspectHandle != g_airSupportTargetHandle &&
+            (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
+             now - g_airSupportLastOrderMs >= 2500))
         {
             if (ScriptCommand(0x0727)
                 .I(g_airSupportVehicleHandle)
@@ -2397,7 +2399,8 @@ namespace
             }
             else
             {
-                WriteLog("WARN", "Native police-helicopter target command failed. vehicle=%d target_ped=%d.",
+                g_airSupportLastOrderMs = now;
+                WriteLog("WARN", "Native police-helicopter target command failed. Retrying after a short delay. vehicle=%d target_ped=%d.",
                     g_airSupportVehicleHandle, suspectHandle);
             }
         }
