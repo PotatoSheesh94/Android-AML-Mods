@@ -1,3 +1,11 @@
+# Police AI 0.9.33 experimental PED_TYPE_COP test
+
+- Added a reversible **COP PED TYPE TEST** overlay control for CJ (model 0) and LAPD1 (model 280).
+- When enabled, it changes only the current player ped's type field at the already-used and build-validated ped type offset from its original player type to `PED_TYPE_COP` (value 6). It does not replace the `CPlayerPed` object or modify player input, camera, weapon, movement, or vehicle-control references.
+- Tap the same button again to restore the exact original player ped type. The test refuses unsupported models and refuses to overwrite a ped whose current type is not a player type.
+- If the player ped pointer or model changes, the test automatically resets its tracking and does not dereference the old pointer. On mod unload it restores the original type only when the current player pointer and model still match.
+- This is an experimental classification change, not a guarantee that every player-only game system will continue to behave normally. Native COP classification may trigger police AI, wanted, relationship, or multiplayer side effects. Test in single-player first and keep a recoverable save. SA:COOP synchronization and gameplay effects are not yet verified.
+
 ## Police AI 0.9.32
 
 - Replaced the military backup Barracks with the four-seat Patriot (model 470). It carries one soldier driver and up to three M4-armed passengers.
