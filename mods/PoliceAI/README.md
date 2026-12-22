@@ -1,6 +1,6 @@
 ## Police AI 0.9.12
 
-- Fixed USE CRUISER stalling when the player rides a motorcycle. The convoy controller now resolves the player's current vehicle from the ped's native vehicle pointer instead of relying on FindPlayerVehicle, which can fail to return motorcycles on this Android build.
+- Fixed USE CRUISER stalling when the player rides a motorcycle. The convoy controller now resolves the player's current vehicle from the ped's native vehicle pointer instead of relying on FindPlayerVehicle, which can fail to return motorcycles on this Android build. It uses GTA's native IS_CHAR_DRIVING_BIKE opcode (047A) to recognize the LAPD motorcycle.
 - Added native IS_THIS_MODEL_A_BIKE detection. A player riding a motorcycle is accepted as a valid convoy anchor, so nearby empty LAPD cruisers, FBI Ranchers, and SWAT Enforcers continue to be scanned and assigned.
 - LAPD backup officers now use GTA's dedicated COP Colt .45 weapon skill (3), not PRO/Hitman skill (2), preventing the dual-wield Colt animation while retaining the native single-pistol police animation. Their GTA native accuracy and shoot rate remain set to 100. FBI and SWAT retain PRO weapon skill.
 - Added diagnostic logging when a motorcycle is accepted as the convoy anchor and when the combat profile applies single-wield LAPD skill.
