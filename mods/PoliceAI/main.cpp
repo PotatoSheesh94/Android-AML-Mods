@@ -206,6 +206,7 @@ namespace
     std::vector<int> g_rideAlongAttemptedHandles;
     std::vector<uint64_t> g_rideAlongPendingSinceMs;
     std::vector<int> g_rideAlongExitIssuedHandles;
+    std::vector<uint64_t> g_rideAlongExitIssuedAtMs;
     std::vector<int> g_guardAnimated;
 
     enum class BackupTransportMode
@@ -1093,6 +1094,7 @@ namespace
         g_lastSwatPoolDiagnosticMs = 0;
         g_swatHelicopterLeaving = false;
         g_rideAlongExitIssuedHandles.clear();
+                    g_rideAlongExitIssuedAtMs.clear();
         g_rideAlongPendingHandles.clear();
         g_rideAlongPendingSeats.clear();
         g_rideAlongPendingSinceMs.clear();
@@ -1568,13 +1570,27 @@ namespace
                 for (int handle : g_rideAlongBoardedHandles)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (!officer || ScriptCommand(0x0118).I(handle).Run() || GetPedVehicleHandle(handle) < 0 ||
-                        std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) != g_rideAlongExitIssuedHandles.end())
+                    if (!officer || ScriptCommand(0x0118).I(handle).Run() ||
+                        GetPedVehicleHandle(handle) != g_rideAlongVehicleHandle)
                         continue;
+                    auto issued = std::find(g_rideAlongExitIssuedHandles.begin(),
+                        g_rideAlongExitIssuedHandles.end(), handle);
+                    if (issued != g_rideAlongExitIssuedHandles.end())
+                    {
+                        const size_t index = (size_t)(issued - g_rideAlongExitIssuedHandles.begin());
+                        if (index < g_rideAlongExitIssuedAtMs.size() &&
+                            !policeai::HasTimedOut(now, g_rideAlongExitIssuedAtMs[index], 2600))
+                            continue;
+                        g_rideAlongExitIssuedHandles.erase(issued);
+                        if (index < g_rideAlongExitIssuedAtMs.size())
+                            g_rideAlongExitIssuedAtMs.erase(g_rideAlongExitIssuedAtMs.begin() + index);
+                    }
                     ScriptCommand(0x0633).I(handle).Run();
                     g_rideAlongExitIssuedHandles.push_back(handle);
+                    g_rideAlongExitIssuedAtMs.push_back(now);
                     g_rideAlongNextExitTaskAtMs = now + 1200;
-                    WriteLog("INFO", "Ride-along officer exit task issued after player exited. officer=%d.", handle);
+                    WriteLog("INFO", "Ride-along officer exit task issued or retried after player exited. officer=%d vehicle=%d.",
+                        handle, g_rideAlongVehicleHandle);
                     return;
                 }
             }
@@ -1584,7 +1600,8 @@ namespace
                 for (int handle : g_rideAlongBoardedHandles)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (officer && !ScriptCommand(0x0118).I(handle).Run() && GetPedVehicleHandle(handle) >= 0)
+                    if (officer && !ScriptCommand(0x0118).I(handle).Run() &&
+                        GetPedVehicleHandle(handle) == g_rideAlongVehicleHandle)
                     { allOut = false; break; }
                 }
                 if (allOut)
@@ -2178,9 +2195,9 @@ namespace
             Vec3 candidateSpawn{};
             float candidateHeading = headingDegrees;
             if (!FindClosestBackupRoadNode(spawnAnchor, candidateSpawn, candidateHeading) ||
-                DistanceSquared(spawnAnchor, candidateSpawn) > 900.0f ||
-                DistanceSquared(playerPosition, candidateSpawn) < 144.0f ||
-                DistanceSquared(playerPosition, candidateSpawn) > 3600.0f)
+                DistanceSquared(spawnAnchor, candidateSpawn) > 2025.0f ||
+                DistanceSquared(playerPosition, candidateSpawn) < 64.0f ||
+                DistanceSquared(playerPosition, candidateSpawn) > 10000.0f)
                 continue;
 
             bool separated = true;
@@ -2209,6 +2226,13 @@ namespace
         if (!foundSafeSpawnNode)
         {
             g_convoyNextSpawnAtMs = now + 1200;
+            static uint64_t lastNoRoadNodeLogMs = 0;
+            if (!lastNoRoadNodeLogMs || now - lastNoRoadNodeLogMs >= 5000)
+            {
+                lastNoRoadNodeLogMs = now;
+                WriteLog("WARN", "Escort vehicle spawn is waiting for a safe road node. pending=%zu player=(%.2f, %.2f, %.2f).",
+                    g_convoyPendingOfficerHandles.size(), playerPosition.x, playerPosition.y, playerPosition.z);
+            }
             return;
         }
 
