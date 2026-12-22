@@ -4528,7 +4528,7 @@ namespace
                 routeAnchor.y -= std::cos(headingRadians) * 24.0f;
             }
             Vec3 movingTarget{};
-            if (FindClosestBackupRoadNode(routeAnchor, movingTarget, playerHeading, 22.0f))
+            if (FindClosestBackupRoadNode(routeAnchor, movingTarget, playerHeading))
             {
                 if (!g_backupArrivalNodeValid ||
                     DistanceSquared(movingTarget, g_backupArrivalNode) >= 100.0f)
