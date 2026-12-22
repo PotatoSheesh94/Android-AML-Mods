@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.6, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.7, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1772,16 +1772,15 @@ namespace
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();
             g_pendingBackup = request.requestedCount;
-            // Native CHeli instances start with four SWAT occupants. Match the
-            // original helicopter crew instead of manually spawning a smaller
-            // number of unrelated mission peds with opcode 0503.
+            // SWAT now uses the same ground-response path as other agencies.
+            // Four model-285 officers ride in an Enforcer (model 427).
             g_backupRequestedCount = request.agency == BackupAgency::SWAT ? 4 : request.requestedCount;
             g_backupAgency = request.agency;
-            g_backupIsHelicopter = request.agency == BackupAgency::SWAT;
-            g_swatDeploymentPending = g_backupIsHelicopter;
+            g_backupIsHelicopter = false;
+            g_swatDeploymentPending = false;
             g_backupPedModel = request.agency == BackupAgency::SWAT ? 285 :
                 request.agency == BackupAgency::FBI ? 286 : kLAPD1Model;
-            g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 497 :
+            g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 427 :
                 request.agency == BackupAgency::FBI ? 490 : 596;
             g_lastBackupModelRequestMs = 0;
             g_lastBackupOrderMs = 0;
@@ -1855,7 +1854,7 @@ namespace
             }
             return;
         }
-        if (g_backupIsHelicopter && !ScriptCommand(0x0248).I(kMicroSmgWeaponModel).Run())
+        if (g_backupAgency == BackupAgency::SWAT && !ScriptCommand(0x0248).I(kMicroSmgWeaponModel).Run())
         {
             if (now - g_lastBackupModelRequestMs >= 1000)
             {
@@ -1971,12 +1970,33 @@ namespace
 
         g_backupVehicleHandle = carHandle;
         g_backupDriverHandle = driverHandle;
-        if (g_backupIsHelicopter)
-            CaptureExistingSwatPedHandles();
+        if (g_backupAgency == BackupAgency::SWAT && created != 4)
+        {
+            WriteLog("ERROR", "SWAT Enforcer could not seat all four officers. created=%d capacity=%d. Cancelling incomplete dispatch.",
+                created, GetVehiclePassengerCapacity(carHandle));
+            for (int handle : g_backupOfficerHandles)
+            {
+                ScriptCommand(0x009B).I(handle).Run();
+                g_officers.erase(std::remove(g_officers.begin(), g_officers.end(), handle), g_officers.end());
+            }
+            g_backupOfficerHandles.clear();
+            g_backupPassengerSeats.clear();
+            ScriptCommand(0x00A6).I(carHandle).Run();
+            g_pendingBackup = 0;
+            g_backupRequestedCount = 0;
+            g_backupVehicleHandle = -1;
+            g_backupDriverHandle = -1;
+            g_backupVehicleModel = 0;
+            g_backupPedModel = kLAPD1Model;
+            g_backupAgency = BackupAgency::LAPD;
+            Toast("SWAT truck could not seat all four officers. Dispatch cancelled.");
+            return;
+        }
+        g_swatTeamActive = g_backupAgency == BackupAgency::SWAT;
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading, 18.0f);
         g_backupDriveTaskIssued = false;
         g_backupLastDriveTarget = {};
-        g_backupRequestedCount = g_backupIsHelicopter ? g_backupRequestedCount : created;
+        g_backupRequestedCount = created;
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = now;
@@ -1986,7 +2006,7 @@ namespace
         g_poolWarning = false;
         g_lastOrderMs = 0;
         if (g_backupAgency == BackupAgency::SWAT)
-            Toast("SWAT Police Maverick dispatched. Officers will rappel when it reaches your area.");
+            Toast("SWAT Enforcer truck dispatched with four officers.");
         else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
         else
@@ -3224,7 +3244,7 @@ namespace
             !policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
             return;
 
-        bool swatAlreadyQueued = g_backupIsHelicopter &&
+        bool swatAlreadyQueued = g_backupAgency == BackupAgency::SWAT &&
             (g_pendingBackup > 0 || g_backupVehicleHandle >= 0);
         for (const BackupRequest& request : g_backupRequestQueue)
             if (request.agency == BackupAgency::SWAT)
@@ -3994,7 +4014,7 @@ namespace
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
-        WriteLog("INFO", "SWAT deployment uses native CHeli::ProcessControl and CHeli::SendDownSwat. Native rope registration is checked by the game's own helicopter routine.");
+        WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
@@ -4112,8 +4132,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.3 initialized. SWAT deployment uses original CHeli::SendDownSwat behavior.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.3 native backend ready.");
+    logger->Info("Police AI 0.9.7 initialized. SWAT backup uses the Enforcer ground-response vehicle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.7 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
