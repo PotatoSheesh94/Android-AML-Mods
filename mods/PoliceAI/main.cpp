@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.15, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.16, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -281,6 +281,7 @@ namespace
     uint64_t g_rideAlongNextExitTaskAtMs = 0;
     int g_rideAlongVehicleHandle = -1;
     bool g_rideAlongPlayerExited = false;
+    uint64_t g_rideAlongNotDrivingSinceMs = 0;
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<int> g_protectTaskIssuedHandles;
     uint64_t g_lastWantedProtectionMs = 0;
@@ -1471,6 +1472,12 @@ namespace
             g_rideAlongBoardedHandles.clear();
             g_rideAlongAttemptedHandles.clear();
         }
+        g_rideAlongNotDrivingSinceMs = 0;
+        // Officers ordered out earlier must be allowed to board again.
+        g_rideAlongBoardedHandles.erase(
+            std::remove_if(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(),
+                [vehicleHandle](int handle) { return GetPedVehicleHandle(handle) != vehicleHandle; }),
+            g_rideAlongBoardedHandles.end());
         // A new explicit Ride With Me press may retry only officers that have
         // neither boarded nor got a task currently in progress.
         for (int handle : g_officers)
@@ -1633,6 +1640,15 @@ namespace
         if (!playerStillDrivingRideAlong)
         {
             g_lastRideAlongOrderMs = 0;
+            // One failed driver query must not eject the crew. Require the
+            // player to be out of the driver seat for a full 1.5 seconds.
+            if (!g_rideAlongPlayerExited)
+            {
+                if (!g_rideAlongNotDrivingSinceMs)
+                    g_rideAlongNotDrivingSinceMs = now;
+                if (!policeai::HasTimedOut(now, g_rideAlongNotDrivingSinceMs, 1500))
+                    return;
+            }
             if (!g_rideAlongPlayerExited && g_rideAlongVehicleHandle >= 0)
             {
                 g_rideAlongPlayerExited = true;
@@ -1736,6 +1752,19 @@ namespace
                 }
             }
             return;
+        }
+
+        g_rideAlongNotDrivingSinceMs = 0;
+        if (g_rideAlongPlayerExited)
+        {
+            // The player is driving the same vehicle again: cancel the exit.
+            g_rideAlongPlayerExited = false;
+            g_rideAlongExitIssuedHandles.clear();
+            g_rideAlongExitIssuedAtMs.clear();
+            g_rideAlongBoardedHandles.erase(
+                std::remove_if(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(),
+                    [currentVehicleHandle](int handle) { return GetPedVehicleHandle(handle) != currentVehicleHandle; }),
+                g_rideAlongBoardedHandles.end());
         }
 
         const int vehicleHandle = currentVehicleHandle;
