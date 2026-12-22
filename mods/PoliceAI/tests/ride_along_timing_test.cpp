@@ -34,14 +34,18 @@ int main()
     assert(ShouldIssueFollowFootsteps(false));
     assert(!ShouldIssueFollowFootsteps(true));
 
-    // SWAT deployment is restricted to the native 50-metre approach envelope.
-    // Rope coordinates are calculated from the heli position and GET_CAR_HEADING.
-    using policeai::IsSwatRappelRange;
-    assert(IsSwatRappelRange(0.0f, 35.0f));
-    assert(IsSwatRappelRange(2500.0f, 45.0f));
-    assert(!IsSwatRappelRange(2500.1f, 35.0f));
-    assert(!IsSwatRappelRange(100.0f, 17.9f));
-    assert(!IsSwatRappelRange(100.0f, 70.1f));
+    // SWAT deployment requires a close, safe-height, low-speed hover.
+    using policeai::IsSwatRappelPositionSafe;
+    using policeai::IsSwatRappelReady;
+    assert(IsSwatRappelPositionSafe(0.0f, 35.0f));
+    assert(IsSwatRappelPositionSafe(576.0f, 45.0f));
+    assert(!IsSwatRappelPositionSafe(576.1f, 35.0f));
+    assert(!IsSwatRappelPositionSafe(100.0f, 21.9f));
+    assert(!IsSwatRappelPositionSafe(100.0f, 48.1f));
+    assert(!IsSwatRappelReady(100.0f, 35.0f, 8.0f, 0.1f, 5000));
+    assert(!IsSwatRappelReady(100.0f, 35.0f, 0.1f, 3.0f, 5000));
+    assert(!IsSwatRappelReady(100.0f, 35.0f, 0.1f, 0.1f, 1799));
+    assert(IsSwatRappelReady(100.0f, 35.0f, 0.1f, 0.1f, 1800));
 
     // A pending timestamp slightly newer than the current tick must not
     // underflow into an immediate timeout.
