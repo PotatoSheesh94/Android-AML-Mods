@@ -1,3 +1,12 @@
+## Police AI 0.9.38
+
+- Corrected the AML mod metadata version to 0.9.38 so the installed-mod listing and runtime session header identify the same build.
+- Corrected the local player's native speech entity layout to the Android 2.11.311 CPed layout verified in SA:COOP: speech entity at +0x340, size 0x130, initialized flag +0xB8, voice type +0xBA, and voice ID +0xBC. The earlier +0x294 / 0x100 layout was incorrect for this target and could read or overwrite unrelated player memory.
+- Split fatal native crash reports into a persistent append-only `Download/policeai_crash.log`. The normal `policeai.log` remains a fresh per-session runtime log and no longer gets its crash report erased on the next launch.
+- Added SA:COOP-aware scripted task-record monitoring using the same 128-entry `CPedScriptedTaskRecord::ms_scriptedTasks` table and record layout used by SA:COOP. Identical active tasks are not issued repeatedly, task refresh intervals were lengthened to match their lifetimes, and logs report task-record pressure and duplicate task suppression.
+- Kept Police AI's game-thread update after the original `OS_ApplicationTick`, outside active mission script execution. No SA:COOP source files or protocol fields are modified.
+- This is source-level compatibility work. ARM64/ARMv7 CI and actual multiplayer mission testing are required before calling the crash issue resolved.
+
 ## Police AI 0.9.37
 
 - Corrected the runtime session version and build marker in `policeai.log`. The previous source still wrote 0.9.34 at startup even though later backend messages reported 0.9.36, making the log misleading.
