@@ -3082,7 +3082,6 @@ namespace
             if (!g_convoyModeActive)
             {
                 g_convoyModeActive = true;
-                g_convoyPlayerTrail.clear();
                 g_playerTrail.clear();
                 g_playerLastSampleMs = 0;
                 g_playerSpeed = 0.0f;
