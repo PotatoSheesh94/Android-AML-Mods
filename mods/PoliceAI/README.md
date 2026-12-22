@@ -3,6 +3,7 @@
 - Added a dedicated MILITARY BACKUP control. It dispatches a Barracks military truck (model 433) with Army soldiers (model 287), filling available passenger seats and equipping each soldier with an M4 rifle.
 - Ride With Me overflow officers can now take nearby unoccupied civilian world vehicles. Police AI response vehicles, escort-assigned vehicles, the military truck, and air-support vehicles are excluded from borrowing.
 - Removed the automatic escort dismount cycle when the player leaves their vehicle. Assigned escort drivers remain in their own cars instead of repeatedly exiting and re-entering when the player changes between on-foot and driving.
+- Changed emergency and convoy driving to GTA's native cautious driving style 5, which still routes around traffic and pedestrians while respecting traffic lights. Increased response cruise speed to 45 so units continue to hurry without using the previous more aggressive light-ignoring style.
 - This is a source-level implementation. Vehicle model capacity, military soldier seating, M4 loadout, and convoy behavior still require in-game verification on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.30
