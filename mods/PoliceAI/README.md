@@ -1,6 +1,7 @@
 ## Police AI 0.9.10
 
 - Fixed Ride With Me disembarkation when GTA still reports the player's previous vehicle after the player has exited. Passenger exit tasks now target the actual ride-along vehicle and retry if an officer remains seated.
+- Disembarkation does not finish while passenger-entry tasks are still pending, so late-entering officers remain tracked and receive an exit order.
 - Fixed USE CRUISER transport switching so it can take over from an existing ride-along session. Queued officers are ordered out of their current vehicles and monitored until they are on foot before their own agency-matched escort vehicles are spawned.
 - Improved escort spawn recovery by widening safe road-node search bounds and logging when a safe spawn node cannot be found. Officers remain queued instead of silently standing idle.
 - In-game exit timing, vehicle entry, and road spawning still require device verification.
