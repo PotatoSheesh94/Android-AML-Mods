@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.35, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.36, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -330,6 +330,7 @@ namespace
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
+    uint64_t g_backupFollowTargetUpdatedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
     uint64_t g_lastRideAlongOrderMs = 0;
     uint64_t g_rideAlongNextExitTaskAtMs = 0;
@@ -3061,6 +3062,42 @@ namespace
         if (!player)
             return;
 
+        // Automatically enable the escort controller for backup officers
+        // whenever the player is driving. This removes the need to press USE
+        // CRUISER after every backup request. Ride With Me retains exclusive
+        // control of officers assigned to the player's own vehicle.
+        int playerHandle = -1;
+        int playerVehicleHandle = -1;
+        int playerVehicleModel = 0;
+        int playerVehicleDriver = -1;
+        bool playerIsOnBike = false;
+        const bool playerDriving = ResolvePlayerDrivingVehicle(player,
+            playerHandle, playerVehicleHandle, playerVehicleModel,
+            playerVehicleDriver, playerIsOnBike);
+
+        if (playerDriving &&
+            g_backupTransportMode != BackupTransportMode::RideWithPlayer &&
+            !g_officers.empty())
+        {
+            if (!g_convoyModeActive)
+            {
+                g_convoyModeActive = true;
+                g_playerTrail.clear();
+                g_playerLastSampleMs = 0;
+                g_playerSpeed = 0.0f;
+                g_convoyNextSpawnAtMs = now;
+                WriteLog("INFO", "Automatic backup escort enabled because the player is driving. officers=%zu.",
+                    g_officers.size());
+            }
+            for (int handle : g_officers)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    GetPedVehicleHandle(handle) < 0)
+                    QueueConvoyOfficer(handle);
+            }
+        }
+
         if (g_convoyForceAll)
         {
             for (int handle : g_officers)
@@ -3074,18 +3111,6 @@ namespace
 
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
             return;
-
-        // The action handler uses this same resolver before activating convoy
-        // mode. Keep both paths identical to prevent accepted-button/frozen-team
-        // mismatches after vehicle transitions.
-        int playerHandle = -1;
-        int playerVehicleHandle = -1;
-        int playerVehicleModel = 0;
-        int playerVehicleDriver = -1;
-        bool playerIsOnBike = false;
-        const bool playerDriving = ResolvePlayerDrivingVehicle(player,
-            playerHandle, playerVehicleHandle, playerVehicleModel,
-            playerVehicleDriver, playerIsOnBike);
         g_convoyPlayerDriving = playerDriving;
         // Pending officers wait at their current location instead of running
         // after the player while the controller streams or creates a cruiser.
@@ -3800,6 +3825,7 @@ namespace
         g_pendingBackup = 0;
         g_lastBackupOrderMs = 0;
         g_backupSpawnedAtMs = now;
+        g_backupFollowTargetUpdatedAtMs = 0;
         g_lastBackupEntryRetryMs = 0;
         g_backupArrivalHandled = false;
         g_lastBackupOrderMs = now;
@@ -4111,6 +4137,34 @@ namespace
                         g_swatRappellersCreated, liveTracked, released);
                 }
                 g_backupRappelReleaseAtMs = now + 500;
+            }
+        }
+
+        // If the player drives away while the ground crew is disembarking,
+        // cancel the arrival stop and resume the response vehicle's moving
+        // follow route. Ride With Me keeps its own passenger controller.
+        if (g_backupArrivalHandled && !g_backupIsHelicopter &&
+            g_backupTransportMode != BackupTransportMode::RideWithPlayer)
+        {
+            void* playerVehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
+            const int playerVehicleHandle = playerVehicle && g_getVehicleRef
+                ? g_getVehicleRef(playerVehicle) : -1;
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            const bool playerDrivingAway = playerVehicleHandle >= 0 &&
+                playerHandle >= 0 &&
+                GetPedVehicleHandle(playerHandle) == playerVehicleHandle &&
+                GetVehicleDriverHandle(playerVehicleHandle) == playerHandle &&
+                playerVehicleHandle != g_backupVehicleHandle;
+            if (playerDrivingAway)
+            {
+                g_backupArrivalHandled = false;
+                g_backupArrivalNodeValid = false;
+                g_backupDriveTaskIssued = false;
+                g_backupLastDriveTarget = {};
+                g_backupArrivalExitIssuedHandles.clear();
+                g_backupNextExitTaskAtMs = 0;
+                g_backupFollowTargetUpdatedAtMs = 0;
+                WriteLog("INFO", "Player drove away during backup arrival. Ground response vehicle is resuming mobile follow.");
             }
         }
 
@@ -4434,7 +4488,61 @@ namespace
             .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
             .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z))
             .Run();
-        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
+
+        // Keep ground response units anchored to the player's current road
+        // position while the player is driving. When the player is on foot,
+        // retarget the nearby road node and allow the normal arrival/disembark
+        // sequence to complete. Refreshing the target avoids stale dispatch
+        // coordinates when the player moves across the map.
+        bool playerDriving = false;
+        Vec3 playerAnchor = PedPosition(player);
+        float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
+        void* playerVehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
+        const int playerVehicleHandle = playerVehicle && g_getVehicleRef
+            ? g_getVehicleRef(playerVehicle) : -1;
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerVehicleHandle >= 0 && playerHandle >= 0 &&
+            GetPedVehicleHandle(playerHandle) == playerVehicleHandle &&
+            GetVehicleDriverHandle(playerVehicleHandle) == playerHandle)
+        {
+            playerDriving = true;
+            ScriptCommand(0x00AA).I(playerVehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&playerAnchor.x))
+                .Out(reinterpret_cast<int32_t*>(&playerAnchor.y))
+                .Out(reinterpret_cast<int32_t*>(&playerAnchor.z)).Run();
+            ScriptCommand(0x0174).I(playerVehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&playerHeading)).Run();
+        }
+
+        if (!g_backupIsHelicopter &&
+            (!g_backupFollowTargetUpdatedAtMs ||
+             policeai::HasTimedOut(now, g_backupFollowTargetUpdatedAtMs, 1400)))
+        {
+            Vec3 routeAnchor = playerAnchor;
+            if (playerDriving)
+            {
+                const float headingRadians = playerHeading * 0.0174532925f;
+                // Keep the response vehicle aiming for a road point behind
+                // the player's vehicle instead of driving into its position.
+                routeAnchor.x += std::sin(headingRadians) * 24.0f;
+                routeAnchor.y -= std::cos(headingRadians) * 24.0f;
+            }
+            Vec3 movingTarget{};
+            if (FindClosestBackupRoadNode(routeAnchor, movingTarget, playerHeading))
+            {
+                if (!g_backupArrivalNodeValid ||
+                    DistanceSquared(movingTarget, g_backupArrivalNode) >= 100.0f)
+                {
+                    g_backupArrivalNode = movingTarget;
+                    g_backupArrivalNodeValid = true;
+                    g_backupDriveTaskIssued = false;
+                    g_backupLastDriveTarget = {};
+                }
+            }
+            g_backupFollowTargetUpdatedAtMs = now;
+        }
+
+        if (!playerDriving && DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
         {
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
@@ -4468,7 +4576,8 @@ namespace
         // Dispatch only after every officer has completed native seat entry.
         const Vec3 target = g_backupArrivalNode;
         if (!g_backupDriveTaskIssued ||
-            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
+            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f ||
+            (playerDriving && policeai::HasTimedOut(now, g_lastBackupOrderMs, 2200)))
         {
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
