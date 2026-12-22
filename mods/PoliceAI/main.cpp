@@ -127,8 +127,6 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
-    // CRopes::CreateRopeForSwatPed(const CVector&) returns the native rope ID.
-    using CreateSwatRopeFn = uint32_t (*)(const Vec3&);
 
 
     uintptr_t g_gameBase = 0;
@@ -147,7 +145,6 @@ namespace
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     TellHeliToGoToCoorsFn g_tellHeliToGoToCoors = nullptr;
-    CreateSwatRopeFn g_createSwatRope = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -1600,9 +1597,31 @@ namespace
         return true;
     }
 
+    bool FindBackupHelicopterSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
+    {
+        // Aircraft do not use road nodes. Pick an off-screen aerial spawn point
+        // behind the player and let the native police-heli pursuit task fly in.
+        const float offsets[] = {-1.25f, -0.95f, -0.65f, -0.30f, 0.0f, 0.30f, 0.65f, 0.95f, 1.25f};
+        for (float offset : offsets)
+        {
+            const float angle = playerHeading + 3.14159265f + offset;
+            const float candidateX = origin.x + std::cos(angle) * 210.0f;
+            const float candidateY = origin.y + std::sin(angle) * 210.0f;
+            const Vec3 screenProbe{candidateX, candidateY, origin.z + 8.0f};
+            if (ScriptCommand(0x00C2)
+                .F(screenProbe.x).F(screenProbe.y).F(screenProbe.z).F(5.0f).Run())
+                continue;
+
+            spawn = {candidateX, candidateY, origin.z + 42.0f};
+            spawnHeading = playerHeading;
+            return true;
+        }
+        return false;
+    }
+
     bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
-        // Place the response beyond normal nearby visibility on an actual car
+        // Place ground response units beyond nearby visibility on an actual car
         // path node. Reject nodes on another floor or too close to the player.
         const float offsets[] = {-1.0f, -0.65f, -0.30f, 0.0f, 0.30f, 0.65f, 1.0f};
         for (float offset : offsets)
@@ -1727,16 +1746,22 @@ namespace
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
         Vec3 spawn{};
         float spawnHeading = 0.0f;
-        if (!FindBackupRoadSpawn(origin, playerHeading, spawn, spawnHeading))
+        const bool spawnFound = g_backupIsHelicopter
+            ? FindBackupHelicopterSpawn(origin, playerHeading, spawn, spawnHeading)
+            : FindBackupRoadSpawn(origin, playerHeading, spawn, spawnHeading);
+        if (!spawnFound)
         {
-            Toast("No off-screen road path was found. Move to an open road and call backup again.");
+            Toast(g_backupIsHelicopter
+                ? "No safe off-screen air spawn was found. Move to an open area and request SWAT again."
+                : "No off-screen road path was found. Move to an open road and call backup again.");
             g_pendingBackup = 0;
-            WriteLog("WARN", "Backup dispatch cancelled because no valid distant road node was found.");
+            WriteLog("WARN", "Backup dispatch cancelled because no valid off-screen %s spawn was found.",
+                g_backupIsHelicopter ? "helicopter" : "road-node");
             return;
         }
 
         int carHandle = -1;
-        const float spawnHeight = g_backupIsHelicopter ? 35.0f : 0.0f;
+        const float spawnHeight = 0.0f;
         ScriptCommand(0x00A5)
             .I(carModel)
             .F(spawn.x)
@@ -2307,29 +2332,11 @@ namespace
                         helicopterPosition.z - 0.5f
                     };
 
-                    // Opcode 0503 only creates the ped/task on an existing SWAT rope.
-                    // The original game creates that rope separately through CRopes.
-                    // Do not invoke 0503 unless native rope creation succeeded.
-                    if (!g_createSwatRope)
-                    {
-                        g_swatDeploymentPending = false;
-                        g_backupArrivalHandled = true;
-                        WriteLog("ERROR", "CRopes::CreateRopeForSwatPed is unavailable in this game build. Skipping opcode 0503 to prevent a rope-less SWAT task.");
-                        Toast("SWAT rappel is unavailable because native rope creation could not be resolved.");
-                        BeginSwatHelicopterDeparture(player, now);
-                        return;
-                    }
-                    const uint32_t ropeId = g_createSwatRope(ropeStart);
-                    if (ropeId == UINT32_MAX)
-                    {
-                        g_swatNextRappelAtMs = now + 1500;
-                        WriteLog("WARN", "Native CRopes::CreateRopeForSwatPed failed. rope_start=(%.2f, %.2f, %.2f). Retrying.",
-                            ropeStart.x, ropeStart.y, ropeStart.z);
-                        return;
-                    }
-                    WriteLog("INFO", "Native SWAT rope created. rope_id=%u anchor=(%.2f, %.2f, %.2f).",
-                        ropeId, ropeStart.x, ropeStart.y, ropeStart.z);
-
+                    // Opcode 0503 is the complete original GTA operation. It
+                    // creates the rope, creates the ped, and assigns the native
+                    // CTaskComplexUseSwatRope task. Calling CRopes separately
+                    // first would allocate a second rope per officer and exhaust
+                    // the game's fixed rope pool during repeated dispatches.
                     int rappellerHandle = -1;
                     const bool rappellerCommandSucceeded = ScriptCommand(0x0503)
                         .I(kSwatRopeMissionPedType)
@@ -2344,8 +2351,16 @@ namespace
                         ? g_getPed(rappellerHandle) : nullptr;
                     if (!rappeller)
                     {
-                        g_swatNextRappelAtMs = now + 1000;
-                        WriteLog("WARN", "Native CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE failed for SWAT rappeller %d. Retrying.", index + 1);
+                        // Opcode 0503 may already have allocated its rope before
+                        // a later ped/task step failed. Never blindly retry it,
+                        // because that can leak another rope slot each time.
+                        g_swatDeploymentPending = false;
+                        g_backupArrivalHandled = true;
+                        WriteLog("ERROR", "Native CREATE_SWAT_ROPE failed for SWAT rappeller %d. Aborting this deployment to avoid repeated partial rope allocations. command_completed=%d handle=%d.",
+                            index + 1, rappellerCommandSucceeded ? 1 : 0, rappellerHandle);
+                        Toast("SWAT rappel deployment failed safely. The helicopter is leaving.");
+                        BeginSwatHelicopterDeparture(player, now);
+                        return;
                     }
                     else
                     {
@@ -3757,12 +3772,7 @@ namespace
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
         g_tellHeliToGoToCoors = Resolve<TellHeliToGoToCoorsFn>("_ZN11CAutomobile19TellHeliToGoToCoorsEfffff");
-        g_createSwatRope = Resolve<CreateSwatRopeFn>("_ZN6CRopes20CreateRopeForSwatPedERK7CVector");
-        WriteLog("INFO", "SWAT deployment uses native CRopes::CreateRopeForSwatPed followed by SCM opcode 0503. No direct CHeli CVector-return or SendDownSwat call is used.");
-        if (g_createSwatRope)
-            WriteLog("INFO", "Native CRopes::CreateRopeForSwatPed resolved.");
-        else
-            WriteLog("ERROR", "Native CRopes::CreateRopeForSwatPed is unavailable. SWAT rappel will be safely disabled rather than invoking opcode 0503 without a rope.");
+        WriteLog("INFO", "SWAT deployment uses SCM opcode 0503 CREATE_SWAT_ROPE, which internally creates the native CRopes rope and the rappelling ped. No separate rope creation call is made.");
         if (g_tellHeliToGoToCoors)
             WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
         else
