@@ -4,7 +4,7 @@
 
 ### 0.8.5 native SWAT crash correction
 - Removed direct calls to CHeli::FindSwatPositionRelativeToHeli and CHeli::SendDownSwat. The former returns a non-trivial CVector by value and requires exact target ABI handling. The latter uses internal helicopter SWAT-occupant state that is not populated by this mod's script-created pilot-only Maverick.
-- SWAT deployment now uses the documented original GTA SCM opcode 0503, CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE, with mission ped type 27 and SWAT model 285. This avoids direct helicopter member calls, custom CVector return handling, and raw CMatrix pointer access.
+- SWAT deployment first creates the native SWAT rope through CRopes::CreateRopeForSwatPed(const CVector&), then invokes original GTA SCM opcode 0503, CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE, with mission ped type 27 and SWAT model 285. If the rope-creation symbol is unavailable or rope creation fails, opcode 0503 is not called. This avoids direct helicopter member calls, custom CVector return handling, and raw CMatrix pointer access.
 - Rope start positions are derived from the helicopter's world position and native GET_CAR_HEADING opcode 0174. The local offsets are rotated into world space before the native rope opcode is called.
 - The Maverick uses native POLICE_HELI_CHASE_ENTITY opcode 0727 and only attempts rappelling inside a 50-metre approach envelope. Each SWAT actor is created one at a time and tracked until descent completes.
 - On-foot backup officers use native TASK_FOLLOW_FOOTSTEPS opcode 0850, issued once per officer instead of repeatedly replacing movement tasks.
