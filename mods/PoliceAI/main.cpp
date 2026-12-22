@@ -20,9 +20,13 @@
 #include "include/backup_follow_policy.h"
 #include "include/backup_response_policy.h"
 #include "include/scripted_task_guard.h"
+#include "include/native_gtasa_211311.h"
+#include "include/native_task_inspector.h"
+#include "include/police_ai_config.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
+#include <mod/icfg.h>
 #include <mod/logger.h>
 
 #include "police_crash_logger.h"
@@ -38,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.49, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.50, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -105,6 +109,76 @@ namespace
         uint64_t issuedAtMs = 0;
     };
     std::vector<TaskCommandStamp> g_taskCommandStamps;
+    policeai::PoliceAIConfig g_config{};
+    bool g_configLoadedFromIni = false;
+
+    void LoadPoliceAIConfig()
+    {
+        g_config = policeai::PoliceAIConfig{};
+        g_configLoadedFromIni = false;
+
+        ICFG* cfgIface = static_cast<ICFG*>(GetInterface("AMLConfig"));
+        if (!cfgIface)
+            return;
+
+        void* ini = cfgIface->InitIniPointer();
+        if (!ini)
+            return;
+
+        constexpr const char* kCfgName = "net.potatosheesh.policeai";
+        constexpr const char* kSection = "PoliceAI";
+        cfgIface->ParseInputStream(ini, kCfgName);
+
+        bool dirty = false;
+        auto readString = [&](const char* key, const char* defVal, char* out, int outSize) -> bool
+        {
+            if (cfgIface->HasKey(ini, kSection, key) &&
+                cfgIface->GetValueFrom(ini, kSection, key, out, outSize))
+                return true;
+            cfgIface->SetValueTo(ini, kSection, key, defVal);
+            std::snprintf(out, static_cast<size_t>(outSize), "%s", defVal);
+            dirty = true;
+            return false;
+        };
+
+        char buf[64] = {};
+        readString("VoiceMode", policeai::BackupVoiceModeName(g_config.voiceMode), buf, sizeof(buf));
+        g_config.voiceMode = policeai::ParseBackupVoiceMode(buf);
+
+        char defBuf[32] = {};
+        std::snprintf(defBuf, sizeof(defBuf), "%llu",
+            static_cast<unsigned long long>(g_config.backupCooldownMs));
+        readString("BackupCooldownMs", defBuf, buf, sizeof(buf));
+        g_config.backupCooldownMs = static_cast<uint64_t>(std::strtoull(buf, nullptr, 10));
+
+        std::snprintf(defBuf, sizeof(defBuf), "%.1f", g_config.backupCruiseSpeed);
+        readString("BackupCruiseSpeed", defBuf, buf, sizeof(buf));
+        g_config.backupCruiseSpeed = std::strtof(buf, nullptr);
+
+        std::snprintf(defBuf, sizeof(defBuf), "%d", g_config.backupDrivingStyle);
+        readString("BackupDrivingStyle", defBuf, buf, sizeof(buf));
+        g_config.backupDrivingStyle = static_cast<int>(std::strtol(buf, nullptr, 10));
+
+        std::snprintf(defBuf, sizeof(defBuf), "%d", g_config.escortDrivingStyle);
+        readString("EscortDrivingStyle", defBuf, buf, sizeof(buf));
+        g_config.escortDrivingStyle = static_cast<int>(std::strtol(buf, nullptr, 10));
+
+        std::snprintf(defBuf, sizeof(defBuf), "%llu",
+            static_cast<unsigned long long>(g_config.airSupportFollowRefreshMs));
+        readString("AirSupportFollowRefreshMs", defBuf, buf, sizeof(buf));
+        g_config.airSupportFollowRefreshMs = static_cast<uint64_t>(std::strtoull(buf, nullptr, 10));
+
+        readString("SyncBackupCopSkillByte", g_config.syncBackupCopSkillByte ? "true" : "false", buf, sizeof(buf));
+        g_config.syncBackupCopSkillByte = policeai::ParseBoolValue(buf, g_config.syncBackupCopSkillByte);
+
+        readString("VerboseDiagnostics", g_config.verboseDiagnostics ? "true" : "false", buf, sizeof(buf));
+        g_config.verboseDiagnostics = policeai::ParseBoolValue(buf, g_config.verboseDiagnostics);
+
+        policeai::NormalizePoliceAIConfig(g_config);
+        if (dirty)
+            cfgIface->GenerateToOutputStream(ini, kCfgName);
+        g_configLoadedFromIni = true;
+    }
 
     struct ConvoyExitState
     {
@@ -600,6 +674,24 @@ namespace
         WriteLog(level, "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d duplicate_task_commands_suppressed=%llu.",
             total, policeAI, (unsigned long long)g_suppressedTaskCommandCount);
         g_suppressedTaskCommandCount = 0;
+
+        if (g_config.verboseDiagnostics && g_getPed)
+        {
+            const int maxLogged = 6;
+            int logged = 0;
+            for (int handle : g_officers)
+            {
+                if (logged >= maxLogged)
+                    break;
+                void* officer = g_getPed(handle);
+                if (!officer)
+                    continue;
+                char snapshot[128] = {};
+                policeai::native::FormatPedTaskSnapshot(officer, snapshot, sizeof(snapshot));
+                WriteLog("INFO", "Officer native task snapshot. ped=%d %s.", handle, snapshot);
+                ++logged;
+            }
+        }
     }
 
     void WriteLog(const char* level, const char* format, ...)
@@ -826,6 +918,11 @@ namespace
         const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill :
             agency == BackupAgency::SWAT ? 1 : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
+        if (g_config.syncBackupCopSkillByte && agency == BackupAgency::LAPD)
+        {
+            policeai::native::SyncOfficerCopWeaponSkillByte(
+                ped, kColt45WeaponType, static_cast<uint8_t>(kColt45CopWeaponSkill));
+        }
 
         // Restore the game's standard event/decision response so managed
         // mission peds can perceive and react to nearby world events.
@@ -1441,10 +1538,11 @@ namespace
         if (!player)
             return;
         const uint64_t now = NowMs();
-        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
+        const uint64_t cooldownMs = policeai::ClampCooldownMs(g_config.backupCooldownMs);
+        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs, cooldownMs))
         {
             const uint64_t elapsed = now >= g_lastBackupRequestAtMs ? now - g_lastBackupRequestAtMs : 0;
-            const uint64_t remainingSeconds = (policeai::kBackupRequestCooldownMs - elapsed + 999) / 1000;
+            const uint64_t remainingSeconds = (cooldownMs - elapsed + 999) / 1000;
             char message[96] = {};
             std::snprintf(message, sizeof(message), "Backup request cooldown: wait %llu seconds.",
                 (unsigned long long)remainingSeconds);
@@ -1498,10 +1596,11 @@ namespace
             return;
         }
         const uint64_t now = NowMs();
-        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
+        const uint64_t cooldownMs = policeai::ClampCooldownMs(g_config.backupCooldownMs);
+        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs, cooldownMs))
         {
             const uint64_t elapsed = now >= g_lastBackupRequestAtMs ? now - g_lastBackupRequestAtMs : 0;
-            const uint64_t remainingSeconds = (policeai::kBackupRequestCooldownMs - elapsed + 999) / 1000;
+            const uint64_t remainingSeconds = (cooldownMs - elapsed + 999) / 1000;
             char message[96] = {};
             std::snprintf(message, sizeof(message), "Backup request cooldown: wait %llu seconds.",
                 (unsigned long long)remainingSeconds);
@@ -2143,9 +2242,11 @@ namespace
                 if (expired && officer && !seated && rideAlongStateDiagnostics < 32)
                 {
                     ++rideAlongStateDiagnostics;
-                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d seat=%d current_vehicle=%d elapsed_ms=%llu. Automatic retry disabled to prevent enter/exit loops.",
+                    char taskSnapshot[128] = {};
+                    policeai::native::FormatPedTaskSnapshot(officer, taskSnapshot, sizeof(taskSnapshot));
+                    WriteLog("WARN", "RIDE-ALONG passenger entry timed out. officer=%d target_vehicle=%d seat=%d current_vehicle=%d elapsed_ms=%llu %s. Automatic retry disabled to prevent enter/exit loops.",
                         handle, vehicleHandle, i < g_rideAlongPendingSeats.size() ? g_rideAlongPendingSeats[i] : -1,
-                        occupiedVehicleHandle, (unsigned long long)(now - pendingSinceMs));
+                        occupiedVehicleHandle, (unsigned long long)(now - pendingSinceMs), taskSnapshot);
                 }
                 g_rideAlongPendingHandles.erase(g_rideAlongPendingHandles.begin() + i);
                 g_rideAlongPendingSeats.erase(g_rideAlongPendingSeats.begin() + i);
@@ -2841,7 +2942,7 @@ namespace
             g_airSupportTargetVehicleHandle != playerVehicleHandle;
         const bool followRefreshDue = !g_airSupportLastOrderMs ||
             now < g_airSupportLastOrderMs ||
-            now - g_airSupportLastOrderMs >= kAirSupportFollowRefreshMs;
+            now - g_airSupportLastOrderMs >= policeai::ClampAirSupportRefreshMs(g_config.airSupportFollowRefreshMs);
         if (playerHandle >= 0 && (followTargetChanged || followRefreshDue) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
@@ -3433,8 +3534,12 @@ namespace
                 {
                     if (policeai::HasTimedOut(now, unit.boardingStartedAtMs, 33000))
                     {
-                        WriteLog("WARN", "Officer could not enter the cruiser. Trying another. officer=%d vehicle=%d.",
-                            unit.officerHandle, unit.vehicleHandle);
+                        char taskSnapshot[128] = {};
+                        policeai::native::FormatPedTaskSnapshot(
+                            g_getPed ? g_getPed(unit.officerHandle) : nullptr,
+                            taskSnapshot, sizeof(taskSnapshot));
+                        WriteLog("WARN", "Officer could not enter the cruiser. Trying another. officer=%d vehicle=%d %s.",
+                            unit.officerHandle, unit.vehicleHandle, taskSnapshot);
                         const int releasedOfficer = unit.officerHandle;
                         g_convoyBlockedVehicleHandles.push_back({unit.vehicleHandle, now});
                         if (unit.ownedVehicle)
@@ -3446,11 +3551,23 @@ namespace
                     }
                     if (!unit.lastOrderMs || now - unit.lastOrderMs >= 16000)
                     {
-                        ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run(); // unlock
-                        ScriptCommand(0x05CB).I(unit.officerHandle).I(unit.vehicleHandle).I(15000).Run();
-                        unit.lastOrderMs = now;
-                        WriteLog("INFO", "Issued or retried TASK_ENTER_CAR_AS_DRIVER for available police vehicle. officer=%d vehicle=%d model=%d.",
-                            unit.officerHandle, unit.vehicleHandle, unit.vehicleModel);
+                        void* officerPtr = g_getPed ? g_getPed(unit.officerHandle) : nullptr;
+                        void* vehiclePtr = g_getVehicle ? g_getVehicle(unit.vehicleHandle) : nullptr;
+                        if (officerPtr && vehiclePtr &&
+                            policeai::native::IsPedEnteringVehicle(officerPtr, vehiclePtr))
+                        {
+                            unit.lastOrderMs = now;
+                            WriteLog("INFO", "Skipping duplicate TASK_ENTER_CAR_AS_DRIVER because native enter task is already active. officer=%d vehicle=%d.",
+                                unit.officerHandle, unit.vehicleHandle);
+                        }
+                        else
+                        {
+                            ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run(); // unlock
+                            ScriptCommand(0x05CB).I(unit.officerHandle).I(unit.vehicleHandle).I(15000).Run();
+                            unit.lastOrderMs = now;
+                            WriteLog("INFO", "Issued or retried TASK_ENTER_CAR_AS_DRIVER for available police vehicle. officer=%d vehicle=%d model=%d.",
+                                unit.officerHandle, unit.vehicleHandle, unit.vehicleModel);
+                        }
                     }
                     ++i;
                     continue;
@@ -3484,9 +3601,13 @@ namespace
                         continue;
                     }
 
-                    WriteLog("WARN", "Escort vehicle assignment lost after recovery grace. driver=%d vehicle=%d officer_vehicle=%d assigned_driver=%d.",
+                    char taskSnapshot[128] = {};
+                    policeai::native::FormatPedTaskSnapshot(
+                        g_getPed ? g_getPed(unit.officerHandle) : nullptr,
+                        taskSnapshot, sizeof(taskSnapshot));
+                    WriteLog("WARN", "Escort vehicle assignment lost after recovery grace. driver=%d vehicle=%d officer_vehicle=%d assigned_driver=%d %s.",
                         unit.officerHandle, unit.vehicleHandle, officerVehicleHandle,
-                        assignedVehicleDriver);
+                        assignedVehicleDriver, taskSnapshot);
                     if (assignedVehicleDriver >= 0 && assignedVehicleDriver != unit.officerHandle)
                         g_convoyBlockedVehicleHandles.push_back({unit.vehicleHandle, now});
                     g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
@@ -3608,7 +3729,7 @@ namespace
                     .F(speed)
                     .I(0)
                     .I(unit.vehicleModel)
-                    .I(kBackupConvoyDrivingStyle)
+                    .I(policeai::ClampDrivingStyle(g_config.escortDrivingStyle, kBackupConvoyDrivingStyle))
                     .Run();
                 unit.lastTarget = target;
                 unit.lastOrderMs = now;
@@ -4733,10 +4854,10 @@ namespace
                 .F(target.x)
                 .F(target.y)
                 .F(target.z)
-                .F(kBackupResponseCruiseSpeed)
+                .F(policeai::ClampCruiseSpeed(g_config.backupCruiseSpeed))
                 .I(0)
                 .I(g_backupVehicleModel)
-                .I(kBackupResponseDrivingStyle)
+                .I(policeai::ClampDrivingStyle(g_config.backupDrivingStyle, kBackupResponseDrivingStyle))
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             g_backupLastDriveTarget = target;
             g_backupDriveTaskIssued = true;
@@ -4745,7 +4866,7 @@ namespace
         }
         ScriptCommand(0x00AD).I(g_backupVehicleHandle)
             .F(DistanceSquared(vehiclePosition, target) < policeai::kBackupResponseNearDistanceSquared
-                ? policeai::kBackupResponseNearSpeed : kBackupResponseCruiseSpeed)
+                ? policeai::kBackupResponseNearSpeed : policeai::ClampCruiseSpeed(g_config.backupCruiseSpeed))
             .Run();
     }
 
@@ -4850,7 +4971,7 @@ namespace
 
     void RequestBackupVoiceLine(void* player)
     {
-        if (player && g_pedSayScript)
+        if (g_config.voiceMode == policeai::BackupVoiceMode::SayScript && player && g_pedSayScript)
         {
             // AE_SCRIPT_SLOT_SOLO_AA (36000) maps to SCRIPT Bank_171, sound 0:
             // the original "Officer in need of backup" line.
@@ -4859,7 +4980,9 @@ namespace
             return;
         }
 
-        if (!g_pedSayScript)
+        if (g_config.voiceMode == policeai::BackupVoiceMode::MissionAudio)
+            WriteLog("INFO", "VoiceMode=mission_audio: using native mission-audio slot playback for SA:COOP sync (ID 36000).");
+        else if (!g_pedSayScript)
             WriteLog("WARN", "Native CPed::SayScript symbol unavailable. Falling back to mission-audio slot playback.");
 
         if (g_backupVoicePhase != 0)
@@ -5925,7 +6048,7 @@ namespace
             .F(speed)
             .I(0)
             .I(kLAPDCruiserModel)
-            .I(kBackupConvoyDrivingStyle)
+            .I(policeai::ClampDrivingStyle(g_config.escortDrivingStyle, kBackupConvoyDrivingStyle))
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
     }
@@ -6549,6 +6672,27 @@ namespace
             g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
             g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
+        const policeai::native::NativeTaskApiStatus taskApi =
+            policeai::native::ResolveNativeTaskApi(aml, g_gameBase);
+        WriteLog(taskApi.findActiveTask ? "INFO" : "WARN",
+            "Native task inspector (2.11.311 ARM64): FindActiveTaskByType=%d GetTaskUseGun=%d ClearTasks=%d.",
+            taskApi.findActiveTask ? 1 : 0,
+            taskApi.getTaskUseGun ? 1 : 0,
+            taskApi.clearTasks ? 1 : 0);
+
+        LoadPoliceAIConfig();
+        WriteLog("INFO",
+            "AML config %s: voice_mode=%s cooldown_ms=%llu cruise_speed=%.1f backup_style=%d escort_style=%d air_refresh_ms=%llu sync_cop_skill_byte=%d verbose_diag=%d.",
+            g_configLoadedFromIni ? "loaded" : "defaults",
+            policeai::BackupVoiceModeName(g_config.voiceMode),
+            (unsigned long long)g_config.backupCooldownMs,
+            g_config.backupCruiseSpeed,
+            g_config.backupDrivingStyle,
+            g_config.escortDrivingStyle,
+            (unsigned long long)g_config.airSupportFollowRefreshMs,
+            g_config.syncBackupCopSkillByte ? 1 : 0,
+            g_config.verboseDiagnostics ? 1 : 0);
+
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
@@ -6688,8 +6832,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.49 initialized. Native wanted levels and SA:COOP entity synchronization remain enabled.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.49 native backend ready.");
+    logger->Info("Police AI 0.9.50 initialized. Native wanted levels and SA:COOP entity synchronization remain enabled.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.50 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

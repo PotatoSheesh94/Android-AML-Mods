@@ -17,7 +17,7 @@ Sources checked:
 - MTA resource catalog: `multitheftauto/mtasa-resources/[gameplay]/sfxbrowser/sfxBrowser_data.lua`, which labels mission audio 36000 as “Officer in need of backup”.
 - Decompiled original mission script: `Tornamic/CoopAndreas/scm/scripts/IMPND.txt`, which calls `Audio.LoadMissionAudio(36000, 4)`.
 
-When the player requests backup, the preferred path calls `CPed::SayScript(36000, false, true, false)` on the local player. The event is `AE_SCRIPT_SLOT_SOLO_AA`, which maps to SCRIPT Bank_171, sound 0. This uses GTA's native ped speech entity and is intended to make the line audible through the normal speech path. The native `PED/phone_talk` animation still plays for 2.2 seconds on foot. If `CPed::SayScript` cannot be resolved, the mod falls back to native mission-audio opcodes `0x03CF`, `0x03D0`, `0x03D1`, `0x03D2`, and `0x040D`.
+When the player requests backup, the default `VoiceMode=say_script` path calls `CPed::SayScript(36000, false, true, false)` on the local player. The event is `AE_SCRIPT_SLOT_SOLO_AA`, which maps to SCRIPT Bank_171, sound 0. This uses GTA's native ped speech entity and plays locally through the normal speech path. The native `PED/phone_talk` animation still plays for 2.2 seconds on foot. Setting `VoiceMode=mission_audio` in `[PoliceAI]` (or if `CPed::SayScript` cannot be resolved) uses the native mission-audio opcodes `0x03CF`, `0x03D0`, `0x03D1`, `0x03D2`, and `0x040D`, which SA:COOP's `MissionSpeech.cpp` synchronizes across nearby co-op players. Both paths strictly use original GTA SA audio event `36000`.
 
 ## LAPD1 relaxed patrol speech
 
