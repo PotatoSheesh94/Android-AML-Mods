@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.31, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.33, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -5028,9 +5028,11 @@ namespace
 
     // GTA's global speech contexts are translated through the active ped speech
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
-    constexpr uint16_t kSpeechContextSearch = 180;
-    constexpr uint16_t kSpeechContextChaseFoot = 43;
-    constexpr uint16_t kSpeechContextShoot = 182;
+    constexpr int16_t kEmergencyAudioPedType = 1; // PED_TYPE_EMG
+    constexpr int16_t kLAPD1EmergencyVoiceId = 223; // VOICE_EMG_LAPD1
+    constexpr uint16_t kSpeechContextSearch = 180; // CTX_GLOBAL_SEARCH -> CTX_EMG_SEARCH
+    constexpr uint16_t kSpeechContextChaseFoot = 43; // CTX_GLOBAL_CHASE_FOOT -> CTX_EMG_CHASE_FOOT
+    constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC -> CTX_EMG_SHOOT_GENERIC
     constexpr size_t kPedSpeechOffset = 0x294;
     constexpr size_t kPedSpeechSize = 0x100;
     constexpr size_t kPedSpeechInitializedOffset = 0x90;
@@ -5082,10 +5084,22 @@ namespace
             return false;
         }
 
+        // CPed::Say translates global contexts using the speech entity's audio
+        // ped type, not the local player's gameplay PEDTYPE_PLAYER value. The
+        // player remains PEDTYPE_PLAYER for gameplay and SA:COOP. Route only
+        // this speech entity through the original emergency LAPD1 voice table.
+        *(int16_t*)(speech + kPedSpeechVoiceTypeOffset) = kEmergencyAudioPedType;
+        *(int16_t*)(speech + kPedSpeechVoiceIdOffset) = kLAPD1EmergencyVoiceId;
         const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
         const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
+        if (voiceType != kEmergencyAudioPedType || voiceId != kLAPD1EmergencyVoiceId)
+        {
+            WriteLog("WARN", "LAPD1 speech voice routing verification failed. voice_type=%d voice_id=%d.",
+                voiceType, voiceId);
+            return false;
+        }
         g_lapd1SpeechReady = true;
-        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_voice_type=%d speech_voice_id=%d.",
+        WriteLog("INFO", "Initialized native LAPD1 speech routing. audio_ped_type=EMG(%d) voice_id=LAPD1(%d). Gameplay ped type remains unchanged.",
             voiceType, voiceId);
         return true;
     }
@@ -5097,7 +5111,14 @@ namespace
         if (g_pedGetTalking && g_pedGetTalking(player))
             return false;
 
-        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
+        // Force audibility for the local player. The audio entity is explicitly
+        // routed to PED_TYPE_EMG / VOICE_EMG_LAPD1 above, so these global
+        // contexts resolve to the original LAPD1 emergency speech samples.
+        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, true, false);
+        if (soundId < 0)
+            WriteLog("WARN", "LAPD1 native speech context %u was rejected by the game audio lookup.", (unsigned)context);
+        else
+            WriteLog("INFO", "LAPD1 native speech context %u queued sound id %d.", (unsigned)context, (int)soundId);
         return soundId >= 0;
     }
 
@@ -5163,7 +5184,7 @@ namespace
         if (g_lapd1PendingKillVoice && now - g_lapd1LastKillVoiceMs >= 1800)
         {
             g_lapd1LastKillVoiceMs = now;
-            if (SayLAPD1PoliceContext(player, kSpeechContextShoot))
+            if (SayLAPD1PoliceContext(player, kSpeechContextShootGeneric))
             {
                 g_lapd1PendingKillVoice = false;
                 WriteLog("INFO", "Played LAPD1 native police shoot response after confirmed player kill.");
