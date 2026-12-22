@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.16, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.17, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -104,6 +104,7 @@ namespace
         bool taskIssued = false;
         bool boarding = false;
         bool ownedVehicle = false;
+        uint64_t boardingStartedAtMs = 0;
     };
 
 
@@ -308,6 +309,8 @@ namespace
     std::vector<int> g_convoyRetiredVehicleHandles;
     bool g_convoyModeActive = false;
     bool g_convoyForceAll = false;
+    bool g_convoyPlayerDriving = false;
+    std::vector<int> g_convoyBlockedVehicleHandles; // cars an officer failed to enter
     bool g_convoyPoolWarning = false;
     uint64_t g_convoyLastModelRequestMs = 0;
     uint64_t g_convoyNextSpawnAtMs = 0;
@@ -2125,7 +2128,9 @@ namespace
     bool IsEmptyPoliceVehicle(int vehicleHandle, int& foundModel)
     {
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle) ||
-            IsManagedConvoyVehicle(vehicleHandle))
+            IsManagedConvoyVehicle(vehicleHandle) ||
+            std::find(g_convoyBlockedVehicleHandles.begin(), g_convoyBlockedVehicleHandles.end(),
+                vehicleHandle) != g_convoyBlockedVehicleHandles.end())
             return false;
 
         int model = 0;
@@ -2152,7 +2157,7 @@ namespace
     }
 
     bool FindNearbyAvailablePoliceVehicle(const Vec3& origin, int preferredModel,
-        int& vehicleHandle, int& vehicleModel, float maxDistance = 120.0f)
+        int& vehicleHandle, int& vehicleModel, float maxDistance = 40.0f)
     {
         vehicleHandle = -1;
         vehicleModel = 0;
@@ -2278,6 +2283,8 @@ namespace
         g_convoyCruisers.clear();
         g_convoyPendingOfficerHandles.clear();
         g_convoyExitStates.clear();
+        g_convoyBlockedVehicleHandles.clear();
+        g_convoyPlayerDriving = false;
         g_convoyModeActive = false;
         g_convoyForceAll = false;
         g_convoyPoolWarning = false;
@@ -2304,20 +2311,6 @@ namespace
             }
         }
 
-        // Pending officers wait at their current location instead of running
-        // after the player while the controller streams or creates a cruiser.
-        if (g_convoyModeActive && now >= g_convoyNextHoldAtMs)
-        {
-            for (int handle : g_convoyPendingOfficerHandles)
-            {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
-                    GetPedVehicleHandle(handle) < 0)
-                    ScriptCommand(0x05B9).I(handle).I(2500).Run();
-            }
-            g_convoyNextHoldAtMs = now + 1800;
-        }
-
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
             return;
 
@@ -2332,6 +2325,21 @@ namespace
         const bool playerDriving = ResolvePlayerDrivingVehicle(player,
             playerHandle, playerVehicleHandle, playerVehicleModel,
             playerVehicleDriver, playerIsOnBike);
+        g_convoyPlayerDriving = playerDriving;
+        // Pending officers wait at their current location instead of running
+        // after the player while the controller streams or creates a cruiser.
+        if (g_convoyModeActive && playerDriving && now >= g_convoyNextHoldAtMs)
+        {
+            for (int handle : g_convoyPendingOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    GetPedVehicleHandle(handle) < 0)
+                    ScriptCommand(0x05B9).I(handle).I(2500).Run();
+            }
+            g_convoyNextHoldAtMs = now + 1800;
+        }
+
         const bool hasPlayerVehicle = playerVehicleHandle >= 0 &&
             g_getVehicle && g_getVehicle(playerVehicleHandle);
         static uint64_t lastPlayerVehicleDiagnosticMs = 0;
@@ -2448,8 +2456,22 @@ namespace
                 }
                 else
                 {
+                    if (policeai::HasTimedOut(now, unit.boardingStartedAtMs, 33000))
+                    {
+                        WriteLog("WARN", "Officer could not enter the cruiser. Trying another. officer=%d vehicle=%d.",
+                            unit.officerHandle, unit.vehicleHandle);
+                        const int releasedOfficer = unit.officerHandle;
+                        g_convoyBlockedVehicleHandles.push_back(unit.vehicleHandle);
+                        if (unit.ownedVehicle)
+                            RetireOwnedConvoyVehicle(unit.vehicleHandle);
+                        g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
+                        ScriptCommand(0x05E1).I(releasedOfficer).Run(); // clear the stuck task
+                        QueueConvoyOfficer(releasedOfficer);
+                        continue;
+                    }
                     if (!unit.lastOrderMs || now - unit.lastOrderMs >= 16000)
                     {
+                        ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run(); // unlock
                         ScriptCommand(0x05CB).I(unit.officerHandle).I(unit.vehicleHandle).I(15000).Run();
                         unit.lastOrderMs = now;
                         WriteLog("INFO", "Issued or retried TASK_ENTER_CAR_AS_DRIVER for available police vehicle. officer=%d vehicle=%d model=%d.",
@@ -2507,6 +2529,13 @@ namespace
                     roadHeading = candidateHeading;
                     foundSeparatedRoadTarget = true;
                 }
+            }
+            if (!foundSeparatedRoadTarget)
+            {
+                // No distinct road node: follow the player instead of sitting still.
+                roadTarget = {playerPosition.x - forwardX * backDistance,
+                    playerPosition.y - forwardY * backDistance, playerPosition.z};
+                foundSeparatedRoadTarget = true;
             }
             if (foundSeparatedRoadTarget)
             {
@@ -2661,6 +2690,8 @@ namespace
             formationSlot, now, {}, false, true, createdEscortVehicle
         });
         ScriptCommand(0x0519).I(availableVehicleHandle).I(0).Run();
+        g_convoyCruisers.back().boardingStartedAtMs = now;
+        ScriptCommand(0x020A).I(availableVehicleHandle).I(1).Run(); // borrowed cruisers may be locked
         ScriptCommand(0x05CB).I(officerHandle).I(availableVehicleHandle).I(15000).Run();
         g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
         ++g_convoyNextFormationSlot;
@@ -3873,8 +3904,8 @@ namespace
                     if (!officer || officer == player || IsInVehicle(officer) ||
                         (g_convoyModeActive &&
                          (IsAssignedConvoyOfficer(handle) ||
-                          std::find(g_convoyPendingOfficerHandles.begin(),
-                              g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())) ||
+                          (g_convoyPlayerDriving && std::find(g_convoyPendingOfficerHandles.begin(),
+                              g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
