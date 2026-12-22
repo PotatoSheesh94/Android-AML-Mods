@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.36, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.37, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,10 +413,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.36", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.37", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.36 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.37 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -6091,6 +6091,23 @@ namespace
         ApplyMode(player, now);
     }
 
+    // Anti team kill: keep the lock-on aim from choosing our own officers.
+    // Enemies can still target and hurt them.
+    void ProtectOfficersFromLockOn()
+    {
+        auto protect = [](int handle)
+        {
+            if (handle >= 0 && g_getPed && g_getPed(handle))
+                ScriptCommand(0x0568).I(handle).I(1).Run(); // SET_CHAR_NEVER_TARGETTED
+        };
+        for (int handle : g_officers) protect(handle);
+        for (int handle : g_backupOfficerHandles) protect(handle);
+        for (int handle : g_backupRappelHandles) protect(handle);
+        for (const ConvoyCruiser& unit : g_convoyCruisers) protect(unit.officerHandle);
+        protect(g_cruiserDriverHandle);
+        protect(g_airSupportPilotHandle);
+    }
+
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
@@ -6116,6 +6133,7 @@ namespace
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
         UpdateAirSupport(player, updateNow);
+        ProtectOfficersFromLockOn();
     }
  
     bool HookApplicationTick(float deltaTime)
@@ -6379,8 +6397,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.36 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.36 native backend ready.");
+    logger->Info("Police AI 0.9.37 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.37 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
