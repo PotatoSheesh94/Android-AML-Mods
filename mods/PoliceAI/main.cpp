@@ -3271,6 +3271,8 @@ namespace
         if (!player || g_officers.empty()) return;
         for (int officerHandle : g_officers)
         {
+            if (g_convoyModeActive && IsConvoyOfficer(officerHandle))
+                continue;
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run() || IsInVehicle(officer))
                 continue;
@@ -3635,8 +3637,6 @@ namespace
                 Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
                 if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
                     continue;
-                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
-                    continue;
                 GoTo(g_officers[i], target, 4, 2200);
                 LookAt(g_officers[i], g_suspectHandle);
             }
@@ -3718,6 +3718,8 @@ namespace
             {
                 const float side = (i % 2 == 0) ? -1.8f : 1.8f;
                 Vec3 target{suspectPosition.x + side, suspectPosition.y - 1.5f, suspectPosition.z};
+                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                    continue;
                 GoTo(g_officers[i], target, 4, 2200);
                 LookAt(g_officers[i], g_suspectHandle);
             }
