@@ -126,6 +126,8 @@ jobs:
           grep -Fq 'kBackupResponseCruiseSpeed' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupRushDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'kBackupEmergencyDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
+          grep -Fq 'kBackupEscortDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
+          grep -Fq 'kAirSupportFollowRefreshMs = 8000' mods/PoliceAI/main.cpp
           grep -Fq 'IsBackupDispatchLocationReady' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'Dispatch will start automatically when you return outdoors' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x02CE)' mods/PoliceAI/main.cpp
