@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.19, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.20, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -318,6 +318,7 @@ namespace
     bool g_convoyModeActive = false;
     bool g_convoyForceAll = false;
     bool g_convoyPlayerDriving = false;
+    bool g_convoySingleFile = false; // for one-way and narrow roads
     std::vector<Vec3> g_playerTrail; // where the player has driven, newest last
     Vec3 g_playerLastSample{};
     uint64_t g_playerLastSampleMs = 0;
@@ -2560,8 +2561,11 @@ namespace
 
             // Formation by position in the convoy: left wing, right wing, rear.
             const int slot = (int)(i % 3);
-            const float backDistance = 12.0f + (float)(i / 3) * 20.0f + (slot == 2 ? 10.0f : 0.0f);
-            const float lateralDistance = slot == 0 ? -3.5f : slot == 1 ? 3.5f : 0.0f;
+            const float backDistance = g_convoySingleFile
+                ? 12.0f + (float)i * 11.0f
+                : 12.0f + (float)(i / 3) * 20.0f + (slot == 2 ? 10.0f : 0.0f);
+            const float lateralDistance = g_convoySingleFile || slot == 2 ? 0.0f
+                : slot == 0 ? -3.5f : 3.5f;
 
             // Walk back along the player's path to this slot's distance.
             Vec3 anchor = playerPosition;
@@ -4747,6 +4751,16 @@ namespace
                     OrderRideAlong(player);
                 break;
             case 24:
+                // Pressing USE CRUISER again while escorting switches formation.
+                if (g_convoyModeActive && g_convoyForceAll)
+                {
+                    g_convoySingleFile = !g_convoySingleFile;
+                    Toast(g_convoySingleFile
+                        ? "Escort formation: single file behind you."
+                        : "Escort formation: left, right and rear.");
+                    WriteLog("INFO", "Escort formation changed. single_file=%d.", g_convoySingleFile ? 1 : 0);
+                    break;
+                }
                 if (g_backupIsHelicopter)
                 {
                     Toast("SWAT helicopter transport cannot be changed to a patrol car.");
