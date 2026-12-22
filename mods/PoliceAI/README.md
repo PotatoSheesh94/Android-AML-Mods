@@ -1,3 +1,10 @@
+## Police AI 0.9.38
+
+- Restored LAPD1 voice comments during ordinary walking using GTA's native `CTX_GLOBAL_SOLO` (199), which maps to the dedicated emergency voice group's `CTX_EMG_SOLO` solo/walking comment category. It no longer uses the general chat or search contexts for patrol.
+- Relaxed patrol comments are limited to walking pace and a 30-second cooldown. Foot-pursuit comments still require a nearby suspect and faster movement. Kill comments still require a confirmed player-attributed pedestrian death.
+- The LAPD1 player remains `PEDTYPE_PLAYER` and continues using the original model 280 emergency voice bank.
+- Native voice selection and actual in-game tone still require testing on GTA SA Android 2.11.311 and SA:COOP.
+
 ## Police AI 0.9.35
 
 - Fixed the LAPD1 player speech entity layout for GTA SA Android 2.11.311. The previous implementation used the desktop-style 0x294 speech offset and 0x90/0x92/0x94 fields, which do not match the mobile build.

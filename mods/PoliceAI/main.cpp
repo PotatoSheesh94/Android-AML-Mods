@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.35, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.38, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -196,7 +196,7 @@ namespace
     bool g_lapd1SpeechSampleValid = false;
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
-    uint64_t g_lapd1LastWalkVoiceMs = 0;
+    uint64_t g_lapd1LastPatrolVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
@@ -428,7 +428,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.35", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.35 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.38 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5180,7 +5180,7 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr int16_t kEmergencyAudioPedType = 1; // PED_TYPE_EMG
     constexpr int16_t kLAPD1EmergencyVoiceId = 13; // VOICE_EMG_LAPD1 (0x0D in the emergency voice enum)
-    constexpr uint16_t kSpeechContextSearch = 180;
+    constexpr uint16_t kSpeechContextPatrolWalk = 199; // CTX_GLOBAL_SOLO maps to dedicated emergency walking/solo remarks.
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShoot = 184; // CTX_GLOBAL_SHOOT_GENERIC has the emergency-ped mapping.
     // GTA SA Android 2.11.311 / SA:COOP mobile CPed layout. The speech
@@ -5204,7 +5204,7 @@ namespace
         g_lapd1SpeechReady = false;
         g_lapd1SpeechSampleValid = false;
         g_lapd1SpeechLastSampleMs = 0;
-        g_lapd1LastWalkVoiceMs = 0;
+        g_lapd1LastPatrolVoiceMs = 0;
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
         g_lapd1PendingKillVoice = false;
@@ -5369,14 +5369,17 @@ namespace
             }
         }
 
-        // Ambient patrol/search comments are intentionally infrequent and only
-        // occur while the player is actually moving on foot.
-        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 30000)
+        // Use the ordinary global chat context for relaxed patrol remarks.
+        // The native speech lookup maps CTX_GLOBAL_CHAT (45) to CTX_EMG_CHAT,
+        // unlike CTX_GLOBAL_SEARCH (180), which selects assertive search lines.
+        // Only trigger while actually walking at a calm pace, with a long cooldown.
+        if (speed >= 0.25f && speed < 1.4f &&
+            now - g_lapd1LastPatrolVoiceMs >= 30000)
         {
-            if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
+            if (SayLAPD1PoliceContext(player, kSpeechContextPatrolWalk))
             {
-                g_lapd1LastWalkVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
+                g_lapd1LastPatrolVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native patrol-walking context. speed=%.2f.", speed);
             }
         }
     }
