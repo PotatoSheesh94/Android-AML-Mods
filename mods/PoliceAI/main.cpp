@@ -1271,7 +1271,7 @@ namespace
             const bool isRemotePlayer = ped != localPlayer &&
                 *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
             // SA:COOP mirrors other players' Police AI officers as ordinary
-            // peds. Keep remote LAPD1/SWAT officer copies out of local retaliation,
+            // peds. Keep remote LAPD1/SWAT/military officer copies out of local retaliation,
             // while still allowing real remote players when friendly fire is on.
             const bool remotePoliceCopy = !isRemotePlayer &&
                 (pedModel == kLAPD1Model || pedModel == kSwatPedModel ||
@@ -5354,7 +5354,7 @@ namespace
 
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             const int pedModel = *(int16_t*)((uint8_t*)ped + kPedModel);
-            // Do not touch players, mirrored LAPD1/SWAT officers, cops, or
+            // Do not touch players, mirrored LAPD1/SWAT/military officers, cops, or
             // mission-specific actors. Only ambient pedestrians are adjusted.
             if (pedType <= 3 || pedType == kCopPedType || pedType < 4 || pedType > 23 ||
                 pedModel == kLAPD1Model || pedModel == kSwatPedModel ||
