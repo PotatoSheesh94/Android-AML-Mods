@@ -52,6 +52,7 @@ namespace
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
+    constexpr int kSwatPedModel = 285;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
@@ -1043,7 +1044,7 @@ namespace
             void* ped = g_getPed(pedHandle);
             if (!ped ||
                 *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr ||
-                *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+                *(int16_t*)((uint8_t*)ped + kPedModel) != kSwatPedModel)
                 continue;
             const int handle = g_getPedRef(ped);
             if (handle >= 0)
@@ -1078,7 +1079,7 @@ namespace
             void* ped = g_getPed(pedHandle);
             if (!ped ||
                 *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr ||
-                *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+                *(int16_t*)((uint8_t*)ped + kPedModel) != kSwatPedModel)
                 continue;
             ++liveSwatModelPeds;
 
@@ -1094,6 +1095,12 @@ namespace
             // Do not discard a real rappeller merely because it has descended
             // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
+            // A second SA:COOP player can deploy the same SWAT model at the
+            // same time. Only claim new model-285 peds close to this mod's own
+            // Maverick. 150m allows the native rope task to move rappellers
+            // between 120ms scans without capturing another player's crew.
+            if (DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f)
+                continue;
 
             // Do not issue weapon or animation tasks while the native rope
             // task is active. In particular, 0A1A (TASK_PLAY_ANIM) installs a
@@ -1260,11 +1267,17 @@ namespace
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
+            const int pedModel = *(int16_t*)((uint8_t*)ped + kPedModel);
             void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
             const bool isRemotePlayer = ped != localPlayer &&
                 *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
+            // SA:COOP mirrors other players' Police AI officers as ordinary
+            // peds. Keep remote LAPD1/SWAT officer copies out of local retaliation,
+            // while still allowing real remote players when friendly fire is on.
+            const bool remotePoliceCopy = !isRemotePlayer &&
+                (pedModel == kLAPD1Model || pedModel == kSwatPedModel);
             if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType ||
-                (IsInVehicle(ped) && !isRemotePlayer)) continue;
+                remotePoliceCopy || (IsInVehicle(ped) && !isRemotePlayer)) continue;
             // SA:COOP player copies are never considered hostile unless the host's
             // Friendly fire setting is enabled and the local player is the victim.
             if (isRemotePlayer && !playerVsPlayerEnabled) continue;
@@ -5340,9 +5353,11 @@ namespace
                 continue;
 
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            // Do not touch players, cops, or mission-specific actors. The
-            // feature is limited to ambient pedestrians around the LAPD1 player.
+            const int pedModel = *(int16_t*)((uint8_t*)ped + kPedModel);
+            // Do not touch players, mirrored LAPD1/SWAT officers, cops, or
+            // mission-specific actors. Only ambient pedestrians are adjusted.
             if (pedType <= 3 || pedType == kCopPedType || pedType < 4 || pedType > 23 ||
+                pedModel == kLAPD1Model || pedModel == kSwatPedModel ||
                 IsOfficerHandle(handle))
                 continue;
             if (DistanceSquared(playerPosition, PedPosition(ped)) > kRecognitionRadiusSquared)
