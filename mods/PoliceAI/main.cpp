@@ -2194,6 +2194,15 @@ namespace
             Toast("Helicopter is occupied or manually controlled. Police AI will leave it alone.");
             return;
         }
+        void* pilot = g_getPed ? g_getPed(g_airSupportPilotHandle) : nullptr;
+        if (!pilot || *(float*)((uint8_t*)pilot + kPedHealth) <= 0.0f)
+        {
+            WriteLog("WARN", "Maverick dismissal cannot be issued because its managed pilot is unavailable. vehicle=%d pilot=%d.",
+                g_airSupportVehicleHandle, g_airSupportPilotHandle);
+            ClearAirSupportTracking();
+            Toast("Maverick pilot is unavailable. Helicopter control was released.");
+            return;
+        }
 
         Vec3 departureOrigin = PedPosition(player);
         float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
