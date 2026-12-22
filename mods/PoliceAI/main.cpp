@@ -1955,10 +1955,12 @@ namespace
         ScriptCommand(0x0174).I(playerVehicleHandle)
             .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
         const float heading = headingDegrees * 0.0174532925f;
-        const float forwardX = std::cos(heading);
-        const float forwardY = std::sin(heading);
-        const float rightX = -forwardY;
-        const float rightY = forwardX;
+        // GTA SA heading zero points along +Y. Match CVector's native
+        // heading basis so rear, left, and right formation slots are correct.
+        const float forwardX = -std::sin(heading);
+        const float forwardY = std::cos(heading);
+        const float rightX = std::cos(heading);
+        const float rightY = std::sin(heading);
 
         // Keep every active cruiser in a road-following slot behind or beside
         // the player. Targets are projected back onto GTA's nearest road node.
