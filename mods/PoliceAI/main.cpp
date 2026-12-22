@@ -5082,10 +5082,10 @@ namespace
 
         if (g_lapd1PendingKillVoice && now - g_lapd1LastKillVoiceMs >= 1800)
         {
+            g_lapd1LastKillVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextShoot))
             {
                 g_lapd1PendingKillVoice = false;
-                g_lapd1LastKillVoiceMs = now;
                 WriteLog("INFO", "Played LAPD1 native police shoot response after confirmed player kill.");
                 return;
             }
@@ -5110,9 +5110,9 @@ namespace
         if (nearbyCriminal >= 0 && speed >= 1.4f &&
             now - g_lapd1LastChaseVoiceMs >= 14000)
         {
+            g_lapd1LastChaseVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
             {
-                g_lapd1LastChaseVoiceMs = now;
                 WriteLog("INFO", "Played LAPD1 native police foot-pursuit voice context. suspect=%d speed=%.2f.",
                     nearbyCriminal, speed);
                 return;
@@ -5123,11 +5123,9 @@ namespace
         // occur while the player is actually moving on foot.
         if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 45000)
         {
+            g_lapd1LastWalkVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
-            {
-                g_lapd1LastWalkVoiceMs = now;
                 WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
-            }
         }
     }
 
