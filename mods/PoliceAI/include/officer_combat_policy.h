@@ -7,9 +7,10 @@ namespace policeai
     inline bool ShouldRetaliateToPed(
         bool damagedVictim,
         bool isPlayer,
-        bool isManagedOfficer) noexcept
+        bool isManagedOfficer,
+        bool playerVsPlayerEnabled) noexcept
     {
-        return damagedVictim && !isPlayer && !isManagedOfficer;
+        return damagedVictim && (!isPlayer || playerVsPlayerEnabled) && !isManagedOfficer;
     }
 
 }
