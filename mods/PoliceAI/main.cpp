@@ -1755,6 +1755,10 @@ namespace
                 ? "No safe off-screen air spawn was found. Move to an open area and request SWAT again."
                 : "No off-screen road path was found. Move to an open road and call backup again.");
             g_pendingBackup = 0;
+            g_swatDeploymentPending = false;
+            g_backupIsHelicopter = false;
+            g_backupAgency = BackupAgency::LAPD;
+            g_backupRequestedCount = 0;
             WriteLog("WARN", "Backup dispatch cancelled because no valid off-screen %s spawn was found.",
                 g_backupIsHelicopter ? "helicopter" : "road-node");
             return;
