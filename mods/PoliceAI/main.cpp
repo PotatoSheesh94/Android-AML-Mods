@@ -154,7 +154,7 @@ namespace
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
-    using PedSayContextFn = uint16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
+    using PedSayContextFn = int16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
     using PedGetTalkingFn = bool (*)(void*);
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
@@ -5017,8 +5017,8 @@ namespace
         if (g_pedGetTalking && g_pedGetTalking(player))
             return false;
 
-        g_pedSayContext(player, context, 0, 1.0f, false, false, false);
-        return true;
+        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
+        return soundId >= 0;
     }
 
     void UpdateLAPD1Voice(void* player, uint64_t now)
