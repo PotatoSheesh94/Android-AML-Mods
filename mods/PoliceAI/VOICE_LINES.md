@@ -9,29 +9,23 @@ The local player's speech entity is not manually reinitialized and the player re
 No Rockstar audio files are extracted or redistributed.
 
 
-## Backup request phrase status
+## LAPD1 player patrol, pursuit, and combat speech
 
-The original “Officer in need of backup” phrase is SCRIPT Bank_171, sound 0. GTA's `AE_SCRIPT_SLOT_SOLO_AA` event is ID `36000`. The native `CAEAudioUtility::GetBankAndSoundFromScriptSlotAudioEvent` mapping calculates the bank from the script-slot event range and the sound from the event offset. For ID 36000 this resolves to script bank 171, sound 0. The same event ID is also referenced by the original mission-audio loader.
+The local player uses the original GTA SA voice group assigned to LAPD1 model 280. The player remains `PEDTYPE_PLAYER`. The speech entity is rebuilt from model 280 using the native `CAEPedSpeechAudioEntity::Initialise` method.
 
-Sources checked:
-- MTA resource catalog: `multitheftauto/mtasa-resources/[gameplay]/sfxbrowser/sfxBrowser_data.lua`, which labels mission audio 36000 as “Officer in need of backup”.
-- Decompiled original mission script: `Tornamic/CoopAndreas/scm/scripts/IMPND.txt`, which calls `Audio.LoadMissionAudio(36000, 4)`.
+The mobile layout is different from the desktop layout. SA:COOP's `CopyPed::OurSpeechOf` implementation verifies the Android speech entity at `CPed + 0x340`, with initialized at `+0xB8`, audio type at `+0xBA`, and voice ID at `+0xBC`. The correct Android symbol is `_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity`. The old implementation used desktop-style offsets and a mismatched symbol, so the local player's speech entity was not being initialized at the correct mobile address.
 
-When the player requests backup, the preferred path calls `CPed::SayScript(36000, false, true, false)` on the local player. The event is `AE_SCRIPT_SLOT_SOLO_AA`, which maps to SCRIPT Bank_171, sound 0. This uses GTA's native ped speech entity and is intended to make the line audible through the normal speech path. The native `PED/phone_talk` animation still plays for 2.2 seconds on foot. If `CPed::SayScript` cannot be resolved, the mod falls back to native mission-audio opcodes `0x03CF`, `0x03D0`, `0x03D1`, `0x03D2`, and `0x040D`.
+After initialization, Police AI verifies audio type `PED_TYPE_EMG` (1) and voice `VOICE_EMG_LAPD1` (223). If the model does not initialize with those values, the mod does not claim that LAPD1 speech is ready. The gameplay ped type is never changed.
 
-## LAPD1 pursuit and combat speech research
+The mod requests original native GTA speech contexts through `CPed::Say`:
 
-The GTA SA speech-context tables identify these native contexts for emergency pedestrians:
+- `CTX_GLOBAL_SEARCH` (180) for occasional walking and patrol comments.
+- `CTX_GLOBAL_CHASE_FOOT` (43) for foot-pursuit comments when a nearby criminal or gang member is detected.
+- `CTX_GLOBAL_SHOOT_GENERIC` (184) after a pedestrian death is confirmed as caused by the local player.
 
-- `CTX_GLOBAL_CHASE_FOOT` is global context 43 and resolves to `CTX_EMG_CHASE_FOOT` (26) for emergency pedestrians.
-- `CTX_GLOBAL_SHOOT_GENERIC` is global context 184 and resolves to `CTX_EMG_SHOOT_GENERIC` (13) for emergency pedestrians.
+All requests use forced audibility. The mod logs whether GTA rejects a context or returns a queued sound ID. Walking comments have a 30-second cooldown. Chase and kill cooldowns advance only after GTA accepts the request.
 
-The context definitions and lookup table are available in the open-source GTA SA reverse-engineering project:
-- https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Enums/PedSpeechContexts.h
-- https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/PedSpeechAudioEntityLUTs.inc.h
-
-These values are research references, not implemented calls. They do not prove that the local LAPD1 player, whose ped type remains `PEDTYPE_PLAYER`, will resolve to the emergency LAPD1 voice table. The Android 2.11.311 speech-call entry point and player speech-entity mapping still need verification before enabling these contexts. Do not call an unverified PC address or assume that a voice-group enum alone selects the intended audio.
-
+In SA:COOP, the native ped speech system is hooked by the multiplayer client. Its `G_PED_SPEECH` feature sends the actual bank and sound ID to other clients when the local player's speech begins. This is why the mod uses GTA's native `CPed::Say` path instead of playing an unrelated local sound. Multiplayer playback still needs in-game confirmation.
 
 ## Native source references
 
