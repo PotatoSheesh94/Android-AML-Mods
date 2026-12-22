@@ -29,7 +29,7 @@ public final class PoliceAIOverlay {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM",
         "RIDE WITH ME", "USE CRUISER", "SWAT BACKUP", "FBI BACKUP",
         "CALL AIR SUPPORT", "DISMISS HELICOPTER BACKUP", "MILITARY BACKUP",
-        "COP PED TYPE TEST", "EDIT BUTTONS"
+        "COP TYPE TEST (DISABLED)", "EDIT BUTTONS"
     };
 
     private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 29, 30 };
