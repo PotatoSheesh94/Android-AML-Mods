@@ -2185,6 +2185,15 @@ namespace
             ClearAirSupportTracking();
             return;
         }
+        if (GetVehicleDriverHandle(g_airSupportVehicleHandle) != g_airSupportPilotHandle ||
+            HasExternalVehicleOccupant(g_airSupportVehicleHandle))
+        {
+            WriteLog("WARN", "Maverick dismissal declined because the helicopter is externally controlled or occupied. vehicle=%d.",
+                g_airSupportVehicleHandle);
+            ClearAirSupportTracking();
+            Toast("Helicopter is occupied or manually controlled. Police AI will leave it alone.");
+            return;
+        }
 
         const Vec3 playerPosition = PedPosition(player);
         const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
@@ -2314,6 +2323,14 @@ namespace
             WriteLog("WARN", "Maverick pilot seat changed. Releasing air support control without deleting the externally controlled helicopter. expected_pilot=%d actual_driver=%d.",
                 g_airSupportPilotHandle, currentDriver);
             ClearAirSupportTracking();
+            return;
+        }
+        if (HasExternalVehicleOccupant(g_airSupportVehicleHandle))
+        {
+            WriteLog("WARN", "Maverick air support has an external passenger. Releasing control and preserving the occupied helicopter. vehicle=%d.",
+                g_airSupportVehicleHandle);
+            ClearAirSupportTracking();
+            Toast("Someone entered the support helicopter. Police AI released it.");
             return;
         }
         void* pilot = g_getPed ? g_getPed(g_airSupportPilotHandle) : nullptr;
