@@ -416,7 +416,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.30", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.24 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.32 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -2398,14 +2398,10 @@ namespace
 
         Vec3 playerPosition = PedPosition(player);
         Vec3 helicopterPosition{};
-        if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
+        ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run())
-        {
-            Toast("Maverick departure could not read its current position.");
-            return;
-        }
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run(); // sets no condition flag
 
         const bool playerOutdoors = *(int8_t*)((uint8_t*)player + kPedArea) == 0;
         if (!playerOutdoors)
@@ -6213,8 +6209,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.24 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.24 native backend ready.");
+    logger->Info("Police AI 0.9.32 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.32 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
