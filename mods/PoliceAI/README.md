@@ -1,3 +1,8 @@
+## Police AI 0.9.14
+
+- Fixed a remaining USE CRUISER entry-point mismatch. The button previously checked only FindPlayerVehicle plus the script driver handle, while the recurring convoy controller had a separate ped-vehicle fallback. It now shares one resolver that checks both the player's native ped vehicle pointer and FindPlayerVehicle, preferring the candidate whose GTA driver query confirms the player. The same resolver is used by the button and convoy tick.
+- Added a button-time diagnostic with the player ped handle, selected vehicle handle/model, driver handle, bike state, and final driver-confirmation result. If the action is rejected, the log now records exactly why instead of leaving the team apparently idle.
+
 ## Police AI 0.9.13
 
 - Fixed a second vehicle-anchor failure path found after the 0.9.12 motorcycle change. USE CRUISER now resolves ordinary cars through the game's native FindPlayerVehicle function first, then falls back to the ped's native vehicle pointer for motorcycles. This keeps the button's car detection and the per-frame convoy controller aligned.
