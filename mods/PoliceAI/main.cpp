@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.2, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.3, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -630,7 +630,11 @@ namespace
         {
             if (map[index] < 0)
                 continue;
-            void* ped = g_getPed(index);
+            // CPools::GetPed requires the complete generation-encoded handle,
+            // not the pool slot index. Passing index alone silently misses most
+            // live peds and caused every native SWAT rappeller to go untracked.
+            const int pedHandle = (index << 8) | (uint8_t)map[index];
+            void* ped = g_getPed(pedHandle);
             if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
                 continue;
             const int handle = g_getPedRef(ped);
@@ -658,7 +662,11 @@ namespace
         {
             if (map[index] < 0)
                 continue;
-            void* ped = g_getPed(index);
+            // CPools::GetPed requires the complete generation-encoded handle,
+            // not the pool slot index. Passing index alone silently misses most
+            // live peds and caused every native SWAT rappeller to go untracked.
+            const int pedHandle = (index << 8) | (uint8_t)map[index];
+            void* ped = g_getPed(pedHandle);
             if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
                 continue;
 
@@ -1082,7 +1090,10 @@ namespace
             if (nearbyCriminals == 2) requested = 3;
             else if (nearbyCriminals >= 3) requested = 4;
         }
-        else requested = 3;
+        else if (agency == BackupAgency::SWAT)
+            requested = 4; // Native CHeli::SendDownSwat deploys a four-officer SWAT team.
+        else
+            requested = 3;
 
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
@@ -4047,8 +4058,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.9 initialized. SWAT deployment uses original CHeli::SendDownSwat behavior.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.9 native backend ready.");
+    logger->Info("Police AI 0.9.3 initialized. SWAT deployment uses original CHeli::SendDownSwat behavior.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.3 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
