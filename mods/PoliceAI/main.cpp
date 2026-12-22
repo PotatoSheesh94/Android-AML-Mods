@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.7, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.8, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -126,6 +126,7 @@ namespace
     using ScriptProcessFn = void (*)(void*);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
+    using PedSetDefaultDecisionMakerFn = void (*)(void*);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -142,6 +143,7 @@ namespace
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
+    PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -442,6 +444,43 @@ namespace
         {
             ScriptCommand(0x01B2).I(pedHandle).I(29).I(999999).Run();
         }
+    }
+
+    int GetBackupCombatWeapon(BackupAgency agency)
+    {
+        switch (agency)
+        {
+            case BackupAgency::SWAT: return kMicroSmgWeaponType;
+            case BackupAgency::FBI: return 29; // MP5
+            case BackupAgency::LAPD: return kColt45WeaponType;
+            default: return kColt45WeaponType;
+        }
+    }
+
+    void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
+    {
+        if (pedHandle < 0)
+            return;
+        void* ped = g_getPed ? g_getPed(pedHandle) : nullptr;
+        if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            return;
+
+        // Native GTA SA SCM fields consumed directly by the weapon tasks:
+        // 02E2 = SET_CHAR_ACCURACY, 07DD = SET_CHAR_SHOOT_RATE,
+        // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro).
+        ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
+        ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
+        ScriptCommand(0x081A).I(pedHandle).I(2).Run();
+
+        // Restore the game's standard event/decision response so managed
+        // mission peds can perceive and react to nearby world events.
+        if (g_pedSetDefaultDecisionMaker)
+            g_pedSetDefaultDecisionMaker(ped);
+
+        const int combatWeapon = GetBackupCombatWeapon(agency);
+        ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
+        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=PRO weapon=%d default_decision_maker=%d.",
+            pedHandle, (int)agency, combatWeapon, g_pedSetDefaultDecisionMaker ? 1 : 0);
     }
 
     void Toast(const char* message)
@@ -1940,6 +1979,7 @@ namespace
         // the player during its police-heli chase mission.
         if (!g_backupIsHelicopter)
             GrantBackupAgencyLoadout(driverHandle, g_backupAgency);
+        ApplyBackupCombatProfile(driverHandle, g_backupAgency);
         g_officers.push_back(driverHandle);
         g_backupOfficerHandles.push_back(driverHandle);
         int created = 1;
@@ -1961,6 +2001,7 @@ namespace
             if (!passenger)
                 continue;
             GrantBackupAgencyLoadout(passengerHandle, g_backupAgency);
+            ApplyBackupCombatProfile(passengerHandle, g_backupAgency);
             // Native passenger creation already places this officer in the assigned seat.
             g_officers.push_back(passengerHandle);
             g_backupOfficerHandles.push_back(passengerHandle);
@@ -2262,6 +2303,7 @@ namespace
                 {
                     ScriptCommand(0x0687).I(handle).Run();
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
                     g_followFootstepsIssuedHandles.push_back(handle);
@@ -2704,16 +2746,18 @@ namespace
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
         }
-        // SWAT are a combat-response team, not passive escorts. Their native
-        // COPTYPE_HELI_SWAT AI is under our follow controller, so explicitly
-        // acquire nearby criminal peds while the SWAT team is active.
-        if (g_swatTeamActive && g_mode == OfficerMode::Follow)
+        // Every backup agency is an active protection detail. While following,
+        // acquire nearby criminal peds even before they damage the player.
+        // Explicit Patrol, Hold, Investigate, Pursuit, and Arrest orders remain
+        // respected because automatic acquisition is limited to Follow mode.
+        if (g_mode == OfficerMode::Follow)
         {
-            const int criminalHandle = FindNearestCriminal(player, 55.0f);
+            const int criminalHandle = FindNearestCriminal(player, 65.0f);
             if (criminalHandle >= 0)
             {
                 SetMode(OfficerMode::Protect, criminalHandle);
-                WriteLog("INFO", "SWAT team acquired nearby criminal %d for player protection.", criminalHandle);
+                WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
+                    criminalHandle, g_officers.size());
                 return;
             }
         }
@@ -3073,6 +3117,7 @@ namespace
                     // before the combat task so the task uses weapon 28 rather
                     // than an old/default weapon selection.
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
                 ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
@@ -3989,8 +4034,13 @@ namespace
         g_scriptInit = Resolve<ScriptInitFn>("_ZN14CRunningScript4InitEv");
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
+        g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
+        if (g_pedSetDefaultDecisionMaker)
+            WriteLog("INFO", "Native CPed::SetPedDefaultDecisionMaker resolved for backup NPC threat awareness.");
+        else
+            WriteLog("WARN", "Native CPed::SetPedDefaultDecisionMaker unavailable. Explicit backup threat scanning remains active.");
         else
             WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         if (g_getPedWeaponSkill &&
@@ -4132,8 +4182,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.7 initialized. SWAT backup uses the Enforcer ground-response vehicle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.7 native backend ready.");
+    logger->Info("Police AI 0.9.8 initialized. Backup officers use elite combat skills and active threat awareness.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.8 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
