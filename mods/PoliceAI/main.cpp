@@ -4647,6 +4647,7 @@ namespace
                 g_convoyForceAll = true;
                 g_convoyPoolWarning = false;
                 g_convoyPendingOfficerHandles.clear();
+                g_convoyNextHoldAtMs = 0;
                 g_backupTransportMode = BackupTransportMode::PatrolCruiser;
                 g_backupChoiceDeadlineAtMs = 0;
                 g_rideAlongExitIssuedHandles.clear();
