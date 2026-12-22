@@ -588,26 +588,30 @@ namespace
         return (size - used) > 4;
     }
 
-    bool PedPoolHasRoom()
+    int PedPoolFreeSlots()
     {
         if (!g_pedPoolSlotAddress)
-            return false;
+            return 0;
 
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
         if (!pool)
-            return false;
+            return 0;
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
         if (!map || size <= 0)
-            return false;
+            return 0;
 
         int used = 0;
         for (int i = 0; i < size; ++i)
             if (map[i] >= 0)
                 ++used;
+        return size - used;
+    }
 
-        return (size - used) > kPedPoolKeepFree;
+    bool PedPoolHasRoom()
+    {
+        return PedPoolFreeSlots() > kPedPoolKeepFree;
     }
 
     bool IsInVehicle(void* ped);
@@ -2342,6 +2346,28 @@ namespace
                     // CTaskComplexUseSwatRope task. Calling CRopes separately
                     // first would allocate a second rope per officer and exhaust
                     // the game's fixed rope pool during repeated dispatches.
+                    // The original opcode dereferences CPopulation::AddPed's
+                    // result without a null check, so preserve a free ped slot
+                    // before invoking it. If capacity runs low after earlier
+                    // rappellers spawned, let those officers finish descending.
+                    if (PedPoolFreeSlots() <= 1)
+                    {
+                        const int freeSlots = PedPoolFreeSlots();
+                        g_swatDeploymentPending = false;
+                        g_backupArrivalHandled = true;
+                        WriteLog("ERROR", "Aborting remaining SWAT rappels because the native ped pool has only %d free slot(s). created=%d requested=%d.",
+                            freeSlots, g_swatRappellersCreated, rappellersRequested);
+                        if (g_swatRappellersCreated == 0)
+                        {
+                            BeginSwatHelicopterDeparture(player, now);
+                            Toast("Not enough free pedestrian slots for SWAT rappel. Helicopter is leaving.");
+                        }
+                        else
+                        {
+                            Toast("SWAT rappel paused because the pedestrian pool is nearly full. Existing officers will finish descending.");
+                        }
+                        return;
+                    }
                     int rappellerHandle = -1;
                     ScriptCommand(0x0503)
                         .I(kSwatRopeMissionPedType)
