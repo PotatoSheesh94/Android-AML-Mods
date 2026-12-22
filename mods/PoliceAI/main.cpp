@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.4, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.5, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2205,6 +2205,22 @@ namespace
                     continue;
                 }
 
+                // Native rappellers are created as COP peds. Keep that type
+                // during the rope descent, then convert them to the same
+                // mission-officer ped type used by managed backup units once
+                // they are safely grounded. This prevents CCopPed's autonomous
+                // cop brain from replacing our follow and combat tasks.
+                if (!IsInVehicle(officer))
+                {
+                    const int oldPedType = *(int32_t*)((uint8_t*)officer + kPedType);
+                    if (oldPedType != kBackupOfficerPedType)
+                    {
+                        *(int32_t*)((uint8_t*)officer + kPedType) = kBackupOfficerPedType;
+                        WriteLog("INFO", "Converted landed SWAT officer from native COP ped type %d to managed mission type %d. officer=%d.",
+                            oldPedType, kBackupOfficerPedType, handle);
+                    }
+                }
+
                 // Release each grounded officer independently. A single stuck
                 // rope task must not keep the other three outside the controller.
                 if (std::find(g_officers.begin(), g_officers.end(), handle) == g_officers.end())
@@ -2901,10 +2917,19 @@ namespace
                         std::find(g_followFootstepsIssuedHandles.begin(),
                                   g_followFootstepsIssuedHandles.end(), handle) !=
                         g_followFootstepsIssuedHandles.end();
+                    // Reassert the SWAT loadout on the ground because native
+                    // cop AI may have changed the selected slot before the
+                    // mission-type conversion. This is not issued during rappel.
+                    if (g_swatTeamActive)
+                    {
+                        GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                    }
                     // TASK_FOLLOW_FOOTSTEPS follows a trail, not the player as
                     // a live moving target. Use GTA's native GOTO_CHAR_ON_FOOT
                     // task so officers actively close distance to the player.
-                    // The Protect mode replaces this task when a threat exists.
+                    // Reissue it on the controller interval to keep up with a
+                    // moving player after the previous finite task completes.
                     ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
                     if (!followTaskAlreadyIssued)
                     {
