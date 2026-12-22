@@ -28,10 +28,11 @@ public final class PoliceAIOverlay {
     private static final String[] LABELS = {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM",
         "RIDE WITH ME", "USE CRUISER", "SWAT BACKUP", "FBI BACKUP",
-        "CALL AIR SUPPORT", "DISMISS HELICOPTER BACKUP", "MILITARY BACKUP", "EDIT BUTTONS"
+        "CALL AIR SUPPORT", "DISMISS HELICOPTER BACKUP", "MILITARY BACKUP",
+        "COP PED TYPE TEST", "EDIT BUTTONS"
     };
 
-    private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 29 };
+    private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 29, 30 };
 
     private FrameLayout root;
     private Button editButton;
@@ -76,8 +77,8 @@ public final class PoliceAIOverlay {
             controls.add(button);
             FrameLayout.LayoutParams params = defaultParams(activity, i);
             // Keep the old edit-button preference slot (9) reserved. The two
-            // new air-support controls use slots 10 and 11 so saved layouts do
-            // not unexpectedly move the new buttons to the old edit position.
+            // New controls use slots after the reserved edit-button slot 9 so
+            // saved layouts do not unexpectedly move existing buttons.
             int positionIndex = i < 9 ? i : i + 1;
             String key = "button_" + positionIndex;
             if (prefs.contains(key + "_x") && prefs.contains(key + "_y")) {
@@ -98,7 +99,7 @@ public final class PoliceAIOverlay {
             root.addView(button, params);
         }
 
-        editButton = makeButton(activity, LABELS[LABELS.length - 1]);
+        editButton = makeButton(activity, "EDIT BUTTONS");
         editButton.setText(editMode ? "DONE EDITING" : "EDIT BUTTONS");
         FrameLayout.LayoutParams editParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(activity, 42),
