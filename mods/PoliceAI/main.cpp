@@ -126,7 +126,6 @@ namespace
     using ScriptProcessFn = void (*)(void*);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
-    using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
 #if defined(__aarch64__)
     using NativeRopeId = unsigned long long;
 #else
@@ -150,7 +149,6 @@ namespace
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
-    TellHeliToGoToCoorsFn g_tellHeliToGoToCoors = nullptr;
     FindRopeFn g_findRope = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
@@ -1937,10 +1935,18 @@ namespace
             playerPosition.y + std::sin(awayAngle) * 260.0f,            playerPosition.z + 55.0f
         };
         void* helicopter = g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr;
-        if (helicopter && g_tellHeliToGoToCoors)
+        if (helicopter)
         {
-            g_tellHeliToGoToCoors(helicopter, g_swatHelicopterLeaveTarget.x,
-                g_swatHelicopterLeaveTarget.y, g_swatHelicopterLeaveTarget.z, 45.0f, 65.0f);
+            // Original SCM HELI_GOTO_COORDS (1186 / 0x04A2) performs the same
+            // CAutomobile::TellHeliToGoToCoors operation without a direct C++ ABI call.
+            ScriptCommand(0x04A2)
+                .I(g_backupVehicleHandle)
+                .F(g_swatHelicopterLeaveTarget.x)
+                .F(g_swatHelicopterLeaveTarget.y)
+                .F(g_swatHelicopterLeaveTarget.z)
+                .F(45.0f)
+                .F(65.0f)
+                .Run();
         }
         else
         {
@@ -2051,9 +2057,16 @@ namespace
             }
             else if (now - g_swatHeliLeaveStartedAtMs > 12000 && g_backupDriverHandle >= 0)
             {
-                if (g_tellHeliToGoToCoors)
-                    g_tellHeliToGoToCoors(car, g_swatHelicopterLeaveTarget.x,
-                        g_swatHelicopterLeaveTarget.y, g_swatHelicopterLeaveTarget.z, 45.0f, 65.0f);
+                // Reissue the original SCM HELI_GOTO_COORDS command. This avoids
+                // depending on a direct CAutomobile member-function ABI call.
+                ScriptCommand(0x04A2)
+                    .I(g_backupVehicleHandle)
+                    .F(g_swatHelicopterLeaveTarget.x)
+                    .F(g_swatHelicopterLeaveTarget.y)
+                    .F(g_swatHelicopterLeaveTarget.z)
+                    .F(45.0f)
+                    .F(65.0f)
+                    .Run();
                 g_swatHeliLeaveStartedAtMs = now;
                 WriteLog("WARN", "SWAT helicopter has not cleared the area yet. Reissuing its departure waypoint. distance_sq=%.2f.", distanceSq);
             }
@@ -2301,13 +2314,17 @@ namespace
                 return;
             if (!g_backupDriveTaskIssued)
             {
-                // 0727 is GTA's original POLICE_HELI_CHASE_ENTITY command.
-                // 0780 only keeps an entity in view, it does not run police pursuit.
+                // Original POLICE_HELI_CHASE_ENTITY (0x0727) consumes four
+                // parameters: vehicle, target ped, target vehicle, and min height.
+                // Use -1 for target vehicle because the chase target is the player ped.
                 ScriptCommand(0x0727)
                     .I(g_backupVehicleHandle)
                     .I(playerHandle)
+                    .I(-1)
                     .F(35.0f)
                     .Run();
+                WriteLog("INFO", "POLICE_HELI_CHASE_ENTITY issued with complete arguments. vehicle=%d target_ped=%d target_vehicle=-1 min_height=35.",
+                    g_backupVehicleHandle, playerHandle);
                 g_backupDriveTaskIssued = true;
                 WriteLog("INFO", "Police Maverick assigned native POLICE_HELI_CHASE_ENTITY pursuit task for SWAT deployment.");
             }
@@ -3840,7 +3857,6 @@ namespace
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
-        g_tellHeliToGoToCoors = Resolve<TellHeliToGoToCoorsFn>("_ZN11CAutomobile19TellHeliToGoToCoorsEfffff");
 #if defined(__aarch64__)
         g_findRope = Resolve<FindRopeFn>("_ZN6CRopes8FindRopeEy");
 #else
@@ -3851,10 +3867,6 @@ namespace
         else
             WriteLog("ERROR", "Native CRopes::FindRope unavailable. SWAT rappel will be disabled safely because rope-pool capacity cannot be verified.");
         WriteLog("INFO", "SWAT deployment uses SCM opcode 0503 CREATE_SWAT_ROPE, which internally creates the native CRopes rope and the rappelling ped. No separate rope creation call is made.");
-        if (g_tellHeliToGoToCoors)
-            WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
-        else
-            WriteLog("WARN", "Native CAutomobile::TellHeliToGoToCoors unavailable. SWAT helicopter departure cannot use the native flight waypoint.");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
@@ -3972,8 +3984,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.5 initialized. SWAT deployment uses native SCM opcode 0503.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.5 native backend ready.");
+    logger->Info("Police AI 0.8.7 initialized. SWAT deployment uses original SCM helicopter commands and opcode 0503.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.7 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
