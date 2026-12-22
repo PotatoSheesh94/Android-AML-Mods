@@ -18,6 +18,7 @@
 #include "include/backup_request_policy.h"
 #include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
+#include "include/scripted_task_guard.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -36,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.34, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.38, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -92,6 +93,15 @@ namespace
         float y;
         float z;
     };
+
+    struct TaskCommandStamp
+    {
+        int pedHandle = -1;
+        uint16_t opcode = 0;
+        uint64_t fingerprint = 0;
+        uint64_t issuedAtMs = 0;
+    };
+    std::vector<TaskCommandStamp> g_taskCommandStamps;
 
     struct ConvoyExitState
     {
@@ -171,6 +181,7 @@ namespace
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
+    uintptr_t g_scriptedTaskRecordsAddress = 0;
     ScriptInitFn g_scriptInit = nullptr;
     ProcessOneCommandFn g_processOneCommand = nullptr;
     FindPlayerPedFn g_findPlayerPed = nullptr;
@@ -358,6 +369,8 @@ namespace
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
+    uint64_t g_lastTaskRecordDiagnosticMs = 0;
+    uint64_t g_suppressedTaskCommandCount = 0;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
     uint64_t g_actionHoldUntilMs = 0;
@@ -408,6 +421,180 @@ namespace
             std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 
+    uint64_t TaskCommandFingerprint(const uint8_t* code, size_t size)
+    {
+        uint64_t hash = 1469598103934665603ULL;
+        for (size_t i = 0; i < size; ++i)
+        {
+            hash ^= code[i];
+            hash *= 1099511628211ULL;
+        }
+        return hash;
+    }
+
+    bool IsTrackedTaskOpcode(uint16_t opcode)
+    {
+        switch (opcode)
+        {
+            case 0x05B9: // TASK_STAND_STILL
+            case 0x05BF: // TASK_LOOK_AT_CHAR
+            case 0x05C4: // TASK_HANDS_UP
+            case 0x05C8: // TASK_LOOK_AROUND
+            case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
+            case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
+            case 0x05CD: // TASK_LEAVE_CAR
+            case 0x05D3: // TASK_GO_TO_COORD_ANY_MEANS / on-foot coordinate task
+            case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
+            case 0x05DE: // TASK_WANDER_STANDARD
+            case 0x05E2: // TASK_KILL_CHAR_ON_FOOT
+            case 0x0633: // TASK_LEAVE_ANY_CAR
+            case 0x0687:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    uint64_t TaskCommandMinimumInterval(uint16_t opcode)
+    {
+        switch (opcode)
+        {
+            case 0x05B9: return 3000;
+            case 0x05BF: return 2500;
+            case 0x05C4: return 12000;
+            case 0x05C8: return 10000;
+            case 0x05CA: return 12000;
+            case 0x05CB: return 10000;
+            case 0x05CD: return 3000;
+            case 0x05D3: return 2200;
+            case 0x05D9: return 2500;
+            case 0x05DE: return 15000;
+            case 0x05E2: return 8000;
+            case 0x0633: return 3000;
+            case 0x0687: return 3000;
+            default: return 0;
+        }
+    }
+
+    bool HasActiveTaskRecord(int pedHandle, uint16_t opcode, void* ped)
+    {
+        if (!g_scriptedTaskRecordsAddress || !ped)
+            return false;
+
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        for (int i = 0; i < 128; ++i)
+        {
+            const uint8_t* record = records + i * 0x28;
+            int32_t recordOpcode = 0;
+            void* recordPed = nullptr;
+            std::memcpy(&recordOpcode, record, sizeof(recordOpcode));
+            std::memcpy(&recordPed, record + 0x18, sizeof(recordPed));
+            if ((recordOpcode & 0xFFFF) == opcode && recordPed == ped)
+                return true;
+        }
+        return false;
+    }
+
+    bool ShouldSuppressDuplicateTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
+    {
+        if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01 ||
+            !g_scriptedTaskRecordsAddress || !g_getPed)
+            return false;
+
+        int32_t pedHandle = -1;
+        std::memcpy(&pedHandle, code + 3, sizeof(pedHandle));
+        if (pedHandle < 0)
+            return false;
+        void* ped = g_getPed(pedHandle);
+        if (!ped || !HasActiveTaskRecord(pedHandle, opcode, ped))
+            return false;
+
+        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
+        auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
+            [pedHandle, opcode](const TaskCommandStamp& item) {
+                return item.pedHandle == pedHandle && item.opcode == opcode;
+            });
+        if (stamp == g_taskCommandStamps.end())
+            return false;
+
+        const uint64_t minimumInterval = TaskCommandMinimumInterval(opcode);
+        const bool sameCommand = stamp->fingerprint == fingerprint;
+        if (policeai::ShouldSuppressTaskRecordCommand(
+            true, true, sameCommand, now, stamp->issuedAtMs, minimumInterval))
+        {
+            ++g_suppressedTaskCommandCount;
+            return true;
+        }
+        return false;
+    }
+
+    void RememberTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
+    {
+        if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01)
+            return;
+        int32_t pedHandle = -1;
+        std::memcpy(&pedHandle, code + 3, sizeof(pedHandle));
+        if (pedHandle < 0)
+            return;
+        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
+        auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
+            [pedHandle, opcode](const TaskCommandStamp& item) {
+                return item.pedHandle == pedHandle && item.opcode == opcode;
+            });
+        if (stamp == g_taskCommandStamps.end())
+        {
+            if (g_taskCommandStamps.size() >= 256)
+                g_taskCommandStamps.erase(g_taskCommandStamps.begin(), g_taskCommandStamps.begin() + 64);
+            g_taskCommandStamps.push_back({pedHandle, opcode, fingerprint, now});
+        }
+        else
+        {
+            stamp->fingerprint = fingerprint;
+            stamp->issuedAtMs = now;
+        }
+    }
+
+    void UpdateTaskRecordDiagnostics(uint64_t now)
+    {
+        if (!g_scriptedTaskRecordsAddress || !g_lastTaskRecordDiagnosticMs ||
+            now - g_lastTaskRecordDiagnosticMs >= 10000)
+        {
+            if (!g_scriptedTaskRecordsAddress)
+                return;
+        }
+        else
+            return;
+
+        g_lastTaskRecordDiagnosticMs = now;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        int total = 0;
+        int policeAI = 0;
+        for (int i = 0; i < 128; ++i)
+        {
+            const uint8_t* record = records + i * 0x28;
+            void* recordPed = nullptr;
+            std::memcpy(&recordPed, record + 0x18, sizeof(recordPed));
+            if (!recordPed)
+                continue;
+            ++total;
+            bool managed = false;
+            for (int handle : g_officers)
+                if (g_getPed && g_getPed(handle) == recordPed) { managed = true; break; }
+            if (!managed)
+                for (int handle : g_backupOfficerHandles)
+                    if (g_getPed && g_getPed(handle) == recordPed) { managed = true; break; }
+            if (!managed && g_backupDriverHandle >= 0 && g_getPed &&
+                g_getPed(g_backupDriverHandle) == recordPed)
+                managed = true;
+            if (managed)
+                ++policeAI;
+        }
+        const char* level = total >= 112 ? "WARN" : total >= 96 ? "WARN" : "INFO";
+        WriteLog(level, "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d duplicate_task_commands_suppressed=%llu.",
+            total, policeAI, (unsigned long long)g_suppressedTaskCommandCount);
+        g_suppressedTaskCommandCount = 0;
+    }
+
     void WriteLog(const char* level, const char* format, ...)
     {
         std::lock_guard<std::mutex> lock(g_logMutex);
@@ -442,10 +629,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.37-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.37", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.38-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.38", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.37 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.38 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -520,6 +707,13 @@ namespace
             if (m_overflow || !g_scriptInit || !g_processOneCommand)
                 return false;
 
+            uint16_t opcode = 0;
+            if (m_size >= sizeof(opcode))
+                std::memcpy(&opcode, m_code, sizeof(opcode));
+            const uint64_t now = NowMs();
+            if (ShouldSuppressDuplicateTaskCommand(opcode, m_code, m_size, now))
+                return true;
+
             std::memset(&g_script, 0, sizeof(g_script));
             g_scriptInit(&g_script);
             std::memcpy(g_script.name, "policeai", 8);
@@ -527,6 +721,7 @@ namespace
             g_script.currentIP = m_code;
             g_script.isMission = 0;
             g_processOneCommand(&g_script);
+            RememberTaskCommand(opcode, m_code, m_size, now);
 
             for (int i = 0; i < m_outputCount; ++i)
             {
@@ -3140,7 +3335,7 @@ namespace
                         handle, playerHandle);
                 }
             }
-            g_convoyNextHoldAtMs = now + 1800;
+            g_convoyNextHoldAtMs = now + 2600;
         }
 
         const bool hasPlayerVehicle = playerVehicleHandle >= 0 &&
@@ -3505,9 +3700,9 @@ namespace
                 backDistance, carAhead);
 
             const bool targetMoved = !unit.taskIssued ||
-                DistanceSquared(target, unit.lastTarget) >= 16.0f;
-            const bool orderDue = !unit.lastOrderMs || now - unit.lastOrderMs >= 1000;
-            const bool orderExpired = !unit.lastOrderMs || now - unit.lastOrderMs >= 5000;
+                DistanceSquared(target, unit.lastTarget) >= 36.0f;
+            const bool orderDue = !unit.lastOrderMs || now - unit.lastOrderMs >= 2500;
+            const bool orderExpired = !unit.lastOrderMs || now - unit.lastOrderMs >= 8000;
             if (!waitingForRiders && ((targetMoved && orderDue) || orderExpired))
             {
                 ScriptCommand(0x05D1)
@@ -4418,7 +4613,7 @@ namespace
         // the response pending if GTA has not yet registered a seat occupant.
         const bool driverSeated =
             GetVehicleDriverHandle(g_backupVehicleHandle) == g_backupDriverHandle;
-        if (now - g_lastBackupEntryRetryMs >= 2500)
+        if (now - g_lastBackupEntryRetryMs >= 12000)
         {
             if (!driverSeated && !g_backupIsHelicopter)
             {
@@ -4917,14 +5112,17 @@ namespace
 
         // Combat is limited to explicit player commands or the separate
         // damage-confirmed defensive response. Never hunt by criminal ped type.
+        // Match refresh cadence to native task duration. Replacing scripted
+        // tasks every sub-second created unnecessary CPedScriptedTaskRecord
+        // churn in SA:COOP missions.
         const uint64_t interval =
-            g_mode == OfficerMode::Pursuit ? 2500 :
-            g_mode == OfficerMode::Protect ? 1800 :
-            g_mode == OfficerMode::Arrest ? 2200 :
-            g_mode == OfficerMode::Hold ? 2600 :
-            g_mode == OfficerMode::Guard ? 2200 :
-            g_mode == OfficerMode::Investigate ? 2200 :
-            g_mode == OfficerMode::Follow ? 900 : 1800;
+            g_mode == OfficerMode::Pursuit ? 7500 :
+            g_mode == OfficerMode::Protect ? 3500 :
+            g_mode == OfficerMode::Arrest ? 3000 :
+            g_mode == OfficerMode::Hold ? 3500 :
+            g_mode == OfficerMode::Guard ? 3000 :
+            g_mode == OfficerMode::Investigate ? 3000 :
+            g_mode == OfficerMode::Follow ? 2600 : 3000;
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
 
@@ -5462,11 +5660,14 @@ namespace
     constexpr uint16_t kSpeechContextSolo = 199;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShoot = 182;
-    constexpr size_t kPedSpeechOffset = 0x294;
-    constexpr size_t kPedSpeechSize = 0x100;
-    constexpr size_t kPedSpeechInitializedOffset = 0x90;
-    constexpr size_t kPedSpeechVoiceTypeOffset = 0x92;
-    constexpr size_t kPedSpeechVoiceIdOffset = 0x94;
+    // Android GTA SA 2.11.311 CPed::m_pedSpeech layout, independently
+    // verified against SA:COOP's PedSpeech.cpp and CopyPed.cpp:
+    // CPed + 0x340, size 0x130, initialized 0xB8, voice type 0xBA, voice ID 0xBC.
+    constexpr size_t kPedSpeechOffset = 0x340;
+    constexpr size_t kPedSpeechSize = 0x130;
+    constexpr size_t kPedSpeechInitializedOffset = 0xB8;
+    constexpr size_t kPedSpeechVoiceTypeOffset = 0xBA;
+    constexpr size_t kPedSpeechVoiceIdOffset = 0xBC;
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
@@ -5496,10 +5697,10 @@ namespace
             return false;
         }
 
-        // SA:COOP's player-model implementation uses this exact CPed layout:
-        // m_pedSpeech begins at 0x294 and occupies 0x100 bytes. Stop the old
-        // speech slot, rebuild from model 280, and restore the previous entity
-        // if the model has no initialized voice.
+        // Use the Android 2.11.311 CPed layout confirmed by SA:COOP's own
+        // speech synchronization and player-model code. Do not use the older
+        // 0x294 PC/mobile layout here. Stop the old slot, initialize from model
+        // 280, and restore the previous speech entity if no voice is assigned.
         uint8_t* speech = (uint8_t*)player + kPedSpeechOffset;
         g_pedSpeechStop(speech);
         uint8_t previousSpeech[kPedSpeechSize]{};
@@ -6528,6 +6729,8 @@ namespace
         // after STOP AI disables the ground-officer controller.
         SetPoliceCrashStage(8); // helicopter and air-support lifecycle
         UpdateAirSupport(player, updateNow);
+        SetPoliceCrashStage(9); // shared scripted task-record pressure diagnostics
+        UpdateTaskRecordDiagnostics(NowMs());
         SetPoliceCrashStage(0);
     }
  
@@ -6673,6 +6876,11 @@ namespace
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
+        g_scriptedTaskRecordsAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN22CPedScriptedTaskRecord16ms_scriptedTasksE");
+        WriteLog(g_scriptedTaskRecordsAddress ? "INFO" : "WARN",
+            "SA:COOP scripted task-record monitor %s. Duplicate active task suppression %s.",
+            g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
+            g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
@@ -6713,6 +6921,7 @@ namespace
         WriteLog("INFO", "LAPD1 recognition uses native actor relationship opcodes 077A/077B. Gang challenge suppression uses reversible CPedType relationships with save-time restoration. Player ped type is never modified.");
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         WriteLog("INFO", "OS_ApplicationTick hook installed. Police AI updates now run outside active script context.");
+        WriteLog("INFO", "Native speech layout: CPed+0x340 size=0x130 initialized=0xB8 voice_type=0xBA voice_id=0xBC.");
         return true;
     }
 }
@@ -6811,8 +7020,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.37 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.37 native backend ready.");
+    logger->Info("Police AI 0.9.38 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.38 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
