@@ -1,3 +1,8 @@
+## Police AI 0.9.23
+
+- Moved the Police AI game-thread scheduler from `CRunningScript::Process` to `OS_ApplicationTick`. This prevents Police AI script commands from running while SA:COOP has an active `CurrentScript()` context, which could cause its ped and vehicle creation hooks to misclassify Police AI backup units as mission-script entities.
+- This is a source-level compatibility fix based on SA:COOP's script ownership hooks. Multiplayer crash prevention and normal gameplay still require in-game verification.
+
 ## Police AI 0.9.15
 
 - Made Ride With Me and Use Cruiser mutually exclusive. Selecting Ride With Me releases the convoy controller before passenger tasks are issued, preventing the cruiser scheduler from ordering newly boarded officers back out.
