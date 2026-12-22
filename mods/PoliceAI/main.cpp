@@ -53,7 +53,6 @@ namespace
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kCopPedType = 6;
-    constexpr int kSwatRopeMissionPedType = 27; // Required by native SCM opcode 0503
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
     // Their police appearance and loadout remain unchanged.
@@ -125,13 +124,6 @@ namespace
     using ScriptProcessFn = void (*)(void*);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
-#if defined(__aarch64__)
-    using NativeRopeId = unsigned long long;
-#else
-    using NativeRopeId = uint32_t;
-#endif
-    using FindRopeFn = int32_t (*)(NativeRopeId);
-
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -148,7 +140,6 @@ namespace
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
-    FindRopeFn g_findRope = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -171,14 +162,8 @@ namespace
     uint64_t g_backupNextExitTaskAtMs = 0;
     uint64_t g_backupArrivalHandledAtMs = 0;
     uint64_t g_backupChoiceDeadlineAtMs = 0;
-    uint64_t g_swatNextRappelAtMs = 0;
-    uint64_t g_swatLastRappelAtMs = 0;
-    uint64_t g_swatLastHeliSampleAtMs = 0;
-    uint64_t g_swatHoverStableSinceMs = 0;
     Vec3 g_swatLastHeliSamplePosition{};
-    bool g_swatHoverReadyLogged = false;
     uint64_t g_swatHeliLeaveStartedAtMs = 0;
-    int g_swatLastRappelHandle = -1;
     int g_swatRappellersCreated = 0;
     bool g_swatHelicopterLeaving = false;
     bool g_swatWantedDispatchTriggered = false;
@@ -688,8 +673,6 @@ namespace
             g_swatKnownPedHandles.push_back(handle);
             g_backupRappelHandles.push_back(handle);
             ++g_swatRappellersCreated;
-            g_swatLastRappelHandle = handle;
-            g_swatLastRappelAtMs = now;
             g_backupRappelReleaseAtMs = now + 18000;
             g_backupArrivalHandled = g_swatRappellersCreated >= g_backupRequestedCount;
             g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
@@ -698,23 +681,6 @@ namespace
                 handle, g_swatRappellersCreated, pedPosition.x, pedPosition.y, pedPosition.z,
                 g_swatRappellersCreated, g_backupRequestedCount);
         }
-    }
-
-    int CountActiveSwatRopes()
-    {
-        if (!g_findRope)
-            return -1;
-
-        // The original Android CreateRopeForSwatPed uses an 8-bit counter
-        // and assigns IDs 100..355. FindRope lets us count occupied SWAT slots
-        // without guessing from elapsed time or touching CRopes' private array.
-        int active = 0;
-        for (NativeRopeId ropeId = 100; ropeId <= 355; ++ropeId)
-        {
-            if (g_findRope(ropeId) >= 0)
-                ++active;
-        }
-        return active;
     }
 
     bool IsInVehicle(void* ped);
@@ -971,14 +937,7 @@ namespace
         g_backupRappelReleaseAtMs = 0;
         g_backupNextExitTaskAtMs = 0;
         g_backupArrivalHandledAtMs = 0;
-        g_swatNextRappelAtMs = 0;
-        g_swatLastRappelAtMs = 0;
-        g_swatLastHeliSampleAtMs = 0;
-        g_swatHoverStableSinceMs = 0;
-        g_swatLastHeliSamplePosition = {};
-        g_swatHoverReadyLogged = false;
         g_swatHeliLeaveStartedAtMs = 0;
-        g_swatLastRappelHandle = -1;
         g_swatRappellersCreated = 0;
         g_swatHelicopterLeaving = false;
         if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
@@ -1011,14 +970,7 @@ namespace
         g_backupArrivalExitIssuedHandles.clear();
         g_backupNextExitTaskAtMs = 0;
         g_backupArrivalHandledAtMs = 0;
-        g_swatNextRappelAtMs = 0;
-        g_swatLastRappelAtMs = 0;
-        g_swatLastHeliSampleAtMs = 0;
-        g_swatHoverStableSinceMs = 0;
-        g_swatLastHeliSamplePosition = {};
-        g_swatHoverReadyLogged = false;
         g_swatHeliLeaveStartedAtMs = 0;
-        g_swatLastRappelHandle = -1;
         g_swatRappellersCreated = 0;
         g_swatHelicopterLeaving = false;
         g_rideAlongExitIssuedHandles.clear();
@@ -1809,13 +1761,6 @@ namespace
             g_rideAlongNextExitTaskAtMs = 0;
             g_followFootstepsIssuedHandles.clear();
             g_lastRideAlongOrderMs = 0;
-            g_swatNextRappelAtMs = 0;
-            g_swatLastRappelAtMs = 0;
-            g_swatLastHeliSampleAtMs = 0;
-            g_swatHoverStableSinceMs = 0;
-            g_swatLastHeliSamplePosition = {};
-            g_swatHoverReadyLogged = false;
-            g_swatLastRappelHandle = -1;
             g_swatRappellersCreated = 0;
             g_swatHelicopterLeaving = false;
             g_swatHeliLeaveStartedAtMs = 0;
@@ -3852,16 +3797,7 @@ namespace
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
-#if defined(__aarch64__)
-        g_findRope = Resolve<FindRopeFn>("_ZN6CRopes8FindRopeEy");
-#else
-        g_findRope = Resolve<FindRopeFn>("_ZN6CRopes8FindRopeEj");
-#endif
-        if (g_findRope)
-            WriteLog("INFO", "Native CRopes::FindRope resolved for SWAT rope-pool capacity checks.");
-        else
-            WriteLog("ERROR", "Native CRopes::FindRope unavailable. SWAT rappel will be disabled safely because rope-pool capacity cannot be verified.");
-        WriteLog("INFO", "SWAT deployment uses native CHeli::ProcessControl and CHeli::SendDownSwat. SCM opcode 0503 is not used for helicopter rappellers.");
+        WriteLog("INFO", "SWAT deployment uses native CHeli::ProcessControl and CHeli::SendDownSwat. Native rope registration is checked by the game's own helicopter routine.");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
