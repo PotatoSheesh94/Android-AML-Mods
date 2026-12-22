@@ -210,6 +210,7 @@ namespace
     bool g_airSupportPending = false;
     bool g_airSupportLeaving = false;
     Vec3 g_airSupportLeaveTarget{};
+    Vec3 g_airSupportLeaveOrigin{};
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
     std::vector<int> g_rideAlongPendingSeats;
@@ -2132,6 +2133,7 @@ namespace
         g_airSupportPending = false;
         g_airSupportLeaving = false;
         g_airSupportLeaveTarget = {};
+        g_airSupportLeaveOrigin = {};
     }
 
     void IssueAirSupportApproach(void* player, uint64_t now)
@@ -2193,12 +2195,28 @@ namespace
             return;
         }
 
-        const Vec3 playerPosition = PedPosition(player);
-        const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
+        Vec3 departureOrigin = PedPosition(player);
+        float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
+        const bool playerOutdoors = *(int8_t*)((uint8_t*)player + kPedArea) == 0;
+        if (!playerOutdoors)
+        {
+            // Interior coordinates are not in the outdoor world coordinate
+            // space. Start the departure vector from the helicopter itself.
+            if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&departureOrigin.x))
+                .Out(reinterpret_cast<int32_t*>(&departureOrigin.y))
+                .Out(reinterpret_cast<int32_t*>(&departureOrigin.z)).Run())
+            {
+                Toast("Maverick departure could not read its current position.");
+                return;
+            }
+            awayAngle = 0.78539816f;
+        }
+        g_airSupportLeaveOrigin = departureOrigin;
         g_airSupportLeaveTarget = {
-            playerPosition.x + std::cos(awayAngle) * 300.0f,
-            playerPosition.y + std::sin(awayAngle) * 300.0f,
-            playerPosition.z
+            departureOrigin.x + std::cos(awayAngle) * 300.0f,
+            departureOrigin.y + std::sin(awayAngle) * 300.0f,
+            departureOrigin.z
         };
         ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
@@ -2347,11 +2365,20 @@ namespace
 
         if (g_airSupportLeaving)
         {
-            if (player && DistanceSquared(helicopterPosition, PedPosition(player)) >= 25600.0f)
+            const bool playerOutdoors = player &&
+                *(int8_t*)((uint8_t*)player + kPedArea) == 0;
+            const float distanceFromDepartureOriginSq =
+                DistanceSquared(helicopterPosition, g_airSupportLeaveOrigin);
+            const float distanceFromPlayerSq = playerOutdoors
+                ? DistanceSquared(helicopterPosition, PedPosition(player)) : 0.0f;
+            const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= 25600.0f;
+            const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= 25600.0f;
+            if (clearedDepartureOrigin && clearedCurrentPlayer)
             {
                 const bool preserveOccupied = HasExternalVehicleOccupant(g_airSupportVehicleHandle);
-                WriteLog("INFO", "Dismissed Maverick cleared the player by at least 160 metres. vehicle=%d occupied=%d. %s",
-                    g_airSupportVehicleHandle, preserveOccupied ? 1 : 0,
+                WriteLog("INFO", "Dismissed Maverick cleared its departure origin and player distance. vehicle=%d origin_distance_sq=%.1f player_distance_sq=%.1f occupied=%d. %s",
+                    g_airSupportVehicleHandle, distanceFromDepartureOriginSq,
+                    distanceFromPlayerSq, preserveOccupied ? 1 : 0,
                     preserveOccupied ? "Preserving externally occupied helicopter." : "Removing empty helicopter.");
                 if (!preserveOccupied)
                 {
@@ -2379,7 +2406,7 @@ namespace
             return;
         }
 
-        if (!player)
+        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
         const int suspectHandle = FindNearestCriminal(player, 220.0f);
         if (suspectHandle >= 0 && suspectHandle != g_airSupportTargetHandle &&
