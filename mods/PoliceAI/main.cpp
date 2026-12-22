@@ -196,7 +196,6 @@ namespace
     bool g_lapd1SpeechSampleValid = false;
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
-    uint64_t g_lapd1LastWalkVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
@@ -5203,7 +5202,6 @@ namespace
         g_lapd1SpeechReady = false;
         g_lapd1SpeechSampleValid = false;
         g_lapd1SpeechLastSampleMs = 0;
-        g_lapd1LastWalkVoiceMs = 0;
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
         g_lapd1PendingKillVoice = false;
