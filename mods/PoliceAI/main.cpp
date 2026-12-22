@@ -206,6 +206,7 @@ namespace
     int g_airSupportVehicleHandle = -1;
     int g_airSupportPilotHandle = -1;
     int g_airSupportTargetHandle = -1;
+    int g_airSupportTargetVehicleHandle = -1;
     uint64_t g_airSupportLastModelRequestMs = 0;
     uint64_t g_airSupportLastOrderMs = 0;
     uint64_t g_airSupportLastDepartureOrderMs = 0;
@@ -1286,6 +1287,7 @@ namespace
         g_airSupportLastModelRequestMs = 0;
         g_airSupportLastOrderMs = 0;
         g_airSupportTargetHandle = -1;
+        g_airSupportTargetVehicleHandle = -1;
         g_lastBackupRequestAtMs = now;
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
@@ -2214,6 +2216,7 @@ namespace
         g_airSupportVehicleHandle = -1;
         g_airSupportPilotHandle = -1;
         g_airSupportTargetHandle = -1;
+        g_airSupportTargetVehicleHandle = -1;
         g_airSupportLastModelRequestMs = 0;
         g_airSupportLastOrderMs = 0;
         g_airSupportLastDepartureOrderMs = 0;
@@ -2241,6 +2244,7 @@ namespace
             .F(45.0f).F(65.0f).Run();
         ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
         g_airSupportTargetHandle = -1;
+        g_airSupportTargetVehicleHandle = -1;
         g_airSupportLastOrderMs = now;
         WriteLog("INFO", "Maverick air support assigned a native approach waypoint. vehicle=%d target=player_area waypoint=(%.1f,%.1f,%.1f).",
             g_airSupportVehicleHandle, waypoint.x, waypoint.y, waypoint.z);
@@ -2321,6 +2325,7 @@ namespace
             .F(g_airSupportLeaveTarget.z)
             .F(45.0f).F(65.0f).Run();
         g_airSupportTargetHandle = -1;
+        g_airSupportTargetVehicleHandle = -1;
         g_airSupportLeaving = true;
         g_airSupportLastDepartureOrderMs = now;
         WriteLog("INFO", "Maverick air support dismissed. Native helicopter departure waypoint assigned. vehicle=%d target=(%.1f,%.1f,%.1f).",
@@ -2410,6 +2415,7 @@ namespace
             g_airSupportPending = false;
             g_airSupportLeaving = false;
             g_airSupportTargetHandle = -1;
+        g_airSupportTargetVehicleHandle = -1;
                 g_airSupportLastOrderMs = 0;
             g_airSupportLastDepartureOrderMs = 0;
             WriteLog("INFO", "Police Maverick air support spawned off-screen. vehicle=%d model=%d pilot=%d spawn=(%.1f,%.1f,%.1f).",
@@ -2506,7 +2512,9 @@ namespace
             return;
         int suspectVehicleHandle = -1;
         const int suspectHandle = FindNearestAirSupportTarget(player, 220.0f, suspectVehicleHandle);
-        if (suspectHandle >= 0 && suspectHandle != g_airSupportTargetHandle &&
+        if (suspectHandle >= 0 &&
+            (suspectHandle != g_airSupportTargetHandle ||
+             suspectVehicleHandle != g_airSupportTargetVehicleHandle) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
         {
@@ -2518,6 +2526,7 @@ namespace
             {
                 ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
                 g_airSupportTargetHandle = suspectHandle;
+                g_airSupportTargetVehicleHandle = suspectVehicleHandle;
                 g_airSupportLastOrderMs = now;
                 WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=70.",
                     g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
