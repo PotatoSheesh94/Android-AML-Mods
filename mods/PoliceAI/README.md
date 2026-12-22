@@ -1,3 +1,12 @@
+## Police AI 0.9.35
+
+- Fixed the LAPD1 player speech entity layout for GTA SA Android 2.11.311. The previous implementation used the desktop-style 0x294 speech offset and 0x90/0x92/0x94 fields, which do not match the mobile build.
+- Uses the SA:COOP-verified mobile layout at CPed +0x340, with initialized, audio type, and voice ID fields at +0xB8, +0xBA, and +0xBC. Corrected the native Initialise symbol to the mobile CEntity mangling used by SA:COOP.
+- Rebuilds the local player's speech entity from model 280 and verifies that GTA loaded PED_TYPE_EMG / VOICE_EMG_LAPD1 (emergency voice ID 13) before enabling voice comments. It never changes the gameplay ped type.
+- Uses native GTA speech contexts for patrol/search (180), foot pursuit (43), and player-caused pedestrian kills (184). Speech requests force audibility, log the returned sound ID, and retry patrol/pursuit comments if the game cannot queue them.
+- Reduced the walking-comment interval to 30 seconds. Chase and kill cooldowns now advance only after GTA accepts the speech request.
+- Native speech playback and SA:COOP audio replication still require in-game confirmation on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.34
 
 - Added LAPD1 virtual pedestrian recognition without changing the local player's actual ped type. While model 280 is active, nearby ambient pedestrians within 80 metres receive a native GTA relationship update that makes them respect PLAYER1. The update covers civilians, gang members, dealers, criminals, and other ambient pedestrian types while excluding player peds, cops, managed backup officers, and mission-specific ped types.
