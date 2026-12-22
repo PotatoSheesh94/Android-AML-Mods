@@ -2336,8 +2336,8 @@ namespace
             .F(g_airSupportLeaveTarget.y)
             .F(g_airSupportLeaveTarget.z)
             .F(200.0f).F(280.0f).Run();
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+        ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+        ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportLeaving = true;
@@ -2559,7 +2559,9 @@ namespace
                     .F(g_airSupportLeaveTarget.x)
                     .F(g_airSupportLeaveTarget.y)
                     .F(g_airSupportLeaveTarget.z)
-                    .F(45.0f).F(65.0f).Run();
+                    .F(200.0f).F(280.0f).Run();
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 g_airSupportLastDepartureOrderMs = now;
                 WriteLog("WARN", "Maverick has not cleared the area. Reissuing its departure waypoint. distance_sq=%.1f.",
                     player ? DistanceSquared(helicopterPosition, PedPosition(player)) : -1.0f);
@@ -2623,7 +2625,7 @@ namespace
                 g_airSupportTargetHandle = suspectHandle;
                 g_airSupportTargetVehicleHandle = suspectVehicleHandle;
                 g_airSupportLastOrderMs = now;
-                WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=70.",
+                WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
                     g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
             }
             else
