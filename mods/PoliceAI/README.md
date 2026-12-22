@@ -1,3 +1,11 @@
+## Police AI 0.9.30
+
+- Replaced the Maverick's repeated fixed-coordinate inbound orders with GTA's native HELI_FOLLOW_ENTITY (0726) task. The helicopter now follows the live player ped and the player's current vehicle, keeping a 70-unit follow radius instead of repeatedly resetting a waypoint that can leave it climbing in place.
+- The native follow task is maintained while no hostile target is available and is reassigned only when the player changes vehicles or the support state changes. Hostile target acquisition still switches to native POLICE_HELI_CHASE_ENTITY (0727), then returns to following the player when the hostile target is no longer available.
+- Reworked dismissal to calculate a waypoint from the helicopter's actual current position, extending 450 units farther away from the player. Reduced the departure altitude band from 200..280 to 80..110 to avoid a large vertical climb before horizontal travel.
+- Added departure position, player-distance, origin-distance, and target-distance diagnostics every five seconds so a stationary or vertically climbing helicopter can be distinguished from one making horizontal progress.
+- This is a source-level correction. Actual inbound movement, arrival positioning, dismissal, and SA:COOP synchronization still require in-game verification on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.29
 
 - Added native LAPD1 player speech initialization. When the local player uses model 280, the mod rebuilds the player's speech audio entity from the model's configured emergency-police voice data instead of leaving the speech entity initialized for CJ. If the native speech symbols are unavailable or the model has no initialized voice, the previous speech entity is preserved.
