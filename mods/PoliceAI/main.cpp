@@ -17,7 +17,6 @@
 #include "include/backup_request_policy.h"
 #include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
-#include "include/swat_rappel_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -36,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.8, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.9, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -166,6 +165,7 @@ namespace
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
+    std::vector<int> g_swatKnownPedHandles;
     std::vector<int> g_backupArrivalExitIssuedHandles;
     uint64_t g_backupRappelReleaseAtMs = 0;
     uint64_t g_backupNextExitTaskAtMs = 0;
@@ -621,6 +621,83 @@ namespace
     bool PedPoolHasRoom()
     {
         return PedPoolFreeSlots() > kPedPoolKeepFree;
+    }
+
+    void CaptureExistingSwatPedHandles()
+    {
+        g_swatKnownPedHandles.clear();
+        if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+            return;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return;
+
+        for (int32_t index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            void* ped = g_getPed(index);
+            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+                continue;
+            const int handle = g_getPedRef(ped);
+            if (handle >= 0)
+                g_swatKnownPedHandles.push_back(handle);
+        }
+        WriteLog("INFO", "Captured %zu pre-existing SWAT-model pedestrians before native helicopter deployment.",
+            g_swatKnownPedHandles.size());
+    }
+
+    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, uint64_t now)
+    {
+        if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+            return;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return;
+
+        for (int32_t index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            void* ped = g_getPed(index);
+            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+                continue;
+
+            const int handle = g_getPedRef(ped);
+            if (handle < 0 || handle == g_backupDriverHandle ||
+                std::find(g_swatKnownPedHandles.begin(), g_swatKnownPedHandles.end(), handle) != g_swatKnownPedHandles.end())
+                continue;
+
+            // CHeli::SendDownSwat creates the ped at one of the four rope
+            // attachment points. A newly-created SWAT model within this small
+            // radius is therefore an officer deployed by this helicopter.
+            const Vec3 pedPosition = PedPosition(ped);
+            if (DistanceSquared(pedPosition, helicopterPosition) > 625.0f)
+                continue;
+
+            g_swatKnownPedHandles.push_back(handle);
+            g_backupRappelHandles.push_back(handle);
+            ++g_swatRappellersCreated;
+            g_swatLastRappelHandle = handle;
+            g_swatLastRappelAtMs = now;
+            g_backupRappelReleaseAtMs = now + 18000;
+            g_backupArrivalHandled = g_swatRappellersCreated >= g_backupRequestedCount;
+            g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
+
+            WriteLog("INFO", "Tracked original native CHeli::SendDownSwat officer. ped=%d index=%d position=(%.2f, %.2f, %.2f) deployed=%d/%d.",
+                handle, g_swatRappellersCreated, pedPosition.x, pedPosition.y, pedPosition.z,
+                g_swatRappellersCreated, g_backupRequestedCount);
+        }
     }
 
     int CountActiveSwatRopes()
@@ -1643,14 +1720,15 @@ namespace
         for (float offset : offsets)
         {
             const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 210.0f;
-            const float candidateY = origin.y + std::sin(angle) * 210.0f;
+            const float candidateX = origin.x + std::cos(angle) * 250.0f;
+            const float candidateY = origin.y + std::sin(angle) * 250.0f;
             const Vec3 screenProbe{candidateX, candidateY, origin.z + 8.0f};
             if (ScriptCommand(0x00C2)
                 .F(screenProbe.x).F(screenProbe.y).F(screenProbe.z).F(5.0f).Run())
                 continue;
 
-            spawn = {candidateX, candidateY, origin.z + 42.0f};
+            // Match native CHeli::GenerateHeli's initial +50m spawn height.
+            spawn = {candidateX, candidateY, origin.z + 50.0f};
             spawnHeading = playerHeading;
             return true;
         }
@@ -1698,7 +1776,10 @@ namespace
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();
             g_pendingBackup = request.requestedCount;
-            g_backupRequestedCount = request.requestedCount;
+            // Native CHeli instances start with four SWAT occupants. Match the
+            // original helicopter crew instead of manually spawning a smaller
+            // number of unrelated mission peds with opcode 0503.
+            g_backupRequestedCount = request.agency == BackupAgency::SWAT ? 4 : request.requestedCount;
             g_backupAgency = request.agency;
             g_backupIsHelicopter = request.agency == BackupAgency::SWAT;
             g_swatDeploymentPending = g_backupIsHelicopter;
@@ -1886,6 +1967,8 @@ namespace
 
         g_backupVehicleHandle = carHandle;
         g_backupDriverHandle = driverHandle;
+        if (g_backupIsHelicopter)
+            CaptureExistingSwatPedHandles();
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading, 18.0f);
         g_backupDriveTaskIssued = false;
         g_backupLastDriveTarget = {};
@@ -2337,9 +2420,15 @@ namespace
                     .I(g_backupVehicleHandle)
                     .I(playerHandle)
                     .I(-1)
-                    .F(35.0f)
+                    .F(12.0f)
                     .Run();
-                WriteLog("INFO", "POLICE_HELI_CHASE_ENTITY issued with complete arguments. vehicle=%d target_ped=%d target_vehicle=-1 min_height=35.",
+                // Match CHeli::GenerateHeli: native police Maverick cruise speed
+                // is 70 and minimum terrain clearance is 12 metres.
+                ScriptCommand(0x00AD)
+                    .I(g_backupVehicleHandle)
+                    .F(70.0f)
+                    .Run(); // SET_CAR_CRUISE_SPEED
+                WriteLog("INFO", "Native police-heli pursuit initialized. vehicle=%d target_ped=%d target_vehicle=-1 min_height=12 cruise_speed=70.",
                     g_backupVehicleHandle, playerHandle);
                 g_backupDriveTaskIssued = true;
                 WriteLog("INFO", "Police Maverick assigned native POLICE_HELI_CHASE_ENTITY pursuit task for SWAT deployment.");
@@ -2351,196 +2440,37 @@ namespace
                 .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
                 .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z))
                 .Run();
-            const Vec3 playerPosition = PedPosition(player);
-            const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
-            const float offsetX = helicopterPosition.x - playerPosition.x;
-            const float offsetY = helicopterPosition.y - playerPosition.y;
-            const float horizontalDistanceSquared = offsetX * offsetX + offsetY * offsetY;
 
-            // Sample actual world-position changes instead of relying on the
-            // broad native chase radius. CREATE_SWAT_ROPE is delayed until the
-            // helicopter is close, at a safe altitude, and genuinely hovering.
-            float horizontalSpeed = 999999.0f;
-            float verticalSpeed = 999999.0f;
-            if (g_swatLastHeliSampleAtMs && now > g_swatLastHeliSampleAtMs)
+            // Do not create rappellers with SCM opcode 0503. That opcode creates
+            // a generic rope task, not CHeli's helicopter-attached SWAT sequence.
+            // With MISSION_HELI_POLICE_BEHAVIOUR active, GTA's own
+            // CHeli::ProcessControl calls SendDownSwat automatically. The
+            // original native function enforces its own strict conditions:
+            // within 50m, total 3D speed <= 0.1m/s, rope-point ground within
+            // 2.5m of target height, and no water below the rope.
+            TrackNativeSwatRappellers(helicopterPosition, now);
+
+            if (g_swatRappellersCreated >= g_backupRequestedCount && g_backupRequestedCount > 0)
             {
-                const uint64_t sampleDeltaMs = now - g_swatLastHeliSampleAtMs;
-                if (sampleDeltaMs >= 80 && sampleDeltaMs <= 1000)
-                {
-                    const float seconds = (float)sampleDeltaMs / 1000.0f;
-                    const float dx = helicopterPosition.x - g_swatLastHeliSamplePosition.x;
-                    const float dy = helicopterPosition.y - g_swatLastHeliSamplePosition.y;
-                    const float dz = helicopterPosition.z - g_swatLastHeliSamplePosition.z;
-                    horizontalSpeed = std::sqrt(dx * dx + dy * dy) / seconds;
-                    verticalSpeed = std::fabs(dz) / seconds;
-                }
-            }
-            g_swatLastHeliSamplePosition = helicopterPosition;
-            g_swatLastHeliSampleAtMs = now;
-
-            const bool helicopterInDeploymentArea = policeai::IsSwatRappelPositionSafe(
-                horizontalDistanceSquared, altitudeAbovePlayer);
-            const bool helicopterHovering = helicopterInDeploymentArea &&
-                horizontalSpeed <= policeai::kSwatRappelMaxHorizontalSpeed &&
-                verticalSpeed <= policeai::kSwatRappelMaxVerticalSpeed;
-            if (helicopterHovering)
-            {
-                if (!g_swatHoverStableSinceMs)
-                    g_swatHoverStableSinceMs = now;
-            }
-            else
-            {
-                g_swatHoverStableSinceMs = 0;
-                g_swatHoverReadyLogged = false;
-            }
-
-            const uint64_t stableHoverMs = g_swatHoverStableSinceMs && now >= g_swatHoverStableSinceMs
-                ? now - g_swatHoverStableSinceMs : 0;
-            const bool helicopterOverhead = policeai::IsSwatRappelReady(
-                horizontalDistanceSquared, altitudeAbovePlayer,
-                horizontalSpeed, verticalSpeed, stableHoverMs);
-            if (helicopterOverhead && !g_swatHoverReadyLogged)
-            {
-                g_swatHoverReadyLogged = true;
-                WriteLog("INFO", "SWAT helicopter reached stable rappel hover. horizontal_distance=%.2f altitude=%.2f horizontal_speed=%.2f vertical_speed=%.2f stable_ms=%llu.",
-                    std::sqrt(horizontalDistanceSquared), altitudeAbovePlayer,
-                    horizontalSpeed, verticalSpeed, (unsigned long long)stableHoverMs);
-            }
-
-            if (helicopterOverhead)
-            {
-
-
-                const int rappellersRequested = std::max(0, g_backupRequestedCount);
-                if (g_swatRappellersCreated < rappellersRequested && now >= g_swatNextRappelAtMs)
-                {
-                    bool previousClear = true;
-                    if (g_swatLastRappelHandle >= 0)
-                    {
-                        void* previous = g_getPed ? g_getPed(g_swatLastRappelHandle) : nullptr;
-                        if (previous && helicopterPosition.z - PedPosition(previous).z < 6.0f && now - g_swatLastRappelAtMs < 9000)
-                            previousClear = false;
-                    }
-                    if (previousClear)
-                    {
-                    // The native CHeli helper returns CVector by value and its
-                    // class layout is not fully exposed for this target. Avoid
-                    // that fragile native ABI path. Opcode 0503 is the original
-                    // SCM SWAT-rope creator and accepts world-space coordinates.
-                    const int index = g_swatRappellersCreated;
-                    float helicopterHeadingDegrees = 0.0f;
-                    const bool headingRead = ScriptCommand(0x0174)
-                        .I(g_backupVehicleHandle)
-                        .Out(reinterpret_cast<int32_t*>(&helicopterHeadingDegrees))
-                        .Run(); // GET_CAR_HEADING, returned in degrees
-                    if (!headingRead || !std::isfinite(helicopterHeadingDegrees))
-                        helicopterHeadingDegrees = 0.0f;
-
-                    const float headingRadians = helicopterHeadingDegrees * 0.01745329252f;
-                    const float localX = (index % 2 == 0) ? -1.2f : 1.2f;
-                    const float localY = (index < 2) ? -1.0f : 1.0f;
-                    const float cosine = std::cos(headingRadians);
-                    const float sine = std::sin(headingRadians);
-                    const Vec3 ropeStart{
-                        helicopterPosition.x + cosine * localX - sine * localY,
-                        helicopterPosition.y + sine * localX + cosine * localY,
-                        helicopterPosition.z - 0.5f
-                    };
-
-                    // Opcode 0503 is the complete original GTA operation. It
-                    // creates the rope, creates the ped, and assigns the native
-                    // CTaskComplexUseSwatRope task. Calling CRopes separately
-                    // first would allocate a second rope per officer and exhaust
-                    // the game's fixed rope pool during repeated dispatches.
-                    // The original opcode dereferences CPopulation::AddPed's
-                    // result without a null check, and CreateRopeForSwatPed
-                    // ignores RegisterRope's false result when all eight slots
-                    // are occupied. Verify both native pools before invoking it.
-                    const int freePedSlots = PedPoolFreeSlots();
-                    const int activeSwatRopes = CountActiveSwatRopes();
-                    WriteLog("INFO", "SWAT native pool preflight. free_ped_slots=%d active_swat_ropes=%d.",
-                        freePedSlots, activeSwatRopes);
-                    if (freePedSlots <= 1 || activeSwatRopes < 0 || activeSwatRopes >= 8)
-                    {
-                        g_swatDeploymentPending = false;
-                        g_backupArrivalHandled = true;
-                        WriteLog("ERROR", "Aborting remaining SWAT rappels because native capacity is unsafe. free_ped_slots=%d active_swat_ropes=%d created=%d requested=%d.",
-                            freePedSlots, activeSwatRopes, g_swatRappellersCreated, rappellersRequested);
-                        const char* capacityReason = activeSwatRopes < 0
-                            ? "native rope-pool lookup is unavailable"
-                            : activeSwatRopes >= 8
-                                ? "all eight native rope slots are occupied"
-                                : "the pedestrian pool is nearly full";
-                        if (g_swatRappellersCreated == 0)
-                        {
-                            BeginSwatHelicopterDeparture(player, now);
-                            char message[160] = {};
-                            std::snprintf(message, sizeof(message), "SWAT rappel unavailable because %s. Helicopter is leaving.", capacityReason);
-                            Toast(message);
-                        }
-                        else
-                        {
-                            char message[176] = {};
-                            std::snprintf(message, sizeof(message), "SWAT rappel paused because %s. Existing officers will finish descending.", capacityReason);
-                            Toast(message);
-                        }
-                        return;
-                    }
-                    int rappellerHandle = -1;
-                    ScriptCommand(0x0503)
-                        .I(kSwatRopeMissionPedType)
-                        .I(285)
-                        .F(ropeStart.x)
-                        .F(ropeStart.y)
-                        .F(ropeStart.z)
-                        .Out(&rappellerHandle)
-                        .Run(); // CREATE_SWAT_ROPE
-                    // ScriptCommand::Run returns the SCM condition flag, not a
-                    // generic command-success status. Validate the output handle
-                    // and resolve it through the ped pool instead.
-                    void* rappeller = rappellerHandle >= 0 && g_getPed
-                        ? g_getPed(rappellerHandle) : nullptr;
-                    if (!rappeller)
-                    {
-                        // Opcode 0503 may already have allocated its rope before
-                        // a later ped/task step failed. Never blindly retry it,
-                        // because that can leak another rope slot each time.
-                        g_swatDeploymentPending = false;
-                        g_backupArrivalHandled = true;
-                        WriteLog("ERROR", "Native CREATE_SWAT_ROPE did not produce a valid SWAT ped for rappeller %d. Aborting this deployment to avoid repeated partial rope allocations. output_handle=%d.",
-                            index + 1, rappellerHandle);
-                        Toast("SWAT rappel deployment failed safely. The helicopter is leaving.");
-                        BeginSwatHelicopterDeparture(player, now);
-                        return;
-                    }
-                    else
-                    {
-                        GrantBackupAgencyLoadout(rappellerHandle, BackupAgency::SWAT);
-                        g_backupOfficerHandles.push_back(rappellerHandle);
-                        g_backupRappelHandles.push_back(rappellerHandle);
-                        ++g_swatRappellersCreated;
-                        g_swatLastRappelHandle = rappellerHandle;
-                        g_swatLastRappelAtMs = now;
-                        g_swatNextRappelAtMs = now + 4500;
-                        g_backupRappelReleaseAtMs = now + 18000;
-                        g_backupArrivalHandled = g_swatRappellersCreated >= rappellersRequested;
-                        g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
-                        Toast("SWAT officers are rappelling using GTA's native rope task.");
-                        WriteLog("INFO", "Native SCM 0503 created SWAT rappeller. ped=%d index=%d rope_start=(%.2f, %.2f, %.2f) heli_heading=%.2f.",
-                            rappellerHandle, g_swatRappellersCreated,
-                            ropeStart.x, ropeStart.y, ropeStart.z, helicopterHeadingDegrees);
-                    }
-                    }
-                }
+                g_backupArrivalHandled = true;
+                if (!g_backupArrivalHandledAtMs)
+                    g_backupArrivalHandledAtMs = now;
             }
             else if (now - g_backupSpawnedAtMs > 90000)
             {
                 g_backupArrivalHandled = true;
                 g_swatDeploymentPending = false;
-                BeginSwatHelicopterDeparture(player, now);
-                Toast("SWAT helicopter could not reach its native deployment range and is leaving the area.");
-                WriteLog("WARN", "SWAT rappel deployment skipped after 90 seconds because native police-heli pursuit did not reach its deployment envelope. distance_sq=%.2f altitude=%.2f.",
-                    DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
+                if (g_swatRappellersCreated == 0)
+                {
+                    BeginSwatHelicopterDeparture(player, now);
+                    Toast("SWAT helicopter could not complete its native deployment and is leaving.");
+                }
+                else if (!g_backupRappelReleaseAtMs)
+                {
+                    g_backupRappelReleaseAtMs = now + 18000;
+                }
+                WriteLog("WARN", "Native SWAT deployment reached its 90-second limit. tracked_officers=%d requested=%d.",
+                    g_swatRappellersCreated, g_backupRequestedCount);
             }
             return;
         }
@@ -3931,7 +3861,7 @@ namespace
             WriteLog("INFO", "Native CRopes::FindRope resolved for SWAT rope-pool capacity checks.");
         else
             WriteLog("ERROR", "Native CRopes::FindRope unavailable. SWAT rappel will be disabled safely because rope-pool capacity cannot be verified.");
-        WriteLog("INFO", "SWAT deployment uses SCM opcode 0503 CREATE_SWAT_ROPE, which internally creates the native CRopes rope and the rappelling ped. No separate rope creation call is made.");
+        WriteLog("INFO", "SWAT deployment uses native CHeli::ProcessControl and CHeli::SendDownSwat. SCM opcode 0503 is not used for helicopter rappellers.");
 
         const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
@@ -4049,8 +3979,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.8 initialized. SWAT rappel waits for a stable helicopter hover before deployment.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.8 native backend ready.");
+    logger->Info("Police AI 0.8.9 initialized. SWAT deployment uses original CHeli::SendDownSwat behavior.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.9 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
