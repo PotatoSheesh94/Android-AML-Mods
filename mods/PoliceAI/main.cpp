@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.35, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.36, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,10 +413,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.35", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.36", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.35 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.36 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3606,18 +3606,12 @@ namespace
         if (car < 0)
             return false;
 
-        g_backupOfficerHandles.clear();
-        g_backupPassengerSeats.clear();
-        auto recruit = [](int handle)
-        {
-            // Same ped type as spawned backup, so native cop AI stops overriding orders.
-            *(int32_t*)((uint8_t*)g_getPed(handle) + kPedType) = kBackupOfficerPedType;
-            GrantBackupAgencyLoadout(handle, BackupAgency::LAPD);
-            ApplyBackupCombatProfile(handle, BackupAgency::LAPD);
-            g_officers.push_back(handle);
-            g_backupOfficerHandles.push_back(handle);
-        };
-        recruit(driver);
+        // Patrol cops keep the game's own driving behaviour and leave again, so
+        // swap them for managed officers with the same look, in the same seats.
+        struct Seat { int ped; int seat; int model; };
+        std::vector<Seat> crew;
+        auto modelOf = [](int handle) { return (int)*(int16_t*)((uint8_t*)g_getPed(handle) + 0x32); };
+        crew.push_back({driver, -1, modelOf(driver)});
         const int capacity = GetVehiclePassengerCapacity(car);
         for (int seat = 0; seat < capacity; ++seat)
         {
@@ -3625,13 +3619,42 @@ namespace
                 continue; // 0432 is unsafe on an empty seat
             int passenger = -1;
             ScriptCommand(0x0432).I(car).I(seat).Out(&passenger).Run();
-            if (!isPatrolCop(passenger))
-                continue;
-            recruit(passenger);
-            g_backupPassengerSeats.push_back(seat);
+            if (isPatrolCop(passenger))
+                crew.push_back({passenger, seat, modelOf(passenger)});
         }
 
+        g_backupOfficerHandles.clear();
+        g_backupPassengerSeats.clear();
+        for (const Seat& member : crew)
+            ScriptCommand(0x009B).I(member.ped).Run();
         ScriptCommand(0x00A9).I(car).Run(); // drop the patrol route
+
+        driver = -1;
+        for (const Seat& member : crew)
+        {
+            int officer = -1;
+            if (member.seat < 0)
+                ScriptCommand(0x0129).I(car).I(kBackupOfficerPedType).I(member.model).Out(&officer).Run();
+            else
+                ScriptCommand(0x01C8).I(car).I(kBackupOfficerPedType).I(member.model)
+                    .I(member.seat).Out(&officer).Run();
+            if (officer < 0 || !g_getPed(officer))
+            {
+                WriteLog("WARN", "Could not replace patrol officer. vehicle=%d seat=%d.", car, member.seat);
+                if (member.seat < 0)
+                    return false; // no driver: fall back to normal backup
+                continue;
+            }
+            GrantBackupAgencyLoadout(officer, BackupAgency::LAPD);
+            ApplyBackupCombatProfile(officer, BackupAgency::LAPD);
+            g_officers.push_back(officer);
+            g_backupOfficerHandles.push_back(officer);
+            if (member.seat < 0)
+                driver = officer;
+            else
+                g_backupPassengerSeats.push_back(member.seat);
+        }
+
         ScriptCommand(0x020A).I(car).I(1).Run();
         ScriptCommand(0x0397).I(car).I(1).Run(); // siren on
         g_backupVehicleHandle = car;
@@ -6356,8 +6379,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.35 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.35 native backend ready.");
+    logger->Info("Police AI 0.9.36 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.36 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
