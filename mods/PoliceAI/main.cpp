@@ -365,14 +365,16 @@ namespace
             std::lock_guard<std::mutex> lock(g_logMutex);
             if (!g_logFile)
             {
-                g_logFile = std::fopen("/storage/emulated/0/Download/policeai.log", "a");
+                g_logFile = std::fopen("/storage/emulated/0/Download/policeai.log", "w");
                 if (!g_logFile)
-                    g_logFile = std::fopen("/sdcard/Download/policeai.log", "a");
+                    g_logFile = std::fopen("/sdcard/Download/policeai.log", "w");
             }
         }
-        WriteLog("INFO", "===== Police AI session started =====");
+        WriteLog("INFO", "============================================================");
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.23", kGameVersion);
+        WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI could not open Download/policeai.log. Logcat remains available.");
+            logger->Print(LogP_Warn, "Police AI 0.9.23 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5289,7 +5291,7 @@ ON_MOD_LOAD()
     }
 
     logger->Info("Police AI 0.9.14 initialized. USE CRUISER uses one shared driver-verified vehicle resolver for the button and convoy controller, with diagnostic logging. LAPD backups use one Colt with 100 accuracy.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.14 native backend ready.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.23 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
