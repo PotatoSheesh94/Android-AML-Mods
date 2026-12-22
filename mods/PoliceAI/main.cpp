@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.7, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.8, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -173,6 +173,10 @@ namespace
     uint64_t g_backupChoiceDeadlineAtMs = 0;
     uint64_t g_swatNextRappelAtMs = 0;
     uint64_t g_swatLastRappelAtMs = 0;
+    uint64_t g_swatLastHeliSampleAtMs = 0;
+    uint64_t g_swatHoverStableSinceMs = 0;
+    Vec3 g_swatLastHeliSamplePosition{};
+    bool g_swatHoverReadyLogged = false;
     uint64_t g_swatHeliLeaveStartedAtMs = 0;
     int g_swatLastRappelHandle = -1;
     int g_swatRappellersCreated = 0;
@@ -892,6 +896,10 @@ namespace
         g_backupArrivalHandledAtMs = 0;
         g_swatNextRappelAtMs = 0;
         g_swatLastRappelAtMs = 0;
+        g_swatLastHeliSampleAtMs = 0;
+        g_swatHoverStableSinceMs = 0;
+        g_swatLastHeliSamplePosition = {};
+        g_swatHoverReadyLogged = false;
         g_swatHeliLeaveStartedAtMs = 0;
         g_swatLastRappelHandle = -1;
         g_swatRappellersCreated = 0;
@@ -928,6 +936,10 @@ namespace
         g_backupArrivalHandledAtMs = 0;
         g_swatNextRappelAtMs = 0;
         g_swatLastRappelAtMs = 0;
+        g_swatLastHeliSampleAtMs = 0;
+        g_swatHoverStableSinceMs = 0;
+        g_swatLastHeliSamplePosition = {};
+        g_swatHoverReadyLogged = false;
         g_swatHeliLeaveStartedAtMs = 0;
         g_swatLastRappelHandle = -1;
         g_swatRappellersCreated = 0;
@@ -1718,6 +1730,10 @@ namespace
             g_lastRideAlongOrderMs = 0;
             g_swatNextRappelAtMs = 0;
             g_swatLastRappelAtMs = 0;
+            g_swatLastHeliSampleAtMs = 0;
+            g_swatHoverStableSinceMs = 0;
+            g_swatLastHeliSamplePosition = {};
+            g_swatHoverReadyLogged = false;
             g_swatLastRappelHandle = -1;
             g_swatRappellersCreated = 0;
             g_swatHelicopterLeaving = false;
@@ -2337,10 +2353,59 @@ namespace
                 .Run();
             const Vec3 playerPosition = PedPosition(player);
             const float altitudeAbovePlayer = helicopterPosition.z - playerPosition.z;
-            // Native police-heli pursuit uses an approach/orbit envelope rather
-            // than a fixed cylinder directly above the player.
-            const bool helicopterOverhead = policeai::IsSwatRappelRange(
-                DistanceSquared(helicopterPosition, playerPosition), altitudeAbovePlayer);
+            const float offsetX = helicopterPosition.x - playerPosition.x;
+            const float offsetY = helicopterPosition.y - playerPosition.y;
+            const float horizontalDistanceSquared = offsetX * offsetX + offsetY * offsetY;
+
+            // Sample actual world-position changes instead of relying on the
+            // broad native chase radius. CREATE_SWAT_ROPE is delayed until the
+            // helicopter is close, at a safe altitude, and genuinely hovering.
+            float horizontalSpeed = 999999.0f;
+            float verticalSpeed = 999999.0f;
+            if (g_swatLastHeliSampleAtMs && now > g_swatLastHeliSampleAtMs)
+            {
+                const uint64_t sampleDeltaMs = now - g_swatLastHeliSampleAtMs;
+                if (sampleDeltaMs >= 80 && sampleDeltaMs <= 1000)
+                {
+                    const float seconds = (float)sampleDeltaMs / 1000.0f;
+                    const float dx = helicopterPosition.x - g_swatLastHeliSamplePosition.x;
+                    const float dy = helicopterPosition.y - g_swatLastHeliSamplePosition.y;
+                    const float dz = helicopterPosition.z - g_swatLastHeliSamplePosition.z;
+                    horizontalSpeed = std::sqrt(dx * dx + dy * dy) / seconds;
+                    verticalSpeed = std::fabs(dz) / seconds;
+                }
+            }
+            g_swatLastHeliSamplePosition = helicopterPosition;
+            g_swatLastHeliSampleAtMs = now;
+
+            const bool helicopterInDeploymentArea = policeai::IsSwatRappelPositionSafe(
+                horizontalDistanceSquared, altitudeAbovePlayer);
+            const bool helicopterHovering = helicopterInDeploymentArea &&
+                horizontalSpeed <= policeai::kSwatRappelMaxHorizontalSpeed &&
+                verticalSpeed <= policeai::kSwatRappelMaxVerticalSpeed;
+            if (helicopterHovering)
+            {
+                if (!g_swatHoverStableSinceMs)
+                    g_swatHoverStableSinceMs = now;
+            }
+            else
+            {
+                g_swatHoverStableSinceMs = 0;
+                g_swatHoverReadyLogged = false;
+            }
+
+            const uint64_t stableHoverMs = g_swatHoverStableSinceMs && now >= g_swatHoverStableSinceMs
+                ? now - g_swatHoverStableSinceMs : 0;
+            const bool helicopterOverhead = policeai::IsSwatRappelReady(
+                horizontalDistanceSquared, altitudeAbovePlayer,
+                horizontalSpeed, verticalSpeed, stableHoverMs);
+            if (helicopterOverhead && !g_swatHoverReadyLogged)
+            {
+                g_swatHoverReadyLogged = true;
+                WriteLog("INFO", "SWAT helicopter reached stable rappel hover. horizontal_distance=%.2f altitude=%.2f horizontal_speed=%.2f vertical_speed=%.2f stable_ms=%llu.",
+                    std::sqrt(horizontalDistanceSquared), altitudeAbovePlayer,
+                    horizontalSpeed, verticalSpeed, (unsigned long long)stableHoverMs);
+            }
 
             if (helicopterOverhead)
             {
@@ -3984,8 +4049,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.7 initialized. SWAT deployment uses original SCM helicopter commands and opcode 0503.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.7 native backend ready.");
+    logger->Info("Police AI 0.8.8 initialized. SWAT rappel waits for a stable helicopter hover before deployment.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.8 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
