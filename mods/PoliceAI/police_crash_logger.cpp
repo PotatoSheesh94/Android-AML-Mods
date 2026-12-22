@@ -14,8 +14,8 @@ namespace
 {
     constexpr int kFatalSignals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE};
     constexpr const char* kLogPaths[] = {
-        "/storage/emulated/0/Download/policeai.log",
-        "/sdcard/Download/policeai.log"
+        "/storage/emulated/0/Download/policeai_crash.log",
+        "/sdcard/Download/policeai_crash.log"
     };
 
     int g_crashLogFd = -1;
@@ -207,7 +207,7 @@ void InitializePoliceCrashLogger()
 
     dl_iterate_phdr(CollectModuleRanges, nullptr);
 
-    static const char ready[] = "INFO: native crash signal logger installed.\n";
+    static const char ready[] = "INFO: Police AI fatal crash log ready. Persistent file: policeai_crash.log.\n";
     WriteAll(g_crashLogFd, ready, sizeof(ready) - 1);
 
     struct sigaction action{};
