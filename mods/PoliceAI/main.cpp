@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <dlfcn.h>
 #include <deque>
 #include <mutex>
 #include <vector>
@@ -70,10 +71,9 @@ namespace
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr float kBackupResponseCruiseSpeed = policeai::kBackupResponseCruiseSpeed;
     // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
-    constexpr int kBackupResponseDrivingStyle = 5;
-    // Native GTA SA DRIVING_STYLE_AVOID_CARS. The convoy still uses the
-    // road-network TASK_CAR_DRIVE_TO_COORD task, but steers around traffic.
-    constexpr int kBackupConvoyDrivingStyle = 5;
+    // Emergency style 4 ignores traffic lights while still reacting to blocking cars.
+    constexpr int kBackupResponseDrivingStyle = policeai::kBackupRushDrivingStyle;
+    constexpr int kBackupConvoyDrivingStyle = policeai::kBackupRushDrivingStyle;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -177,6 +177,7 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
+    using SaCoopCopyOfFn = int (*)(void*);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -204,6 +205,11 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    // Optional SA:COOP bridge. Its player-copy lookup is used only when exported.
+    // PvP is enabled when SA:COOP clears CGameLogic::bPlayersCannotTargetEachother.
+    SaCoopCopyOfFn g_saCoopCopyOf = nullptr;
+    bool* g_saCoopNoPlayerTargets = nullptr;
+    bool g_saCoopPlayerBridgeLogged = false;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -1183,6 +1189,20 @@ namespace
         return bestHandle;
     }
 
+    void RefreshSaCoopPlayerBridge()
+    {
+        if (!g_saCoopCopyOf)
+            g_saCoopCopyOf = reinterpret_cast<SaCoopCopyOfFn>(dlsym(RTLD_DEFAULT, "_ZN4coop7players6CopyOfEPv"));
+        if (!g_saCoopNoPlayerTargets && g_gameBase)
+            g_saCoopNoPlayerTargets = reinterpret_cast<bool*>(ResolveGameSymbol("_ZN10CGameLogic29bPlayersCannotTargetEachotherE"));
+        if (!g_saCoopPlayerBridgeLogged && (g_saCoopCopyOf || g_saCoopNoPlayerTargets))
+        {
+            WriteLog("INFO", "SA:COOP player-defense bridge. copy_lookup=%d pvp_state=%d.",
+                g_saCoopCopyOf ? 1 : 0, g_saCoopNoPlayerTargets ? 1 : 0);
+            g_saCoopPlayerBridgeLogged = true;
+        }
+    }
+
     int FindNearestAttacker(void* victim, float maxDistance)
     {
         if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress) return -1;
@@ -1195,6 +1215,10 @@ namespace
         if (victimHandle < 0) return -1;
         const Vec3 origin = PedPosition(victim);
         const int8_t area = *(int8_t*)((uint8_t*)victim + kPedArea);
+        RefreshSaCoopPlayerBridge();
+        const bool localPlayerVictim = g_findPlayerPed && victim == g_findPlayerPed(-1);
+        const bool playerVsPlayerEnabled = localPlayerVictim && g_saCoopCopyOf &&
+            g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
         float bestDistance = maxDistance * maxDistance;
         int bestHandle = -1;
         for (int i = 0; i < size; ++i)
@@ -1206,11 +1230,16 @@ namespace
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType <= 1 || pedType == kCopPedType) continue;
+            const bool isRemotePlayer = g_saCoopCopyOf && g_saCoopCopyOf(ped) >= 0;
+            if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType) continue;
+            // SA:COOP player copies are never considered hostile unless the host's
+            // Friendly fire setting is enabled and the local player is the victim.
+            if (isRemotePlayer && !playerVsPlayerEnabled) continue;
             const float distance = DistanceSquared(origin, PedPosition(ped));
             if (distance >= bestDistance) continue;
             const bool damagedVictim = ScriptCommand(0x051A).I(victimHandle).I(handle).Run();
-            if (!policeai::ShouldRetaliateToPed(damagedVictim, handle == victimHandle, IsOfficerHandle(handle)))
+            if (!policeai::ShouldRetaliateToPed(damagedVictim, isRemotePlayer,
+                IsOfficerHandle(handle), playerVsPlayerEnabled))
                 continue;
             bestDistance = distance;
             bestHandle = handle;
