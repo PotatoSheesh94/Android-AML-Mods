@@ -2407,20 +2407,44 @@ namespace
             ScriptCommand(0x00AD).I(vehicleHandle).F(70.0f).Run();
 
             int pilotHandle = -1;
-            if (!ScriptCommand(0x0129).I(vehicleHandle).I(kBackupOfficerPedType)
-                .I(kLAPD1Model).Out(&pilotHandle).Run() ||
-                pilotHandle < 0 || !g_getPed || !g_getPed(pilotHandle) ||
-                GetVehicleDriverHandle(vehicleHandle) != pilotHandle)
+            // CREATE_CHAR_INSIDE_CAR (0129) creates the ped and places it in
+            // the driver's seat. Like CREATE_CAR (00A5), its Run() condition
+            // result is not a reliable creation-success indicator. The
+            // ground-backup path validates the returned handle and pool
+            // lookup instead of treating Run() as a boolean success value.
+            const bool createPilotCondition = ScriptCommand(0x0129)
+                .I(vehicleHandle).I(kBackupOfficerPedType)
+                .I(kLAPD1Model).Out(&pilotHandle).Run();
+            void* pilot = pilotHandle >= 0 && g_getPed
+                ? g_getPed(pilotHandle) : nullptr;
+            void* helicopter = g_getVehicle ? g_getVehicle(vehicleHandle) : nullptr;
+            void* pilotVehicle = pilot
+                ? *reinterpret_cast<void**>((uint8_t*)pilot + kPedVehicle) : nullptr;
+            // GTA SA Android 2.11.311 CVehicle driver pointer is at 0x5A0.
+            // Verify the actual native seat relationship rather than relying
+            // only on the script condition flag or a second script query.
+            void* nativeDriver = helicopter
+                ? *reinterpret_cast<void**>((uint8_t*)helicopter + 0x5A0) : nullptr;
+            const int queriedDriverHandle = GetVehicleDriverHandle(vehicleHandle);
+            const bool pilotSeated = pilot && helicopter &&
+                pilotVehicle == helicopter && nativeDriver == pilot;
+            if (!pilotSeated)
             {
-                if (pilotHandle >= 0 && g_getPed && g_getPed(pilotHandle))
+                WriteLog("ERROR", "Maverick CREATE_CHAR_INSIDE_CAR validation failed. condition_result=%d vehicle=%d vehicle_ptr=%p pilot=%d pilot_ptr=%p pilot_vehicle=%p native_driver=%p queried_driver=%d model=%d.",
+                    createPilotCondition ? 1 : 0, vehicleHandle, helicopter,
+                    pilotHandle, pilot, pilotVehicle, nativeDriver,
+                    queriedDriverHandle, kLAPD1Model);
+                if (pilotHandle >= 0 && pilot)
                     ScriptCommand(0x009B).I(pilotHandle).Run();
-                ScriptCommand(0x00A6).I(vehicleHandle).Run();
+                if (helicopter)
+                    ScriptCommand(0x00A6).I(vehicleHandle).Run();
                 g_airSupportPending = false;
-                Toast("Maverick pilot could not be seated. Air support cancelled.");
-                WriteLog("ERROR", "Maverick pilot creation or driver-seat verification failed. vehicle=%d pilot=%d.",
-                    vehicleHandle, pilotHandle);
+                Toast("Maverick pilot creation failed. Check policeai.log.");
                 return;
             }
+            WriteLog("INFO", "Maverick pilot seated and validated using native ped/vehicle pointers. condition_result=%d vehicle=%d pilot=%d queried_driver=%d.",
+                createPilotCondition ? 1 : 0, vehicleHandle, pilotHandle,
+                queriedDriverHandle);
 
             g_airSupportVehicleHandle = vehicleHandle;
             g_airSupportPilotHandle = pilotHandle;
