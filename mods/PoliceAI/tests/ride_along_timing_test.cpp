@@ -34,17 +34,14 @@ int main()
     assert(ShouldIssueFollowFootsteps(false));
     assert(!ShouldIssueFollowFootsteps(true));
 
-    // The native police-heli chase uses a generous approach envelope. Rope anchors
-    // are validated only after local-to-world matrix transformation.
+    // The native CHeli::SendDownSwat routine only deploys within 50 metres.
+    // It performs its own ground-height, rope, model, and distance checks.
     using policeai::IsSwatRappelRange;
-    using policeai::IsValidSwatRopeAnchor;
     assert(IsSwatRappelRange(0.0f, 35.0f));
-    assert(IsSwatRappelRange(6400.0f, 70.0f));
-    assert(!IsSwatRappelRange(6400.1f, 35.0f));
+    assert(IsSwatRappelRange(2500.0f, 45.0f));
+    assert(!IsSwatRappelRange(2500.1f, 35.0f));
     assert(!IsSwatRappelRange(100.0f, 17.9f));
     assert(!IsSwatRappelRange(100.0f, 70.1f));
-    assert(IsValidSwatRopeAnchor(100.0f));
-    assert(!IsValidSwatRopeAnchor(100.1f));
 
     // A pending timestamp slightly newer than the current tick must not
     // underflow into an immediate timeout.
