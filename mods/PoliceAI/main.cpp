@@ -2376,6 +2376,8 @@ namespace
                     // are occupied. Verify both native pools before invoking it.
                     const int freePedSlots = PedPoolFreeSlots();
                     const int activeSwatRopes = CountActiveSwatRopes();
+                    WriteLog("INFO", "SWAT native pool preflight. free_ped_slots=%d active_swat_ropes=%d.",
+                        freePedSlots, activeSwatRopes);
                     if (freePedSlots <= 1 || activeSwatRopes < 0 || activeSwatRopes >= 8)
                     {
                         g_swatDeploymentPending = false;
