@@ -1,3 +1,11 @@
+## Police AI 0.9.36
+
+- Added an ENTER PATROL CAR overlay button. When Police AI is enabled, it searches within 55 metres for the nearest occupied LAPD police cruiser (model 596) whose living driver is a native COP ped and which has an available passenger seat.
+- Uses GTA's native TASK_ENTER_CAR_AS_PASSENGER command (05CA) to board the player without taking control away from the patrol officer. The officer remains the driver and continues normal driving behavior.
+- The action does not require backup officers to be assigned. It rejects attempts while the player is already inside a vehicle, and reports when no eligible occupied patrol cruiser or free passenger seat is nearby.
+- Existing overlay button positions are preserved. The new button receives its own saved position slot after the existing controls.
+- Source-level implementation only. Actual patrol-car detection, passenger boarding, driver behavior, and SA:COOP synchronization require in-game testing on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.35
 
 - Added LAPD1 gang-challenge suppression. While model 280 is active, GTA's native gang ped-type relationships for GANG1 through GANG10 are temporarily changed to respect PLAYER1. This targets the native relationship table used by gang behavior, rather than relying only on per-ped relationship changes.
