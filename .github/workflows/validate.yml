@@ -125,7 +125,7 @@ jobs:
           grep -Fq 'kBackupRushDrivingStyle = 4' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'kConvoyPlayerVehicleDetectionGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'kConvoyAssignmentRecoveryGraceMs' mods/PoliceAI/main.cpp
-          grep -Fq 'Recovering escort officer into the same reserved vehicle' mods/PoliceAI/main.cpp
+          grep -Fq 'never issue another' mods/PoliceAI/main.cpp
           grep -Fq 'leftAfterBoarding' mods/PoliceAI/main.cpp
           grep -Fq 'g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets' mods/PoliceAI/main.cpp
           grep -Fq 'kPedPlayerData = 0x540' mods/PoliceAI/main.cpp
