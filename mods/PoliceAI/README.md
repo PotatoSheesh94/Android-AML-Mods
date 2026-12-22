@@ -1,3 +1,13 @@
+## Police AI 0.9.41: stable escort vehicle assignments
+
+- Escort drivers retain their original LSPD cruiser or SWAT Enforcer assignment while GTA and SA:COOP vehicle-seat references briefly disagree.
+- If an assigned driver is genuinely on foot and the reserved car is empty, the controller retries that same vehicle for up to 15 seconds before considering another assignment. It no longer immediately sends the officer back to the vehicle-selection queue.
+- Passenger assignments receive the same 15-second recovery grace after a confirmed boarding, preventing brief seat-state desynchronization from ejecting passengers into another vehicle assignment.
+- The player must remain detected as on foot for three seconds before the escort team is ordered to dismount. This avoids unnecessary exit and re-entry cycles during short SA:COOP vehicle transitions.
+- Added regression checks for the assignment recovery and player vehicle-detection grace periods.
+
+These changes are source-level and require in-game testing with a full escort vehicle and multiple backup agencies to confirm that officers keep their assigned seats and do not switch between available police vehicles.
+
 ## Police AI 0.9.40: emergency driving and SA:COOP player defense
 
 - Ground backup response vehicles and player-following escort vehicles now use GTA driving style 4, which ignores traffic lights while still reacting to blocking vehicles. The emergency speed remains high, with the existing slower approach near the destination.
