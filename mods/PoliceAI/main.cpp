@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.42, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.43, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -633,7 +633,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.42-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.42", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.43-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.43", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.40 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -3005,11 +3005,13 @@ namespace
             return false;
 
         const float maxDistanceSquared = maxDistance * maxDistance;
-        // Tier 0: the officer's agency vehicle.
-        // Tier 1: any other supported police/military vehicle.
-        // Tier 2: an unoccupied ordinary traffic vehicle, only if no priority
-        // vehicle exists nearby. Occupied NPC vehicles are never commandeered.
-        for (int pass = 0; pass < 3; ++pass)
+        // Only use the supported police fleet. Never fall back to ordinary
+        // pedestrian traffic cars. That fallback caused officers to abandon
+        // or compete over vehicles when their own police cruisers were nearby.
+        // Pass 0 prefers the officer's agency vehicle. Pass 1 accepts another
+        // supported police/military vehicle only when the preferred model is
+        // unavailable. Every selected vehicle is reserved before task issue.
+        for (int pass = 0; pass < 2; ++pass)
         {
             float bestScore = maxDistanceSquared;
             int bestHandle = -1;
@@ -3020,13 +3022,12 @@ namespace
                     continue;
                 const int candidateHandle = (index << 8) | (uint8_t)map[index];
                 int candidateModel = 0;
-                if (!IsEmptyConvoyVehicle(candidateHandle, candidateModel))
+                if (!IsEmptyConvoyVehicle(candidateHandle, candidateModel) ||
+                    !IsPriorityConvoyVehicleModel(candidateModel))
                     continue;
 
-                const bool priorityModel = IsPriorityConvoyVehicleModel(candidateModel);
                 if ((pass == 0 && candidateModel != preferredModel) ||
-                    (pass == 1 && (!priorityModel || candidateModel == preferredModel)) ||
-                    (pass == 2 && priorityModel))
+                    (pass == 1 && candidateModel == preferredModel))
                     continue;
 
                 Vec3 position{};
@@ -3716,8 +3717,8 @@ namespace
             if (!g_convoyPoolWarning)
             {
                 g_convoyPoolWarning = true;
-                Toast("Police AI: no unoccupied civilian vehicle nearby. Officers are waiting.");
-                WriteLog("INFO", "No unoccupied civilian vehicle within range. officer=%d pending=%zu.",
+                Toast("Police AI: no unoccupied police vehicle nearby. Officers are staying with the convoy.");
+                WriteLog("INFO", "No unoccupied supported police vehicle within range. Officer remains pending instead of taking ordinary traffic. officer=%d pending=%zu.",
                     officerHandle, g_convoyPendingOfficerHandles.size());
             }
             return;
@@ -3740,7 +3741,7 @@ namespace
         WriteLog("INFO", "Assigned backup officer to available world vehicle. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d created=%d remaining_pending=%zu.",
             officerHandle, pendingPedModel, availableVehicleModel, availableVehicleHandle,
             formationSlot, createdEscortVehicle ? 1 : 0, g_convoyPendingOfficerHandles.size());
-        Toast("Found an unoccupied civilian vehicle. Officer is taking the wheel.");
+        Toast("Found an available police vehicle. Officer is taking the wheel.");
     }
 
     void UpdateBackupSpawning(void* player, uint64_t now)
