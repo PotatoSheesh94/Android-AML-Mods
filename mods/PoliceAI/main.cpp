@@ -1068,7 +1068,8 @@ namespace
     void DeleteOfficers()
     {
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        DismissAirSupportBackup(player, NowMs());
+        if (g_airSupportPending || g_airSupportVehicleHandle >= 0)
+            DismissAirSupportBackup(player, NowMs());
         DeleteConvoyCruisers();
         g_backupRequestQueue.clear();
         g_lastBackupRequestAtMs = 0;
