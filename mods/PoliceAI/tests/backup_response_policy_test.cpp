@@ -31,6 +31,7 @@ int main()
     assert(kBackupResponseCruiseSpeed == 45.0f);
     assert(kBackupRushDrivingStyle == 2);
     assert(kBackupEmergencyDrivingStyle == 2);
+    assert(kBackupEscortDrivingStyle == 2);
     assert(kBackupResponseNearSpeed < kBackupResponseCruiseSpeed);
     assert(kBackupResponseTargetRefreshDistanceSquared < 625.0f);
 
