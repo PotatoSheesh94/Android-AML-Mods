@@ -1899,6 +1899,14 @@ namespace
         return false;
     }
 
+    bool IsConvoyOfficer(int handle)
+    {
+        return std::find(g_convoyPendingOfficerHandles.begin(),
+                         g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end() ||
+            std::find_if(g_convoyCruisers.begin(), g_convoyCruisers.end(),
+                [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
+    }
+
     void QueueConvoyOfficer(int handle)
     {
         if (handle < 0 ||
@@ -2022,16 +2030,11 @@ namespace
 
     void DeleteConvoyCruisers()
     {
+        // USE CRUISER borrows existing world vehicles. Never delete or alter
+        // those vehicles when an assignment ends or Police AI is stopped.
         for (const ConvoyCruiser& unit : g_convoyCruisers)
-        {
-            if (unit.vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(unit.vehicleHandle))
-                continue;
-            ScriptCommand(0x0397).I(unit.vehicleHandle).I(0).Run();
-            if (HasExternalVehicleOccupant(unit.vehicleHandle))
-                WriteLog("INFO", "Preserving occupied escort cruiser during cleanup. vehicle=%d.", unit.vehicleHandle);
-            else
-                ScriptCommand(0x00A6).I(unit.vehicleHandle).Run();
-        }
+            WriteLog("INFO", "Releasing borrowed police vehicle assignment without deleting the world vehicle. officer=%d vehicle=%d.",
+                unit.officerHandle, unit.vehicleHandle);
         g_convoyCruisers.clear();
         g_convoyPendingOfficerHandles.clear();
         g_convoyExitStates.clear();
@@ -2140,9 +2143,7 @@ namespace
             void* car = g_getVehicle ? g_getVehicle(unit.vehicleHandle) : nullptr;
             if (!driver || !car || *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f)
             {
-                if (car && !HasExternalVehicleOccupant(unit.vehicleHandle))
-                    ScriptCommand(0x00A6).I(unit.vehicleHandle).Run();
-                WriteLog("WARN", "Removing invalid escort cruiser assignment. driver=%d vehicle=%d.",
+                WriteLog("WARN", "Removing invalid borrowed police vehicle assignment. driver=%d vehicle=%d.",
                     unit.officerHandle, unit.vehicleHandle);
                 g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
                 continue;
@@ -3527,6 +3528,7 @@ namespace
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
                     if (!officer || officer == player || IsInVehicle(officer) ||
+                        (g_convoyModeActive && IsConvoyOfficer(handle)) ||
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
@@ -4323,7 +4325,11 @@ namespace
                 g_lastRideAlongOrderMs = 0;
                 g_backupPatrolWanderIssued = false;
                 for (int handle : g_officers)
+                {
                     QueueConvoyOfficer(handle);
+                    if (GetPedVehicleHandle(handle) < 0)
+                        ScriptCommand(0x05B9).I(handle).I(-1).Run(); // Hold until a cruiser is found.
+                }
                 if (g_backupVehicleHandle >= 0 && g_backupArrivalHandled && !g_backupIsHelicopter)
                     IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
                 Toast("Officers are preparing individual cruisers to escort you from behind and both sides.");
@@ -4735,8 +4741,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.8 initialized. Backup officers use elite combat skills and active threat awareness.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.8 native backend ready.");
+    logger->Info("Police AI 0.9.11 initialized. USE CRUISER scans for nearby empty FBI Ranchers, LAPD cruisers, and SWAT trucks.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.11 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
