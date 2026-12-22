@@ -123,6 +123,7 @@ jobs:
           grep -Fq 'AreBackupDispatchModelsReady' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupResponseCruiseSpeed' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupRushDrivingStyle = 5' mods/PoliceAI/include/backup_response_policy.h
+          grep -Fq 'kBackupEmergencyDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'kConvoyPlayerVehicleDetectionGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'kConvoyAssignmentRecoveryGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'never issue another' mods/PoliceAI/main.cpp
