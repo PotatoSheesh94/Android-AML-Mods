@@ -1,3 +1,13 @@
+## Police AI 0.9.44: reliable convoy dismount and vehicle reassignment
+
+- Convoy dismount now checks GTA's native `IS_CHAR_IN_ANY_CAR` state as well as the ped's vehicle pointer. A stale SA:COOP vehicle pointer can no longer make an officer appear already on foot while still seated.
+- When the assigned vehicle link is available, officers receive `TASK_LEAVE_CAR`. If the link is temporarily missing but GTA still reports the officer in a car, the controller issues `TASK_LEAVE_ANY_CAR` and keeps retrying until both checks confirm the officer is out.
+- The same native occupancy check is used for pending officers who must leave their original backup transport before receiving a convoy assignment.
+- Failed-entry vehicle exclusions now expire after 12 seconds instead of blocking an otherwise empty police vehicle for the whole convoy session.
+- The existing police fleet search radius is expanded from 60m to 120m. It still accepts only LSPD Cruiser, SWAT Enforcer, FBI Rancher, and Military Patriot vehicles, and never commandeers occupied civilian cars.
+
+This is a source-level fix. Test by exiting the player's vehicle with officers driving their own escort cars, then confirm they all dismount. Also leave an unoccupied FBI Rancher and LSPD Cruiser nearby with a pending officer and confirm one is assigned after the cooldown. Live game behavior is not established by CI alone.
+
 ## Police AI 0.9.43: stable police-fleet-only escort selection
 
 - Escort drivers now select only supported police and military fleet vehicles: LSPD Cruiser, SWAT Enforcer, FBI Rancher, or Military Patriot.

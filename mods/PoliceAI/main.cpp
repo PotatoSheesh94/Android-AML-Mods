@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.43, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.44, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,7 +413,8 @@ namespace
     Vec3 g_playerLastSample{};
     uint64_t g_playerLastSampleMs = 0;
     float g_playerSpeed = 0.0f;
-    std::vector<int> g_convoyBlockedVehicleHandles; // cars an officer failed to enter
+    struct ConvoyBlockedVehicle { int vehicleHandle = -1; uint64_t blockedAtMs = 0; };
+    std::vector<ConvoyBlockedVehicle> g_convoyBlockedVehicleHandles; // temporary retry cooldown after failed entry
     bool g_convoyPoolWarning = false;
     uint64_t g_convoyLastModelRequestMs = 0;
     uint64_t g_convoyNextSpawnAtMs = 0;
@@ -633,7 +634,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.43-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.43", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.44-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.44", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.40 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -2958,8 +2959,8 @@ namespace
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle) ||
             vehicleHandle == g_backupVehicleHandle || vehicleHandle == g_airSupportVehicleHandle ||
             IsManagedConvoyVehicle(vehicleHandle) ||
-            std::find(g_convoyBlockedVehicleHandles.begin(), g_convoyBlockedVehicleHandles.end(),
-                vehicleHandle) != g_convoyBlockedVehicleHandles.end())
+            std::find_if(g_convoyBlockedVehicleHandles.begin(), g_convoyBlockedVehicleHandles.end(),
+                [vehicleHandle](const ConvoyBlockedVehicle& blocked) { return blocked.vehicleHandle == vehicleHandle; }) != g_convoyBlockedVehicleHandles.end())
             return false;
 
         int model = 0;
@@ -2989,7 +2990,7 @@ namespace
     }
 
     bool FindNearbyAvailablePoliceVehicle(const Vec3& origin, int preferredModel,
-        int& vehicleHandle, int& vehicleModel, float maxDistance = 60.0f)
+        int& vehicleHandle, int& vehicleModel, float maxDistance = 120.0f)
     {
         vehicleHandle = -1;
         vehicleModel = 0;
@@ -3139,6 +3140,13 @@ namespace
         if (!player)
             return;
 
+        // Expire failed-entry exclusions so a parked, empty vehicle becomes
+        // eligible again instead of remaining blocked for the whole session.
+        g_convoyBlockedVehicleHandles.erase(std::remove_if(g_convoyBlockedVehicleHandles.begin(),
+            g_convoyBlockedVehicleHandles.end(), [now](const ConvoyBlockedVehicle& blocked) {
+                return now >= blocked.blockedAtMs && now - blocked.blockedAtMs >= 12000;
+            }), g_convoyBlockedVehicleHandles.end());
+
         // Officers only seek or board escort vehicles while the player is
         // actually driving. On foot, they remain in normal Follow mode.
         if (g_convoyForceAll && player)
@@ -3228,9 +3236,10 @@ namespace
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             const int occupiedVehicle = officer ? GetPedVehicleHandle(handle) : -1;
+            const bool nativeInAnyCar = officer && ScriptCommand(0x0449).I(handle).Run(); // IS_CHAR_IN_ANY_CAR
             auto state = std::find_if(g_convoyExitStates.begin(), g_convoyExitStates.end(),
                 [handle](const ConvoyExitState& entry) { return entry.officerHandle == handle; });
-            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f || occupiedVehicle < 0)
+            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f || (occupiedVehicle < 0 && !nativeInAnyCar))
             {
                 if (state != g_convoyExitStates.end())
                     g_convoyExitStates.erase(state);
@@ -3239,7 +3248,10 @@ namespace
             if (state == g_convoyExitStates.end() ||
                 policeai::HasTimedOut(now, state->lastIssuedAtMs, 2600))
             {
-                ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+                if (occupiedVehicle >= 0)
+                    ScriptCommand(0x05CD).I(handle).I(occupiedVehicle).I(0).Run(); // TASK_LEAVE_CAR
+                else
+                    ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
                 if (state == g_convoyExitStates.end())
                     g_convoyExitStates.push_back({handle, now});
                 else
@@ -3312,7 +3324,9 @@ namespace
                         }), g_convoyDismountStates.end());
                     return true;
                 }
-                if (GetPedVehicleHandle(officerHandle) < 0)
+                const int linkedVehicleHandle = GetPedVehicleHandle(officerHandle);
+                const bool nativeInAnyCar = ScriptCommand(0x0449).I(officerHandle).Run(); // IS_CHAR_IN_ANY_CAR
+                if (linkedVehicleHandle < 0 && !nativeInAnyCar)
                 {
                     g_convoyDismountStates.erase(std::remove_if(g_convoyDismountStates.begin(),
                         g_convoyDismountStates.end(),
@@ -3330,7 +3344,10 @@ namespace
                 if (state == g_convoyDismountStates.end() ||
                     policeai::HasTimedOut(now, state->lastIssuedAtMs, 2600))
                 {
-                    ScriptCommand(0x0633).I(officerHandle).Run(); // TASK_LEAVE_ANY_CAR
+                    if (linkedVehicleHandle >= 0)
+                        ScriptCommand(0x05CD).I(officerHandle).I(linkedVehicleHandle).I(0).Run(); // TASK_LEAVE_CAR
+                    else
+                        ScriptCommand(0x0633).I(officerHandle).Run(); // TASK_LEAVE_ANY_CAR
                     if (state == g_convoyDismountStates.end())
                         g_convoyDismountStates.push_back({officerHandle, now});
                     else
@@ -3451,7 +3468,7 @@ namespace
                         WriteLog("WARN", "Officer could not enter the cruiser. Trying another. officer=%d vehicle=%d.",
                             unit.officerHandle, unit.vehicleHandle);
                         const int releasedOfficer = unit.officerHandle;
-                        g_convoyBlockedVehicleHandles.push_back(unit.vehicleHandle);
+                        g_convoyBlockedVehicleHandles.push_back({unit.vehicleHandle, now});
                         if (unit.ownedVehicle)
                             RetireOwnedConvoyVehicle(unit.vehicleHandle);
                         g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
@@ -3503,7 +3520,7 @@ namespace
                         unit.officerHandle, unit.vehicleHandle, officerVehicleHandle,
                         assignedVehicleDriver);
                     if (assignedVehicleDriver >= 0 && assignedVehicleDriver != unit.officerHandle)
-                        g_convoyBlockedVehicleHandles.push_back(unit.vehicleHandle);
+                        g_convoyBlockedVehicleHandles.push_back({unit.vehicleHandle, now});
                     g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
                     if (officerVehicleHandle < 0)
                         QueueConvoyOfficer(unit.officerHandle);
