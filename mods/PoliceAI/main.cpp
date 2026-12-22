@@ -16,7 +16,6 @@
 #include "include/officer_combat_policy.h"
 #include "include/backup_arrival_policy.h"
 #include "include/backup_request_policy.h"
-#include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
 #include "include/backup_response_policy.h"
 #include "include/scripted_task_guard.h"
