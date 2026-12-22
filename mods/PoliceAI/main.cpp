@@ -212,6 +212,14 @@ namespace
     uint64_t g_lapd1RecognitionLastUpdateMs = 0;
     bool g_lapd1RecognitionWarningLogged = false;
 
+    struct LAPD1GangRelationshipState
+    {
+        int pedType = -1;
+        int originalScriptRelationship = 0;
+    };
+    std::vector<LAPD1GangRelationshipState> g_lapd1GangRelationships;
+    bool g_lapd1GangRelationshipWarningLogged = false;
+
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
     jobject g_activity = nullptr;
@@ -4972,6 +4980,104 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void RestoreLAPD1GangChallengeRelationships()
+    {
+        if (g_lapd1GangRelationships.empty())
+            return;
+
+        for (const LAPD1GangRelationshipState& state : g_lapd1GangRelationships)
+        {
+            // 0747 clears one source-ped-type to target-ped-type relationship.
+            for (int relationship = 1; relationship <= 4; ++relationship)
+                ScriptCommand(0x0747).I(relationship).I(state.pedType).I(0).Run();
+
+            // Script relationship IDs are 1=respect, 2=like, 3=dislike,
+            // and 4=hate. A zero snapshot means the pair had no explicit
+            // relationship and must remain neutral after restoration.
+            if (state.originalScriptRelationship >= 1 && state.originalScriptRelationship <= 4)
+                ScriptCommand(0x0746).I(state.originalScriptRelationship).I(state.pedType).I(0).Run();
+        }
+
+        WriteLog("INFO", "Restored original gang-to-PLAYER1 relationships for %zu gang ped types.",
+            g_lapd1GangRelationships.size());
+        g_lapd1GangRelationships.clear();
+    }
+
+    void UpdateLAPD1GangChallengeSuppression(void* player)
+    {
+        const bool active = player && IsLAPD1Player(player);
+        if (!active)
+        {
+            RestoreLAPD1GangChallengeRelationships();
+            return;
+        }
+
+        if (!g_getPedTypeAcquaintances)
+        {
+            if (!g_lapd1GangRelationshipWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 gang-challenge suppression is unavailable because the native ped-type relationship lookup is unresolved.");
+                g_lapd1GangRelationshipWarningLogged = true;
+            }
+            return;
+        }
+
+        if (!g_lapd1GangRelationships.empty())
+            return;
+
+        // The native ped-type table is what GTA uses as the default
+        // relationship source for gang behavior. Snapshot each gang's
+        // PLAYER1 entry before temporarily making that relationship respect.
+        // Internal CAcquaintance IDs are 0=respect, 1=like, 2=ignore,
+        // 3=dislike, 4=hate. SCM opcodes 0746/0747 expose the four
+        // non-ignore relationships as script IDs 1 through 4.
+        const int nativeRelationshipIds[] = {0, 1, 3, 4};
+        const int scriptRelationshipIds[] = {1, 2, 3, 4};
+        constexpr uint32_t kPlayer1PedTypeFlag = 1u;
+        std::vector<LAPD1GangRelationshipState> pending;
+        pending.reserve(kLastGangPedType - kFirstGangPedType + 1);
+
+        for (int pedType = kFirstGangPedType; pedType <= kLastGangPedType; ++pedType)
+        {
+            int originalRelationship = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (g_getPedTypeAcquaintances(nativeRelationshipIds[i], pedType) & kPlayer1PedTypeFlag)
+                {
+                    originalRelationship = scriptRelationshipIds[i];
+                    break;
+                }
+            }
+
+            // The script opcodes do not expose the internal IGNORE category.
+            // Avoid changing a table entry that uses it, rather than losing
+            // that relationship while applying the temporary respect entry.
+            if (g_getPedTypeAcquaintances(2, pedType) & kPlayer1PedTypeFlag)
+            {
+                WriteLog("WARN", "LAPD1 gang-challenge suppression skipped because gang ped type %d has an IGNORE relationship toward PLAYER1 that cannot be safely round-tripped through SCM opcodes.",
+                    pedType);
+                g_lapd1GangRelationships.clear();
+                return;
+            }
+
+            LAPD1GangRelationshipState state{};
+            state.pedType = pedType;
+            state.originalScriptRelationship = originalRelationship;
+            pending.push_back(state);
+        }
+
+        for (const LAPD1GangRelationshipState& state : pending)
+        {
+            for (int relationship = 1; relationship <= 4; ++relationship)
+                ScriptCommand(0x0747).I(relationship).I(state.pedType).I(0).Run();
+            ScriptCommand(0x0746).I(1).I(state.pedType).I(0).Run(); // Respect PLAYER1.
+        }
+
+        g_lapd1GangRelationships.swap(pending);
+        WriteLog("INFO", "LAPD1 uniform activated native gang-challenge suppression for gang ped types %d-%d. Player ped type remains PLAYER1.",
+            kFirstGangPedType, kLastGangPedType);
+    }
+
     void UpdateLAPD1Recognition(void* player, uint64_t now)
     {
         const bool active = player && IsLAPD1Player(player);
@@ -6099,6 +6205,7 @@ namespace
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
         UpdateLAPD1Recognition(player, now);
+        UpdateLAPD1GangChallengeSuppression(player);
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
@@ -6378,14 +6485,15 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.34 initialized. LAPD1 virtual recognition uses reversible native pedestrian relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
+    logger->Info("Police AI 0.9.35 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.35 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
     UpdateLAPD1Recognition(nullptr, NowMs());
+    RestoreLAPD1GangChallengeRelationships();
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
     g_unloading = true;
     g_enabled = false;
