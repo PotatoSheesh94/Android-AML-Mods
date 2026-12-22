@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.38, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.39, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -327,10 +327,7 @@ namespace
         Patrol,
         Hold,
         Guard,
-        Investigate,
-        Pursuit,
-        Protect,
-        Arrest
+        Protect
     };
 
     OfficerMode g_mode = OfficerMode::Off;
@@ -628,10 +625,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.38-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.38", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.39-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.39", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.38 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.39 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -1094,20 +1091,6 @@ namespace
 
     bool IsInVehicle(void* ped);
 
-    void* GetSuspectByHandle(int handle)
-    {
-        if (handle < 0 || !g_getPed)
-            return nullptr;
-        void* ped = g_getPed(handle);
-        if (!ped || (int16_t)*(int16_t*)((uint8_t*)ped + kPedModel) < 0)
-            return nullptr;
-        if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped))
-            return nullptr;
-        if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
-            return nullptr;
-        return ped;
-    }
-
     void* GetAttackerByHandle(int handle, void* player)
     {
         if (handle < 0 || !player || !g_getPed)
@@ -1123,57 +1106,6 @@ namespace
         if (type <= 1 || type == kCopPedType || IsOfficerHandle(handle))
             return nullptr;
         return ped;
-    }
-
-    int FindNearestCriminal(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed)
-            return -1;
-
-        if (!g_pedPoolSlotAddress)
-            return -1;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player)
-                continue;
-            if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
-                continue;
-            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped))
-                continue;
-            if (*(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestHandle = handle;
-            }
-        }
-        return bestHandle;
     }
 
     int FindNearestPoliceVoiceSuspect(void* player, float maxDistance)
@@ -1263,77 +1195,6 @@ namespace
     }
 
     bool IsInVehicle(void* ped);
-
-    void* GetVehicleSuspectByHandle(int handle, void* player)
-    {
-        if (handle < 0 || !player || !g_getPed)
-            return nullptr;
-        void* ped = g_getPed(handle);
-        if (!ped || ped == player ||
-            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-            !IsInVehicle(ped) ||
-            *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
-            return nullptr;
-
-        void* playerVehicle = IsInVehicle(player)
-            ? *reinterpret_cast<void**>((uint8_t*)player + kPedVehicle) : nullptr;
-        void* suspectVehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-        if (playerVehicle && suspectVehicle == playerVehicle)
-            return nullptr;
-        return ped;
-    }
-
-    int FindNearestVehicleCriminal(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
-            return -1;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        void* playerVehicle = IsInVehicle(player)
-            ? *reinterpret_cast<void**>((uint8_t*)player + kPedVehicle) : nullptr;
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                !IsInVehicle(ped) ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            void* suspectVehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-            if (playerVehicle && suspectVehicle == playerVehicle)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestHandle = handle;
-            }
-        }
-        return bestHandle;
-    }
 
     void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
     {
@@ -1472,43 +1333,6 @@ namespace
         CleanupRetiredConvoyVehicles();
     }
 
-    int CountNearbyCriminals(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
-            return 0;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return 0;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return 0;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        const float maxDistanceSquared = maxDistance * maxDistance;
-        int count = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-            if (DistanceSquared(origin, PedPosition(ped)) <= maxDistanceSquared)
-                ++count;
-        }
-        return std::min(count, 3);
-    }
-
     bool PlayPlayerPhoneCallAnimation(void* player);
     void RequestBackupVoiceLine(void* player);
 
@@ -1532,14 +1356,8 @@ namespace
             Toast("Backup dispatch queue is full. Wait for a unit to respond.");
             return;
         }
-        int requested = 2;
-        if (agency == BackupAgency::LAPD)
-        {
-            const int nearbyCriminals = CountNearbyCriminals(player, 70.0f);
-            if (nearbyCriminals == 2) requested = 3;
-            else if (nearbyCriminals >= 3) requested = 4;
-        }
-        else if (agency == BackupAgency::SWAT)
+        int requested = 2; // LAPD protection detail is always two officers.
+        if (agency == BackupAgency::SWAT)
             requested = 4; // SWAT ground response always requests four officers.
         else if (agency == BackupAgency::FBI)
             requested = 3;
@@ -4906,18 +4724,7 @@ namespace
             return;
         }
 
-        // Every backup agency is an active protection detail. In Follow, Guard,
-        // or Hold, acquire nearby criminal peds within 65 metres. Explicit Patrol,
-        // Investigate, Pursuit, and Arrest orders remain respected.
-        const int criminalHandle = FindNearestCriminal(player, 65.0f);
-        if (criminalHandle >= 0)
-        {
-            const size_t teamSize = g_officers.size();
-            SetMode(OfficerMode::Protect, criminalHandle);
-            WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
-                criminalHandle, teamSize);
-            Toast("Police AI: backup team detected a nearby criminal.");
-        }
+
     }
 
     bool EnsureAnimationLoaded(const char* block)
@@ -5115,12 +4922,9 @@ namespace
         // tasks every sub-second created unnecessary CPedScriptedTaskRecord
         // churn in SA:COOP missions.
         const uint64_t interval =
-            g_mode == OfficerMode::Pursuit ? 7500 :
             g_mode == OfficerMode::Protect ? 3500 :
-            g_mode == OfficerMode::Arrest ? 3000 :
             g_mode == OfficerMode::Hold ? 3500 :
             g_mode == OfficerMode::Guard ? 3000 :
-            g_mode == OfficerMode::Investigate ? 3000 :
             g_mode == OfficerMode::Follow ? 2600 : 3000;
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
@@ -5228,27 +5032,6 @@ namespace
                     LookAt(g_officers[i], playerHandle);
             }
         }
-        else if (g_mode == OfficerMode::Investigate)
-        {
-            void* suspect = GetSuspectByHandle(g_suspectHandle);
-            if (!suspect)
-            {
-                SetMode(OfficerMode::Hold);
-                Toast("Police AI: no active suspect remains nearby.");
-                return;
-            }
-
-            const Vec3 suspectPosition = PedPosition(suspect);
-            for (size_t i = 0; i < g_officers.size(); ++i)
-            {
-                const float side = (i % 2 == 0) ? -2.5f : 2.5f;
-                Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
-                    continue;
-                GoTo(g_officers[i], target, 4, 2200);
-                LookAt(g_officers[i], g_suspectHandle);
-            }
-        }
         else if (g_mode == OfficerMode::Protect)
         {
             void* attacker = GetAttackerByHandle(g_suspectHandle, player);
@@ -5291,48 +5074,6 @@ namespace
                 g_protectTaskIssuedHandles.push_back(handle);
             }
         }
-        else if (g_mode == OfficerMode::Pursuit)
-        {
-            if (!GetSuspectByHandle(g_suspectHandle))
-            {
-                SetMode(OfficerMode::Follow);
-                Toast("Police AI: pursuit target is no longer available.");
-                return;
-            }
-
-            for (int handle : g_officers)
-            {
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
-                    continue;
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && !IsInVehicle(officer))
-                    ScriptCommand(0x05D9).I(handle).I(g_suspectHandle).I(8000).F(2.0f).Run(); // TASK_GOTO_CHAR_ON_FOOT
-            }
-        }
-        else if (g_mode == OfficerMode::Arrest)
-        {
-            void* suspect = GetSuspectByHandle(g_suspectHandle);
-            if (!suspect)
-            {
-                SetMode(OfficerMode::Follow);
-                Toast("Police AI: suspect is no longer available.");
-                return;
-            }
-
-            const Vec3 suspectPosition = PedPosition(suspect);
-            if (firstOrder)
-                ScriptCommand(0x05C4).I(g_suspectHandle).I(15000).Run(); // TASK_HANDS_UP
-            for (size_t i = 0; i < g_officers.size(); ++i)
-            {
-                const float side = (i % 2 == 0) ? -1.8f : 1.8f;
-                Vec3 target{suspectPosition.x + side, suspectPosition.y - 1.5f, suspectPosition.z};
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
-                    continue;
-                GoTo(g_officers[i], target, 4, 2200);
-                LookAt(g_officers[i], g_suspectHandle);
-            }
-        }
-
         g_lastOrderMs = now;
     }
 
@@ -5896,57 +5637,6 @@ namespace
     }
 
 
-    void UpdateWantedLevelSwatDispatch(void* player)
-    {
-        if (!player)
-            return;
-
-        int wantedLevel = 0;
-        if (!ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run())
-            return;
-
-        if (wantedLevel < policeai::kSwatWantedLevelThreshold)
-        {
-            g_swatWantedDispatchTriggered = false;
-            return;
-        }
-
-        // LAPD1's intentional never-wanted mode must not dispatch SWAT.
-        if (g_neverWantedApplied ||
-            !policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
-            return;
-
-        bool swatAlreadyQueued = g_backupAgency == BackupAgency::SWAT &&
-            (g_pendingBackup > 0 || g_backupVehicleHandle >= 0);
-        for (const BackupRequest& request : g_backupRequestQueue)
-            if (request.agency == BackupAgency::SWAT)
-            {
-                swatAlreadyQueued = true;
-                break;
-            }
-
-        if (swatAlreadyQueued)
-        {
-            g_swatWantedDispatchTriggered = true;
-            return;
-        }
-
-        if (g_backupRequestQueue.size() >= 8)
-            return;
-
-        const uint64_t now = NowMs();
-        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
-            return;
-
-        const size_t queueSizeBefore = g_backupRequestQueue.size();
-        RequestBackup(player, BackupAgency::SWAT);
-        if (g_backupRequestQueue.size() > queueSizeBefore)
-        {
-            g_swatWantedDispatchTriggered = true;
-            WriteLog("INFO", "Native wanted-level response: dispatched SWAT backup at %d wanted stars.", wantedLevel);
-        }
-    }
-
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
@@ -6202,30 +5892,6 @@ namespace
         g_lastCruiserOrderMs = now;
     }
 
-    void StartVehiclePursuit(void* player)
-    {
-        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
-        {
-            Toast("Vehicle pursuit is available outdoors only.");
-            return;
-        }
-
-        const int suspectHandle = FindNearestVehicleCriminal(player, 220.0f);
-        if (suspectHandle < 0)
-        {
-            Toast("No nearby criminal vehicle was found.");
-            return;
-        }
-
-        g_cruiserTargetHandle = suspectHandle;
-        if (!g_pendingCruiserSpawn)
-            DispatchCruiser(player);
-        else
-            g_lastCruiserOrderMs = 0;
-        WriteLog("INFO", "Vehicle pursuit started. Suspect handle=%d.", suspectHandle);
-        Toast("Patrol cruiser is pursuing the nearest criminal vehicle.");
-    }
-
     void DisablePoliceAI(bool deleteOfficers)
     {
         g_enabled = false;
@@ -6452,48 +6118,6 @@ namespace
                 SetMode(OfficerMode::Hold);
                 Toast("Officers holding position.");
                 break;
-            case 8:
-            {
-                const int suspect = FindNearestCriminal(player, 65.0f);
-                if (suspect < 0)
-                {
-                    SetMode(OfficerMode::Hold);
-                    for (int handle : g_officers)
-                        ScriptCommand(0x05C8).I(handle).Run(); // TASK_LOOK_AROUND
-                    Toast("No nearby criminal ped found to investigate.");
-                }
-                else
-                {
-                    SetMode(OfficerMode::Investigate, suspect);
-                    Toast("Officers investigating the nearest criminal ped.");
-                }                break;
-            }
-            case 9:
-            {
-                const int suspect = FindNearestCriminal(player, 90.0f);
-                if (suspect < 0)                {
-                    Toast("No nearby criminal ped found for pursuit.");
-                }
-                else                {
-                    SetMode(OfficerMode::Pursuit, suspect);
-                    Toast("Pursuit started against the nearest criminal ped.");
-                }
-                break;
-            }
-            case 10:
-            {
-                const int suspect = FindNearestCriminal(player, 45.0f);
-                if (suspect < 0)
-                {
-                    Toast("No nearby criminal ped found for arrest.");
-                }
-                else
-                {
-                    SetMode(OfficerMode::Arrest, suspect);
-                    Toast("Officers approaching. The suspect will be ordered to raise their hands.");
-                }
-                break;
-            }
             case 13:
             case 23:
                 if (g_backupIsHelicopter)
@@ -6622,9 +6246,6 @@ namespace
                 DeleteCruiser();
                 Toast("Patrol cruiser AI dismissed. Occupied vehicles are preserved.");
                 break;
-            case 22:
-                StartVehiclePursuit(player);
-                break;
             default:
                 break;
         }
@@ -6727,8 +6348,7 @@ namespace
         UpdateLAPD1GangChallengeSuppression(player);
         SetPoliceCrashStage(4); // LAPD1 speech entity and voice playback
         UpdateLAPD1Voice(player, now);
-        SetPoliceCrashStage(5); // wanted-level SWAT dispatch and queued UI actions
-        UpdateWantedLevelSwatDispatch(player);
+        SetPoliceCrashStage(5); // queued UI actions
         ProcessActionQueue(player);
         // Actions can create timed tasks using NowMs(). Refresh the tick time
         // after processing them so every scheduler sees a timestamp that is
@@ -7033,8 +6653,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.38 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.38 native backend ready.");
+    logger->Info("Police AI 0.9.39 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.39 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
