@@ -2212,9 +2212,13 @@ namespace
 
             // Native SendDownSwat can leave a rope task pending when its ground
             // height does not match the target Z. Never let that block departure.
-            const bool landingTimedOut =
+            const bool fullTeamLandingTimedOut =
                 g_backupArrivalHandledAtMs != 0 &&
                 now - g_backupArrivalHandledAtMs >= 30000;
+            const bool partialTeamLandingTimedOut =
+                g_backupSpawnedAtMs != 0 &&
+                now - g_backupSpawnedAtMs >= 120000;
+            const bool landingTimedOut = fullTeamLandingTimedOut || partialTeamLandingTimedOut;
             if (allLanded || landingTimedOut)
             {
                 if (landingTimedOut && !allLanded)
