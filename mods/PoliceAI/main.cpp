@@ -103,6 +103,7 @@ namespace
         Vec3 lastTarget{};
         bool taskIssued = false;
         bool boarding = false;
+        bool ownedVehicle = false;
     };
 
 
@@ -303,6 +304,7 @@ namespace
     std::vector<int> g_convoyPendingOfficerHandles;
     std::vector<ConvoyExitState> g_convoyExitStates;
     std::vector<ConvoyCruiser> g_convoyCruisers;
+    std::vector<int> g_convoyRetiredVehicleHandles;
     bool g_convoyModeActive = false;
     bool g_convoyForceAll = false;
     bool g_convoyPoolWarning = false;
@@ -1350,14 +1352,13 @@ namespace
         // keep its officers seated while the transport choice is pending.
         // Ride With Me can then adopt them as passengers instead of fighting
         // an already-issued TASK_LEAVE_ANY_CAR.
-        const bool awaitingChoiceWithoutPlayer = awaitingChoice && !playerDrivingResponseVehicle;
         const bool ridingInResponseVehicle = playerDrivingResponseVehicle &&
             (awaitingChoice ||
              (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
               g_rideAlongVehicleHandle == g_backupVehicleHandle));
         const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run();
         if (!policeai::ShouldDisembarkOnArrival(
-            vehicleStopped, awaitingChoiceWithoutPlayer, ridingInResponseVehicle))
+            vehicleStopped, ridingInResponseVehicle))
             return;
         if (awaitingChoice)
         {
@@ -1443,7 +1444,12 @@ namespace
             return;
         }
 
+        // Ride With Me and USE CRUISER are mutually exclusive controllers.
+        // Release convoy assignments before passenger entry begins so the
+        // convoy scheduler cannot issue TASK_LEAVE_ANY_CAR against new riders.
+        DeleteConvoyCruisers();
         g_backupTransportMode = BackupTransportMode::RideWithPlayer;
+        g_convoyModeActive = false;
         g_convoyForceAll = false;
         g_backupChoiceDeadlineAtMs = 0;
         g_rideAlongPlayerExited = false;
@@ -1800,28 +1806,69 @@ namespace
             const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
             if (occupiedVehicleHandle >= 0)
             {
-                if (occupiedVehicleHandle == vehicleHandle)                {
-                    // Arrival may already have issued TASK_LEAVE_ANY_CAR before
-                    // the player selected Ride With Me. Do not mistake the                    // still-seated ped for a completed passenger. Let the exit
-                    // task finish, then the automatic scheduler can board them.
-                    const bool exitAlreadyIssued = std::find(
-                        g_backupArrivalExitIssuedHandles.begin(),
-                        g_backupArrivalExitIssuedHandles.end(), handle) !=
-                        g_backupArrivalExitIssuedHandles.end();
-                    if (!exitAlreadyIssued &&
-                        std::find(g_rideAlongBoardedHandles.begin(),
-                            g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
-                        g_rideAlongBoardedHandles.push_back(handle);                    continue;
+                if (occupiedVehicleHandle == vehicleHandle)
+                {
+                    auto exitIt = std::find(g_rideAlongExitIssuedHandles.begin(),
+                        g_rideAlongExitIssuedHandles.end(), handle);
+                    if (exitIt != g_rideAlongExitIssuedHandles.end())
+                    {
+                        const size_t index = (size_t)(exitIt - g_rideAlongExitIssuedHandles.begin());
+                        g_rideAlongExitIssuedHandles.erase(exitIt);
+                        if (index < g_rideAlongExitIssuedAtMs.size())
+                            g_rideAlongExitIssuedAtMs.erase(g_rideAlongExitIssuedAtMs.begin() + index);
+                    }
+                    if (std::find(g_rideAlongBoardedHandles.begin(),
+                        g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                        g_rideAlongBoardedHandles.push_back(handle);
+                    continue;
                 }
 
-                // Ground backup vehicle exits are owned exclusively by
-                // IssueBackupArrivalExitTasks(). Do not issue TASK_LEAVE_CAR
-                // here because this runs on the 2.5-second ride-along poll and
-                // would bypass the staggered TASK_LEAVE_ANY_CAR sequence.
+                // The backup response vehicle has its own staggered exit
+                // controller. All other vehicles are released here, including
+                // escort cruisers left over from an earlier USE CRUISER mode.
                 if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 &&
                     occupiedVehicleHandle == g_backupVehicleHandle)
+                {
+                    IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
                     continue;
+                }
+
+                auto exitIt = std::find(g_rideAlongExitIssuedHandles.begin(),
+                    g_rideAlongExitIssuedHandles.end(), handle);
+                bool retryExit = exitIt == g_rideAlongExitIssuedHandles.end();
+                size_t exitIndex = 0;
+                if (!retryExit)
+                {
+                    exitIndex = (size_t)(exitIt - g_rideAlongExitIssuedHandles.begin());
+                    retryExit = exitIndex >= g_rideAlongExitIssuedAtMs.size() ||
+                        policeai::HasTimedOut(now, g_rideAlongExitIssuedAtMs[exitIndex], 2600);
+                }
+                if (retryExit)
+                {
+                    ScriptCommand(0x0633).I(handle).Run();
+                    if (exitIt == g_rideAlongExitIssuedHandles.end())
+                    {
+                        g_rideAlongExitIssuedHandles.push_back(handle);
+                        g_rideAlongExitIssuedAtMs.push_back(now);
+                    }
+                    else if (exitIndex < g_rideAlongExitIssuedAtMs.size())
+                    {
+                        g_rideAlongExitIssuedAtMs[exitIndex] = now;
+                    }
+                    WriteLog("INFO", "Ride With Me is waiting for officer to leave previous vehicle before boarding. officer=%d previous_vehicle=%d target_vehicle=%d.",
+                        handle, occupiedVehicleHandle, vehicleHandle);
+                }
                 continue;
+            }
+
+            auto exitIt = std::find(g_rideAlongExitIssuedHandles.begin(),
+                g_rideAlongExitIssuedHandles.end(), handle);
+            if (exitIt != g_rideAlongExitIssuedHandles.end())
+            {
+                const size_t index = (size_t)(exitIt - g_rideAlongExitIssuedHandles.begin());
+                g_rideAlongExitIssuedHandles.erase(exitIt);
+                if (index < g_rideAlongExitIssuedAtMs.size())
+                    g_rideAlongExitIssuedAtMs.erase(g_rideAlongExitIssuedAtMs.begin() + index);
             }
 
             if (std::find(g_rideAlongBoardedHandles.begin(),
@@ -2133,13 +2180,65 @@ namespace
         return false;
     }
 
+    void RetireOwnedConvoyVehicle(int vehicleHandle)
+    {
+        if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
+            return;
+        if (std::find(g_convoyRetiredVehicleHandles.begin(),
+            g_convoyRetiredVehicleHandles.end(), vehicleHandle) ==
+            g_convoyRetiredVehicleHandles.end())
+            g_convoyRetiredVehicleHandles.push_back(vehicleHandle);
+    }
+
+    void CleanupRetiredConvoyVehicles()
+    {
+        for (size_t i = 0; i < g_convoyRetiredVehicleHandles.size();)
+        {
+            const int vehicleHandle = g_convoyRetiredVehicleHandles[i];
+            if (!g_getVehicle || !g_getVehicle(vehicleHandle))
+            {
+                g_convoyRetiredVehicleHandles.erase(g_convoyRetiredVehicleHandles.begin() + i);
+                continue;
+            }
+
+            bool occupied = GetVehicleDriverHandle(vehicleHandle) >= 0;
+            const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
+            for (int seat = 0; !occupied && seat < passengerCapacity; ++seat)
+            {
+                int passengerHandle = -1;
+                if (ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run() &&
+                    passengerHandle >= 0)
+                    occupied = true;
+            }
+            if (occupied)
+            {
+                ++i;
+                continue;
+            }
+
+            ScriptCommand(0x00A6).I(vehicleHandle).Run();
+            WriteLog("INFO", "Removed retired Police AI escort vehicle after its occupants exited. vehicle=%d.",
+                vehicleHandle);
+            g_convoyRetiredVehicleHandles.erase(g_convoyRetiredVehicleHandles.begin() + i);
+        }
+    }
+
     void DeleteConvoyCruisers()
     {
-        // USE CRUISER borrows existing world vehicles. Never delete or alter
-        // those vehicles when an assignment ends or Police AI is stopped.
         for (const ConvoyCruiser& unit : g_convoyCruisers)
-            WriteLog("INFO", "Releasing borrowed police vehicle assignment without deleting the world vehicle. officer=%d vehicle=%d.",
-                unit.officerHandle, unit.vehicleHandle);
+        {
+            if (unit.ownedVehicle)
+            {
+                RetireOwnedConvoyVehicle(unit.vehicleHandle);
+                WriteLog("INFO", "Retiring Police AI-created escort vehicle until it is empty. officer=%d vehicle=%d.",
+                    unit.officerHandle, unit.vehicleHandle);
+            }
+            else
+            {
+                WriteLog("INFO", "Releasing borrowed police vehicle assignment without deleting the world vehicle. officer=%d vehicle=%d.",
+                    unit.officerHandle, unit.vehicleHandle);
+            }
+        }
         g_convoyCruisers.clear();
         g_convoyPendingOfficerHandles.clear();
         g_convoyExitStates.clear();
@@ -2153,6 +2252,7 @@ namespace
 
     void UpdateBackupConvoy(void* player, uint64_t now)
     {
+        CleanupRetiredConvoyVehicles();
         if (!player)
             return;
 
@@ -2426,40 +2526,101 @@ namespace
 
         int availableVehicleHandle = -1;
         int availableVehicleModel = 0;
+        const int formationSlot = g_convoyNextFormationSlot;
+        bool createdEscortVehicle = false;
         if (!FindNearbyAvailablePoliceVehicle(playerPosition, preferredVehicleModel,
                 availableVehicleHandle, availableVehicleModel))
         {
-            g_convoyNextSpawnAtMs = now + 1800;
-            static uint64_t lastNoAvailablePoliceVehicleLogMs = 0;
-            if (!lastNoAvailablePoliceVehicleLogMs ||
-                now - lastNoAvailablePoliceVehicleLogMs >= 5000)
+            if (!VehiclePoolHasRoom())
             {
-                lastNoAvailablePoliceVehicleLogMs = now;
-                WriteLog("INFO", "No nearby empty police vehicle is available. officer=%d pending=%zu searched_models=596,490,427 radius=120m. Waiting for an available vehicle.",
-                    officerHandle, g_convoyPendingOfficerHandles.size());
+                g_convoyNextSpawnAtMs = now + 2500;
+                if (!g_convoyPoolWarning)
+                {
+                    g_convoyPoolWarning = true;
+                    Toast("Police AI: vehicle pool is full. Escort cruisers are waiting for space.");
+                }
+                WriteLog("WARN", "Cannot create escort cruiser because the vehicle pool has no safe free slot. officer=%d free_slots=%d.",
+                    officerHandle, VehiclePoolFreeSlots());
+                return;
             }
-            return;
+
+            if (!ScriptCommand(0x0248).I(preferredVehicleModel).Run())
+            {
+                if (!g_convoyLastModelRequestMs ||
+                    policeai::HasTimedOut(now, g_convoyLastModelRequestMs, 1000))
+                {
+                    ScriptCommand(0x0247).I(preferredVehicleModel).Run();
+                    g_convoyLastModelRequestMs = now;
+                    WriteLog("INFO", "Requested escort vehicle model from streaming system. model=%d officer=%d.",
+                        preferredVehicleModel, officerHandle);
+                }
+                g_convoyNextSpawnAtMs = now + 500;
+                return;
+            }
+
+            const int slot = formationSlot % 3;
+            const float backDistance = 28.0f + (formationSlot / 3) * 14.0f;
+            const float lateralDistance = slot == 1 ? -9.0f : slot == 2 ? 9.0f : 0.0f;
+            const Vec3 desiredSpawn{
+                playerPosition.x - forwardX * backDistance + rightX * lateralDistance,
+                playerPosition.y - forwardY * backDistance + rightY * lateralDistance,
+                playerPosition.z
+            };
+            Vec3 spawnPosition{};
+            float spawnHeading = 0.0f;
+            if (!FindClosestBackupRoadNode(desiredSpawn, spawnPosition, spawnHeading) ||
+                DistanceSquared(spawnPosition, playerPosition) < 144.0f)
+            {
+                g_convoyNextSpawnAtMs = now + 1800;
+                WriteLog("WARN", "No safe road node found for a new escort cruiser. officer=%d desired=(%.2f, %.2f, %.2f).",
+                    officerHandle, desiredSpawn.x, desiredSpawn.y, desiredSpawn.z);
+                return;
+            }
+
+            int spawnedHandle = -1;
+            ScriptCommand(0x00A5)
+                .I(preferredVehicleModel)
+                .F(spawnPosition.x)
+                .F(spawnPosition.y)
+                .F(spawnPosition.z)
+                .Out(&spawnedHandle)
+                .Run();
+            if (spawnedHandle < 0 || !g_getVehicle || !g_getVehicle(spawnedHandle))
+            {
+                g_convoyNextSpawnAtMs = now + 1800;
+                WriteLog("ERROR", "Native escort cruiser creation failed. officer=%d model=%d.",
+                    officerHandle, preferredVehicleModel);
+                return;
+            }
+
+            availableVehicleHandle = spawnedHandle;
+            availableVehicleModel = preferredVehicleModel;
+            createdEscortVehicle = true;
+            ScriptCommand(0x0519).I(availableVehicleHandle).I(0).Run();
+            ScriptCommand(0x0175).I(availableVehicleHandle).F(spawnHeading).Run();
+            WriteLog("INFO", "Created dedicated escort cruiser on a nearby road node. officer=%d vehicle=%d model=%d position=(%.2f, %.2f, %.2f).",
+                officerHandle, availableVehicleHandle, availableVehicleModel,
+                spawnPosition.x, spawnPosition.y, spawnPosition.z);
         }
 
-        const int formationSlot = g_convoyNextFormationSlot;
-        // Reserve the discovered car before issuing the entry task so another
-        // queued officer cannot be assigned the same parked vehicle.
+        // Reserve the vehicle before issuing the entry task so another queued
+        // officer cannot be assigned the same parked or newly-created car.
         g_convoyCruisers.push_back({
             officerHandle, availableVehicleHandle, availableVehicleModel,
-            formationSlot, now, {}, false, true
+            formationSlot, now, {}, false, true, createdEscortVehicle
         });
-        // Police vehicles can be left locked by ambient traffic or mission
-        // scripts. Unlock the empty car before asking the officer to enter.
         ScriptCommand(0x0519).I(availableVehicleHandle).I(0).Run();
         ScriptCommand(0x05CB).I(officerHandle).I(availableVehicleHandle).I(15000).Run();
         g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
         ++g_convoyNextFormationSlot;
         g_convoyPoolWarning = false;
-        g_convoyNextSpawnAtMs = now + 1200;
-        WriteLog("INFO", "Found nearby empty police vehicle and assigned backup officer to enter as driver. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d remaining_pending=%zu.",
+        g_convoyNextSpawnAtMs = now + 1800;
+        WriteLog("INFO", "Assigned backup officer to escort cruiser. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d created=%d remaining_pending=%zu.",
             officerHandle, pendingPedModel, availableVehicleModel, availableVehicleHandle,
-            formationSlot, g_convoyPendingOfficerHandles.size());
-        Toast("Found an available police vehicle. Officer is getting inside.");
+            formationSlot, createdEscortVehicle ? 1 : 0, g_convoyPendingOfficerHandles.size());
+        Toast(createdEscortVehicle
+            ? "Police AI created an escort cruiser. Officer is getting inside."
+            : "Found an available police vehicle. Officer is getting inside.");
     }
 
     void UpdateBackupSpawning(void* player, uint64_t now)
