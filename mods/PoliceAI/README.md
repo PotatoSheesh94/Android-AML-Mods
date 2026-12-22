@@ -1,3 +1,11 @@
+## Police AI 0.9.37
+
+- Corrected the runtime session version and build marker in `policeai.log`. The previous source still wrote 0.9.34 at startup even though later backend messages reported 0.9.36, making the log misleading.
+- Changed LAPD1 ambient walking comments to native `CTX_GLOBAL_SOLO` (199), the relaxed emergency-ped solo/patrol context, instead of the search context. Reduced the movement threshold to include slow walking and wandering, shortened the successful-playback cooldown to 30 seconds, and no longer consumes the cooldown when GTA rejects a speech request.
+- Added fatal-crash stage diagnostics to `policeai.log`. The stage identifies whether a crash occurred during player/wanted processing, LAPD1 recognition, gang relationship handling, voice playback, queued actions, backup voice, backup AI/convoy processing, or air support.
+- Fixed fatal-signal chaining so a previously installed crash handler receives the original machine context instead of a null context. This is important when another multiplayer component has its own signal handler.
+- This improves diagnostics and corrects the source-level voice context selection. It does not establish the cause of every SA:COOP crash or prove the relaxed lines are audible in-game. The crash stage and the SA:COOP crash logs are needed to isolate any remaining conflict.
+
 ## Police AI 0.9.36
 
 - Added an ENTER PATROL CAR overlay button. When Police AI is enabled, it searches within 55 metres for the nearest occupied LAPD police cruiser (model 596) whose living driver is a native COP ped and which has an available passenger seat.
