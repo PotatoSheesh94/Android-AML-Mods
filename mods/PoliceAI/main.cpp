@@ -56,7 +56,7 @@ namespace
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
-    constexpr int kMilitaryBarracksModel = 433;
+    constexpr int kMilitaryPatriotModel = 470; // GTA SA Patriot, four seats
     constexpr int kMilitarySoldierModel = 287;
     constexpr int kM4WeaponType = 31;
     constexpr int kM4WeaponModel = 356;
@@ -2885,7 +2885,7 @@ namespace
         // officers may use ordinary unoccupied world traffic vehicles only.
         if (model == kLAPDCruiserModel || model == kFBIRancherModel ||
             model == kSWATEnforcerModel || model == kPoliceMaverickModel ||
-            model == kMilitaryBarracksModel)
+            model == kMilitaryPatriotModel)
             return false;
 
         if (GetVehicleDriverHandle(vehicleHandle) >= 0)
@@ -3547,7 +3547,7 @@ namespace
                 request.agency == BackupAgency::Military ? kMilitarySoldierModel : kLAPD1Model;
             g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 427 :
                 request.agency == BackupAgency::FBI ? 490 :
-                request.agency == BackupAgency::Military ? kMilitaryBarracksModel : 596;
+                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : 596;
             g_lastBackupModelRequestMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
@@ -3694,7 +3694,7 @@ namespace
         {
             ScriptCommand(0x00A6).I(carHandle).Run();
             g_pendingBackup = 0;
-            Toast("Military or police backup cancelled. Not enough free pedestrian slots.");
+            Toast("Backup cancelled. Not enough free pedestrian slots.");
             WriteLog("WARN", "Backup dispatch cancelled before ped creation to preserve the pedestrian-pool reserve. free_slots=%d required_occupants=%d reserve=%d.",
                 PedPoolFreeSlots(), vehicleOccupantCapacity, kPedPoolKeepFree);
             return;
@@ -3729,7 +3729,7 @@ namespace
         g_officers.push_back(driverHandle);
         g_backupOfficerHandles.push_back(driverHandle);
         int created = 1;
-        const int passengerLimit = g_backupAgency == BackupAgency::Military ? 7 : 3;
+        const int passengerLimit = 3; // Patriot has one driver and three passenger seats.
         const int passengerCount = g_backupIsHelicopter ? 0 :
             std::min(g_pendingBackup - 1,
                 std::min(GetVehiclePassengerCapacity(carHandle), passengerLimit));
@@ -3800,7 +3800,7 @@ namespace
             const int truckCapacity = GetVehiclePassengerCapacity(carHandle) + 1;
             char message[128] = {};
             std::snprintf(message, sizeof(message),
-                "Military Barracks dispatched with %d/%d M4 soldiers. Stock truck capacity is two.",
+                "Military Patriot dispatched with %d/%d M4 soldiers.",
                 created, truckCapacity);
             Toast(message);
         }
