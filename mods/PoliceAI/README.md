@@ -1,3 +1,9 @@
+## Police AI 0.9.27
+
+- Fixed Maverick air support spawning without actually beginning its flight. The pilot is now initialized with GTA's native `SET_CAR_TO_NORMAL_DRIVER` (00A9) command before receiving the helicopter autopilot order, matching the stock vehicle-autopilot setup used by GTA scripts.
+- Increased the helicopter's native maximum flight speed to 300 so the 250m off-screen spawn can close on the player in a reasonable time. The same speed limit is applied to the native police-helicopter pursuit behavior.
+- This is a source-level flight-task initialization fix. Actual helicopter movement, arrival, combat, and SA:COOP synchronization still require in-game verification on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.26
 
 - Fixed Maverick pilot creation being rejected when `CREATE_CHAR_INSIDE_CAR` (0129) returned a false script condition flag despite creating a valid pilot. Pilot seating is now verified directly through the native pedestrian-to-vehicle pointer and the vehicle's driver-seat pointer, with the opcode result retained only for diagnostics.
