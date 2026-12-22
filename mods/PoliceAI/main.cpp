@@ -158,6 +158,9 @@ namespace
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using GetPedTypeAcquaintancesFn = uint32_t (*)(int, int);
+    using SetPedTypeAsAcquaintanceFn = void (*)(int, int, int);
+    using ClearPedTypeAsAcquaintanceFn = void (*)(int, int, int);
+    using PedTypeSaveFn = void (*)();
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using PedSayContextFn = int16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
     using PedGetTalkingFn = bool (*)(void*);
@@ -179,6 +182,10 @@ namespace
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedTypeAcquaintancesFn g_getPedTypeAcquaintances = nullptr;
+    SetPedTypeAsAcquaintanceFn g_setPedTypeAsAcquaintance = nullptr;
+    ClearPedTypeAsAcquaintanceFn g_clearPedTypeAsAcquaintance = nullptr;
+    PedTypeSaveFn g_originalPedTypeSave = nullptr;
+    bool g_pedTypeSaveHookInstalled = false;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     PedSayContextFn g_pedSayContext = nullptr;
@@ -211,6 +218,14 @@ namespace
     std::vector<LAPD1RecognitionPedState> g_lapd1RecognitionPeds;
     uint64_t g_lapd1RecognitionLastUpdateMs = 0;
     bool g_lapd1RecognitionWarningLogged = false;
+
+    struct LAPD1GangRelationshipState
+    {
+        int pedType = -1;
+        int originalNativeRelationship = -1;
+    };
+    std::vector<LAPD1GangRelationshipState> g_lapd1GangRelationships;
+    bool g_lapd1GangRelationshipWarningLogged = false;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -4972,6 +4987,115 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void RestoreLAPD1GangChallengeRelationships()
+    {
+        if (g_lapd1GangRelationships.empty() || !g_clearPedTypeAsAcquaintance ||
+            !g_setPedTypeAsAcquaintance)
+            return;
+
+        constexpr int kPlayer1PedTypeFlag = 1;
+        for (const LAPD1GangRelationshipState& state : g_lapd1GangRelationships)
+        {
+            // Clear only this gang ped type's relationship toward PLAYER1.
+            for (int relationship = 0; relationship <= 4; ++relationship)
+                g_clearPedTypeAsAcquaintance(relationship, state.pedType, kPlayer1PedTypeFlag);
+
+            // Restore the exact original native category, including IGNORE.
+            if (state.originalNativeRelationship >= 0 && state.originalNativeRelationship <= 4)
+                g_setPedTypeAsAcquaintance(state.originalNativeRelationship, state.pedType, kPlayer1PedTypeFlag);
+        }
+
+        WriteLog("INFO", "Restored original gang-to-PLAYER1 relationships for %zu gang ped types.",
+            g_lapd1GangRelationships.size());
+        g_lapd1GangRelationships.clear();
+    }
+
+    bool ApplyLAPD1GangChallengeRelationships()
+    {
+        if (!g_getPedTypeAcquaintances || !g_setPedTypeAsAcquaintance ||
+            !g_clearPedTypeAsAcquaintance)
+            return false;
+
+        constexpr uint32_t kPlayer1PedTypeFlag = 1u;
+        std::vector<LAPD1GangRelationshipState> pending;
+        pending.reserve(kLastGangPedType - kFirstGangPedType + 1);
+
+        for (int pedType = kFirstGangPedType; pedType <= kLastGangPedType; ++pedType)
+        {
+            int originalRelationship = -1;
+            for (int relationship = 0; relationship <= 4; ++relationship)
+            {
+                if (g_getPedTypeAcquaintances(relationship, pedType) & kPlayer1PedTypeFlag)
+                {
+                    originalRelationship = relationship;
+                    break;
+                }
+            }
+
+            LAPD1GangRelationshipState state{};
+            state.pedType = pedType;
+            state.originalNativeRelationship = originalRelationship;
+            pending.push_back(state);
+        }
+
+        for (const LAPD1GangRelationshipState& state : pending)
+        {
+            // CPedType's native setter makes the relationship exclusive and
+            // clears the same PLAYER1 bit from the other acquaintance classes.
+            g_setPedTypeAsAcquaintance(0, state.pedType, kPlayer1PedTypeFlag); // ACQUAINTANCE_RESPECT
+        }
+
+        g_lapd1GangRelationships.swap(pending);
+        WriteLog("INFO", "LAPD1 uniform activated native gang-challenge suppression for gang ped types %d-%d. Player ped type remains PLAYER1.",
+            kFirstGangPedType, kLastGangPedType);
+        return true;
+    }
+
+    void UpdateLAPD1GangChallengeSuppression(void* player)
+    {
+        const bool active = player && IsLAPD1Player(player);
+        if (!active)
+        {
+            RestoreLAPD1GangChallengeRelationships();
+            g_lapd1GangRelationshipWarningLogged = false;
+            return;
+        }
+
+        if (g_lapd1GangRelationshipWarningLogged || !g_lapd1GangRelationships.empty())
+            return;
+
+        // The native relationship matrix is serialized by CPedType::Save.
+        // Only enable the temporary override when the save hook is installed,
+        // so saving while in LAPD1 cannot permanently write the override.
+        if (!g_pedTypeSaveHookInstalled)
+        {
+            WriteLog("WARN", "LAPD1 gang-challenge suppression is unavailable because the native CPedType::Save safety hook could not be installed.");
+            g_lapd1GangRelationshipWarningLogged = true;
+            return;
+        }
+
+        if (!ApplyLAPD1GangChallengeRelationships())
+        {
+            WriteLog("WARN", "LAPD1 gang-challenge suppression is unavailable because native ped-type relationship functions are unresolved.");
+            g_lapd1GangRelationshipWarningLogged = true;
+        }
+    }
+
+    void HookPedTypeSave()
+    {
+        const bool reapplyGangRelationships = !g_lapd1GangRelationships.empty();
+        if (reapplyGangRelationships)
+            RestoreLAPD1GangChallengeRelationships();
+
+        if (g_originalPedTypeSave)
+            g_originalPedTypeSave();
+
+        // Save the game's untouched relationship table, then restore the
+        // LAPD1 runtime override after serialization completes.
+        if (reapplyGangRelationships)
+            ApplyLAPD1GangChallengeRelationships();
+    }
+
     void UpdateLAPD1Recognition(void* player, uint64_t now)
     {
         const bool active = player && IsLAPD1Player(player);
@@ -6099,6 +6223,7 @@ namespace
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
         UpdateLAPD1Recognition(player, now);
+        UpdateLAPD1GangChallengeSuppression(player);
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
@@ -6217,6 +6342,8 @@ namespace
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
         g_pedSayContext = Resolve<PedSayContextFn>("_ZN4CPed3SayEtjfhhh");
         g_getPedTypeAcquaintances = Resolve<GetPedTypeAcquaintancesFn>("_ZN8CPedType23GetPedTypeAcquaintancesEii");
+        g_setPedTypeAsAcquaintance = Resolve<SetPedTypeAsAcquaintanceFn>("_ZN8CPedType24SetPedTypeAsAcquaintanceEiii");
+        g_clearPedTypeAsAcquaintance = Resolve<ClearPedTypeAsAcquaintanceFn>("_ZN8CPedType26ClearPedTypeAsAcquaintanceEiii");
         g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
@@ -6272,12 +6399,25 @@ namespace
             return false;
         }
 
+        const uintptr_t pedTypeSaveAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN8CPedType4SaveEv");
+        if (pedTypeSaveAddress &&
+            aml->Hook((void*)pedTypeSaveAddress, (void*)HookPedTypeSave, (void**)&g_originalPedTypeSave))
+        {
+            g_pedTypeSaveHookInstalled = true;
+            WriteLog("INFO", "Native CPedType::Save hook installed to keep LAPD1 gang relationships out of save data.");
+        }
+        else
+        {
+            g_pedTypeSaveHookInstalled = false;
+            WriteLog("WARN", "Native CPedType::Save hook unavailable. LAPD1 gang relationship overrides will remain disabled to protect save data.");
+        }
+
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
         WriteLog(g_getPedTypeAcquaintances ? "INFO" : "WARN",
             "LAPD1 recognition relationship-template lookup: %s.",
             g_getPedTypeAcquaintances ? "RESOLVED" : "UNAVAILABLE");
-        WriteLog("INFO", "LAPD1 recognition uses native actor relationship opcodes 077A/077B. Player ped type is never modified.");
+        WriteLog("INFO", "LAPD1 recognition uses native actor relationship opcodes 077A/077B. Gang challenge suppression uses reversible CPedType relationships with save-time restoration. Player ped type is never modified.");
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         WriteLog("INFO", "OS_ApplicationTick hook installed. Police AI updates now run outside active script context.");
         return true;
@@ -6378,14 +6518,15 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.34 initialized. LAPD1 virtual recognition uses reversible native pedestrian relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
+    logger->Info("Police AI 0.9.35 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.35 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
     UpdateLAPD1Recognition(nullptr, NowMs());
+    RestoreLAPD1GangChallengeRelationships();
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
     g_unloading = true;
     g_enabled = false;
