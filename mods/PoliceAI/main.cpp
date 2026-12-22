@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.31, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.34, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -157,6 +157,7 @@ namespace
     using GetVehicleFn = void* (*)(int);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
+    using GetPedTypeAcquaintancesFn = uint32_t (*)(int, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using PedSayContextFn = int16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
     using PedGetTalkingFn = bool (*)(void*);
@@ -177,6 +178,7 @@ namespace
     GetVehicleFn g_getVehicle = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
+    GetPedTypeAcquaintancesFn g_getPedTypeAcquaintances = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     PedSayContextFn g_pedSayContext = nullptr;
@@ -199,6 +201,16 @@ namespace
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
+
+    struct LAPD1RecognitionPedState
+    {
+        int handle = -1;
+        int pedType = -1;
+        uint8_t originalRelationshipMask = 0;
+    };
+    std::vector<LAPD1RecognitionPedState> g_lapd1RecognitionPeds;
+    uint64_t g_lapd1RecognitionLastUpdateMs = 0;
+    bool g_lapd1RecognitionWarningLogged = false;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -416,7 +428,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.30", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.24 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -4960,6 +4972,144 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void UpdateLAPD1Recognition(void* player, uint64_t now)
+    {
+        const bool active = player && IsLAPD1Player(player);
+        if (!active)
+        {
+            if (!g_lapd1RecognitionPeds.empty())
+            {
+                for (const LAPD1RecognitionPedState& state : g_lapd1RecognitionPeds)
+                {
+                    if (!g_getPed || !g_getPed(state.handle))
+                        continue;
+                    // Restore only the local-player relationship slot. Other
+                    // relationships on the pedestrian are left untouched.
+                    for (int relationship = 1; relationship <= 4; ++relationship)
+                        ScriptCommand(0x077B).I(state.handle).I(relationship).I(0).Run();
+                    for (int relationship = 1; relationship <= 4; ++relationship)
+                    {
+                        if (state.originalRelationshipMask & (1u << relationship))
+                            ScriptCommand(0x077A).I(state.handle).I(relationship).I(0).Run();
+                    }
+                }
+                WriteLog("INFO", "LAPD1 recognition restored original player relationships for %zu nearby pedestrians.",
+                    g_lapd1RecognitionPeds.size());
+                g_lapd1RecognitionPeds.clear();
+            }
+            g_lapd1RecognitionLastUpdateMs = 0;
+            return;
+        }
+
+        if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedTypeAcquaintances)
+        {
+            if (!g_lapd1RecognitionWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 recognition is unavailable because the pedestrian pool or native relationship lookup is unresolved.");
+                g_lapd1RecognitionWarningLogged = true;
+            }
+            return;
+        }
+        if (g_lapd1RecognitionLastUpdateMs && now - g_lapd1RecognitionLastUpdateMs < 1000)
+            return;
+        g_lapd1RecognitionLastUpdateMs = now;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return;
+
+        const Vec3 playerPosition = PedPosition(player);
+        const int playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+        constexpr float kRecognitionRadiusSquared = 80.0f * 80.0f;
+        std::vector<int> seenHandles;
+        seenHandles.reserve(48);
+        int newlyRecognized = 0;
+
+        for (int32_t index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != playerArea)
+                continue;
+
+            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
+            // Do not touch players, cops, or mission-specific actors. The
+            // feature is limited to ambient pedestrians around the LAPD1 player.
+            if (pedType <= 3 || pedType == kCopPedType || pedType < 4 || pedType > 23 ||
+                IsOfficerHandle(handle))
+                continue;
+            if (DistanceSquared(playerPosition, PedPosition(ped)) > kRecognitionRadiusSquared)
+                continue;
+
+            seenHandles.push_back(handle);
+            auto existing = std::find_if(g_lapd1RecognitionPeds.begin(), g_lapd1RecognitionPeds.end(),
+                [handle](const LAPD1RecognitionPedState& state) { return state.handle == handle; });
+            if (existing != g_lapd1RecognitionPeds.end())
+                continue;
+
+            // CPed copies its default acquaintance table when it is created.
+            // Save the four script-visible relationship categories for this
+            // ped's type, then adjust only its relationship toward PLAYER1.
+            uint8_t originalMask = 0;
+            const int relationshipIds[] = {0, 1, 3, 4};
+            const int scriptRelationships[] = {1, 2, 3, 4};
+            for (int i = 0; i < 4; ++i)
+            {
+                const uint32_t flags = g_getPedTypeAcquaintances(relationshipIds[i], pedType);
+                if (flags & 1u)
+                    originalMask |= (uint8_t)(1u << scriptRelationships[i]);
+            }
+
+            LAPD1RecognitionPedState state{};
+            state.handle = handle;
+            state.pedType = pedType;
+            state.originalRelationshipMask = originalMask;
+            g_lapd1RecognitionPeds.push_back(state);
+
+            // GTA SCM 077B clears one actor-to-ped-type relationship and
+            // 077A sets it. These native commands avoid changing CPlayerPed's
+            // actual PEDTYPE_PLAYER value or touching private ped memory.
+            for (int relationship = 1; relationship <= 4; ++relationship)
+                ScriptCommand(0x077B).I(handle).I(relationship).I(0).Run();
+            ScriptCommand(0x077A).I(handle).I(1).I(0).Run();
+            ++newlyRecognized;
+        }
+
+        // Restore pedestrians that have left the local recognition radius or
+        // have been removed from the pool. Generation-encoded handles prevent
+        // a recycled pool slot from inheriting an old relationship snapshot.
+        for (size_t i = 0; i < g_lapd1RecognitionPeds.size();)
+        {
+            const LAPD1RecognitionPedState state = g_lapd1RecognitionPeds[i];
+            if (std::find(seenHandles.begin(), seenHandles.end(), state.handle) != seenHandles.end())
+            {
+                ++i;
+                continue;
+            }
+            if (g_getPed && g_getPed(state.handle))
+            {
+                for (int relationship = 1; relationship <= 4; ++relationship)
+                    ScriptCommand(0x077B).I(state.handle).I(relationship).I(0).Run();
+                for (int relationship = 1; relationship <= 4; ++relationship)
+                {
+                    if (state.originalRelationshipMask & (1u << relationship))
+                        ScriptCommand(0x077A).I(state.handle).I(relationship).I(0).Run();
+                }
+            }
+            g_lapd1RecognitionPeds.erase(g_lapd1RecognitionPeds.begin() + i);
+        }
+
+        if (newlyRecognized > 0)
+            WriteLog("INFO", "LAPD1 uniform recognition updated %d nearby ambient pedestrians. Player ped type remains unchanged.", newlyRecognized);
+    }
+
     void EnsureLAPD1PlayerLoadout(void* player)
     {
         if (!player || !g_getPedRef)
@@ -5948,6 +6098,7 @@ namespace
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
+        UpdateLAPD1Recognition(player, now);
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
@@ -6065,6 +6216,7 @@ namespace
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
         g_pedSayContext = Resolve<PedSayContextFn>("_ZN4CPed3SayEtjfhhh");
+        g_getPedTypeAcquaintances = Resolve<GetPedTypeAcquaintancesFn>("_ZN8CPedType23GetPedTypeAcquaintancesEii");
         g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
@@ -6122,7 +6274,10 @@ namespace
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
-        WriteLog("INFO", "Relationship handling: script opcodes only. No native acquaintance pointers or accessors are used.");
+        WriteLog(g_getPedTypeAcquaintances ? "INFO" : "WARN",
+            "LAPD1 recognition relationship-template lookup: %s.",
+            g_getPedTypeAcquaintances ? "RESOLVED" : "UNAVAILABLE");
+        WriteLog("INFO", "LAPD1 recognition uses native actor relationship opcodes 077A/077B. Player ped type is never modified.");
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
         WriteLog("INFO", "OS_ApplicationTick hook installed. Police AI updates now run outside active script context.");
         return true;
@@ -6223,13 +6378,14 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.24 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.24 native backend ready.");
+    logger->Info("Police AI 0.9.34 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
+    UpdateLAPD1Recognition(nullptr, NowMs());
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
     g_unloading = true;
     g_enabled = false;
