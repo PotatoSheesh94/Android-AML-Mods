@@ -1703,9 +1703,20 @@ namespace
             if (std::find(g_rideAlongBoardedHandles.begin(),
                 g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end() ||
                 std::find(g_rideAlongPendingHandles.begin(),
-                g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end() ||
-                std::find(g_rideAlongAttemptedHandles.begin(), g_rideAlongAttemptedHandles.end(), handle) != g_rideAlongAttemptedHandles.end())
+                g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                 continue;
+
+            // A previous native entry task that timed out must not strand the
+            // officer when the player's remaining seats are already occupied.
+            if (std::find(g_rideAlongAttemptedHandles.begin(),
+                g_rideAlongAttemptedHandles.end(), handle) != g_rideAlongAttemptedHandles.end())
+            {
+                const size_t before = g_convoyPendingOfficerHandles.size();
+                QueueConvoyOfficer(handle);
+                if (g_convoyPendingOfficerHandles.size() > before)
+                    ++convoyQueued;
+                continue;
+            }
 
             bool assignedPassengerSeat = false;
             for (int seat = 0; seat < maxPassengers; ++seat)
