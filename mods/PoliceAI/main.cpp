@@ -1238,7 +1238,7 @@ namespace
         const int8_t area = *(int8_t*)((uint8_t*)victim + kPedArea);
         RefreshSaCoopPlayerBridge();
         const bool localPlayerVictim = g_findPlayerPed && victim == g_findPlayerPed(-1);
-        const bool playerVsPlayerEnabled = localPlayerVictim && g_saCoopCopyOf &&
+        const bool playerVsPlayerEnabled = localPlayerVictim &&
             g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
         float bestDistance = maxDistance * maxDistance;
         int bestHandle = -1;
