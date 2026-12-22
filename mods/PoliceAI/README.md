@@ -1,3 +1,11 @@
+## Police AI 0.9.34
+
+- Added LAPD1 virtual pedestrian recognition without changing the local player's actual ped type. While model 280 is active, nearby ambient pedestrians within 80 metres receive a native GTA relationship update that makes them respect PLAYER1. The update covers civilians, gang members, dealers, criminals, and other ambient pedestrian types while excluding player peds, cops, managed backup officers, and mission-specific ped types.
+- Uses GTA's native per-character relationship commands (077A/077B) and the native ped-type relationship table only to snapshot the default relationship for restoration. It does not write the player's ped-type field, change the global relationship matrix, or access a private acquaintance-memory offset.
+- Pedestrian relationships are restored when a pedestrian leaves the recognition radius, the player changes away from LAPD1, or the mod unloads. The feature runs independently of the POLICE AI toggle because uniform recognition is tied to the LAPD1 skin.
+- This is a relationship-based recognition layer, not a conversion to CCopPed. Systems that explicitly require a real COP ped type, such as some mission scripts or native wanted-level checks, continue to see the player as PLAYER1. Gang challenge dialogue and civilian reactions require in-game confirmation.
+- Native relationship behavior, relationship restoration, and SA:COOP multiplayer compatibility require in-game testing on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.32
 
 - Replaced the military backup Barracks with the four-seat Patriot (model 470). It carries one soldier driver and up to three M4-armed passengers.
@@ -222,13 +230,13 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - LAPD1 is checked by model ID 280.
 - The local player remains directly controlled. The mod does not take over movement, camera, aiming, shooting, or vehicle controls.
 - The local player always remains `PEDTYPE_PLAYER`. When Police AI is enabled, the mod grants the player the native nightstick and Colt .45 once per player ped, then restores the weapon that was selected before the grant. This means unarmed stays selected if it was selected, and weapon switching remains manual.
-- The player remains `PEDTYPE_PLAYER`. Police AI does not rewrite global pedestrian relationship tables or use unverified acquaintance memory offsets.
+- The player remains `PEDTYPE_PLAYER`. LAPD1 virtual recognition uses native per-character relationship commands for nearby ambient pedestrians. It does not rewrite the global pedestrian relationship table or access private acquaintance-memory offsets.
 
 ## LAPD1 wanted-level and pedestrian response
 
 - While the player uses LAPD1 model 280, the mod sets GTA's maximum wanted level to zero and repeatedly clears the current wanted level. Crime reports therefore cannot produce a wanted star while this protection is active.
 - The mod uses GTA's native wanted-level script commands. It does not add a custom crime detector or custom wanted system. When the player changes away from LAPD1 or the mod unloads, the normal six-star ceiling is restored.
-- No player ped-type mutation or global relationship-table modification is performed. Backup officers use a reserved mission ped type so native COP criminal-hunting behavior does not take over their tasks.
+- No player ped-type mutation or global relationship-table modification is performed. Nearby ambient pedestrians can receive a reversible per-character respect relationship toward PLAYER1 while LAPD1 is active. Backup officers use a reserved mission ped type so native COP criminal-hunting behavior does not take over their tasks.
 
 ## Native police loadout and animation
 
