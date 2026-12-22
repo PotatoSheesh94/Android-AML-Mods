@@ -1532,52 +1532,7 @@ namespace
         return driverHandle;
     }
 
-    int FindNearestAirSupportAttacker(void* player, float maxDistance, int& targetVehicleHandle)
-    {
-        targetVehicleHandle = -1;
-        if (!player)
-            return -1;
-
-        float bestDistance = maxDistance * maxDistance;
-        int bestAttacker = -1;
-        auto considerVictim = [&](void* victim) {
-            if (!victim || !g_getPedRef)
-                return;
-            const int victimHandle = g_getPedRef(victim);
-            if (victimHandle < 0 || ScriptCommand(0x0118).I(victimHandle).Run())
-                return;
-            const int attackerHandle = FindNearestAttacker(victim, maxDistance);
-            if (attackerHandle < 0)
-                return;
-            void* attacker = g_getPed ? g_getPed(attackerHandle) : nullptr;
-            if (!attacker)
-                return;
-            const float distance = DistanceSquared(PedPosition(victim), PedPosition(attacker));
-            if (distance >= bestDistance)
-                return;
-            bestDistance = distance;
-            bestAttacker = attackerHandle;
-            targetVehicleHandle = IsInVehicle(attacker)
-                ? GetPedVehicleHandle(attackerHandle) : -1;
-        };
-
-        // Air support only engages someone who has actually damaged the player
-        // or a managed officer. It no longer searches for unrelated criminals.
-        considerVictim(player);
-        for (int officerHandle : g_officers)
-        {
-            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (officer && officer != player)
-                considerVictim(officer);
-        }
-        if (g_cruiserDriverHandle >= 0)
-        {
-            void* cruiserDriver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
-            if (cruiserDriver)
-                considerVictim(cruiserDriver);
-        }
-        return bestAttacker;
-    }
+    
 
     // Resolve the player's actual vehicle using both GTA's player-vehicle
     // helper and the vehicle pointer stored on the player ped. The action
