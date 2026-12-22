@@ -54,10 +54,12 @@ int main()
 
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
-    assert(!ShouldRetaliateToPed(false, false, false));
-    assert(!ShouldRetaliateToPed(true, true, false));
-    assert(!ShouldRetaliateToPed(true, false, true));
-    assert(ShouldRetaliateToPed(true, false, false));
+    assert(!ShouldRetaliateToPed(false, false, false, false));
+    assert(!ShouldRetaliateToPed(true, true, false, false));
+    assert(!ShouldRetaliateToPed(true, true, false, true) == false);
+    assert(!ShouldRetaliateToPed(true, false, true, true));
+    assert(ShouldRetaliateToPed(true, false, false, false));
+    assert(ShouldRetaliateToPed(true, true, false, true));
 
     return 0;
 }
