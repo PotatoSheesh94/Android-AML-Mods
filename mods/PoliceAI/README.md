@@ -1,3 +1,11 @@
+## Police AI 0.9.33
+
+- Fixed LAPD1 player voice routing. After the native speech entity is initialized from model 280, the mod explicitly routes its audio voice type to GTA's emergency-ped group and voice ID 223 (`VOICE_EMG_LAPD1`). The player's gameplay ped type remains unchanged.
+- Corrected the post-kill speech context from global context 182 to 184. Context 184 is `CTX_GLOBAL_SHOOT_GENERIC` and has an emergency-ped speech-table mapping. Context 182 does not.
+- Kept the original GTA SA global contexts for walking/search (180) and foot pursuit (43), and requests forced audibility through native `CPed::Say`.
+- Added sound-ID diagnostics so the log distinguishes a context accepted by the audio lookup from a context rejected by the game.
+- This is compile-verifiable source work. Actual LAPD1 voice playback still needs in-game confirmation on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.32
 
 - Replaced the military backup Barracks with the four-seat Patriot (model 470). It carries one soldier driver and up to three M4-armed passengers.
