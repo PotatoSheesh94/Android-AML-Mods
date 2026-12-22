@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.20, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.21, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2152,9 +2152,9 @@ namespace
                 vehicleHandle) != g_convoyBlockedVehicleHandles.end())
             return false;
 
+        // GET_CAR_MODEL sets no condition flag, so Run() cannot report success.
         int model = 0;
-        if (!ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run())
-            return false;
+        ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
         if (model != kLAPDCruiserModel && model != kFBIRancherModel &&
             model != kSWATEnforcerModel)
             return false;
@@ -2166,8 +2166,8 @@ namespace
         for (int seat = 0; seat < passengerCapacity; ++seat)
         {
             int passengerHandle = -1;
-            if (ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run() &&
-                passengerHandle >= 0)
+            ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run();
+            if (passengerHandle >= 0)
                 return false;
         }
 
@@ -2215,13 +2215,12 @@ namespace
                     continue;
 
                 Vec3 position{};
-                if (!ScriptCommand(0x00AA)
+                ScriptCommand(0x00AA)
                     .I(candidateHandle)
                     .Out(reinterpret_cast<int32_t*>(&position.x))
                     .Out(reinterpret_cast<int32_t*>(&position.y))
                     .Out(reinterpret_cast<int32_t*>(&position.z))
-                    .Run())
-                    continue;
+                    .Run();
                 const float distanceSquared = DistanceSquared(origin, position);
                 if (distanceSquared < bestScore)
                 {
@@ -2266,8 +2265,8 @@ namespace
             for (int seat = 0; !occupied && seat < passengerCapacity; ++seat)
             {
                 int passengerHandle = -1;
-                if (ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run() &&
-                    passengerHandle >= 0)
+                ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run();
+                if (passengerHandle >= 0)
                     occupied = true;
             }
             if (occupied)
