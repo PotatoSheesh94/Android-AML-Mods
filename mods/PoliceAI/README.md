@@ -1,6 +1,10 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.6
+**Mod version:** 0.8.7
+
+### 0.8.7 SWAT helicopter command argument correction
+- Corrected the original POLICE_HELI_CHASE_ENTITY command to pass all four required parameters: helicopter handle, target pedestrian handle, target vehicle handle (-1), and minimum flight height. The previous call omitted the target-vehicle parameter.
+- Replaced direct calls to CAutomobile::TellHeliToGoToCoors with the original SCM HELI_GOTO_COORDS command (1186 / 0x04A2), which performs the native flight-waypoint operation through the game's own script interpreter.
 
 ### 0.8.5 native SWAT crash correction
 - Removed direct calls to CHeli::FindSwatPositionRelativeToHeli and CHeli::SendDownSwat. The former returns a non-trivial CVector by value and requires exact target ABI handling. The latter uses internal helicopter SWAT-occupant state that is not populated by this mod's script-created pilot-only Maverick.
