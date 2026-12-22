@@ -1336,6 +1336,9 @@ namespace
 
         const Vec3 origin = PedPosition(player);
         const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const int playerVehicleHandle =
+            playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
         float bestDistance = maxDistance * maxDistance;
         int bestHandle = -1;
 
@@ -1358,13 +1361,35 @@ namespace
             if (!gangPed && pedType != kCriminalPedType)
                 continue;
 
+            const int candidateVehicleHandle =
+                IsInVehicle(ped) ? GetPedVehicleHandle(handle) : -1;
+            if (candidateVehicleHandle >= 0 &&
+                (candidateVehicleHandle == playerVehicleHandle ||
+                 candidateVehicleHandle == g_backupVehicleHandle ||
+                 candidateVehicleHandle == g_cruiserHandle))
+                continue;
+            bool managedConvoyVehicle = false;
+            if (candidateVehicleHandle >= 0)
+            {
+                for (const ConvoyCruiser& cruiser : g_convoyCruisers)
+                {
+                    if (cruiser.vehicleHandle == candidateVehicleHandle)
+                    {
+                        managedConvoyVehicle = true;
+                        break;
+                    }
+                }
+            }
+            if (managedConvoyVehicle)
+                continue;
+
             const float distance = DistanceSquared(origin, PedPosition(ped));
             if (distance >= bestDistance)
                 continue;
 
             bestDistance = distance;
             bestHandle = handle;
-            targetVehicleHandle = IsInVehicle(ped) ? GetPedVehicleHandle(handle) : -1;
+            targetVehicleHandle = candidateVehicleHandle;
         }
         return bestHandle;
     }
