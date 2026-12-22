@@ -1,17 +1,18 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.8
+**Mod version:** 0.8.9
 
-### 0.8.8 realistic SWAT helicopter hover deployment
-- SWAT rappel no longer begins as soon as the Maverick enters a broad 50-metre chase envelope. The mod measures helicopter movement from consecutive native world-position samples.
-- The helicopter must be within 24 metres horizontally, between 22 and 48 metres above the player, moving no faster than 2.5 m/s horizontally or 1.0 m/s vertically, and maintain that stable hover for at least 1.8 seconds before the first rope is created.
-- If the helicopter drifts, climbs, descends, or passes over the player too quickly, the hover timer resets. The deployment resumes only after it settles back into a safe hover. Each rappeller still deploys sequentially through native opcode 0503.
+### 0.8.9 original native SWAT helicopter deployment
+- Replaced manual SCM opcode 0503 rappeller creation with the game's original CHeli::ProcessControl and CHeli::SendDownSwat path. With POLICE_HELI_CHASE_ENTITY active, GTA itself creates the four SWAT officers, attaches each rope to the helicopter, disables ped collision during descent, starts the original abseil animation, and assigns the native rope task followed by normal cop wandering.
+- This restores the original deployment safety checks: helicopter within 50 metres of its target, total 3D movement speed no greater than 0.1 m/s, ground below the rope point within 2.5 metres of the target's height, and no water beneath the rope. The native function also checks rope registration before creating each officer.
+- Matched CHeli::GenerateHeli response settings: initial spawn 250 metres away and 50 metres above the player, minimum terrain clearance 12 metres, and cruise speed 70. This replaces the previous 35-metre clearance and 100 cruise speed that kept the helicopter unnecessarily high and fast.
+- The mod now detects the four newly created native SWAT peds and waits for their descent before sending the helicopter away. It no longer creates generic rope tasks or manually positions officers outside the helicopter's own rope system.
 
 ### 0.8.7 SWAT helicopter command argument correction
 - Corrected the original POLICE_HELI_CHASE_ENTITY command to pass all four required parameters: helicopter handle, target pedestrian handle, target vehicle handle (-1), and minimum flight height. The previous call omitted the target-vehicle parameter.
 - Replaced direct calls to CAutomobile::TellHeliToGoToCoors with the original SCM HELI_GOTO_COORDS command (1186 / 0x04A2), which performs the native flight-waypoint operation through the game's own script interpreter.
 
-### 0.8.5 native SWAT crash correction
+### 0.8.5 earlier SWAT crash correction
 - Removed direct calls to CHeli::FindSwatPositionRelativeToHeli and CHeli::SendDownSwat. The former returns a non-trivial CVector by value and requires exact target ABI handling. The latter uses internal helicopter SWAT-occupant state that is not populated by this mod's script-created pilot-only Maverick.
 - SWAT deployment uses the original GTA SCM opcode 0503, CREATE_SWAT_ROPE, with mission ped type 27 and SWAT model 285. Opcode 0503 itself creates the rope, spawns the ped, and assigns the native SWAT-rope task. Do not call CRopes::CreateRopeForSwatPed separately, because that double-allocates ropes and can exhaust the fixed rope pool during repeat dispatches. A failed opcode attempt aborts the deployment rather than blindly retrying a possibly partial rope allocation.
 - Before each SWAT rope opcode, the mod checks the original eight-slot rope pool through CRopes::FindRope and checks free pedestrian slots. It stops safely if either pool cannot support another rappeller, because the original opcode does not validate those allocation failures.
