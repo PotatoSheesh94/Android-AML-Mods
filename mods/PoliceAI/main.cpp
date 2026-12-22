@@ -81,51 +81,6 @@ namespace
         float z;
     };
 
-    // CVector has a non-trivial copy constructor in the game ABI, so its
-    // return value uses the hidden structure-result pointer. Mirror that
-    // ABI instead of treating it as a trivial three-float return.
-    struct NativeCVectorResult
-    {
-        float x;
-        float y;
-        float z;
-        NativeCVectorResult(const NativeCVectorResult& other) noexcept
-            : x(other.x), y(other.y), z(other.z) {}
-    };
-    static_assert(sizeof(NativeCVectorResult) == 0xC, "CVector return layout mismatch");
-
-    // GTA CMatrix layout. FindSwatPositionRelativeToHeli returns a local-space
-    // rope anchor that must be transformed through the helicopter's matrix.
-    struct NativeMatrixView
-    {
-        Vec3 right;
-        float flags;
-        Vec3 up;
-        float pad1;
-        Vec3 at;
-        float pad2;
-        Vec3 position;
-        float pad3;
-    };
-    static_assert(offsetof(NativeMatrixView, up) == 0x10, "CMatrix up offset mismatch");
-    static_assert(offsetof(NativeMatrixView, at) == 0x20, "CMatrix at offset mismatch");
-    static_assert(offsetof(NativeMatrixView, position) == 0x30, "CMatrix position offset mismatch");
-
-    bool TransformHeliLocalPointToWorld(void* helicopter, const Vec3& local, Vec3& world)
-    {
-        if (!helicopter)
-            return false;
-        auto* matrix = *reinterpret_cast<NativeMatrixView**>(
-            reinterpret_cast<uint8_t*>(helicopter) + kPedMatrix);
-        if (!matrix)
-            return false;
-        world = {
-            matrix->position.x + matrix->right.x * local.x + matrix->up.x * local.y + matrix->at.x * local.z,
-            matrix->position.y + matrix->right.y * local.x + matrix->up.y * local.y + matrix->at.y * local.z,
-            matrix->position.z + matrix->right.z * local.x + matrix->up.z * local.y + matrix->at.z * local.z
-        };
-        return std::isfinite(world.x) && std::isfinite(world.y) && std::isfinite(world.z);
-    }
 
     struct RunningScript
     {
@@ -172,7 +127,9 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
-    using FindSwatPositionRelativeToHeliFn = NativeCVectorResult (*)(void*, int);
+    // Native GTA CHeli member performs rope registration, SWAT creation,
+    // entity-reference setup, and the original abseil task internally.
+    using SendDownSwatFn = bool (*)(void*);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -190,7 +147,7 @@ namespace
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     TellHeliToGoToCoorsFn g_tellHeliToGoToCoors = nullptr;
-    FindSwatPositionRelativeToHeliFn g_findSwatPositionRelativeToHeli = nullptr;
+    SendDownSwatFn g_sendDownSwat = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -2045,7 +2002,7 @@ namespace
             return;
         }
 
-        if (!g_backupRappelHandles.empty() && now >= g_backupRappelReleaseAtMs)
+        if (g_swatRappellersCreated > 0 && g_backupRappelReleaseAtMs > 0 && now >= g_backupRappelReleaseAtMs)
         {
             bool allLanded = true;
             const Vec3 playerPos = PedPosition(player);
@@ -2312,15 +2269,15 @@ namespace
 
             if (helicopterOverhead)
             {
-                if (!g_findSwatPositionRelativeToHeli)
+                if (!g_sendDownSwat)
                 {
                     g_backupArrivalHandled = true;
                     g_backupArrivalHandledAtMs = now;
                     g_swatDeploymentPending = false;
                     g_backupRappelReleaseAtMs = 0;
-                    WriteLog("ERROR", "SWAT rappel cancelled because the native helicopter rope-anchor helper is unavailable. Refusing to spawn rappellers at guessed coordinates.");
+                    WriteLog("ERROR", "SWAT rappel cancelled because native CHeli::SendDownSwat is unavailable. No custom rope or ped creation fallback will run.");
                     BeginSwatHelicopterDeparture(player, now);
-                    Toast("SWAT rappel support is unavailable. The helicopter is leaving without making officers jump.");
+                    Toast("Native SWAT rappel support is unavailable. The helicopter is leaving safely.");
                     return;
                 }
 
@@ -2336,59 +2293,86 @@ namespace
                     }
                     if (previousClear)
                     {
-                    const int i = g_swatRappellersCreated;
-                    int rappellerHandle = -1;
-                    // Use the game's own CHeli rope-anchor calculation. A guessed
-                    // point beside the aircraft can leave the ped outside the rope
-                    // attachment and make the descent look like a jump.
-                    const NativeCVectorResult nativeLocalRopeStart =
-                        g_findSwatPositionRelativeToHeli(car, i);
-                    const Vec3 localRopeStart{
-                        nativeLocalRopeStart.x, nativeLocalRopeStart.y, nativeLocalRopeStart.z
-                    };
-                    Vec3 ropeStart{};
-                    if (!TransformHeliLocalPointToWorld(car, localRopeStart, ropeStart) ||
-                        !policeai::IsValidSwatRopeAnchor(DistanceSquared(ropeStart, helicopterPosition)))
+                    // Snapshot occupied ped handles before the native call so
+                    // the newly-created SWAT ped can be tracked without touching
+                    // the helicopter matrix or decoding a CVector return ABI.
+                    std::vector<int> existingPedHandles;
+                    uint8_t* pedPool = g_pedPoolSlotAddress
+                        ? *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress) : nullptr;
+                    if (pedPool)
                     {
-                        WriteLog("ERROR", "GTA's native local SWAT rope anchor could not be transformed into a valid world position. Retrying rappeller. index=%d local=(%.2f, %.2f, %.2f) heli=(%.2f, %.2f, %.2f).",
-                            i, localRopeStart.x, localRopeStart.y, localRopeStart.z,
-                            helicopterPosition.x, helicopterPosition.y, helicopterPosition.z);
-                        g_swatNextRappelAtMs = now + 1500;
-                        return;
+                        int8_t* pedMap = *reinterpret_cast<int8_t**>(pedPool + 0x08);
+                        const int32_t pedPoolSize = *reinterpret_cast<int32_t*>(pedPool + 0x10);
+                        if (pedMap && pedPoolSize > 0)
+                        {
+                            existingPedHandles.reserve(static_cast<size_t>(pedPoolSize));
+                            for (int slot = 0; slot < pedPoolSize; ++slot)
+                                if (pedMap[slot] >= 0)
+                                    existingPedHandles.push_back((slot << 8) | (uint8_t)pedMap[slot]);
+                        }
                     }
-                    // Native SCM 0503 creates a SWAT actor on the helicopter rope
-                    // and assigns GTA's CTaskComplexUseSwatRope / CTaskSimpleAbseil task.
-                    ScriptCommand(0x0503)
-                        .I(kSwatRopeMissionPedType) // Native 0503 specifically requires mission ped type 27
-                        .I(285)
-                        .F(ropeStart.x)
-                        .F(ropeStart.y)
-                        .F(ropeStart.z)
-                        .Out(&rappellerHandle)
-                        .Run();
 
-                    void* rappeller = rappellerHandle >= 0 && g_getPed
-                        ? g_getPed(rappellerHandle) : nullptr;
-                    if (!rappeller)
+                    // CHeli::SendDownSwat is the game's own deployment routine.
+                    // It performs the native ground-height and distance checks,
+                    // creates/registers the rope, creates the SWAT ped, stores the
+                    // helicopter reference, and starts the original abseil task.
+                    if (!g_sendDownSwat(car))
                     {
-                        WriteLog("WARN", "Native CREATE_SWAT_ROPE failed to create SWAT rappeller %d.", i + 1);
-                        g_swatNextRappelAtMs = now + 2500;
+                        g_swatNextRappelAtMs = now + 1500;
+                        WriteLog("INFO", "Native CHeli::SendDownSwat declined deployment. GTA's own ground, rope, distance, or model checks were not satisfied. Retrying.");
                     }
                     else
                     {
-                        GrantBackupAgencyLoadout(rappellerHandle, BackupAgency::SWAT);
-                        g_backupOfficerHandles.push_back(rappellerHandle);
-                        g_backupRappelHandles.push_back(rappellerHandle);
-                        g_swatRappellersCreated++;
+                        int rappellerHandle = -1;
+                        if (pedPool)
+                        {
+                            int8_t* pedMap = *reinterpret_cast<int8_t**>(pedPool + 0x08);
+                            const int32_t pedPoolSize = *reinterpret_cast<int32_t*>(pedPool + 0x10);
+                            const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+                            if (pedMap && pedPoolSize > 0)
+                            {
+                                for (int slot = 0; slot < pedPoolSize; ++slot)
+                                {
+                                    if (pedMap[slot] < 0)
+                                        continue;
+                                    const int candidateHandle = (slot << 8) | (uint8_t)pedMap[slot];
+                                    if (std::find(existingPedHandles.begin(), existingPedHandles.end(), candidateHandle) != existingPedHandles.end())
+                                        continue;
+                                    void* candidate = g_getPed ? g_getPed(candidateHandle) : nullptr;
+                                    if (!candidate || *(int16_t*)((uint8_t*)candidate + kPedModel) != 285 ||
+                                        *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType ||
+                                        *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                                        *(int8_t*)((uint8_t*)candidate + kPedArea) != playerArea)
+                                        continue;
+                                    if (DistanceSquared(PedPosition(candidate), helicopterPosition) > 144.0f)
+                                        continue;
+                                    rappellerHandle = candidateHandle;
+                                    break;
+                                }
+                            }
+                        }
+
+                        ++g_swatRappellersCreated;
                         g_swatLastRappelHandle = rappellerHandle;
                         g_swatLastRappelAtMs = now;
                         g_swatNextRappelAtMs = now + 4500;
                         g_backupRappelReleaseAtMs = now + 18000;
+                        if (rappellerHandle >= 0)
+                        {
+                            GrantBackupAgencyLoadout(rappellerHandle, BackupAgency::SWAT);
+                            g_backupOfficerHandles.push_back(rappellerHandle);
+                            g_backupRappelHandles.push_back(rappellerHandle);
+                        }
+                        else
+                        {
+                            WriteLog("WARN", "Native CHeli::SendDownSwat succeeded, but the new model 285 ped could not be resolved from the pool. Native rope deployment remains active. index=%d.", g_swatRappellersCreated);
+                        }
                         g_backupArrivalHandled = g_swatRappellersCreated >= rappellersRequested;
                         g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
-                        Toast("SWAT officers are rappelling one at a time from the Police Maverick.");
-                        WriteLog("INFO", "Native SWAT rope rappeller created at the game's helicopter rope anchor. ped=%d index=%d rope_start=(%.2f, %.2f, %.2f).",
-                            rappellerHandle, g_swatRappellersCreated, ropeStart.x, ropeStart.y, ropeStart.z);
+                        Toast("SWAT officers are rappelling using GTA's native helicopter rope system.");
+                        WriteLog("INFO", "Native CHeli::SendDownSwat deployed SWAT rappeller. ped=%d index=%d heli=(%.2f, %.2f, %.2f).",
+                            rappellerHandle, g_swatRappellersCreated,
+                            helicopterPosition.x, helicopterPosition.y, helicopterPosition.z);
                     }
                     }
                 }
@@ -3783,12 +3767,11 @@ namespace
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
         g_tellHeliToGoToCoors = Resolve<TellHeliToGoToCoorsFn>("_ZN11CAutomobile19TellHeliToGoToCoorsEfffff");
-        g_findSwatPositionRelativeToHeli =
-            Resolve<FindSwatPositionRelativeToHeliFn>("_ZN5CHeli30FindSwatPositionRelativeToHeliEi");
-        if (g_findSwatPositionRelativeToHeli)
-            WriteLog("INFO", "Native CHeli::FindSwatPositionRelativeToHeli resolved. Local rope anchors will be transformed through the helicopter CMatrix.");
+        g_sendDownSwat = Resolve<SendDownSwatFn>("_ZN5CHeli12SendDownSwatEv");
+        if (g_sendDownSwat)
+            WriteLog("INFO", "Native CHeli::SendDownSwat resolved. GTA will own SWAT rope registration, ped creation, references, and abseil task setup.");
         else
-            WriteLog("ERROR", "Native CHeli::FindSwatPositionRelativeToHeli unavailable. SWAT rappelling is disabled rather than using guessed coordinates.");
+            WriteLog("ERROR", "Native CHeli::SendDownSwat unavailable. SWAT rappelling is disabled rather than using an unverified custom rope implementation.");
         if (g_tellHeliToGoToCoors)
             WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
         else
