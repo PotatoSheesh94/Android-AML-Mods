@@ -126,6 +126,10 @@ jobs:
           grep -Fq 'kConvoyPlayerVehicleDetectionGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'kConvoyAssignmentRecoveryGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'never issue another' mods/PoliceAI/main.cpp
+          grep -Fq 'Only use the supported police fleet' mods/PoliceAI/main.cpp
+          grep -Fq '!IsPriorityConvoyVehicleModel(candidateModel)' mods/PoliceAI/main.cpp
+          grep -Fq 'for (int pass = 0; pass < 2; ++pass)' mods/PoliceAI/main.cpp
+          grep -Fq 'No unoccupied supported police vehicle within range' mods/PoliceAI/main.cpp
           grep -Fq 'leftAfterBoarding' mods/PoliceAI/main.cpp
           grep -Fq 'g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets' mods/PoliceAI/main.cpp
           grep -Fq 'kPedPlayerData = 0x540' mods/PoliceAI/main.cpp
