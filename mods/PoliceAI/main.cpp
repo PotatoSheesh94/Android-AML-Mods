@@ -5178,6 +5178,8 @@ namespace
 
     // GTA's global speech contexts are translated through the active ped speech
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
+    constexpr int16_t kEmergencyAudioPedType = 1; // PED_TYPE_EMG
+    constexpr int16_t kLAPD1EmergencyVoiceId = 223; // VOICE_EMG_LAPD1
     constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShoot = 184; // CTX_GLOBAL_SHOOT_GENERIC has the emergency-ped mapping.
