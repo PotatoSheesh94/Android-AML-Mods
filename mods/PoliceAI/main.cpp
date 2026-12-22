@@ -2354,7 +2354,11 @@ namespace
                     g_airSupportVehicleHandle, preserveOccupied ? 1 : 0,
                     preserveOccupied ? "Preserving externally occupied helicopter." : "Removing empty helicopter.");
                 if (!preserveOccupied)
+                {
+                    if (g_airSupportPilotHandle >= 0 && g_getPed && g_getPed(g_airSupportPilotHandle))
+                        ScriptCommand(0x009B).I(g_airSupportPilotHandle).Run();
                     ScriptCommand(0x00A6).I(g_airSupportVehicleHandle).Run();
+                }
                 ClearAirSupportTracking();
                 Toast("Maverick helicopter has left the area.");
                 return;
