@@ -169,6 +169,7 @@ jobs:
           grep -Fq 'kPedPlayerData) != nullptr' mods/PoliceAI/main.cpp
           grep -Fq 'DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f' mods/PoliceAI/main.cpp
           grep -Fq 'TrackNativeSwatRappellers(helicopterPosition, PedPosition(player), now)' mods/PoliceAI/main.cpp
+          grep -Fq '!ScriptCommand(0x0611).I(handle).S("abseil").Run()' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupEscortDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
           if grep -Fq '0x06FD' mods/PoliceAI/main.cpp; then
             echo "Unrelated recorded-path speed command must not be used for helicopter flight."
