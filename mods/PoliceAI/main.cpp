@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.34, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.35, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -425,10 +425,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.34", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.35", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.35 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5180,12 +5180,16 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
-    constexpr uint16_t kSpeechContextShoot = 182;
-    constexpr size_t kPedSpeechOffset = 0x294;
-    constexpr size_t kPedSpeechSize = 0x100;
-    constexpr size_t kPedSpeechInitializedOffset = 0x90;
-    constexpr size_t kPedSpeechVoiceTypeOffset = 0x92;
-    constexpr size_t kPedSpeechVoiceIdOffset = 0x94;
+    constexpr uint16_t kSpeechContextShoot = 184; // CTX_GLOBAL_SHOOT_GENERIC has the emergency-ped mapping.
+    // GTA SA Android 2.11.311 / SA:COOP mobile CPed layout. The speech
+    // entity is at 0x340, not the desktop-layout offset. The mobile audio
+    // entity fields are initialized=0xB8, type=0xBA, voice=0xBC.
+    // SA:COOP uses these exact offsets in CopyPed::OurSpeechOf.
+    constexpr size_t kPedSpeechOffset = 0x340;
+    constexpr size_t kPedSpeechSize = 0x130;
+    constexpr size_t kPedSpeechInitializedOffset = 0xB8;
+    constexpr size_t kPedSpeechVoiceTypeOffset = 0xBA;
+    constexpr size_t kPedSpeechVoiceIdOffset = 0xBC;
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
@@ -5235,8 +5239,8 @@ namespace
         const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
         const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
         g_lapd1SpeechReady = true;
-        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_voice_type=%d speech_voice_id=%d.",
-            voiceType, voiceId);
+        WriteLog("INFO", "Initialized LAPD1 native speech entity using Android layout. ped_speech=0x%zx initialized=0x%zx voice_type=%d voice_id=%d.",
+            kPedSpeechOffset, kPedSpeechInitializedOffset, voiceType, voiceId);
         return true;
     }
 
@@ -5247,7 +5251,11 @@ namespace
         if (g_pedGetTalking && g_pedGetTalking(player))
             return false;
 
-        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
+        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, true, false);
+        if (soundId < 0)
+            WriteLog("WARN", "LAPD1 native speech context %u was rejected by the game audio lookup.", (unsigned)context);
+        else
+            WriteLog("INFO", "LAPD1 native speech context %u queued sound id %d.", (unsigned)context, (int)soundId);
         return soundId >= 0;
     }
 
@@ -6218,7 +6226,10 @@ namespace
         g_pedSayContext = Resolve<PedSayContextFn>("_ZN4CPed3SayEtjfhhh");
         g_getPedTypeAcquaintances = Resolve<GetPedTypeAcquaintancesFn>("_ZN8CPedType23GetPedTypeAcquaintancesEii");
         g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
-        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
+        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity");
+        WriteLog(g_pedSpeechInitialise ? "INFO" : "WARN",
+            "Android CAEPedSpeechAudioEntity::Initialise(CEntity*) symbol: %s.",
+            g_pedSpeechInitialise ? "RESOLVED" : "MISSING");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         if (g_pedSayScript)
@@ -6378,8 +6389,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.34 initialized. LAPD1 virtual recognition uses reversible native pedestrian relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
+    logger->Info("Police AI 0.9.35 initialized. LAPD1 virtual recognition and native emergency speech playback are enabled.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.35 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
