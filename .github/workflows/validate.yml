@@ -122,6 +122,7 @@ jobs:
           grep -Fq 'ScriptCommand(0x07DD).I(pedHandle).I(100).Run()' mods/PoliceAI/main.cpp
           grep -Fq 'AreBackupDispatchModelsReady' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupResponseCruiseSpeed' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x04ED).S("COLT45").Run();' mods/PoliceAI/main.cpp
 
       - name: Check for accidental empty project files
         shell: bash
