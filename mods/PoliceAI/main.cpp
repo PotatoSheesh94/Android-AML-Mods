@@ -2043,7 +2043,7 @@ namespace
             if (foundSeparatedRoadTarget)
             {
                 const bool targetMoved = !unit.taskIssued ||
-                    DistanceSquared(roadTarget, unit.lastTarget) >= 100.0f;
+                    DistanceSquared(roadTarget, unit.lastTarget) >= 400.0f;
                 const bool orderExpired = !unit.lastOrderMs ||
                     now - unit.lastOrderMs >= 5000;
                 if (targetMoved || orderExpired)
