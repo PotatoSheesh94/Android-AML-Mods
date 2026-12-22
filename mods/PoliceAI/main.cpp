@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.33, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.34, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -298,10 +298,6 @@ namespace
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
     bool g_neverWantedApplied = false;
-    void* g_pedTypeExperimentPed = nullptr;
-    int g_pedTypeExperimentModel = -1;
-    int g_pedTypeExperimentOriginalType = -1;
-    bool g_pedTypeExperimentEnabled = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -420,10 +416,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.33", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.34", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.33 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -4962,126 +4958,6 @@ namespace
         g_lastOrderMs = now;
     }
 
-    bool IsPedTypeExperimentModel(void* player)
-    {
-        if (!player)
-            return false;
-        const int model = *(int16_t*)((uint8_t*)player + kPedModel);
-        return model == kCJModel || model == kLAPD1Model;
-    }
-
-    void ClearPedTypeExperimentState()
-    {
-        g_pedTypeExperimentPed = nullptr;
-        g_pedTypeExperimentModel = -1;
-        g_pedTypeExperimentOriginalType = -1;
-        g_pedTypeExperimentEnabled = false;
-    }
-
-    void RestorePedTypeExperiment(void* currentPlayer)
-    {
-        if (!g_pedTypeExperimentEnabled)
-            return;
-
-        if (!currentPlayer || currentPlayer != g_pedTypeExperimentPed)
-        {
-            WriteLog("WARN", "PED_TYPE_COP experiment could not restore because the player ped pointer changed. Old pointer was not dereferenced.");
-            ClearPedTypeExperimentState();
-            return;
-        }
-
-        const int currentModel = *(int16_t*)((uint8_t*)currentPlayer + kPedModel);
-        int32_t* type = (int32_t*)((uint8_t*)currentPlayer + kPedType);
-        if (*type == kExperimentalCopPedType)
-        {
-            *type = g_pedTypeExperimentOriginalType;
-            WriteLog("INFO", "PED_TYPE_COP experiment restored original player ped type %d after player model transition (old_model=%d current_model=%d).",
-                g_pedTypeExperimentOriginalType, g_pedTypeExperimentModel, currentModel);
-        }
-        else
-        {
-            WriteLog("WARN", "PED_TYPE_COP experiment found an externally changed ped type (%d). Original type was not forced over it.", *type);
-        }
-        ClearPedTypeExperimentState();
-    }
-
-    void TogglePedTypeExperiment(void* player)
-    {
-        if (g_pedTypeExperimentEnabled)
-        {
-            if (player == g_pedTypeExperimentPed && player &&
-                *(int16_t*)((uint8_t*)player + kPedModel) == g_pedTypeExperimentModel)
-            {
-                RestorePedTypeExperiment(player);
-                Toast("PED_TYPE_COP test disabled. Original player type restored.");
-            }
-            else
-            {
-                ClearPedTypeExperimentState();
-                Toast("Player ped changed. Test reset safely. Tap again to enable.");
-            }
-            return;
-        }
-
-        if (!IsPedTypeExperimentModel(player))
-        {
-            Toast("PED_TYPE_COP test supports CJ (model 0) and LAPD1 (model 280) only.");
-            WriteLog("WARN", "PED_TYPE_COP test rejected for unsupported player model.");
-            return;
-        }
-
-        const int model = *(int16_t*)((uint8_t*)player + kPedModel);
-        int32_t* type = (int32_t*)((uint8_t*)player + kPedType);
-        const int originalType = *type;
-        // Only mutate a player-class ped. Refuse to overwrite an already
-        // converted or externally modified ped whose original type is unknown.
-        if (originalType < 0 || originalType > 3)
-        {
-            Toast("PED_TYPE_COP test refused. Current ped type is not a player type.");
-            WriteLog("WARN", "PED_TYPE_COP test refused for model %d because current ped type is %d.", model, originalType);
-            return;
-        }
-
-        *type = kExperimentalCopPedType;
-        if (*type != kExperimentalCopPedType)
-        {
-            *type = originalType;
-            Toast("PED_TYPE_COP test failed. Original type restored.");
-            WriteLog("ERROR", "PED_TYPE_COP write verification failed for model %d.", model);
-            return;
-        }
-
-        g_pedTypeExperimentPed = player;
-        g_pedTypeExperimentModel = model;
-        g_pedTypeExperimentOriginalType = originalType;
-        g_pedTypeExperimentEnabled = true;
-        WriteLog("INFO", "PED_TYPE_COP experiment enabled. model=%d original_type=%d new_type=%d. CPlayerPed object and player-control references were not changed.",
-            model, originalType, kExperimentalCopPedType);
-        Toast("PED_TYPE_COP test ON. Player controls remain attached. Tap again to restore.");
-    }
-
-    void UpdatePedTypeExperiment(void* player)
-    {
-        if (!g_pedTypeExperimentEnabled)
-            return;
-        if (!player || player != g_pedTypeExperimentPed)
-        {
-            WriteLog("WARN", "PED_TYPE_COP test auto-reset after the player ped pointer changed. Old pointer was not dereferenced.");
-            ClearPedTypeExperimentState();
-            return;
-        }
-        if (*(int16_t*)((uint8_t*)player + kPedModel) != g_pedTypeExperimentModel)
-        {
-            RestorePedTypeExperiment(player);
-            return;
-        }
-        if (*(int32_t*)((uint8_t*)player + kPedType) != kExperimentalCopPedType)
-        {
-            WriteLog("WARN", "PED_TYPE_COP test auto-reset because GTA or another system changed the player ped type.");
-            ClearPedTypeExperimentState();
-        }
-    }
-
     bool IsLAPD1Player(void* player)
     {
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
@@ -5718,7 +5594,8 @@ namespace
     {
         if (action == 30)
         {
-            TogglePedTypeExperiment(player);
+            WriteLog("WARN", "PED_TYPE_COP experiment is disabled. Reclassifying the live CPlayerPed object is not safe on this game build.");
+            Toast("COP type test disabled. Changing CJ's live ped type causes game instability.");
             return;
         }
 
@@ -6077,7 +5954,6 @@ namespace
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        UpdatePedTypeExperiment(player);
 
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
@@ -6357,15 +6233,14 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.33 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.33 native backend ready.");
+    logger->Info("Police AI 0.9.34 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-    RestorePedTypeExperiment(player);
     g_unloading = true;
     g_enabled = false;
     if (g_neverWantedApplied)
