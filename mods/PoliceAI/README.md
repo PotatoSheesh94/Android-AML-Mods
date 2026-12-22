@@ -1,3 +1,10 @@
+## Police AI 0.9.12
+
+- Fixed USE CRUISER stalling when the player rides a motorcycle. The convoy controller now resolves the player's current vehicle from the ped's native vehicle pointer instead of relying on FindPlayerVehicle, which can fail to return motorcycles on this Android build.
+- Added native IS_THIS_MODEL_A_BIKE detection. A player riding a motorcycle is accepted as a valid convoy anchor, so nearby empty LAPD cruisers, FBI Ranchers, and SWAT Enforcers continue to be scanned and assigned.
+- LAPD backup officers now use STANDARD pistol weapon skill to prevent the dual-wield Colt animation. Their GTA native accuracy and shoot rate remain set to 100. FBI and SWAT retain PRO weapon skill.
+- Added diagnostic logging when a motorcycle is accepted as the convoy anchor and when the combat profile applies single-wield LAPD skill.
+
 ## Police AI 0.9.11
 
 - Replaced escort-vehicle spawning with a scan of the existing GTA vehicle pool. USE CRUISER now searches nearby vehicles and accepts only LAPD cruisers (model 596), FBI Ranchers (model 490), and SWAT Enforcers (model 427).
@@ -56,7 +63,7 @@
 
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.11
+**Mod version:** 0.9.12
 
 ### 0.9.3 SWAT pool-handle and deployment-count fix
 - Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
