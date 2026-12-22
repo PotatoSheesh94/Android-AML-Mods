@@ -2898,7 +2898,7 @@ namespace
         return false;
     }
 
-    bool IsEmptyPoliceVehicle(int vehicleHandle, int& foundModel)
+    bool IsEmptyConvoyVehicle(int vehicleHandle, int& foundModel)
     {
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle) ||
             vehicleHandle == g_backupVehicleHandle || vehicleHandle == g_airSupportVehicleHandle ||
@@ -2965,7 +2965,7 @@ namespace
                     continue;
                 const int candidateHandle = (index << 8) | (uint8_t)map[index];
                 int candidateModel = 0;
-                if (!IsEmptyPoliceVehicle(candidateHandle, candidateModel))
+                if (!IsEmptyConvoyVehicle(candidateHandle, candidateModel))
                     continue;
 
                 const bool priorityModel = IsPriorityConvoyVehicleModel(candidateModel);
@@ -3219,13 +3219,18 @@ namespace
             // USE CRUISER is a driving-only transport mode. When the player
             // exits, escort drivers and passengers leave their borrowed cars
             // and return to the ordinary on-foot Follow controller.
-            g_convoyPendingOfficerHandles.clear();
-
             auto orderDismount = [&](int officerHandle)
             {
                 void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
                 if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                {
+                    g_convoyDismountStates.erase(std::remove_if(g_convoyDismountStates.begin(),
+                        g_convoyDismountStates.end(),
+                        [officerHandle](const ConvoyExitState& state) {
+                            return state.officerHandle == officerHandle;
+                        }), g_convoyDismountStates.end());
                     return true;
+                }
                 if (GetPedVehicleHandle(officerHandle) < 0)
                 {
                     g_convoyDismountStates.erase(std::remove_if(g_convoyDismountStates.begin(),
