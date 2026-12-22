@@ -3,12 +3,11 @@
 **Mod version:** 0.8.5
 
 ### 0.8.5 native SWAT crash correction
-- Replaced the custom SWAT rope path with the original GTA native CHeli::SendDownSwat method. The native method performs the game's ground-height and distance checks, registers the rope against the helicopter, creates the SWAT ped, stores the helicopter reference, and starts the original abseil task.
-- Removed the direct CHeli::FindSwatPositionRelativeToHeli CVector return bridge, custom CMatrix pointer reads, local-to-world transform, and manual CREATE_SWAT_ROPE opcode call. Those custom ABI and entity-memory operations are no longer part of SWAT deployment.
-- The helicopter only attempts deployment inside the native 50-metre distance envelope. Failed native checks retry at the next game update rather than waiting 1.5 seconds, while diagnostic logging is throttled.
-- New SWAT peds are discovered from the pedestrian pool after successful native deployment and tracked until descent completes. If a ped handle cannot be recovered, the native rope is left undisturbed and the helicopter waits for the deployment safety interval before departing.
-- The Maverick uses GTA's native POLICE_HELI_CHASE_ENTITY opcode 0727. The previous 0780 command only kept an entity in view and was not a police-helicopter pursuit task.
-- On-foot backup officers use GTA's native TASK_FOLLOW_FOOTSTEPS opcode 0850, issued once per officer instead of repeatedly replacing movement tasks.
+- Removed direct calls to CHeli::FindSwatPositionRelativeToHeli and CHeli::SendDownSwat. The former returns a non-trivial CVector by value and requires exact target ABI handling. The latter uses internal helicopter SWAT-occupant state that is not populated by this mod's script-created pilot-only Maverick.
+- SWAT deployment now uses the documented original GTA SCM opcode 0503, CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE, with mission ped type 27 and SWAT model 285. This avoids direct helicopter member calls, custom CVector return handling, and raw CMatrix pointer access.
+- Rope start positions are derived from the helicopter's world position and native GET_CAR_HEADING opcode 0174. The local offsets are rotated into world space before the native rope opcode is called.
+- The Maverick uses native POLICE_HELI_CHASE_ENTITY opcode 0727 and only attempts rappelling inside a 50-metre approach envelope. Each SWAT actor is created one at a time and tracked until descent completes.
+- On-foot backup officers use native TASK_FOLLOW_FOOTSTEPS opcode 0850, issued once per officer instead of repeatedly replacing movement tasks.
 - After rappellers descend, the Maverick receives the native CAutomobile::TellHeliToGoToCoors flight command to leave the area.
 
 ### 0.8.2 group behavior and vehicle exit correction
