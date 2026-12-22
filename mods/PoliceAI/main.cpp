@@ -1145,13 +1145,29 @@ namespace
         void* ped = g_getPed(handle);
         if (!ped || ped == player ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
-            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return nullptr;
         RefreshSaCoopPlayerBridge();
         const bool isRemotePlayer = g_saCoopCopyOf && g_saCoopCopyOf(ped) >= 0;
         const bool playerVsPlayerEnabled = player == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
             isRemotePlayer && g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
+        const int8_t attackerArea = *(int8_t*)((uint8_t*)ped + kPedArea);
+        bool areaMatchesTeam = attackerArea == *(int8_t*)((uint8_t*)player + kPedArea);
+        if (!areaMatchesTeam)
+        {
+            for (int officerHandle : g_officers)
+            {
+                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    *(int8_t*)((uint8_t*)officer + kPedArea) == attackerArea)
+                {
+                    areaMatchesTeam = true;
+                    break;
+                }
+            }
+        }
+        if (!areaMatchesTeam)
+            return nullptr;
         const int type = *(int32_t*)((uint8_t*)ped + kPedType);
         if ((type <= 1 && !isRemotePlayer) || (isRemotePlayer && !playerVsPlayerEnabled) ||
             (IsInVehicle(ped) && !isRemotePlayer) || type == kCopPedType || IsOfficerHandle(handle))
