@@ -1,3 +1,10 @@
+## Police AI 0.9.37
+
+- Removed automatic LAPD1 speech during ordinary walking and free-roam wandering. The native `CTX_GLOBAL_SEARCH` context uses assertive police search chatter, which can sound like LAPD1 is already confronting a suspect.
+- Foot-pursuit comments remain tied to nearby suspect detection and movement. Kill comments remain tied to confirmed player-attributed pedestrian deaths.
+- The LAPD1 player remains `PEDTYPE_PLAYER` and continues using the original model 280 emergency voice bank.
+- In-game tone and trigger behavior still require testing on GTA SA Android 2.11.311 and SA:COOP.
+
 ## Police AI 0.9.35
 
 - Fixed the LAPD1 player speech entity layout for GTA SA Android 2.11.311. The previous implementation used the desktop-style 0x294 speech offset and 0x90/0x92/0x94 fields, which do not match the mobile build.
