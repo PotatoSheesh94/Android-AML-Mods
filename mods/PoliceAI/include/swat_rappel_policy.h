@@ -11,7 +11,7 @@ namespace policeai
     constexpr float kSwatRappelMaxAltitude = 48.0f;
     constexpr float kSwatRappelMaxHorizontalSpeed = 2.5f; // metres per second
     constexpr float kSwatRappelMaxVerticalSpeed = 1.0f;   // metres per second
-    constexpr uint64_t kSwatRappelRequiredHoverMs = 1800;
+    constexpr std::uint64_t kSwatRappelRequiredHoverMs = 1800;
 
     inline bool IsSwatRappelPositionSafe(float horizontalDistanceSquared,
         float altitudeAbovePlayer) noexcept
@@ -23,7 +23,7 @@ namespace policeai
 
     inline bool IsSwatRappelReady(float horizontalDistanceSquared,
         float altitudeAbovePlayer, float horizontalSpeed, float verticalSpeed,
-        uint64_t stableHoverMs) noexcept
+        std::uint64_t stableHoverMs) noexcept
     {
         return IsSwatRappelPositionSafe(horizontalDistanceSquared, altitudeAbovePlayer) &&
             horizontalSpeed <= kSwatRappelMaxHorizontalSpeed &&
