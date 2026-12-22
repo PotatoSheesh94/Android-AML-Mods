@@ -2759,8 +2759,8 @@ namespace
             if (criminalHandle >= 0)
             {
                 SetMode(OfficerMode::Protect, criminalHandle);
-                WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. mode=%d officers=%zu.",
-                    criminalHandle, (int)g_mode, g_officers.size());
+                WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
+                    criminalHandle, g_officers.size());
                 return;
             }
         }
@@ -4040,12 +4040,12 @@ namespace
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
+        else
+            WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         if (g_pedSetDefaultDecisionMaker)
             WriteLog("INFO", "Native CPed::SetPedDefaultDecisionMaker resolved for backup NPC threat awareness.");
         else
             WriteLog("WARN", "Native CPed::SetPedDefaultDecisionMaker unavailable. Explicit backup threat scanning remains active.");
-        else
-            WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         if (g_getPedWeaponSkill &&
             aml->Hook((void*)g_getPedWeaponSkill, (void*)HookGetPedWeaponSkill,
                       (void**)&g_originalGetPedWeaponSkill))
