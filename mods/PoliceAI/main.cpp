@@ -2195,16 +2195,18 @@ namespace
                 if (std::find(g_officers.begin(), g_officers.end(), handle) == g_officers.end())
                     g_officers.push_back(handle);
                 ++released;
-                if (!IsInVehicle(officer) && playerHandle >= 0)
+                const bool followAlreadyIssued =
+                    std::find(g_followFootstepsIssuedHandles.begin(),
+                              g_followFootstepsIssuedHandles.end(), handle) !=
+                    g_followFootstepsIssuedHandles.end();
+                if (!IsInVehicle(officer) && playerHandle >= 0 && !followAlreadyIssued)
                 {
                     ScriptCommand(0x0687).I(handle).Run();
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
-                    if (std::find(g_followFootstepsIssuedHandles.begin(),
-                                  g_followFootstepsIssuedHandles.end(), handle) ==
-                        g_followFootstepsIssuedHandles.end())
-                        g_followFootstepsIssuedHandles.push_back(handle);
+                    g_followFootstepsIssuedHandles.push_back(handle);
+                    WriteLog("INFO", "Released landed SWAT officer %d to follow the player with Micro SMG selected.", handle);
                 }
             }
 
