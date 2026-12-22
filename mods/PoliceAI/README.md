@@ -1,3 +1,9 @@
+## Police AI 0.9.26
+
+- Fixed Maverick pilot creation being rejected when `CREATE_CHAR_INSIDE_CAR` (0129) returned a false script condition flag despite creating a valid pilot. Pilot seating is now verified directly through the native pedestrian-to-vehicle pointer and the vehicle's driver-seat pointer, with the opcode result retained only for diagnostics.
+- Added detailed diagnostics for the opcode condition, vehicle handle and pointer, pilot handle and pointer, pilot vehicle pointer, native driver pointer, and GTA's queried driver handle. Failed creations clean up only the newly created pilot and helicopter.
+- Maverick creation and seating still require in-game verification, including multiplayer testing with SA:COOP.
+
 ## Police AI 0.9.25
 
 - Fixed Maverick Air Support being rejected when GTA's `CREATE_CAR` (00A5) opcode returned a false script condition flag despite creating a valid vehicle. The air-support path now validates the returned vehicle handle and `CPools::GetVehicle` lookup, matching the established ground-backup creation path. The opcode condition result is retained only as a diagnostic.
@@ -91,7 +97,7 @@
 
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.25
+**Mod version:** 0.9.26
 
 ### 0.9.3 SWAT pool-handle and deployment-count fix
 - Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
@@ -212,7 +218,7 @@ The mod does not use Android TextToSpeech or custom written dialogue. On backup 
 
 ## Diagnostics and build
 
-Diagnostics are written to `Download/policeai.log` when Android permits access. Each new Police AI session opens the file in truncate mode, so entries from previous versions or previous launches are not mixed into the current session. The first lines identify Police AI version 0.9.25 and the target game version. If file logging cannot be opened, a warning is sent to Android logcat. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The `OS_ApplicationTick` update hook has a re-entry guard and runs Police AI updates outside the active `CRunningScript::Process` context. Backup officers use a reserved mission ped type and damage-confirmed retaliation. No global relationship table or acquaintance pointer is modified. The emergency driving style and corrected native passenger task argument order follow GTA's SCM opcode definitions. Ride-along pending timers use monotonic timestamps with an ordering guard to prevent unsigned underflow. Device testing is still required.
+Diagnostics are written to `Download/policeai.log` when Android permits access. Each new Police AI session opens the file in truncate mode, so entries from previous versions or previous launches are not mixed into the current session. The first lines identify Police AI version 0.9.26 and the target game version. If file logging cannot be opened, a warning is sent to Android logcat. The native crash logger also records fatal `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGILL`, and `SIGFPE` signals, including the signal number, fault address, process ID, and thread ID, before handing the signal back to the previous handler. This is a crash marker, not a full tombstone or native stack trace. The `OS_ApplicationTick` update hook has a re-entry guard and runs Police AI updates outside the active `CRunningScript::Process` context. Backup officers use a reserved mission ped type and damage-confirmed retaliation. No global relationship table or acquaintance pointer is modified. The emergency driving style and corrected native passenger task argument order follow GTA's SCM opcode definitions. Ride-along pending timers use monotonic timestamps with an ordering guard to prevent unsigned underflow. Device testing is still required.
 
 
 ## SWAT ground backup replacement (Police AI 0.9.7)
@@ -269,7 +275,7 @@ These changes are compile-verified by the repository's ARM64 and ARMv7 jobs. In-
 
 This is a targeted crash mitigation based on the repeated crash immediately after the backup exit-task logs. ARM64 and ARMv7 CI must pass, and the exit sequence still requires on-device testing on GTA SA Android 2.11.311 with SA:COOP.
 
-## Maverick air support (0.9.25)
+## Maverick air support (0.9.26)
 
 - Added separate **CALL AIR SUPPORT** and **DISMISS HELICOPTER BACKUP** overlay actions.
 - Air support creates a Police Maverick (model 497) with a managed LAPD pilot from a safe off-screen aerial spawn. It does not reuse the SWAT Enforcer dispatch state or add the pilot to the on-foot officer team.
