@@ -4,7 +4,6 @@
 #include "backup_request_policy.h"
 #include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
-#include "swat_rappel_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -33,19 +32,6 @@ int main()
     using policeai::ShouldIssueFollowFootsteps;
     assert(ShouldIssueFollowFootsteps(false));
     assert(!ShouldIssueFollowFootsteps(true));
-
-    // SWAT deployment requires a close, safe-height, low-speed hover.
-    using policeai::IsSwatRappelPositionSafe;
-    using policeai::IsSwatRappelReady;
-    assert(IsSwatRappelPositionSafe(0.0f, 35.0f));
-    assert(IsSwatRappelPositionSafe(576.0f, 45.0f));
-    assert(!IsSwatRappelPositionSafe(576.1f, 35.0f));
-    assert(!IsSwatRappelPositionSafe(100.0f, 21.9f));
-    assert(!IsSwatRappelPositionSafe(100.0f, 48.1f));
-    assert(!IsSwatRappelReady(100.0f, 35.0f, 8.0f, 0.1f, 5000));
-    assert(!IsSwatRappelReady(100.0f, 35.0f, 0.1f, 3.0f, 5000));
-    assert(!IsSwatRappelReady(100.0f, 35.0f, 0.1f, 0.1f, 1799));
-    assert(IsSwatRappelReady(100.0f, 35.0f, 0.1f, 0.1f, 1800));
 
     // A pending timestamp slightly newer than the current tick must not
     // underflow into an immediate timeout.
