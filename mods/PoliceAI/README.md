@@ -3,6 +3,7 @@
 - Removed automatic criminal scanning and the old Investigate, Pursuit, and Arrest side-quest behavior. Backup officers no longer abandon the protection detail to hunt unrelated pedestrians.
 - Removed the patrol-cruiser suspect pursuit order. The patrol cruiser is escort-only and follows the player.
 - Removed automatic wanted-level SWAT dispatch. Backup units are requested through the player's backup controls.
+- Air support no longer scans for hostile gangs or criminal pedestrians. It only engages attackers confirmed by damage attribution against the player or a managed officer.
 - Officers respond to confirmed damage against the player, backup officers, and the patrol-cruiser officer. The response no longer depends on whether the team is currently in Follow, Guard, or Hold mode.
 - Added per-pedestrian respect toward PLAYER1 for managed officers. This avoids global ped-type changes and prevents a managed SWAT officer from treating an accidental punch as a reason to kill the player.
 - LAPD backup count is fixed at two officers and no longer scales up by scanning for nearby criminals.
