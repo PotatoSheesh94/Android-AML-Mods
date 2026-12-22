@@ -1342,12 +1342,22 @@ namespace
             return;
 
         const bool awaitingChoice = g_backupTransportMode == BackupTransportMode::AwaitingChoice;
-        const bool ridingInResponseVehicle =
-            g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
-            g_rideAlongVehicleHandle == g_backupVehicleHandle;
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
+        const bool playerDrivingResponseVehicle = playerHandle >= 0 &&
+            GetVehicleDriverHandle(g_backupVehicleHandle) == playerHandle;
+        // If the player is already driving the arriving response vehicle,
+        // keep its officers seated while the transport choice is pending.
+        // Ride With Me can then adopt them as passengers instead of fighting
+        // an already-issued TASK_LEAVE_ANY_CAR.
+        const bool awaitingChoiceWithoutPlayer = awaitingChoice && !playerDrivingResponseVehicle;
+        const bool ridingInResponseVehicle = playerDrivingResponseVehicle &&
+            (awaitingChoice ||
+             (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+              g_rideAlongVehicleHandle == g_backupVehicleHandle));
         const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run();
         if (!policeai::ShouldDisembarkOnArrival(
-            vehicleStopped, awaitingChoice, ridingInResponseVehicle))
+            vehicleStopped, awaitingChoiceWithoutPlayer, ridingInResponseVehicle))
             return;
         if (awaitingChoice)
         {
@@ -1388,8 +1398,10 @@ namespace
             g_backupNextExitTaskAtMs = NowMs() + 1200;
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
+            {
                 g_rideAlongExitIssuedHandles.push_back(handle);
                 g_rideAlongExitIssuedAtMs.push_back(NowMs());
+            }
             WriteLog("INFO", "Native TASK_LEAVE_ANY_CAR issued for backup officer. ped=%d transport=%d.",
                 handle, (int)g_backupTransportMode);
             return;
@@ -1491,9 +1503,30 @@ namespace
                         g_backupArrivalExitIssuedHandles.begin(),
                         g_backupArrivalExitIssuedHandles.end(), handle) !=
                         g_backupArrivalExitIssuedHandles.end();
-                    if (!exitAlreadyIssued &&
-                        std::find(g_rideAlongBoardedHandles.begin(),
-                            g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
+                    if (exitAlreadyIssued)
+                    {
+                        // Arrival may have started an exit task just before the
+                        // player selected Ride With Me. Cancel that task while
+                        // the officer is still seated in the player's vehicle.
+                        ScriptCommand(0x05E1).I(handle).Run(); // TASK_CLEAR_ALL
+                        g_backupArrivalExitIssuedHandles.erase(
+                            std::remove(g_backupArrivalExitIssuedHandles.begin(),
+                                g_backupArrivalExitIssuedHandles.end(), handle),
+                            g_backupArrivalExitIssuedHandles.end());
+                        auto rideExit = std::find(g_rideAlongExitIssuedHandles.begin(),
+                            g_rideAlongExitIssuedHandles.end(), handle);
+                        if (rideExit != g_rideAlongExitIssuedHandles.end())
+                        {
+                            const size_t index = (size_t)(rideExit - g_rideAlongExitIssuedHandles.begin());
+                            g_rideAlongExitIssuedHandles.erase(rideExit);
+                            if (index < g_rideAlongExitIssuedAtMs.size())
+                                g_rideAlongExitIssuedAtMs.erase(g_rideAlongExitIssuedAtMs.begin() + index);
+                        }
+                        WriteLog("INFO", "Cancelled premature backup-arrival exit task. Officer retained as Ride With Me passenger. officer=%d vehicle=%d.",
+                            handle, vehicleHandle);
+                    }
+                    if (std::find(g_rideAlongBoardedHandles.begin(),
+                        g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                     {
                         g_rideAlongBoardedHandles.push_back(handle);
                         ++alreadySeated;
