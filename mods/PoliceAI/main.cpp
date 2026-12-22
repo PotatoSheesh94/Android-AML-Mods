@@ -1194,7 +1194,7 @@ namespace
         if (!g_saCoopCopyOf)
             g_saCoopCopyOf = reinterpret_cast<SaCoopCopyOfFn>(dlsym(RTLD_DEFAULT, "_ZN4coop7players6CopyOfEPv"));
         if (!g_saCoopNoPlayerTargets && g_gameBase)
-            g_saCoopNoPlayerTargets = reinterpret_cast<bool*>(ResolveGameSymbol("_ZN10CGameLogic29bPlayersCannotTargetEachotherE"));
+            g_saCoopNoPlayerTargets = reinterpret_cast<bool*>(aml ? aml->GetSym(g_gameBase, "_ZN10CGameLogic29bPlayersCannotTargetEachotherE") : 0);
         if (!g_saCoopPlayerBridgeLogged && (g_saCoopCopyOf || g_saCoopNoPlayerTargets))
         {
             WriteLog("INFO", "SA:COOP player-defense bridge. copy_lookup=%d pvp_state=%d.",
