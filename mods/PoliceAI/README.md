@@ -1,15 +1,15 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.4
+**Mod version:** 0.8.5
 
-### 0.8.4 native SWAT response and follow correction
-- At four or more wanted stars, the mod automatically queues one SWAT Maverick response for the current wanted-level episode. The automatic response is suppressed while LAPD1's intentional never-wanted mode is active. The existing five-second cooldown and eight-request queue still apply.
-- The Maverick now uses GTA's native POLICE_HELI_CHASE_ENTITY opcode 0727. The previous 0780 command only kept an entity in view and was not a police-helicopter pursuit task.
-- SWAT rope points are returned by CHeli::FindSwatPositionRelativeToHeli in helicopter-local coordinates. The mod now transforms them through the helicopter's native CMatrix before passing world coordinates to GTA's native CREATE_SWAT_ROPE opcode 0503. The previous implementation incorrectly treated local offsets as world coordinates.
-- The helicopter deployment envelope now follows the native chase approach and no longer requires the aircraft to sit inside an overly narrow overhead cylinder. The timeout message now distinguishes failure to reach the deployment envelope from a ground-clearance failure.
-- On-foot backup officers now use GTA's native TASK_FOLLOW_FOOTSTEPS opcode 0850. The task is issued once per officer instead of being replaced every few seconds with scripted coordinate movement. No coordinate warping or teleport command is used for following.
-- After all living rappellers land, the Maverick receives the native CAutomobile::TellHeliToGoToCoors flight command to leave the area.
-- Backup requests retain the five-second global cooldown and queue of up to eight requests. LAPD officers use the Colt .45, SWAT uses the Micro SMG, and FBI agents use the SMG.
+### 0.8.5 native SWAT crash correction
+- Replaced the custom SWAT rope path with the original GTA native CHeli::SendDownSwat method. The native method performs the game's ground-height and distance checks, registers the rope against the helicopter, creates the SWAT ped, stores the helicopter reference, and starts the original abseil task.
+- Removed the direct CHeli::FindSwatPositionRelativeToHeli CVector return bridge, custom CMatrix pointer reads, local-to-world transform, and manual CREATE_SWAT_ROPE opcode call. Those custom ABI and entity-memory operations are no longer part of SWAT deployment.
+- The helicopter only attempts deployment inside the native 50-metre distance envelope. Failed native checks retry at the next game update rather than waiting 1.5 seconds, while diagnostic logging is throttled.
+- New SWAT peds are discovered from the pedestrian pool after successful native deployment and tracked until descent completes. If a ped handle cannot be recovered, the native rope is left undisturbed and the helicopter waits for the deployment safety interval before departing.
+- The Maverick uses GTA's native POLICE_HELI_CHASE_ENTITY opcode 0727. The previous 0780 command only kept an entity in view and was not a police-helicopter pursuit task.
+- On-foot backup officers use GTA's native TASK_FOLLOW_FOOTSTEPS opcode 0850, issued once per officer instead of repeatedly replacing movement tasks.
+- After rappellers descend, the Maverick receives the native CAutomobile::TellHeliToGoToCoors flight command to leave the area.
 
 ### 0.8.2 group behavior and vehicle exit correction
 - Ground backup officers begin the staggered native exit sequence immediately when the response cruiser reaches its stopped arrival point.
