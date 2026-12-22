@@ -267,7 +267,6 @@ namespace
     bool g_swatHelicopterLeaving = false;
     bool g_swatPoliceIgnorePlayerActive = false;
     bool g_swatTeamActive = false;
-    bool g_swatWantedDispatchTriggered = false;
     Vec3 g_swatHelicopterLeaveTarget{};
     int g_airSupportVehicleHandle = -1;
     int g_airSupportPilotHandle = -1;
@@ -384,8 +383,6 @@ namespace
     bool g_cruiserPoolWarning = false;
     int g_cruiserHandle = -1;
     int g_cruiserDriverHandle = -1;
-    int g_cruiserTargetHandle = -1;
-    bool g_cruiserSirenActive = false;
     uint64_t g_lastCruiserOrderMs = 0;
     uint64_t g_lastCruiserModelRequestMs = 0;
     std::vector<int> g_convoyPendingOfficerHandles;
@@ -3829,7 +3826,6 @@ namespace
             ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep ground-car AI off level transitions and stair paths
         else
             ScriptCommand(0x0825).I(carHandle).Run(); // native instant helicopter rotor start
-        ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
 
         // Reserve the pedestrian-pool safety margin for every occupant before
         // creating any managed peds. The stock Barracks has only two seats in
@@ -5678,9 +5674,6 @@ namespace
         g_pendingCruiserSpawn = false;
         const bool preserveCruiserVehicle =
             g_cruiserHandle >= 0 && HasExternalVehicleOccupant(g_cruiserHandle);
-        if (g_cruiserSirenActive && g_cruiserHandle >= 0 &&
-            g_getVehicle && g_getVehicle(g_cruiserHandle))
-            ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
         if (g_cruiserDriverHandle >= 0 && g_getPed && g_getPed(g_cruiserDriverHandle))
             ScriptCommand(0x009B).I(g_cruiserDriverHandle).Run(); // DELETE_CHAR
         if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
@@ -5692,8 +5685,6 @@ namespace
         }
         g_cruiserDriverHandle = -1;
         g_cruiserHandle = -1;
-        g_cruiserTargetHandle = -1;
-        g_cruiserSirenActive = false;
         g_lastCruiserOrderMs = 0;
         g_lastCruiserModelRequestMs = 0;
     }
@@ -5719,9 +5710,8 @@ namespace
         }
         if (g_cruiserHandle >= 0 || g_cruiserDriverHandle >= 0)
         {
-            const int requestedTarget = g_cruiserTargetHandle;
             DeleteCruiser();
-            g_cruiserTargetHandle = requestedTarget;        }
+        }
 
         if (g_pendingCruiserSpawn)
         {
@@ -5870,50 +5860,20 @@ namespace
             return;
         }
 
-        void* suspect = g_cruiserTargetHandle >= 0
-            ? GetVehicleSuspectByHandle(g_cruiserTargetHandle, player) : nullptr;
-        if (g_cruiserTargetHandle >= 0 && !suspect)
-        {
-            WriteLog("INFO", "Vehicle pursuit target %d is no longer valid. Returning cruiser to player.", g_cruiserTargetHandle);
-            g_cruiserTargetHandle = -1;
-        }
-
-        const bool pursuing = suspect != nullptr;
-        if (g_cruiserSirenActive != pursuing)
-        {
-            ScriptCommand(0x0397).I(g_cruiserHandle).I(pursuing ? 1 : 0).Run();
-            g_cruiserSirenActive = pursuing;
-            WriteLog("INFO", "Patrol cruiser siren %s.", pursuing ? "enabled for vehicle pursuit" : "disabled after pursuit");
-        }
-        const uint64_t orderInterval = pursuing ? 3500 : 5000;
-        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < orderInterval)
+        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < 5000)
             return;
 
-        Vec3 target{};
-        float speed = 12.0f;
-        if (pursuing)
-        {
-            const Vec3 suspectPosition = PedPosition(suspect);
-            const float suspectHeading = *(float*)((uint8_t*)suspect + 0x6C4);
-            const float followAngle = suspectHeading + 3.14159265f;
-            target = {
-                suspectPosition.x + std::cos(followAngle) * 8.0f,
-                suspectPosition.y + std::sin(followAngle) * 8.0f,
-                suspectPosition.z
-            };
-            speed = 15.0f;
-        }
-        else
-        {
-            const Vec3 playerPosition = PedPosition(player);
-            const float heading = *(float*)((uint8_t*)player + 0x6C4);
-            const float sideAngle = heading + 1.5707963f;
-            target = {
-                playerPosition.x + std::cos(sideAngle) * 7.0f,
-                playerPosition.y + std::sin(sideAngle) * 7.0f,
-                playerPosition.z
-            };
-        }
+        // Patrol cruiser is escort-only. It follows the player and never
+        // searches for, pursues, or attacks criminal pedestrians or vehicles.
+        const Vec3 playerPosition = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const float sideAngle = heading + 1.5707963f;
+        const Vec3 target{
+            playerPosition.x + std::cos(sideAngle) * 7.0f,
+            playerPosition.y + std::sin(sideAngle) * 7.0f,
+            playerPosition.z
+        };
+        const float speed = 12.0f;
 
         ScriptCommand(0x05D1)
             .I(g_cruiserDriverHandle)
@@ -6098,7 +6058,7 @@ namespace
             return;
         }
 
-        if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 && action != 22 &&
+        if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 &&
             action != 25 && action != 26 && action != 27 && action != 28 && action != 29 && action != 30 && g_officers.empty() && g_pendingBackup <= 0)
         {
             WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
@@ -6276,8 +6236,7 @@ namespace
                 break;
             }
             case 20:
-                g_cruiserTargetHandle = -1;
-                DispatchCruiser(player);
+                        DispatchCruiser(player);
                 break;
             case 21:
                 DeleteCruiser();
