@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.13, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.14, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1237,6 +1237,63 @@ namespace
         return driverHandle;
     }
 
+    // Resolve the player's actual vehicle using both GTA's player-vehicle
+    // helper and the vehicle pointer stored on the player ped. The action
+    // handler and the recurring convoy controller must share this exact
+    // resolver or the button can reject a vehicle that the update loop accepts.
+    bool ResolvePlayerDrivingVehicle(void* player, int& playerHandle,
+        int& vehicleHandle, int& vehicleModel, int& driverHandle, bool& isBike)
+    {
+        playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
+        vehicleHandle = -1;
+        vehicleModel = 0;
+        driverHandle = -1;
+        isBike = false;
+        if (!player || playerHandle < 0)
+            return false;
+
+        void* nativeVehicle = g_findPlayerVehicle
+            ? g_findPlayerVehicle(-1, false) : nullptr;
+        const int nativeHandle = nativeVehicle && g_getVehicleRef
+            ? g_getVehicleRef(nativeVehicle) : -1;
+        const int pedVehicleHandle = GetPedVehicleHandle(playerHandle);
+
+        // Prefer the handle whose native driver query confirms the player.
+        // This also avoids trusting a stale FindPlayerVehicle result after
+        // vehicle transitions in SA:COOP.
+        const int candidates[2] = {pedVehicleHandle, nativeHandle};
+        for (int candidate : candidates)
+        {
+            if (candidate < 0 || (vehicleHandle >= 0 && candidate == vehicleHandle))
+                continue;
+            const int candidateDriver = GetVehicleDriverHandle(candidate);
+            if (candidateDriver == playerHandle)
+            {
+                vehicleHandle = candidate;
+                driverHandle = candidateDriver;
+                break;
+            }
+        }
+
+        // Motorcycles can report their rider through the bike opcode even if
+        // the generic vehicle driver query does not expose a normal car driver.
+        if (vehicleHandle < 0 && pedVehicleHandle >= 0 &&
+            ScriptCommand(0x047A).I(playerHandle).Run())
+        {
+            vehicleHandle = pedVehicleHandle;
+            driverHandle = GetVehicleDriverHandle(vehicleHandle);
+            isBike = true;
+        }
+
+        if (vehicleHandle < 0)
+            vehicleHandle = pedVehicleHandle >= 0 ? pedVehicleHandle : nativeHandle;
+        if (vehicleHandle >= 0 && g_getVehicle && g_getVehicle(vehicleHandle))
+            ScriptCommand(0x0441).I(vehicleHandle).Out(&vehicleModel).Run();
+
+        return vehicleHandle >= 0 &&
+            (driverHandle == playerHandle || isBike);
+    }
+
     int GetVehiclePassengerCapacity(int vehicleHandle)
     {
         int capacity = 0;
@@ -2071,29 +2128,19 @@ namespace
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
             return;
 
-        // Use the game's own FindPlayerVehicle result first for ordinary cars.
-        // The ped's IsInVehicle flag/pointer is retained as a fallback because
-        // FindPlayerVehicle can return null for motorcycles in this Android build.
-        // This dual path is important: the UI action and the convoy tick must
-        // resolve the same car handle or officers can remain held indefinitely.
-        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        void* nativePlayerVehicle = g_findPlayerVehicle
-            ? g_findPlayerVehicle(-1, false) : nullptr;
-        int playerVehicleHandle = nativePlayerVehicle && g_getVehicleRef
-            ? g_getVehicleRef(nativePlayerVehicle) : -1;
-        if (playerVehicleHandle < 0 && playerHandle >= 0)
-            playerVehicleHandle = GetPedVehicleHandle(playerHandle);
-        void* playerVehicle = playerVehicleHandle >= 0 && g_getVehicle
-            ? g_getVehicle(playerVehicleHandle) : nullptr;
+        // The action handler uses this same resolver before activating convoy
+        // mode. Keep both paths identical to prevent accepted-button/frozen-team
+        // mismatches after vehicle transitions.
+        int playerHandle = -1;
+        int playerVehicleHandle = -1;
         int playerVehicleModel = 0;
-        const bool hasPlayerVehicle = playerVehicle &&
-            ScriptCommand(0x0441).I(playerVehicleHandle).Out(&playerVehicleModel).Run();
-        const bool playerIsOnBike = hasPlayerVehicle && playerHandle >= 0 &&
-            ScriptCommand(0x047A).I(playerHandle).Run(); // IS_CHAR_DRIVING_BIKE
-        const int playerVehicleDriver = hasPlayerVehicle
-            ? GetVehicleDriverHandle(playerVehicleHandle) : -1;
-        const bool playerDriving = hasPlayerVehicle && playerHandle >= 0 &&
-            (playerVehicleDriver == playerHandle || playerIsOnBike);
+        int playerVehicleDriver = -1;
+        bool playerIsOnBike = false;
+        const bool playerDriving = ResolvePlayerDrivingVehicle(player,
+            playerHandle, playerVehicleHandle, playerVehicleModel,
+            playerVehicleDriver, playerIsOnBike);
+        const bool hasPlayerVehicle = playerVehicleHandle >= 0 &&
+            g_getVehicle && g_getVehicle(playerVehicleHandle);
         static uint64_t lastPlayerVehicleDiagnosticMs = 0;
         if (!lastPlayerVehicleDiagnosticMs ||
             policeai::HasTimedOut(now, lastPlayerVehicleDiagnosticMs, 5000))
@@ -4354,13 +4401,22 @@ namespace
                     break;
                 }
                 {
-                    void* playerVehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
-                    const int playerVehicleHandle = playerVehicle && g_getVehicleRef ? g_getVehicleRef(playerVehicle) : -1;
-                    const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
-                    if (playerVehicleHandle < 0 || playerHandle < 0 ||
-                        GetVehicleDriverHandle(playerVehicleHandle) != playerHandle)
+                    int playerHandle = -1;
+                    int playerVehicleHandle = -1;
+                    int playerVehicleModel = 0;
+                    int playerVehicleDriver = -1;
+                    bool playerIsOnBike = false;
+                    const bool playerDriving = ResolvePlayerDrivingVehicle(player,
+                        playerHandle, playerVehicleHandle, playerVehicleModel,
+                        playerVehicleDriver, playerIsOnBike);
+                    WriteLog(playerDriving ? "INFO" : "WARN",
+                        "USE CRUISER button vehicle check. player=%d selected_vehicle=%d model=%d driver=%d is_bike=%d driving=%d.",
+                        playerHandle, playerVehicleHandle, playerVehicleModel,
+                        playerVehicleDriver, playerIsOnBike ? 1 : 0,
+                        playerDriving ? 1 : 0);
+                    if (!playerDriving)
                     {
-                        Toast("Drive your vehicle first. Officers need a moving vehicle to form their cruiser escort.");
+                        Toast("Police AI could not confirm you as the driver. Check policeai.log for vehicle details.");
                         break;
                     }
                 }
@@ -4800,8 +4856,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.13 initialized. USE CRUISER resolves car anchors through FindPlayerVehicle with ped-pointer fallback and scans empty police vehicles. LAPD backups use one Colt with 100 accuracy.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.13 native backend ready.");
+    logger->Info("Police AI 0.9.14 initialized. USE CRUISER uses one shared driver-verified vehicle resolver for the button and convoy controller, with diagnostic logging. LAPD backups use one Colt with 100 accuracy.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.14 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
