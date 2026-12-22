@@ -6854,7 +6854,7 @@ namespace
         g_setPedTypeAsAcquaintance = Resolve<SetPedTypeAsAcquaintanceFn>("_ZN8CPedType24SetPedTypeAsAcquaintanceEiii");
         g_clearPedTypeAsAcquaintance = Resolve<ClearPedTypeAsAcquaintanceFn>("_ZN8CPedType26ClearPedTypeAsAcquaintanceEiii");
         g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
-        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
+        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         if (g_pedSayScript)
