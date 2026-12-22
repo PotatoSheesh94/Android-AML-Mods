@@ -1,3 +1,10 @@
+## Police AI 0.9.10
+
+- Fixed Ride With Me disembarkation when GTA still reports the player's previous vehicle after the player has exited. Passenger exit tasks now target the actual ride-along vehicle and retry if an officer remains seated.
+- Fixed USE CRUISER transport switching so it can take over from an existing ride-along session. Queued officers are ordered out of their current vehicles and monitored until they are on foot before their own agency-matched escort vehicles are spawned.
+- Improved escort spawn recovery by widening safe road-node search bounds and logging when a safe spawn node cannot be found. Officers remain queued instead of silently standing idle.
+- In-game exit timing, vehicle entry, and road spawning still require device verification.
+
 ## Police AI 0.9.9
 
 - Reworked USE CRUISER into a coordinated escort formation. Each available backup officer can drive an agency-matched escort vehicle, with vehicles assigned to a rear, left-wing, or right-wing road position behind the player's vehicle.
@@ -39,7 +46,7 @@
 
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.9
+**Mod version:** 0.9.10
 
 ### 0.9.3 SWAT pool-handle and deployment-count fix
 - Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
