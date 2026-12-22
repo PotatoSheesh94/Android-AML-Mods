@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.24, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.25, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2380,15 +2380,27 @@ namespace
             }
 
             int vehicleHandle = -1;
-            if (!ScriptCommand(0x00A5).I(kPoliceMaverickModel)
-                .F(spawn.x).F(spawn.y).F(spawn.z).Out(&vehicleHandle).Run() ||
-                vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
+            // CREATE_CAR (00A5) is a creation opcode, not a conditional query.
+            // ScriptCommand::Run returns the script condition flag, which is not
+            // a reliable success value for this opcode. The ground-backup
+            // creation path correctly validates the output handle and pool
+            // lookup instead. Keep the condition result for diagnostics only.
+            const bool createCondition = ScriptCommand(0x00A5).I(kPoliceMaverickModel)
+                .F(spawn.x).F(spawn.y).F(spawn.z).Out(&vehicleHandle).Run();
+            void* createdVehicle = vehicleHandle >= 0 && g_getVehicle
+                ? g_getVehicle(vehicleHandle) : nullptr;
+            if (vehicleHandle < 0 || !createdVehicle)
             {
                 g_airSupportPending = false;
-                Toast("Police Maverick could not be created.");
-                WriteLog("ERROR", "Maverick air support vehicle creation failed.");
+                Toast("Police Maverick creation failed. Check policeai.log.");
+                WriteLog("ERROR", "Maverick CREATE_CAR validation failed. condition_result=%d vehicle_handle=%d vehicle_pool_lookup=%d model=%d spawn=(%.2f,%.2f,%.2f) vehicle_pool_room=%d.",
+                    createCondition ? 1 : 0, vehicleHandle, createdVehicle ? 1 : 0,
+                    kPoliceMaverickModel, spawn.x, spawn.y, spawn.z,
+                    VehiclePoolHasRoom() ? 1 : 0);
                 return;
             }
+            WriteLog("INFO", "Maverick CREATE_CAR validated from output handle and vehicle pool. condition_result=%d vehicle=%d model=%d.",
+                createCondition ? 1 : 0, vehicleHandle, kPoliceMaverickModel);
 
             ScriptCommand(0x0175).I(vehicleHandle).F(spawnHeading * 57.2957795f).Run();
             ScriptCommand(0x0825).I(vehicleHandle).Run();
