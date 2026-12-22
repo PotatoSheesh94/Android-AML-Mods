@@ -207,7 +207,6 @@ namespace
     uint64_t g_airSupportLastModelRequestMs = 0;
     uint64_t g_airSupportLastOrderMs = 0;
     uint64_t g_airSupportLastDepartureOrderMs = 0;
-    uint64_t g_airSupportSpawnedAtMs = 0;
     bool g_airSupportPending = false;
     bool g_airSupportLeaving = false;
     Vec3 g_airSupportLeaveTarget{};
@@ -2130,7 +2129,6 @@ namespace
         g_airSupportLastModelRequestMs = 0;
         g_airSupportLastOrderMs = 0;
         g_airSupportLastDepartureOrderMs = 0;
-        g_airSupportSpawnedAtMs = 0;
         g_airSupportPending = false;
         g_airSupportLeaving = false;
         g_airSupportLeaveTarget = {};
@@ -2146,7 +2144,7 @@ namespace
         const Vec3 waypoint{
             playerPosition.x + std::cos(sideAngle) * 75.0f,
             playerPosition.y + std::sin(sideAngle) * 75.0f,
-            playerPosition.z + 45.0f
+            playerPosition.z
         };
         ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
@@ -2200,7 +2198,7 @@ namespace
         g_airSupportLeaveTarget = {
             playerPosition.x + std::cos(awayAngle) * 300.0f,
             playerPosition.y + std::sin(awayAngle) * 300.0f,
-            playerPosition.z + 70.0f
+            playerPosition.z
         };
         ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
@@ -2298,8 +2296,7 @@ namespace
             g_airSupportPending = false;
             g_airSupportLeaving = false;
             g_airSupportTargetHandle = -1;
-            g_airSupportSpawnedAtMs = now;
-            g_airSupportLastOrderMs = 0;
+                g_airSupportLastOrderMs = 0;
             g_airSupportLastDepartureOrderMs = 0;
             WriteLog("INFO", "Police Maverick air support spawned off-screen. vehicle=%d model=%d pilot=%d spawn=(%.1f,%.1f,%.1f).",
                 vehicleHandle, kPoliceMaverickModel, pilotHandle, spawn.x, spawn.y, spawn.z);
