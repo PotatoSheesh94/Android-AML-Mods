@@ -2438,6 +2438,7 @@ namespace
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportFollowingPlayer = false;
         g_airSupportLeaving = true;
+        g_airSupportLastPositionLogMs = 0;
         g_airSupportLastDepartureOrderMs = now;
         WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d altitude=80..110.",
             g_airSupportVehicleHandle, helicopterPosition.x, helicopterPosition.y,
@@ -2634,6 +2635,21 @@ namespace
                 ? DistanceSquared(helicopterPosition, PedPosition(player)) : 0.0f;
             const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= 25600.0f;
             const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= 25600.0f;
+            if (!g_airSupportLastPositionLogMs ||
+                now < g_airSupportLastPositionLogMs ||
+                now - g_airSupportLastPositionLogMs >= 5000)
+            {
+                g_airSupportLastPositionLogMs = now;
+                const float targetDistance = std::sqrt(DistanceSquared(
+                    helicopterPosition, g_airSupportLeaveTarget));
+                WriteLog("INFO", "Maverick departure monitor. vehicle=%d position=(%.1f,%.1f,%.1f) player_distance=%.1f origin_distance=%.1f target_distance=%.1f target=(%.1f,%.1f,%.1f).",
+                    g_airSupportVehicleHandle, helicopterPosition.x,
+                    helicopterPosition.y, helicopterPosition.z,
+                    std::sqrt(distanceFromPlayerSq),
+                    std::sqrt(distanceFromDepartureOriginSq), targetDistance,
+                    g_airSupportLeaveTarget.x, g_airSupportLeaveTarget.y,
+                    g_airSupportLeaveTarget.z);
+            }
             if (clearedDepartureOrigin && clearedCurrentPlayer)
             {
                 const bool preserveOccupied = HasExternalVehicleOccupant(g_airSupportVehicleHandle);
