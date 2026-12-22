@@ -94,6 +94,15 @@ namespace
         float z;
     };
 
+    struct RemotePlayerThreat
+    {
+        int victimPlayerId = -1;
+        int victimHandle = -1;
+        int attackerHandle = -1;
+        uint64_t observedAtMs = 0;
+    };
+    std::vector<RemotePlayerThreat> g_remotePlayerThreats;
+
     struct TaskCommandStamp
     {
         int pedHandle = -1;
@@ -178,6 +187,7 @@ namespace
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
     using SaCoopCopyOfFn = int (*)(void*);
+    using GenerateDamageEventFn = bool (*)(void*, void*, int, int, int, int);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -208,6 +218,8 @@ namespace
     // Optional SA:COOP bridge. Its player-copy lookup is used only when exported.
     // PvP is enabled when SA:COOP clears CGameLogic::bPlayersCannotTargetEachother.
     SaCoopCopyOfFn g_saCoopCopyOf = nullptr;
+    GenerateDamageEventFn g_originalGenerateDamageEvent = nullptr;
+    bool g_remoteDamageHookInstalled = false;
     bool* g_saCoopNoPlayerTargets = nullptr;
     bool g_saCoopPlayerBridgeLogged = false;
     bool g_coltCopWeaponSkillHookInstalled = false;
@@ -1187,6 +1199,55 @@ namespace
             }
         }
         return bestHandle;
+    }
+
+    bool HookGenerateDamageEvent(void* victim, void* creator, int weapon, int damage, int piece, int direction)
+    {
+        RefreshSaCoopPlayerBridge();
+        int victimPlayerId = -1;
+        int victimHandle = -1;
+        int attackerHandle = -1;
+        bool captureRemotePlayerDefense = false;
+        if (victim && creator && damage > 0 && damage < 10000 && g_saCoopCopyOf && g_getPed && g_getPedRef)
+        {
+            victimPlayerId = g_saCoopCopyOf(victim);
+            const int attackerPlayerId = g_saCoopCopyOf(creator);
+            if (victimPlayerId >= 0 && attackerPlayerId < 0)
+            {
+                victimHandle = g_getPedRef(victim);
+                attackerHandle = g_getPedRef(creator);
+                void* attacker = attackerHandle >= 0 ? g_getPed(attackerHandle) : nullptr;
+                if (victimHandle >= 0 && g_getPed(victimHandle) == victim && attacker == creator &&
+                    !IsOfficerHandle(attackerHandle) &&
+                    *(float*)((uint8_t*)attacker + kPedHealth) > 0.0f &&
+                    *(int32_t*)((uint8_t*)attacker + kPedType) != kCopPedType &&
+                    *(int8_t*)((uint8_t*)attacker + kPedArea) == *(int8_t*)((uint8_t*)victim + kPedArea) &&
+                    DistanceSquared(PedPosition(attacker), PedPosition(victim)) <= 3025.0f)
+                    captureRemotePlayerDefense = true;
+            }
+        }
+
+        const bool accepted = g_originalGenerateDamageEvent &&
+            g_originalGenerateDamageEvent(victim, creator, weapon, damage, piece, direction);
+        if (accepted && captureRemotePlayerDefense)
+        {
+            auto it = std::find_if(g_remotePlayerThreats.begin(), g_remotePlayerThreats.end(),
+                [&](const RemotePlayerThreat& threat) {
+                    return threat.victimHandle == victimHandle && threat.attackerHandle == attackerHandle;
+                });
+            if (it == g_remotePlayerThreats.end())
+            {
+                if (g_remotePlayerThreats.size() >= 8)
+                    g_remotePlayerThreats.erase(g_remotePlayerThreats.begin());
+                g_remotePlayerThreats.push_back({victimPlayerId, victimHandle, attackerHandle, NowMs()});
+            }
+            else
+            {
+                it->victimPlayerId = victimPlayerId;
+                it->observedAtMs = NowMs();
+            }
+        }
+        return accepted;
     }
 
     void RefreshSaCoopPlayerBridge()
@@ -4757,8 +4818,51 @@ namespace
         }
 
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        if (playerHandle >= 0)
-            respondToAttacker(playerHandle, player, "player");
+        if (playerHandle >= 0 && respondToAttacker(playerHandle, player, "player"))
+            return;
+
+        const uint64_t now = NowMs();
+        g_remotePlayerThreats.erase(
+            std::remove_if(g_remotePlayerThreats.begin(), g_remotePlayerThreats.end(),
+                [&](const RemotePlayerThreat& threat) {
+                    return now < threat.observedAtMs || now - threat.observedAtMs > 6000 ||
+                        !g_getPed || !g_getPed(threat.victimHandle) || !g_getPed(threat.attackerHandle);
+                }),
+            g_remotePlayerThreats.end());
+        for (const RemotePlayerThreat& threat : g_remotePlayerThreats)
+        {
+            void* remoteVictim = g_getPed ? g_getPed(threat.victimHandle) : nullptr;
+            void* attacker = g_getPed ? g_getPed(threat.attackerHandle) : nullptr;
+            if (!remoteVictim || !attacker ||
+                ScriptCommand(0x0118).I(threat.victimHandle).Run() ||
+                ScriptCommand(0x0118).I(threat.attackerHandle).Run() ||
+                *(int8_t*)((uint8_t*)remoteVictim + kPedArea) != *(int8_t*)((uint8_t*)attacker + kPedArea))
+                continue;
+
+            bool officerCanRespond = false;
+            for (int officerHandle : g_officers)
+            {
+                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (!officer || IsInVehicle(officer) || ScriptCommand(0x0118).I(officerHandle).Run())
+                    continue;
+                if (DistanceSquared(PedPosition(officer), PedPosition(remoteVictim)) <= 3600.0f &&
+                    DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
+                {
+                    officerCanRespond = true;
+                    break;
+                }
+            }
+            if (!officerCanRespond)
+                continue;
+            if (g_mode != OfficerMode::Protect || g_suspectHandle != threat.attackerHandle)
+            {
+                SetMode(OfficerMode::Protect, threat.attackerHandle);
+                WriteLog("INFO", "Backup protecting another SA:COOP player after NPC damage. victim_player=%d victim=%d attacker=%d.",
+                    threat.victimPlayerId, threat.victimHandle, threat.attackerHandle);
+                Toast("Police AI: backup protecting another player under attack.");
+            }
+            return;
+        }
     }
 
     bool EnsureAnimationLoaded(const char* block)
