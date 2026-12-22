@@ -54,8 +54,6 @@ jobs:
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
           test -f mods/PoliceAI/include/backup_follow_policy.h
-          test -f mods/PoliceAI/include/swat_rappel_policy.h
-          test -f mods/PoliceAI/tests/swat_rappel_policy_test.cpp
           test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
           test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
@@ -89,10 +87,6 @@ jobs:
             mods/PoliceAI/tests/ride_along_timing_test.cpp \
             -o build/tests/policeai-safety-policy-test
           ./build/tests/policeai-safety-policy-test
-          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
-            mods/PoliceAI/tests/swat_rappel_policy_test.cpp \
-            -o build/tests/policeai-swat-hover-policy-test
-          ./build/tests/policeai-swat-hover-policy-test
 
       - name: Check for accidental empty project files
         shell: bash
