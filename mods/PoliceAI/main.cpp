@@ -67,12 +67,12 @@ namespace
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
-    constexpr float kBackupResponseCruiseSpeed = 40.0f;
+    constexpr float kBackupResponseCruiseSpeed = 45.0f;
     // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
-    constexpr int kBackupResponseDrivingStyle = 2;
+    constexpr int kBackupResponseDrivingStyle = 5;
     // Native GTA SA DRIVING_STYLE_AVOID_CARS. The convoy still uses the
     // road-network TASK_CAR_DRIVE_TO_COORD task, but steers around traffic.
-    constexpr int kBackupConvoyDrivingStyle = 2;
+    constexpr int kBackupConvoyDrivingStyle = 5;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
