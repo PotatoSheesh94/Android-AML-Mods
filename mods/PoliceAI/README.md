@@ -1,10 +1,9 @@
 # Police AI 0.9.33 experimental PED_TYPE_COP test
 
-- Added a reversible **COP PED TYPE TEST** overlay control for CJ (model 0) and LAPD1 (model 280).
-- When enabled, it changes only the current player ped's type field at the already-used and build-validated ped type offset from its original player type to `PED_TYPE_COP` (value 6). It does not replace the `CPlayerPed` object or modify player input, camera, weapon, movement, or vehicle-control references.
-- Tap the same button again to restore the exact original player ped type. The test refuses unsupported models and refuses to overwrite a ped whose current type is not a player type.
-- If the player ped pointer or model changes, the test automatically resets its tracking and does not dereference the old pointer. On mod unload it restores the original type only when the current player pointer and model still match.
-- This is an experimental classification change, not a guarantee that every player-only game system will continue to behave normally. Native COP classification may trigger police AI, wanted, relationship, or multiplayer side effects. Test in single-player first and keep a recoverable save. SA:COOP synchronization and gameplay effects are not yet verified.
+- Added a visible **COP TYPE TEST (DISABLED)** notice button for the abandoned player-type experiment.
+- The original experiment attempted to write `PED_TYPE_COP` (value 6) into the live `CPlayerPed` object. This is unsafe because changing the type field does not convert the player object into a `CCopPed`, and game code may dispatch police-ped behavior against the wrong object layout.
+- The native memory write, tracking, automatic update, and unload restoration were removed. Tapping the notice button now only logs and displays that the experiment is disabled. It does not alter the player ped or game state.
+- A safe implementation would require a supported player-class conversion path from the game itself. Directly changing the live ped type is not supported.
 
 ## Police AI 0.9.32
 
