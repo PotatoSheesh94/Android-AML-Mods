@@ -6,6 +6,11 @@ int main()
 {
     using namespace policeai;
 
+    assert(!IsBackupDispatchLocationReady(false, 0));
+    assert(IsBackupDispatchLocationReady(true, 0));
+    assert(!IsBackupDispatchLocationReady(true, 1));
+    assert(!IsBackupDispatchLocationReady(true, -1));
+
     assert(!AreBackupDispatchModelsReady(false, false, true, false));
     assert(!AreBackupDispatchModelsReady(true, false, true, true));
     assert(!AreBackupDispatchModelsReady(true, true, true, false));
