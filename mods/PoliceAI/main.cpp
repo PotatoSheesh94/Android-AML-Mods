@@ -1141,11 +1141,15 @@ namespace
         if (!ped || ped == player ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            IsInVehicle(ped) ||
             *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
             return nullptr;
+        RefreshSaCoopPlayerBridge();
+        const bool isRemotePlayer = g_saCoopCopyOf && g_saCoopCopyOf(ped) >= 0;
+        const bool playerVsPlayerEnabled = player == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
+            isRemotePlayer && g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
         const int type = *(int32_t*)((uint8_t*)ped + kPedType);
-        if (type <= 1 || type == kCopPedType || IsOfficerHandle(handle))
+        if ((type <= 1 && !isRemotePlayer) || (isRemotePlayer && !playerVsPlayerEnabled) ||
+            (IsInVehicle(ped) && !isRemotePlayer) || type == kCopPedType || IsOfficerHandle(handle))
             return nullptr;
         return ped;
     }
@@ -1291,10 +1295,11 @@ namespace
             if (handle == victimHandle || IsOfficerHandle(handle)) continue;
             void* ped = g_getPed(handle);
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             const bool isRemotePlayer = g_saCoopCopyOf && g_saCoopCopyOf(ped) >= 0;
-            if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType) continue;
+            if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType ||
+                (IsInVehicle(ped) && !isRemotePlayer)) continue;
             // SA:COOP player copies are never considered hostile unless the host's
             // Friendly fire setting is enabled and the local player is the victim.
             if (isRemotePlayer && !playerVsPlayerEnabled) continue;
