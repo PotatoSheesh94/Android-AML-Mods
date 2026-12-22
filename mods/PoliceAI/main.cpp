@@ -69,8 +69,8 @@ namespace
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr float kBackupResponseCruiseSpeed = policeai::kBackupResponseCruiseSpeed;
-    // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
-    // Emergency style 4 ignores traffic lights while still reacting to blocking cars.
+    // Use GTA's original rush-driving behavior. Style 5 steers around cars and pedestrians,
+    // obeys traffic lights, and lets the native driver task recover when blocked.
     constexpr int kBackupResponseDrivingStyle = policeai::kBackupRushDrivingStyle;
     constexpr int kBackupConvoyDrivingStyle = policeai::kBackupRushDrivingStyle;
     constexpr int kPedModel = 0x32;
