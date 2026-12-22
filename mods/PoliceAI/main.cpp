@@ -5180,7 +5180,7 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr int16_t kEmergencyAudioPedType = 1; // PED_TYPE_EMG
     constexpr int16_t kLAPD1EmergencyVoiceId = 13; // VOICE_EMG_LAPD1 (0x0D in the emergency voice enum)
-    constexpr uint16_t kSpeechContextPatrolChat = 45; // CTX_GLOBAL_CHAT maps to the relaxed emergency CTX_EMG_CHAT bank.
+    constexpr uint16_t kSpeechContextPatrolWalk = 199; // CTX_GLOBAL_SOLO maps to dedicated emergency walking/solo remarks.
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShoot = 184; // CTX_GLOBAL_SHOOT_GENERIC has the emergency-ped mapping.
     // GTA SA Android 2.11.311 / SA:COOP mobile CPed layout. The speech
@@ -5376,10 +5376,10 @@ namespace
         if (speed >= 0.25f && speed < 1.4f &&
             now - g_lapd1LastPatrolVoiceMs >= 30000)
         {
-            if (SayLAPD1PoliceContext(player, kSpeechContextPatrolChat))
+            if (SayLAPD1PoliceContext(player, kSpeechContextPatrolWalk))
             {
                 g_lapd1LastPatrolVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 relaxed patrol chat context while walking. speed=%.2f.", speed);
+                WriteLog("INFO", "Played LAPD1 native patrol-walking context. speed=%.2f.", speed);
             }
         }
     }
