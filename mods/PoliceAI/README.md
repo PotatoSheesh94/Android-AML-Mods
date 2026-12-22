@@ -1,3 +1,13 @@
+## Police AI 0.9.43: stable police-fleet-only escort selection
+
+- Escort drivers now select only supported police and military fleet vehicles: LSPD Cruiser, SWAT Enforcer, FBI Rancher, or Military Patriot.
+- The officer's agency vehicle model is preferred first. Another supported fleet vehicle is considered only when the preferred model is unavailable.
+- Ordinary pedestrian traffic cars are no longer eligible. If no supported unoccupied police vehicle is available, the officer remains pending and follows on foot instead of taking a random car.
+- A selected vehicle is reserved in the convoy assignment list before the entry task is issued, preventing another officer from selecting the same vehicle.
+- Existing assigned drivers retain their vehicle reservation and are not re-selected by the vehicle search.
+
+This is a source-level change. Verify in-game with multiple backup officers and a mixture of parked police vehicles and ordinary traffic cars. Officers should only board eligible police fleet vehicles and should keep their assigned cars.
+
 ## Police AI 0.9.42: prevent escort driver enter/exit loops
 
 - Once an escort officer has successfully boarded and become an assigned driver, temporary disagreement between the GTA ped-to-vehicle link and vehicle driver lookup no longer triggers another TASK_ENTER_CAR_AS_DRIVER command.
