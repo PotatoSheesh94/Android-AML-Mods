@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.12, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.13, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2071,11 +2071,18 @@ namespace
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
             return;
 
-        // Resolve the vehicle from the player's actual CPlayerPed vehicle
-        // pointer. FindPlayerVehicle can return null for motorcycles in this
-        // Android build, which previously stopped the cruiser scan entirely.
+        // Use the game's own FindPlayerVehicle result first for ordinary cars.
+        // The ped's IsInVehicle flag/pointer is retained as a fallback because
+        // FindPlayerVehicle can return null for motorcycles in this Android build.
+        // This dual path is important: the UI action and the convoy tick must
+        // resolve the same car handle or officers can remain held indefinitely.
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        const int playerVehicleHandle = playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
+        void* nativePlayerVehicle = g_findPlayerVehicle
+            ? g_findPlayerVehicle(-1, false) : nullptr;
+        int playerVehicleHandle = nativePlayerVehicle && g_getVehicleRef
+            ? g_getVehicleRef(nativePlayerVehicle) : -1;
+        if (playerVehicleHandle < 0 && playerHandle >= 0)
+            playerVehicleHandle = GetPedVehicleHandle(playerHandle);
         void* playerVehicle = playerVehicleHandle >= 0 && g_getVehicle
             ? g_getVehicle(playerVehicleHandle) : nullptr;
         int playerVehicleModel = 0;
@@ -2083,17 +2090,22 @@ namespace
             ScriptCommand(0x0441).I(playerVehicleHandle).Out(&playerVehicleModel).Run();
         const bool playerIsOnBike = hasPlayerVehicle && playerHandle >= 0 &&
             ScriptCommand(0x047A).I(playerHandle).Run(); // IS_CHAR_DRIVING_BIKE
+        const int playerVehicleDriver = hasPlayerVehicle
+            ? GetVehicleDriverHandle(playerVehicleHandle) : -1;
         const bool playerDriving = hasPlayerVehicle && playerHandle >= 0 &&
-            (GetVehicleDriverHandle(playerVehicleHandle) == playerHandle || playerIsOnBike);
-        if (playerDriving && playerIsOnBike)
+            (playerVehicleDriver == playerHandle || playerIsOnBike);
+        static uint64_t lastPlayerVehicleDiagnosticMs = 0;
+        if (!lastPlayerVehicleDiagnosticMs ||
+            policeai::HasTimedOut(now, lastPlayerVehicleDiagnosticMs, 5000))
         {
-            static bool loggedBikeAnchor = false;
-            if (!loggedBikeAnchor)
-            {
-                loggedBikeAnchor = true;
-                WriteLog("INFO", "USE CRUISER recognizes the player's motorcycle as a valid convoy anchor. vehicle=%d model=%d. Continuing nearby police-vehicle scan.",
-                    playerVehicleHandle, playerVehicleModel);
-            }
+            lastPlayerVehicleDiagnosticMs = now;
+            WriteLog(playerDriving ? "INFO" : "WARN",
+                "USE CRUISER vehicle-anchor diagnostic. player=%d find_player_vehicle=%p ped_vehicle=%d selected_vehicle=%d model=%d driver=%d is_bike=%d driving=%d pending=%zu assigned=%zu pool_symbol=%d.",
+                playerHandle, nativePlayerVehicle, playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1,
+                playerVehicleHandle, playerVehicleModel, playerVehicleDriver,
+                playerIsOnBike ? 1 : 0, playerDriving ? 1 : 0,
+                g_convoyPendingOfficerHandles.size(), g_convoyCruisers.size(),
+                g_vehiclePoolSlotAddress ? 1 : 0);
         }
 
         // Escort officers must leave their current vehicle before a new escort
@@ -4788,8 +4800,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.12 initialized. USE CRUISER scans empty police vehicles from cars and motorcycles. LAPD backups use one Colt with 100 accuracy.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.12 native backend ready.");
+    logger->Info("Police AI 0.9.13 initialized. USE CRUISER resolves car anchors through FindPlayerVehicle with ped-pointer fallback and scans empty police vehicles. LAPD backups use one Colt with 100 accuracy.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.13 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
