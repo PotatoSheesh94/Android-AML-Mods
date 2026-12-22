@@ -204,6 +204,7 @@ namespace
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
     uint64_t g_lapd1LastWalkVoiceMs = 0;
+    uint64_t g_lapd1LastWalkVoiceAttemptMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
@@ -5479,6 +5480,7 @@ namespace
         g_lapd1SpeechSampleValid = false;
         g_lapd1SpeechLastSampleMs = 0;
         g_lapd1LastWalkVoiceMs = 0;
+        g_lapd1LastWalkVoiceAttemptMs = 0;
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
         g_lapd1PendingKillVoice = false;
@@ -5635,8 +5637,10 @@ namespace
         // table. It contains relaxed ambient comments rather than search/chase
         // bark lines. A lower movement threshold includes ordinary slow walks.
         // Only start the cooldown after GTA accepts the speech event.
-        if (speed >= 0.20f && now - g_lapd1LastWalkVoiceMs >= 30000)
+        if (speed >= 0.20f && now - g_lapd1LastWalkVoiceMs >= 30000 &&
+            now - g_lapd1LastWalkVoiceAttemptMs >= 5000)
         {
+            g_lapd1LastWalkVoiceAttemptMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextSolo))
             {
                 g_lapd1LastWalkVoiceMs = now;
