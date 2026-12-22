@@ -167,6 +167,7 @@ namespace
     Vec3 g_swatLastHeliSamplePosition{};
     uint64_t g_swatHeliLeaveStartedAtMs = 0;
     int g_swatRappellersCreated = 0;
+    uint64_t g_lastSwatPoolDiagnosticMs = 0;
     bool g_swatHelicopterLeaving = false;
     bool g_swatPoliceIgnorePlayerActive = false;
     bool g_swatTeamActive = false;
@@ -658,6 +659,7 @@ namespace
         if (!map || size <= 0)
             return;
 
+        int liveSwatModelPeds = 0;
         for (int32_t index = 0; index < size; ++index)
         {
             if (map[index] < 0)
@@ -669,6 +671,7 @@ namespace
             void* ped = g_getPed(pedHandle);
             if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
                 continue;
+            ++liveSwatModelPeds;
 
             const int handle = g_getPedRef(ped);
             if (handle < 0 || handle == g_backupDriverHandle ||
@@ -711,6 +714,12 @@ namespace
             WriteLog("INFO", "Tracked original native CHeli::SendDownSwat officer. ped=%d index=%d position=(%.2f, %.2f, %.2f) deployed=%d/%d.",
                 handle, g_swatRappellersCreated, pedPosition.x, pedPosition.y, pedPosition.z,
                 g_swatRappellersCreated, g_backupRequestedCount);
+        }
+        if (now - g_lastSwatPoolDiagnosticMs >= 10000)
+        {
+            g_lastSwatPoolDiagnosticMs = now;
+            WriteLog("INFO", "SWAT ped-pool scan: live_model285=%d newly_tracked=%d requested=%d.",
+                liveSwatModelPeds, g_swatRappellersCreated, g_backupRequestedCount);
         }
     }
 
@@ -976,6 +985,7 @@ namespace
         g_backupArrivalHandledAtMs = 0;
         g_swatHeliLeaveStartedAtMs = 0;
         g_swatRappellersCreated = 0;
+        g_lastSwatPoolDiagnosticMs = 0;
         g_swatHelicopterLeaving = false;
         if (g_backupVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_backupVehicleHandle))
         {
@@ -1009,6 +1019,7 @@ namespace
         g_backupArrivalHandledAtMs = 0;
         g_swatHeliLeaveStartedAtMs = 0;
         g_swatRappellersCreated = 0;
+        g_lastSwatPoolDiagnosticMs = 0;
         g_swatHelicopterLeaving = false;
         g_rideAlongExitIssuedHandles.clear();
         g_rideAlongPendingHandles.clear();
@@ -2905,7 +2916,7 @@ namespace
                     if (!followTaskAlreadyIssued)
                     {
                         g_followFootstepsIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Assigned native TASK_FOLLOW_FOOTSTEPS to backup officer %d.", handle);
+                        WriteLog("INFO", "Assigned native TASK_GOTO_CHAR_ON_FOOT to backup officer %d.", handle);
                     }
                 }
             }
