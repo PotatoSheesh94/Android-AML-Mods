@@ -1762,6 +1762,8 @@ namespace
             g_followFootstepsIssuedHandles.clear();
             g_lastRideAlongOrderMs = 0;
             g_swatRappellersCreated = 0;
+            g_backupRappelReleaseAtMs = 0;
+            g_swatKnownPedHandles.clear();
             g_swatHelicopterLeaving = false;
             g_swatHeliLeaveStartedAtMs = 0;
             g_backupRappelHandles.clear();
@@ -2358,6 +2360,21 @@ namespace
                 return;
             if (!g_backupDriveTaskIssued)
             {
+                // CHeli::SendDownSwat calls CPopulation::AddPed without checking
+                // for a null result. Keep a full reserve for its four native
+                // SWAT occupants before enabling the police-helicopter mission.
+                const int freePedSlots = PedPoolFreeSlots();
+                if (freePedSlots <= kPedPoolKeepFree)
+                {
+                    g_backupArrivalHandled = true;
+                    g_swatDeploymentPending = false;
+                    WriteLog("ERROR", "Native SWAT helicopter deployment cancelled before chase because the pedestrian pool reserve is too low. free_slots=%d required_reserve=%d.",
+                        freePedSlots, kPedPoolKeepFree + 1);
+                    Toast("SWAT deployment cancelled because the pedestrian pool is too full.");
+                    BeginSwatHelicopterDeparture(player, now);
+                    return;
+                }
+
                 // Original POLICE_HELI_CHASE_ENTITY (0x0727) consumes four
                 // parameters: vehicle, target ped, target vehicle, and min height.
                 // Use -1 for target vehicle because the chase target is the player ped.
