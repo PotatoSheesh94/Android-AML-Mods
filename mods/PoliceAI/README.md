@@ -4,6 +4,7 @@
 - The native follow task is maintained while no hostile target is available and is reassigned only when the player changes vehicles or the support state changes. Hostile target acquisition still switches to native POLICE_HELI_CHASE_ENTITY (0727), then returns to following the player when the hostile target is no longer available.
 - Reworked dismissal to calculate a waypoint from the helicopter's actual current position, extending 450 units farther away from the player. Reduced the departure altitude band from 200..280 to 80..110 to avoid a large vertical climb before horizontal travel.
 - Added departure position, player-distance, origin-distance, and target-distance diagnostics every five seconds so a stationary or vertically climbing helicopter can be distinguished from one making horizontal progress.
+- Departure completion now measures horizontal XY clearance only. A vertical climb above the player can no longer be mistaken for a successful departure or trigger premature helicopter removal.
 - This is a source-level correction. Actual inbound movement, arrival positioning, dismissal, and SA:COOP synchronization still require in-game verification on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.29
