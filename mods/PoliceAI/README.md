@@ -1,3 +1,47 @@
+## Police AI 0.9.41: stable escort vehicle assignments
+
+- Escort drivers retain their original LSPD cruiser or SWAT Enforcer assignment while GTA and SA:COOP vehicle-seat references briefly disagree.
+- If an assigned driver is genuinely on foot and the reserved car is empty, the controller retries that same vehicle for up to 15 seconds before considering another assignment. It no longer immediately sends the officer back to the vehicle-selection queue.
+- Passenger assignments receive the same 15-second recovery grace after a confirmed boarding, preventing brief seat-state desynchronization from ejecting passengers into another vehicle assignment.
+- The player must remain detected as on foot for three seconds before the escort team is ordered to dismount. This avoids unnecessary exit and re-entry cycles during short SA:COOP vehicle transitions.
+- Added regression checks for the assignment recovery and player vehicle-detection grace periods.
+
+These changes are source-level and require in-game testing with a full escort vehicle and multiple backup agencies to confirm that officers keep their assigned seats and do not switch between available police vehicles.
+
+## Police AI 0.9.40: emergency driving and SA:COOP player defense
+
+- Ground backup response vehicles and player-following escort vehicles now use GTA driving style 4, which ignores traffic lights while still reacting to blocking vehicles. The emergency speed remains high, with the existing slower approach near the destination.
+- PvP retaliation is gated by the host's SA:COOP Friendly fire setting. A remote player copy is considered an attacker only when the local player is the victim, SA:COOP reports Friendly fire enabled through its native no-player-targets state, and GTA confirms damage attribution against that player.
+- Nearby players are not treated as hostile merely for being nearby. The PvP path does not target other players when the host has Friendly fire disabled. Managed officers and native cops are excluded from hostile NPC response.
+- SA:COOP CPlayerPed copies are identified through the verified `CPed::m_pPlayerData` field at `+0x540`, avoiding a dependency on SA:COOP's hidden C++ symbols. If the host PvP state symbol is unavailable or SA:COOP falls back to plain civilian copies without this field, PvP retaliation fails closed. Normal local-player and managed-officer protection remains active.
+- Protection of other players from NPC attackers is not claimed in this AML-only build. SA:COOP forwards damage to a remote player's copy through its G_DAMAGE message for the owning player's game to apply. SA:COOP already hooks CWeapon::GenerateDamageEvent, and AML's Dobby-based inline hook does not support stacking a second hook on that same address. Correct shared protection needs a dedicated SA:COOP callback or protocol integration. It must not be approximated by targeting nearby pedestrians.
+- PvP retaliation still requires live two-player testing with the host's Friendly fire setting both disabled and enabled.
+
+## Police AI 0.9.39: protection-only officers and faster backup
+
+- Removed automatic criminal scanning and the old Investigate, Pursuit, and Arrest side-quest behavior. Backup officers no longer abandon the protection detail to hunt unrelated pedestrians.
+- Removed the patrol-cruiser suspect pursuit order. The patrol cruiser is escort-only and follows the player.
+- Removed automatic wanted-level SWAT dispatch. Backup units are requested through the player's backup controls.
+- Air support no longer scans for hostile gangs or criminal pedestrians. It only engages attackers confirmed by damage attribution against the player or a managed officer.
+- Officers respond to confirmed damage against the player, backup officers, and the patrol-cruiser officer. The response no longer depends on whether the team is currently in Follow, Guard, or Hold mode.
+- Added per-pedestrian respect toward PLAYER1 for managed officers. This avoids global ped-type changes and prevents a managed SWAT officer from treating an accidental punch as a reason to kill the player.
+- LAPD backup count is fixed at two officers and no longer scales up by scanning for nearby criminals.
+- SWAT uses Standard weapon skill for a single Micro SMG. Accuracy and shoot rate remain at 100.
+- Vehicle, pedestrian, and weapon models are requested in parallel. Ground response spawn points are closer, emergency driving speed is increased, and the vehicle route refreshes more often.
+- Passenger entry retries every 2.5 seconds. Vehicle route tasks are refreshed when the target moves or after seven seconds, while duplicate active task suppression remains enabled.
+- The backup request debounce is reduced to 2.5 seconds.
+
+These are source-level changes. Actual SWAT retaliation, weapon animation, arrival timing, and SA:COOP mission stability still require in-game verification on GTA SA Android 2.11.311.
+
+### SA:COOP compatibility audit
+
+- Compared the Police AI backend with `Karimov-Akbar/sa-coop-android` `main` at commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`.
+- Confirmed the ARM64 `libGame.so` GNU build ID used by Police AI matches the build ID pinned by SA:COOP for GTA SA Android 2.11.311.
+- Cross-checked the `CRunningScript` size and key offsets, the 128-entry scripted-task record size and ped-pointer offset, CPed position/health/type/vehicle offsets, pool handle encoding, and the CPed speech entity layout against SA:COOP source.
+- Police AI-created peds and vehicles are left to SA:COOP's normal owned-entity scanning and replication. Police AI does not add or change SA:COOP protocol fields.
+- ARMv7 currently compiles in CI but Police AI deliberately refuses to activate there. Runtime support is limited to the verified ARM64 game build.
+- Source inspection cannot prove that every task, vehicle seat transition, combat event, or multiplayer mission remains synchronized in a live session. Test with at least two SA:COOP players before treating multiplayer behavior as verified.
+
 ## Police AI 0.9.38
 
 - Corrected the AML mod metadata version to 0.9.38 so the installed-mod listing and runtime session header identify the same build.

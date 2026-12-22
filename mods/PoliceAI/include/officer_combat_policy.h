@@ -7,18 +7,10 @@ namespace policeai
     inline bool ShouldRetaliateToPed(
         bool damagedVictim,
         bool isPlayer,
-        bool isManagedOfficer) noexcept
+        bool isManagedOfficer,
+        bool playerVsPlayerEnabled) noexcept
     {
-        return damagedVictim && !isPlayer && !isManagedOfficer;
+        return damagedVictim && (!isPlayer || playerVsPlayerEnabled) && !isManagedOfficer;
     }
 
-    // Automatic defense may interrupt only idle team behavior, never a
-    // player-issued Patrol, Investigate, Pursuit, or Arrest order.
-    inline bool ShouldAutoDefend(
-        bool followMode,
-        bool guardMode,
-        bool holdMode) noexcept
-    {
-        return followMode || guardMode || holdMode;
-    }
 }

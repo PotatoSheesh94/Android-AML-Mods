@@ -16,8 +16,8 @@
 #include "include/officer_combat_policy.h"
 #include "include/backup_arrival_policy.h"
 #include "include/backup_request_policy.h"
-#include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
+#include "include/backup_response_policy.h"
 #include "include/scripted_task_guard.h"
 
 #include <jni.h>
@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.38, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.41, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -68,16 +68,16 @@ namespace
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
-    constexpr float kBackupResponseCruiseSpeed = 45.0f;
+    constexpr float kBackupResponseCruiseSpeed = policeai::kBackupResponseCruiseSpeed;
     // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
-    constexpr int kBackupResponseDrivingStyle = 5;
-    // Native GTA SA DRIVING_STYLE_AVOID_CARS. The convoy still uses the
-    // road-network TASK_CAR_DRIVE_TO_COORD task, but steers around traffic.
-    constexpr int kBackupConvoyDrivingStyle = 5;
+    // Emergency style 4 ignores traffic lights while still reacting to blocking cars.
+    constexpr int kBackupResponseDrivingStyle = policeai::kBackupRushDrivingStyle;
+    constexpr int kBackupConvoyDrivingStyle = policeai::kBackupRushDrivingStyle;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
     constexpr int kPedType = 0x720;
+    constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
     constexpr int kCriminalPedType = 20;
     constexpr int kFirstGangPedType = 7;
     constexpr int kLastGangPedType = 16;
@@ -121,6 +121,7 @@ namespace
         bool boarding = false;
         bool ownedVehicle = false;
         uint64_t boardingStartedAtMs = 0;
+        uint64_t mismatchSinceMs = 0;
     };
 
 
@@ -204,6 +205,10 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    // SA:COOP's host-controlled PvP state. Player copies are identified by the
+    // verified CPed::m_pPlayerData field used by SA:COOP's CPlayerPed copy path.
+    bool* g_saCoopNoPlayerTargets = nullptr;
+    bool g_saCoopPlayerBridgeLogged = false;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -250,6 +255,7 @@ namespace
     FILE* g_logFile = nullptr;
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
+    std::vector<int> g_backupFriendlyHandles;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
     std::vector<int> g_swatKnownPedHandles;
@@ -265,7 +271,6 @@ namespace
     bool g_swatHelicopterLeaving = false;
     bool g_swatPoliceIgnorePlayerActive = false;
     bool g_swatTeamActive = false;
-    bool g_swatWantedDispatchTriggered = false;
     Vec3 g_swatHelicopterLeaveTarget{};
     int g_airSupportVehicleHandle = -1;
     int g_airSupportPilotHandle = -1;
@@ -327,10 +332,7 @@ namespace
         Patrol,
         Hold,
         Guard,
-        Investigate,
-        Pursuit,
-        Protect,
-        Arrest
+        Protect
     };
 
     OfficerMode g_mode = OfficerMode::Off;
@@ -357,6 +359,8 @@ namespace
     Vec3 g_backupLastDriveTarget{};
     bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
+    bool g_backupModelsRequested = false;
+    uint64_t g_backupDriveTaskLastIssuedMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
@@ -383,8 +387,6 @@ namespace
     bool g_cruiserPoolWarning = false;
     int g_cruiserHandle = -1;
     int g_cruiserDriverHandle = -1;
-    int g_cruiserTargetHandle = -1;
-    bool g_cruiserSirenActive = false;
     uint64_t g_lastCruiserOrderMs = 0;
     uint64_t g_lastCruiserModelRequestMs = 0;
     std::vector<int> g_convoyPendingOfficerHandles;
@@ -398,6 +400,7 @@ namespace
         int seat;
         uint64_t startedAtMs;
         bool boarded;
+        uint64_t mismatchSinceMs = 0;
     };
     std::vector<ConvoyRider> g_convoyRiders; // passengers in escort cars
     std::vector<int> g_convoyRetiredVehicleHandles;
@@ -444,6 +447,7 @@ namespace
             case 0x05BF: // TASK_LOOK_AT_CHAR
             case 0x05C4: // TASK_HANDS_UP
             case 0x05C8: // TASK_LOOK_AROUND
+            case 0x05D1: // TASK_CAR_DRIVE_TO_COORD
             case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
             case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
             case 0x05CD: // TASK_LEAVE_CAR
@@ -467,6 +471,7 @@ namespace
             case 0x05BF: return 2500;
             case 0x05C4: return 12000;
             case 0x05C8: return 10000;
+            case 0x05D1: return policeai::kBackupVehicleTaskTargetChangeCooldownMs;
             case 0x05CA: return 12000;
             case 0x05CB: return 10000;
             case 0x05CD: return 3000;
@@ -628,10 +633,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.38-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.38", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.41-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.41", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.38 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.40 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -784,6 +789,21 @@ namespace
         }
     }
 
+    void EnsureOfficerRespectForPlayer(int pedHandle)
+    {
+        if (pedHandle < 0 ||
+            std::find(g_backupFriendlyHandles.begin(), g_backupFriendlyHandles.end(), pedHandle) != g_backupFriendlyHandles.end())
+            return;
+
+        // Per-ped PLAYER1 relationship override. This avoids global ped-type
+        // edits and prevents managed SWAT/LAPD/FBI officers from retaliating
+        // when the player accidentally punches them.
+        for (int relationship = 1; relationship <= 4; ++relationship)
+            ScriptCommand(0x077B).I(pedHandle).I(relationship).I(0).Run();
+        ScriptCommand(0x077A).I(pedHandle).I(1).I(0).Run();
+        g_backupFriendlyHandles.push_back(pedHandle);
+    }
+
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
     {
         if (pedHandle < 0)
@@ -797,23 +817,25 @@ namespace
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro, 3 cop).
         ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
         ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
-        // LAPD officers use GTA's dedicated COP Colt .45 skill (3), not PRO
-        // Hitman skill (2), which enables dual wielding. The COP skill uses
-        // the native single-pistol police animation. Accuracy and fire rate
-        // remain at 100. FBI and SWAT retain PRO skill for automatic weapons.
-        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill : 2;
+        // SWAT uses Standard skill to keep the Micro SMG single-wielded.
+        // LAPD uses the native COP single-pistol skill. Accuracy and fire rate
+        // remain at 100 for every agency.
+        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill :
+            agency == BackupAgency::SWAT ? 1 : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
         // Restore the game's standard event/decision response so managed
         // mission peds can perceive and react to nearby world events.
         if (g_pedSetDefaultDecisionMaker)
             g_pedSetDefaultDecisionMaker(ped);
+        EnsureOfficerRespectForPlayer(pedHandle);
 
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
-        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d default_decision_maker=%d.",
-            pedHandle, (int)agency, weaponSkill == kColt45CopWeaponSkill ? "COP_SINGLE_WIELD" : "PRO", combatWeapon,
-            g_pedSetDefaultDecisionMaker ? 1 : 0);
+        const char* skillName = weaponSkill == kColt45CopWeaponSkill ? "COP_SINGLE_WIELD" :
+            weaponSkill == 1 ? "STANDARD_SINGLE_WIELD" : "PRO";
+        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d player_relationship=RESPECT default_decision_maker=%d.",
+            pedHandle, (int)agency, skillName, combatWeapon, g_pedSetDefaultDecisionMaker ? 1 : 0);
     }
 
     void Toast(const char* message)
@@ -931,7 +953,12 @@ namespace
 
     bool IsOfficerHandle(int handle)
     {
+        if (handle >= 0 && (handle == g_cruiserDriverHandle || handle == g_backupDriverHandle))
+            return true;
         for (int officer : g_officers)
+            if (officer == handle)
+                return true;
+        for (int officer : g_backupOfficerHandles)
             if (officer == handle)
                 return true;
         return false;
@@ -1094,19 +1121,7 @@ namespace
 
     bool IsInVehicle(void* ped);
 
-    void* GetSuspectByHandle(int handle)
-    {
-        if (handle < 0 || !g_getPed)
-            return nullptr;
-        void* ped = g_getPed(handle);
-        if (!ped || (int16_t)*(int16_t*)((uint8_t*)ped + kPedModel) < 0)
-            return nullptr;
-        if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped))
-            return nullptr;
-        if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
-            return nullptr;
-        return ped;
-    }
+    void RefreshSaCoopPlayerBridge();
 
     void* GetAttackerByHandle(int handle, void* player)
     {
@@ -1115,65 +1130,36 @@ namespace
         void* ped = g_getPed(handle);
         if (!ped || ped == player ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
-            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            IsInVehicle(ped) ||
-            *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return nullptr;
-        const int type = *(int32_t*)((uint8_t*)ped + kPedType);
-        if (type <= 1 || type == kCopPedType || IsOfficerHandle(handle))
-            return nullptr;
-        return ped;
-    }
-
-    int FindNearestCriminal(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed)
-            return -1;
-
-        if (!g_pedPoolSlotAddress)
-            return -1;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
+        RefreshSaCoopPlayerBridge();
+        void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const bool isRemotePlayer = ped != localPlayer &&
+            *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
+        const bool playerVsPlayerEnabled = player == localPlayer &&
+            isRemotePlayer && g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
+        const int8_t attackerArea = *(int8_t*)((uint8_t*)ped + kPedArea);
+        bool areaMatchesTeam = attackerArea == *(int8_t*)((uint8_t*)player + kPedArea);
+        if (!areaMatchesTeam)
         {
-            if (map[i] < 0)
-                continue;
-
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player)
-                continue;
-            if (*(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType)
-                continue;
-            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped))
-                continue;
-            if (*(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance < bestDistance)
+            for (int officerHandle : g_officers)
             {
-                bestDistance = distance;
-                bestHandle = handle;
+                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    *(int8_t*)((uint8_t*)officer + kPedArea) == attackerArea)
+                {
+                    areaMatchesTeam = true;
+                    break;
+                }
             }
         }
-        return bestHandle;
+        if (!areaMatchesTeam)
+            return nullptr;
+        const int type = *(int32_t*)((uint8_t*)ped + kPedType);
+        if ((type <= 1 && !isRemotePlayer) || (isRemotePlayer && !playerVsPlayerEnabled) ||
+            (IsInVehicle(ped) && !isRemotePlayer) || type == kCopPedType || IsOfficerHandle(handle))
+            return nullptr;
+        return ped;
     }
 
     int FindNearestPoliceVoiceSuspect(void* player, float maxDistance)
@@ -1227,6 +1213,19 @@ namespace
         return bestHandle;
     }
 
+    void RefreshSaCoopPlayerBridge()
+    {
+        if (!g_saCoopNoPlayerTargets && g_gameBase)
+            g_saCoopNoPlayerTargets = reinterpret_cast<bool*>(aml ? aml->GetSym(g_gameBase, "_ZN10CGameLogic29bPlayersCannotTargetEachotherE") : 0);
+        if (!g_saCoopPlayerBridgeLogged && g_gameBase)
+        {
+            WriteLog(g_saCoopNoPlayerTargets ? "INFO" : "WARN",
+                "SA:COOP PvP state %s. Remote CPlayerPed copies are identified through CPed::m_pPlayerData +0x540.",
+                g_saCoopNoPlayerTargets ? "resolved" : "unavailable");
+            g_saCoopPlayerBridgeLogged = true;
+        }
+    }
+
     int FindNearestAttacker(void* victim, float maxDistance)
     {
         if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress) return -1;
@@ -1239,6 +1238,10 @@ namespace
         if (victimHandle < 0) return -1;
         const Vec3 origin = PedPosition(victim);
         const int8_t area = *(int8_t*)((uint8_t*)victim + kPedArea);
+        RefreshSaCoopPlayerBridge();
+        const bool localPlayerVictim = g_findPlayerPed && victim == g_findPlayerPed(-1);
+        const bool playerVsPlayerEnabled = localPlayerVictim &&
+            g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
         float bestDistance = maxDistance * maxDistance;
         int bestHandle = -1;
         for (int i = 0; i < size; ++i)
@@ -1248,13 +1251,21 @@ namespace
             if (handle == victimHandle || IsOfficerHandle(handle)) continue;
             void* ped = g_getPed(handle);
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType <= 1 || pedType == kCopPedType) continue;
+            void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            const bool isRemotePlayer = ped != localPlayer &&
+                *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
+            if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType ||
+                (IsInVehicle(ped) && !isRemotePlayer)) continue;
+            // SA:COOP player copies are never considered hostile unless the host's
+            // Friendly fire setting is enabled and the local player is the victim.
+            if (isRemotePlayer && !playerVsPlayerEnabled) continue;
             const float distance = DistanceSquared(origin, PedPosition(ped));
             if (distance >= bestDistance) continue;
             const bool damagedVictim = ScriptCommand(0x051A).I(victimHandle).I(handle).Run();
-            if (!policeai::ShouldRetaliateToPed(damagedVictim, handle == victimHandle, IsOfficerHandle(handle)))
+            if (!policeai::ShouldRetaliateToPed(damagedVictim, isRemotePlayer,
+                IsOfficerHandle(handle), playerVsPlayerEnabled))
                 continue;
             bestDistance = distance;
             bestHandle = handle;
@@ -1263,77 +1274,6 @@ namespace
     }
 
     bool IsInVehicle(void* ped);
-
-    void* GetVehicleSuspectByHandle(int handle, void* player)
-    {
-        if (handle < 0 || !player || !g_getPed)
-            return nullptr;
-        void* ped = g_getPed(handle);
-        if (!ped || ped == player ||
-            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-            !IsInVehicle(ped) ||
-            *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
-            return nullptr;
-
-        void* playerVehicle = IsInVehicle(player)
-            ? *reinterpret_cast<void**>((uint8_t*)player + kPedVehicle) : nullptr;
-        void* suspectVehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-        if (playerVehicle && suspectVehicle == playerVehicle)
-            return nullptr;
-        return ped;
-    }
-
-    int FindNearestVehicleCriminal(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
-            return -1;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        void* playerVehicle = IsInVehicle(player)
-            ? *reinterpret_cast<void**>((uint8_t*)player + kPedVehicle) : nullptr;
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                !IsInVehicle(ped) ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            void* suspectVehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-            if (playerVehicle && suspectVehicle == playerVehicle)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestHandle = handle;
-            }
-        }
-        return bestHandle;
-    }
 
     void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
     {
@@ -1472,43 +1412,6 @@ namespace
         CleanupRetiredConvoyVehicles();
     }
 
-    int CountNearbyCriminals(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
-            return 0;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return 0;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return 0;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        const float maxDistanceSquared = maxDistance * maxDistance;
-        int count = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-            if (DistanceSquared(origin, PedPosition(ped)) <= maxDistanceSquared)
-                ++count;
-        }
-        return std::min(count, 3);
-    }
-
     bool PlayPlayerPhoneCallAnimation(void* player);
     void RequestBackupVoiceLine(void* player);
 
@@ -1532,14 +1435,8 @@ namespace
             Toast("Backup dispatch queue is full. Wait for a unit to respond.");
             return;
         }
-        int requested = 2;
-        if (agency == BackupAgency::LAPD)
-        {
-            const int nearbyCriminals = CountNearbyCriminals(player, 70.0f);
-            if (nearbyCriminals == 2) requested = 3;
-            else if (nearbyCriminals >= 3) requested = 4;
-        }
-        else if (agency == BackupAgency::SWAT)
+        int requested = 2; // LAPD protection detail is always two officers.
+        if (agency == BackupAgency::SWAT)
             requested = 4; // SWAT ground response always requests four officers.
         else if (agency == BackupAgency::FBI)
             requested = 3;
@@ -1631,89 +1528,51 @@ namespace
         return driverHandle;
     }
 
-    int FindNearestAirSupportTarget(void* player, float maxDistance, int& targetVehicleHandle)
+    int FindNearestAirSupportAttacker(void* player, float maxDistance, int& targetVehicleHandle)
     {
         targetVehicleHandle = -1;
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
+        if (!player)
             return -1;
 
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        const int playerVehicleHandle =
-            playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
         float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            const bool gangPed = pedType >= kFirstGangPedType && pedType <= kLastGangPedType;
-            if (!gangPed && pedType != kCriminalPedType)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
+        int bestAttacker = -1;
+        auto considerVictim = [&](void* victim) {
+            if (!victim || !g_getPedRef)
+                return;
+            const int victimHandle = g_getPedRef(victim);
+            if (victimHandle < 0 || ScriptCommand(0x0118).I(victimHandle).Run())
+                return;
+            const int attackerHandle = FindNearestAttacker(victim, maxDistance);
+            if (attackerHandle < 0)
+                return;
+            void* attacker = g_getPed ? g_getPed(attackerHandle) : nullptr;
+            if (!attacker)
+                return;
+            const float distance = DistanceSquared(PedPosition(victim), PedPosition(attacker));
             if (distance >= bestDistance)
-                continue;
-
-            const int candidateVehicleHandle =
-                IsInVehicle(ped) ? GetPedVehicleHandle(handle) : -1;
-            if (candidateVehicleHandle >= 0 &&
-                (candidateVehicleHandle == playerVehicleHandle ||
-                 candidateVehicleHandle == g_backupVehicleHandle ||
-                 candidateVehicleHandle == g_cruiserHandle))
-                continue;
-            if (candidateVehicleHandle >= 0)
-            {
-                const int targetDriverHandle = GetVehicleDriverHandle(candidateVehicleHandle);
-                void* targetDriver = targetDriverHandle >= 0 && g_getPed
-                    ? g_getPed(targetDriverHandle) : nullptr;
-                if (targetDriver &&
-                    (*(int32_t*)((uint8_t*)targetDriver + kPedType) <= 3 ||
-                     *(int32_t*)((uint8_t*)targetDriver + kPedType) == kCopPedType ||
-                     IsOfficerHandle(targetDriverHandle)))
-                    continue;
-            }
-            bool managedConvoyVehicle = false;
-            if (candidateVehicleHandle >= 0)
-            {
-                for (const ConvoyCruiser& cruiser : g_convoyCruisers)
-                {
-                    if (cruiser.vehicleHandle == candidateVehicleHandle)
-                    {
-                        managedConvoyVehicle = true;
-                        break;
-                    }
-                }
-            }
-            if (managedConvoyVehicle)
-                continue;
-
+                return;
             bestDistance = distance;
-            bestHandle = handle;
-            targetVehicleHandle = candidateVehicleHandle;
+            bestAttacker = attackerHandle;
+            targetVehicleHandle = IsInVehicle(attacker)
+                ? GetPedVehicleHandle(attackerHandle) : -1;
+        };
+
+        // Air support only engages someone who has actually damaged the player
+        // or a managed officer. It no longer searches for unrelated criminals.
+        considerVictim(player);
+        for (int officerHandle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (officer && officer != player)
+                considerVictim(officer);
         }
-        return bestHandle;
+        if (g_cruiserDriverHandle >= 0)
+        {
+            void* cruiserDriver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
+            if (cruiserDriver)
+                considerVictim(cruiserDriver);
+        }
+        return bestAttacker;
     }
 
     // Resolve the player's actual vehicle using both GTA's player-vehicle
@@ -2969,7 +2828,7 @@ namespace
         }
 
         int suspectVehicleHandle = -1;
-        const int suspectHandle = FindNearestAirSupportTarget(player, 220.0f, suspectVehicleHandle);
+        const int suspectHandle = FindNearestAirSupportAttacker(player, 220.0f, suspectVehicleHandle);
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const int playerVehicleHandle = playerHandle >= 0
             ? GetPedVehicleHandle(playerHandle) : -1;
@@ -2992,7 +2851,7 @@ namespace
                 g_airSupportTargetVehicleHandle = suspectVehicleHandle;
                 g_airSupportFollowingPlayer = false;
                 g_airSupportLastOrderMs = now;
-                WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
+                WriteLog("INFO", "Maverick air support engaged a damage-confirmed attacker against the player or a managed officer. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
                     g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
             }
             else
@@ -3021,15 +2880,16 @@ namespace
         for (float offset : offsets)
         {
             const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 180.0f;
-            const float candidateY = origin.y + std::sin(angle) * 180.0f;
+            const float candidateX = origin.x + std::cos(angle) * policeai::kBackupResponseSpawnOffset;
+            const float candidateY = origin.y + std::sin(angle) * policeai::kBackupResponseSpawnOffset;
             Vec3 candidate{};
             float heading = 0.0f;
             if (!FindClosestBackupRoadNode({candidateX, candidateY, origin.z}, candidate, heading))
                 continue;
 
             const float distance = DistanceSquared(origin, candidate);
-            if (distance < 14400.0f || distance > 48400.0f)
+            if (distance < policeai::kBackupResponseMinSpawnDistanceSquared ||
+                distance > policeai::kBackupResponseMaxSpawnDistanceSquared)
                 continue;
 
             // Do not create the backup vehicle in the player's visible view.
@@ -3403,9 +3263,18 @@ namespace
                 [&rider](const ConvoyCruiser& unit) { return unit.vehicleHandle == rider.vehicleHandle; });
             const bool seated = GetPedVehicleHandle(handle) == rider.vehicleHandle;
             if (seated)
+            {
                 rider.boarded = true;
-            const bool failed = !seated &&
-                (rider.boarded || policeai::HasTimedOut(now, rider.startedAtMs, 20000));
+                rider.mismatchSinceMs = 0;
+            }
+            else if (rider.boarded && !rider.mismatchSinceMs)
+                rider.mismatchSinceMs = now;
+            const bool leftAfterBoarding = !seated && rider.boarded &&
+                rider.mismatchSinceMs && now >= rider.mismatchSinceMs &&
+                now - rider.mismatchSinceMs >= policeai::kConvoyAssignmentRecoveryGraceMs;
+            const bool entryTimedOut = !seated && !rider.boarded &&
+                policeai::HasTimedOut(now, rider.startedAtMs, 20000);
+            const bool failed = leftAfterBoarding || entryTimedOut;
             if (!carHasDriver || failed)
             {
                 if (!seated)
@@ -3415,11 +3284,21 @@ namespace
             }
         }
 
+        if (!playerDriving && g_convoyPlayerOutSinceMs &&
+            now >= g_convoyPlayerOutSinceMs &&
+            now - g_convoyPlayerOutSinceMs < policeai::kConvoyPlayerVehicleDetectionGraceMs)
+        {
+            // SA:COOP can briefly desynchronize the local ped's vehicle link
+            // during seat transitions. Do not eject the escort team on a
+            // one-frame or short-lived false "player on foot" result.
+            return;
+        }
+
         if (!playerDriving)
         {
-            // USE CRUISER is a driving-only transport mode. When the player
-            // exits, escort drivers and passengers leave their borrowed cars
-            // and return to the ordinary on-foot Follow controller.
+            // USE CRUISER is a driving-only transport mode. Once the player
+            // has remained on foot beyond the detection grace, escort drivers
+            // and passengers leave their borrowed cars and return to Follow.
             auto orderDismount = [&](int officerHandle)
             {
                 void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
@@ -3555,8 +3434,9 @@ namespace
                     QueueConvoyOfficer(releasedOfficer);
                     continue;
                 }
-                if (GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle &&
-                    currentDriver == unit.officerHandle)
+                if (currentDriver == unit.officerHandle &&
+                    (GetPedVehicleHandle(unit.officerHandle) < 0 ||
+                     GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle))
                 {
                     unit.boarding = false;
                     unit.lastOrderMs = 0;
@@ -3590,13 +3470,58 @@ namespace
                     continue;
                 }
             }
-            else if (GetPedVehicleHandle(unit.officerHandle) != unit.vehicleHandle ||
-                GetVehicleDriverHandle(unit.vehicleHandle) != unit.officerHandle)
+            else
             {
-                WriteLog("WARN", "Escort officer is no longer driving assigned cruiser. driver=%d vehicle=%d.",
-                    unit.officerHandle, unit.vehicleHandle);
-                g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
-                continue;
+                const int officerVehicleHandle = GetPedVehicleHandle(unit.officerHandle);
+                const int assignedVehicleDriver = GetVehicleDriverHandle(unit.vehicleHandle);
+                const bool officerStillAssigned = assignedVehicleDriver == unit.officerHandle &&
+                    (officerVehicleHandle < 0 || officerVehicleHandle == unit.vehicleHandle);
+                if (officerStillAssigned)
+                {
+                    unit.mismatchSinceMs = 0;
+                }
+                else
+                {
+                    // Preserve the original vehicle reservation while SA:COOP
+                    // or GTA briefly disagrees about the ped/vehicle link.
+                    // If both sides say the driver seat is empty, retry entry
+                    // into this same car instead of selecting another model.
+                    if (!unit.mismatchSinceMs)
+                        unit.mismatchSinceMs = now;
+                    const uint64_t mismatchAge = now >= unit.mismatchSinceMs
+                        ? now - unit.mismatchSinceMs : 0;
+                    if (mismatchAge < policeai::kConvoyAssignmentRecoveryGraceMs)
+                    {
+                        // Only issue a new entry task when both the ped and
+                        // vehicle pool report an empty driver seat. Otherwise
+                        // retain the reservation and let the native seat state
+                        // settle without sending the officer to another car.
+                        if (officerVehicleHandle < 0 && assignedVehicleDriver < 0 &&
+                            (!unit.lastOrderMs || now < unit.lastOrderMs ||
+                             now - unit.lastOrderMs >= policeai::kConvoyAssignmentReentryRetryMs))
+                        {
+                            ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run();
+                            ScriptCommand(0x05CB).I(unit.officerHandle)
+                                .I(unit.vehicleHandle).I(15000).Run();
+                            unit.lastOrderMs = now;
+                            WriteLog("INFO", "Recovering escort officer into the same reserved vehicle. officer=%d vehicle=%d recovery_ms=%llu.",
+                                unit.officerHandle, unit.vehicleHandle,
+                                (unsigned long long)mismatchAge);
+                        }
+                        ++i;
+                        continue;
+                    }
+
+                    WriteLog("WARN", "Escort vehicle assignment lost after recovery grace. driver=%d vehicle=%d officer_vehicle=%d assigned_driver=%d.",
+                        unit.officerHandle, unit.vehicleHandle, officerVehicleHandle,
+                        assignedVehicleDriver);
+                    if (assignedVehicleDriver >= 0 && assignedVehicleDriver != unit.officerHandle)
+                        g_convoyBlockedVehicleHandles.push_back(unit.vehicleHandle);
+                    g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
+                    if (officerVehicleHandle < 0)
+                        QueueConvoyOfficer(unit.officerHandle);
+                    continue;
+                }
             }
 
             // Rank cars by how close they already are, so none has to overtake.
@@ -3855,6 +3780,8 @@ namespace
                 request.agency == BackupAgency::FBI ? 490 :
                 request.agency == BackupAgency::Military ? kMilitaryPatriotModel : 596;
             g_lastBackupModelRequestMs = 0;
+            g_backupModelsRequested = false;
+            g_backupDriveTaskLastIssuedMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
             g_backupArrivalHandled = false;
@@ -3909,35 +3836,31 @@ namespace
         }
 
         const int carModel = g_backupVehicleModel;
-        if (!ScriptCommand(0x0248).I(carModel).Run())
-        {
-            if (now - g_lastBackupModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(carModel).Run();
-                g_lastBackupModelRequestMs = now;
-            }
-            return;
-        }
-        if (!ScriptCommand(0x0248).I(g_backupPedModel).Run())
-        {
-            if (now - g_lastBackupModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(g_backupPedModel).Run();
-                g_lastBackupModelRequestMs = now;
-            }
-            return;
-        }
         const int requiredWeaponModel = g_backupAgency == BackupAgency::SWAT ? kMicroSmgWeaponModel :
             g_backupAgency == BackupAgency::Military ? kM4WeaponModel : 0;
-        if (requiredWeaponModel > 0 && !ScriptCommand(0x0248).I(requiredWeaponModel).Run())
+        const bool carLoaded = ScriptCommand(0x0248).I(carModel).Run();
+        const bool pedLoaded = ScriptCommand(0x0248).I(g_backupPedModel).Run();
+        const bool weaponLoaded = requiredWeaponModel <= 0 ||
+            ScriptCommand(0x0248).I(requiredWeaponModel).Run();
+
+        // Stream all missing assets together instead of waiting one second
+        // between the vehicle, officer model, and weapon.
+        if (!policeai::AreBackupDispatchModelsReady(
+            carLoaded, pedLoaded, requiredWeaponModel > 0, weaponLoaded))
         {
-            if (now - g_lastBackupModelRequestMs >= 1000)
+            if (!g_backupModelsRequested || now < g_lastBackupModelRequestMs ||
+                now - g_lastBackupModelRequestMs >= 1500)
             {
-                ScriptCommand(0x0247).I(requiredWeaponModel).Run();
+                if (!carLoaded) ScriptCommand(0x0247).I(carModel).Run();
+                if (!pedLoaded) ScriptCommand(0x0247).I(g_backupPedModel).Run();
+                if (requiredWeaponModel > 0 && !weaponLoaded)
+                    ScriptCommand(0x0247).I(requiredWeaponModel).Run();
+                g_backupModelsRequested = true;
                 g_lastBackupModelRequestMs = now;
             }
             return;
         }
+        g_backupModelsRequested = false;
 
         const Vec3 origin = PedPosition(player);
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
@@ -3989,7 +3912,6 @@ namespace
             ScriptCommand(0x0428).I(carHandle).I(1).Run(); // keep ground-car AI off level transitions and stair paths
         else
             ScriptCommand(0x0825).I(carHandle).Run(); // native instant helicopter rotor start
-        ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
 
         // Reserve the pedestrian-pool safety margin for every occupant before
         // creating any managed peds. The stock Barracks has only two seats in
@@ -4365,6 +4287,9 @@ namespace
                 {
                     ScriptCommand(0x0687).I(handle).Run();
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x081A).I(handle).I(1).Run(); // Standard skill keeps one Micro SMG.
+                    ScriptCommand(0x02E2).I(handle).I(100).Run();
+                    ScriptCommand(0x07DD).I(handle).I(100).Run();
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
@@ -4612,7 +4537,8 @@ namespace
         // the response pending if GTA has not yet registered a seat occupant.
         const bool driverSeated =
             GetVehicleDriverHandle(g_backupVehicleHandle) == g_backupDriverHandle;
-        if (now - g_lastBackupEntryRetryMs >= 12000)
+        if (!g_lastBackupEntryRetryMs || now < g_lastBackupEntryRetryMs ||
+            now - g_lastBackupEntryRetryMs >= policeai::kBackupEntryRetryIntervalMs)
         {
             if (!driverSeated && !g_backupIsHelicopter)
             {
@@ -4833,8 +4759,14 @@ namespace
 
         // Dispatch only after every officer has completed native seat entry.
         const Vec3 target = g_backupArrivalNode;
-        if (!g_backupDriveTaskIssued ||
-            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
+        const bool targetChangeCooldownElapsed = !g_backupDriveTaskLastIssuedMs ||
+            now < g_backupDriveTaskLastIssuedMs ||
+            now - g_backupDriveTaskLastIssuedMs >= policeai::kBackupVehicleTaskTargetChangeCooldownMs;
+        const bool targetMoved = targetChangeCooldownElapsed &&
+            DistanceSquared(target, g_backupLastDriveTarget) > policeai::kBackupResponseTargetRefreshDistanceSquared;
+        const bool retryDue = !g_backupDriveTaskLastIssuedMs || now < g_backupDriveTaskLastIssuedMs ||
+            now - g_backupDriveTaskLastIssuedMs >= policeai::kBackupVehicleTaskRetryMs;
+        if (policeai::ShouldIssueBackupVehicleOrder(g_backupDriveTaskIssued, targetMoved, retryDue))
         {
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
@@ -4849,11 +4781,12 @@ namespace
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             g_backupLastDriveTarget = target;
             g_backupDriveTaskIssued = true;
+            g_backupDriveTaskLastIssuedMs = now;
             g_lastBackupOrderMs = now;
         }
-        // Rush while far away, ease off before stopping.
         ScriptCommand(0x00AD).I(g_backupVehicleHandle)
-            .F(DistanceSquared(vehiclePosition, target) < 1225.0f ? 14.0f : kBackupResponseCruiseSpeed)
+            .F(DistanceSquared(vehiclePosition, target) < policeai::kBackupResponseNearDistanceSquared
+                ? policeai::kBackupResponseNearSpeed : kBackupResponseCruiseSpeed)
             .Run();
     }
 
@@ -4870,54 +4803,55 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player)
     {
-        if (!player || g_officers.empty()) return;
+        if (!player || (g_officers.empty() && g_backupOfficerHandles.empty() &&
+            g_backupDriverHandle < 0 && g_cruiserDriverHandle < 0))
+            return;
+
+        g_backupFriendlyHandles.erase(
+            std::remove_if(g_backupFriendlyHandles.begin(), g_backupFriendlyHandles.end(),
+                [](int handle) { return !g_getPed || !g_getPed(handle); }),
+            g_backupFriendlyHandles.end());
+
+        auto respondToAttacker = [&](int victimHandle, void* victim, const char* victimKind) {
+            if (!victim || ScriptCommand(0x0118).I(victimHandle).Run())
+                return false;
+            const int attackerHandle = FindNearestAttacker(victim, 55.0f);
+            if (attackerHandle < 0)
+                return false;
+            if (g_mode != OfficerMode::Protect || g_suspectHandle != attackerHandle)
+            {
+                ScriptCommand(0x054E).I(victimHandle).Run();
+                SetMode(OfficerMode::Protect, attackerHandle);
+                WriteLog("INFO", "Protection detail responding to confirmed damage. victim_kind=%s victim=%d attacker=%d.",
+                    victimKind, victimHandle, attackerHandle);
+                Toast("Police AI: officers protecting a teammate under attack.");
+            }
+            return true;
+        };
+
+        // Check every backup officer, including those assigned to convoy cars.
+        // A teammate being attacked takes priority over the current follow mode.
         for (int officerHandle : g_officers)
         {
-            if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
-                continue;
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run() || IsInVehicle(officer))
-                continue;
-            const int attackerHandle = FindNearestAttacker(officer, 55.0f);
-            if (attackerHandle < 0) continue;
-            ScriptCommand(0x054E).I(officerHandle).Run();
-            SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Nearby managed officers are assisting.", officerHandle, attackerHandle);
-            Toast("Police AI: officers assisting a teammate under attack.");
-            return;
-        }
-        // Automatic threat response only interrupts idle team behavior. Damage-
-        // confirmed attacks take priority over passive criminal awareness.
-        if (!policeai::ShouldAutoDefend(
-            g_mode == OfficerMode::Follow,
-            g_mode == OfficerMode::Guard,
-            g_mode == OfficerMode::Hold))
-            return;
-
-        const int attackerHandle = FindNearestAttacker(player, 55.0f);
-        if (attackerHandle >= 0)
-        {
-            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            if (playerHandle >= 0)
-                ScriptCommand(0x054E).I(playerHandle).Run();
-            SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
-            Toast("Police AI: officers responding to an attacker who damaged you.");
-            return;
+            if (officer && officer != player &&
+                respondToAttacker(officerHandle, officer, "backup_officer"))
+                return;
         }
 
-        // Every backup agency is an active protection detail. In Follow, Guard,
-        // or Hold, acquire nearby criminal peds within 65 metres. Explicit Patrol,
-        // Investigate, Pursuit, and Arrest orders remain respected.
-        const int criminalHandle = FindNearestCriminal(player, 65.0f);
-        if (criminalHandle >= 0)
+        if (g_cruiserDriverHandle >= 0)
         {
-            const size_t teamSize = g_officers.size();
-            SetMode(OfficerMode::Protect, criminalHandle);
-            WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
-                criminalHandle, teamSize);
-            Toast("Police AI: backup team detected a nearby criminal.");
+            void* cruiserDriver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
+            if (cruiserDriver &&
+                respondToAttacker(g_cruiserDriverHandle, cruiserDriver, "patrol_cruiser_officer"))
+                return;
         }
+
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle >= 0 && respondToAttacker(playerHandle, player, "player"))
+            return;
+
+
     }
 
     bool EnsureAnimationLoaded(const char* block)
@@ -5084,7 +5018,8 @@ namespace
         ScriptCommand(0x04ED).S("POLICE").Run();
         ScriptCommand(0x04ED).S("PED").Run();
         // The native colt_cop association group is backed by the COLT45 IFP
-        // block. Request it before allowing the COP weapon-skill override.        ScriptCommand(0x04ED).S("COLT45").Run();
+        // block. Request it before allowing the COP weapon-skill override.
+        ScriptCommand(0x04ED).S("COLT45").Run();
         g_colt45AnimationLoaded = false;
         g_lastColt45AnimationCheckMs = 0;
         WriteLog("INFO", "Requested COLT45 animation block for native LAPD1 COP weapon animations.");
@@ -5115,12 +5050,9 @@ namespace
         // tasks every sub-second created unnecessary CPedScriptedTaskRecord
         // churn in SA:COOP missions.
         const uint64_t interval =
-            g_mode == OfficerMode::Pursuit ? 7500 :
             g_mode == OfficerMode::Protect ? 3500 :
-            g_mode == OfficerMode::Arrest ? 3000 :
             g_mode == OfficerMode::Hold ? 3500 :
             g_mode == OfficerMode::Guard ? 3000 :
-            g_mode == OfficerMode::Investigate ? 3000 :
             g_mode == OfficerMode::Follow ? 2600 : 3000;
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
@@ -5155,6 +5087,9 @@ namespace
                     if (g_swatTeamActive)
                     {
                         GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x081A).I(handle).I(1).Run(); // Standard skill keeps one Micro SMG.
+                    ScriptCommand(0x02E2).I(handle).I(100).Run();
+                    ScriptCommand(0x07DD).I(handle).I(100).Run();
                         ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     }
                     // TASK_FOLLOW_FOOTSTEPS follows a trail, not the player as
@@ -5228,27 +5163,6 @@ namespace
                     LookAt(g_officers[i], playerHandle);
             }
         }
-        else if (g_mode == OfficerMode::Investigate)
-        {
-            void* suspect = GetSuspectByHandle(g_suspectHandle);
-            if (!suspect)
-            {
-                SetMode(OfficerMode::Hold);
-                Toast("Police AI: no active suspect remains nearby.");
-                return;
-            }
-
-            const Vec3 suspectPosition = PedPosition(suspect);
-            for (size_t i = 0; i < g_officers.size(); ++i)
-            {
-                const float side = (i % 2 == 0) ? -2.5f : 2.5f;
-                Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
-                    continue;
-                GoTo(g_officers[i], target, 4, 2200);
-                LookAt(g_officers[i], g_suspectHandle);
-            }
-        }
         else if (g_mode == OfficerMode::Protect)
         {
             void* attacker = GetAttackerByHandle(g_suspectHandle, player);
@@ -5284,6 +5198,9 @@ namespace
                     // before the combat task so the task uses weapon 28 rather
                     // than an old/default weapon selection.
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x081A).I(handle).I(1).Run(); // Standard skill keeps one Micro SMG.
+                    ScriptCommand(0x02E2).I(handle).I(100).Run();
+                    ScriptCommand(0x07DD).I(handle).I(100).Run();
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
@@ -5291,48 +5208,6 @@ namespace
                 g_protectTaskIssuedHandles.push_back(handle);
             }
         }
-        else if (g_mode == OfficerMode::Pursuit)
-        {
-            if (!GetSuspectByHandle(g_suspectHandle))
-            {
-                SetMode(OfficerMode::Follow);
-                Toast("Police AI: pursuit target is no longer available.");
-                return;
-            }
-
-            for (int handle : g_officers)
-            {
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
-                    continue;
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && !IsInVehicle(officer))
-                    ScriptCommand(0x05D9).I(handle).I(g_suspectHandle).I(8000).F(2.0f).Run(); // TASK_GOTO_CHAR_ON_FOOT
-            }
-        }
-        else if (g_mode == OfficerMode::Arrest)
-        {
-            void* suspect = GetSuspectByHandle(g_suspectHandle);
-            if (!suspect)
-            {
-                SetMode(OfficerMode::Follow);
-                Toast("Police AI: suspect is no longer available.");
-                return;
-            }
-
-            const Vec3 suspectPosition = PedPosition(suspect);
-            if (firstOrder)
-                ScriptCommand(0x05C4).I(g_suspectHandle).I(15000).Run(); // TASK_HANDS_UP
-            for (size_t i = 0; i < g_officers.size(); ++i)
-            {
-                const float side = (i % 2 == 0) ? -1.8f : 1.8f;
-                Vec3 target{suspectPosition.x + side, suspectPosition.y - 1.5f, suspectPosition.z};
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
-                    continue;
-                GoTo(g_officers[i], target, 4, 2200);
-                LookAt(g_officers[i], g_suspectHandle);
-            }
-        }
-
         g_lastOrderMs = now;
     }
 
@@ -5896,65 +5771,11 @@ namespace
     }
 
 
-    void UpdateWantedLevelSwatDispatch(void* player)
-    {
-        if (!player)
-            return;
-
-        int wantedLevel = 0;
-        if (!ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run())
-            return;
-
-        if (wantedLevel < policeai::kSwatWantedLevelThreshold)
-        {
-            g_swatWantedDispatchTriggered = false;
-            return;
-        }
-
-        // LAPD1's intentional never-wanted mode must not dispatch SWAT.
-        if (g_neverWantedApplied ||
-            !policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
-            return;
-
-        bool swatAlreadyQueued = g_backupAgency == BackupAgency::SWAT &&
-            (g_pendingBackup > 0 || g_backupVehicleHandle >= 0);
-        for (const BackupRequest& request : g_backupRequestQueue)
-            if (request.agency == BackupAgency::SWAT)
-            {
-                swatAlreadyQueued = true;
-                break;
-            }
-
-        if (swatAlreadyQueued)
-        {
-            g_swatWantedDispatchTriggered = true;
-            return;
-        }
-
-        if (g_backupRequestQueue.size() >= 8)
-            return;
-
-        const uint64_t now = NowMs();
-        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
-            return;
-
-        const size_t queueSizeBefore = g_backupRequestQueue.size();
-        RequestBackup(player, BackupAgency::SWAT);
-        if (g_backupRequestQueue.size() > queueSizeBefore)
-        {
-            g_swatWantedDispatchTriggered = true;
-            WriteLog("INFO", "Native wanted-level response: dispatched SWAT backup at %d wanted stars.", wantedLevel);
-        }
-    }
-
     void DeleteCruiser()
     {
         g_pendingCruiserSpawn = false;
         const bool preserveCruiserVehicle =
             g_cruiserHandle >= 0 && HasExternalVehicleOccupant(g_cruiserHandle);
-        if (g_cruiserSirenActive && g_cruiserHandle >= 0 &&
-            g_getVehicle && g_getVehicle(g_cruiserHandle))
-            ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
         if (g_cruiserDriverHandle >= 0 && g_getPed && g_getPed(g_cruiserDriverHandle))
             ScriptCommand(0x009B).I(g_cruiserDriverHandle).Run(); // DELETE_CHAR
         if (g_cruiserHandle >= 0 && g_getVehicle && g_getVehicle(g_cruiserHandle))
@@ -5966,8 +5787,6 @@ namespace
         }
         g_cruiserDriverHandle = -1;
         g_cruiserHandle = -1;
-        g_cruiserTargetHandle = -1;
-        g_cruiserSirenActive = false;
         g_lastCruiserOrderMs = 0;
         g_lastCruiserModelRequestMs = 0;
     }
@@ -5993,9 +5812,8 @@ namespace
         }
         if (g_cruiserHandle >= 0 || g_cruiserDriverHandle >= 0)
         {
-            const int requestedTarget = g_cruiserTargetHandle;
             DeleteCruiser();
-            g_cruiserTargetHandle = requestedTarget;        }
+        }
 
         if (g_pendingCruiserSpawn)
         {
@@ -6115,6 +5933,7 @@ namespace
                 return;
             }
 
+            EnsureOfficerRespectForPlayer(driverHandle);
             g_cruiserHandle = carHandle;
             g_cruiserDriverHandle = driverHandle;
             g_cruiserPoolWarning = false;
@@ -6143,50 +5962,20 @@ namespace
             return;
         }
 
-        void* suspect = g_cruiserTargetHandle >= 0
-            ? GetVehicleSuspectByHandle(g_cruiserTargetHandle, player) : nullptr;
-        if (g_cruiserTargetHandle >= 0 && !suspect)
-        {
-            WriteLog("INFO", "Vehicle pursuit target %d is no longer valid. Returning cruiser to player.", g_cruiserTargetHandle);
-            g_cruiserTargetHandle = -1;
-        }
-
-        const bool pursuing = suspect != nullptr;
-        if (g_cruiserSirenActive != pursuing)
-        {
-            ScriptCommand(0x0397).I(g_cruiserHandle).I(pursuing ? 1 : 0).Run();
-            g_cruiserSirenActive = pursuing;
-            WriteLog("INFO", "Patrol cruiser siren %s.", pursuing ? "enabled for vehicle pursuit" : "disabled after pursuit");
-        }
-        const uint64_t orderInterval = pursuing ? 3500 : 5000;
-        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < orderInterval)
+        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < 5000)
             return;
 
-        Vec3 target{};
-        float speed = 12.0f;
-        if (pursuing)
-        {
-            const Vec3 suspectPosition = PedPosition(suspect);
-            const float suspectHeading = *(float*)((uint8_t*)suspect + 0x6C4);
-            const float followAngle = suspectHeading + 3.14159265f;
-            target = {
-                suspectPosition.x + std::cos(followAngle) * 8.0f,
-                suspectPosition.y + std::sin(followAngle) * 8.0f,
-                suspectPosition.z
-            };
-            speed = 15.0f;
-        }
-        else
-        {
-            const Vec3 playerPosition = PedPosition(player);
-            const float heading = *(float*)((uint8_t*)player + 0x6C4);
-            const float sideAngle = heading + 1.5707963f;
-            target = {
-                playerPosition.x + std::cos(sideAngle) * 7.0f,
-                playerPosition.y + std::sin(sideAngle) * 7.0f,
-                playerPosition.z
-            };
-        }
+        // Patrol cruiser is escort-only. It follows the player and never
+        // searches for, pursues, or attacks criminal pedestrians or vehicles.
+        const Vec3 playerPosition = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const float sideAngle = heading + 1.5707963f;
+        const Vec3 target{
+            playerPosition.x + std::cos(sideAngle) * 7.0f,
+            playerPosition.y + std::sin(sideAngle) * 7.0f,
+            playerPosition.z
+        };
+        const float speed = 12.0f;
 
         ScriptCommand(0x05D1)
             .I(g_cruiserDriverHandle)
@@ -6200,30 +5989,6 @@ namespace
             .I(kBackupResponseDrivingStyle)
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
-    }
-
-    void StartVehiclePursuit(void* player)
-    {
-        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
-        {
-            Toast("Vehicle pursuit is available outdoors only.");
-            return;
-        }
-
-        const int suspectHandle = FindNearestVehicleCriminal(player, 220.0f);
-        if (suspectHandle < 0)
-        {
-            Toast("No nearby criminal vehicle was found.");
-            return;
-        }
-
-        g_cruiserTargetHandle = suspectHandle;
-        if (!g_pendingCruiserSpawn)
-            DispatchCruiser(player);
-        else
-            g_lastCruiserOrderMs = 0;
-        WriteLog("INFO", "Vehicle pursuit started. Suspect handle=%d.", suspectHandle);
-        Toast("Patrol cruiser is pursuing the nearest criminal vehicle.");
     }
 
     void DisablePoliceAI(bool deleteOfficers)
@@ -6395,7 +6160,7 @@ namespace
             return;
         }
 
-        if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 && action != 22 &&
+        if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 &&
             action != 25 && action != 26 && action != 27 && action != 28 && action != 29 && action != 30 && g_officers.empty() && g_pendingBackup <= 0)
         {
             WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
@@ -6452,48 +6217,6 @@ namespace
                 SetMode(OfficerMode::Hold);
                 Toast("Officers holding position.");
                 break;
-            case 8:
-            {
-                const int suspect = FindNearestCriminal(player, 65.0f);
-                if (suspect < 0)
-                {
-                    SetMode(OfficerMode::Hold);
-                    for (int handle : g_officers)
-                        ScriptCommand(0x05C8).I(handle).Run(); // TASK_LOOK_AROUND
-                    Toast("No nearby criminal ped found to investigate.");
-                }
-                else
-                {
-                    SetMode(OfficerMode::Investigate, suspect);
-                    Toast("Officers investigating the nearest criminal ped.");
-                }                break;
-            }
-            case 9:
-            {
-                const int suspect = FindNearestCriminal(player, 90.0f);
-                if (suspect < 0)                {
-                    Toast("No nearby criminal ped found for pursuit.");
-                }
-                else                {
-                    SetMode(OfficerMode::Pursuit, suspect);
-                    Toast("Pursuit started against the nearest criminal ped.");
-                }
-                break;
-            }
-            case 10:
-            {
-                const int suspect = FindNearestCriminal(player, 45.0f);
-                if (suspect < 0)
-                {
-                    Toast("No nearby criminal ped found for arrest.");
-                }
-                else
-                {
-                    SetMode(OfficerMode::Arrest, suspect);
-                    Toast("Officers approaching. The suspect will be ordered to raise their hands.");
-                }
-                break;
-            }
             case 13:
             case 23:
                 if (g_backupIsHelicopter)
@@ -6615,15 +6338,11 @@ namespace
                 break;
             }
             case 20:
-                g_cruiserTargetHandle = -1;
-                DispatchCruiser(player);
+                        DispatchCruiser(player);
                 break;
             case 21:
                 DeleteCruiser();
                 Toast("Patrol cruiser AI dismissed. Occupied vehicles are preserved.");
-                break;
-            case 22:
-                StartVehiclePursuit(player);
                 break;
             default:
                 break;
@@ -6727,8 +6446,7 @@ namespace
         UpdateLAPD1GangChallengeSuppression(player);
         SetPoliceCrashStage(4); // LAPD1 speech entity and voice playback
         UpdateLAPD1Voice(player, now);
-        SetPoliceCrashStage(5); // wanted-level SWAT dispatch and queued UI actions
-        UpdateWantedLevelSwatDispatch(player);
+        SetPoliceCrashStage(5); // queued UI actions
         ProcessActionQueue(player);
         // Actions can create timed tasks using NowMs(). Refresh the tick time
         // after processing them so every scheduler sees a timestamp that is
@@ -6895,6 +6613,7 @@ namespace
             g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
             g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
+
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
         const uintptr_t applicationTickAddress = (uintptr_t)aml->GetSym(g_gameBase, "_Z18OS_ApplicationTickf");
@@ -7033,8 +6752,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.38 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.38 native backend ready.");
+    logger->Info("Police AI 0.9.40 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.40 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
