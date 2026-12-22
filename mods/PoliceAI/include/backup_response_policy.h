@@ -17,6 +17,7 @@ namespace policeai
     // Both emergency response and escort use this same native driving behavior.
     constexpr int kBackupRushDrivingStyle = 2;
     constexpr int kBackupEmergencyDrivingStyle = 2;
+    constexpr int kBackupEscortDrivingStyle = 2;
     constexpr float kBackupResponseNearDistanceSquared = 484.0f;
     constexpr float kBackupResponseNearSpeed = 18.0f;
     constexpr float kBackupResponseTargetRefreshDistanceSquared = 144.0f;
