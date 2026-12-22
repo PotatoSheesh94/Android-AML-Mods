@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <dlfcn.h>
 #include <deque>
 #include <mutex>
 #include <vector>
@@ -78,6 +77,7 @@ namespace
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
     constexpr int kPedType = 0x720;
+    constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
     constexpr int kCriminalPedType = 20;
     constexpr int kFirstGangPedType = 7;
     constexpr int kLastGangPedType = 16;
@@ -177,7 +177,6 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
-    using SaCoopCopyOfFn = int (*)(void*);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -205,9 +204,8 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
-    // Optional SA:COOP bridge. Its player-copy lookup is used only when exported.
-    // PvP is enabled when SA:COOP clears CGameLogic::bPlayersCannotTargetEachother.
-    SaCoopCopyOfFn g_saCoopCopyOf = nullptr;
+    // SA:COOP's host-controlled PvP state. Player copies are identified by the
+    // verified CPed::m_pPlayerData field used by SA:COOP's CPlayerPed copy path.
     bool* g_saCoopNoPlayerTargets = nullptr;
     bool g_saCoopPlayerBridgeLogged = false;
     bool g_coltCopWeaponSkillHookInstalled = false;
@@ -1133,8 +1131,10 @@ namespace
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return nullptr;
         RefreshSaCoopPlayerBridge();
-        const bool isRemotePlayer = g_saCoopCopyOf && g_saCoopCopyOf(ped) >= 0;
-        const bool playerVsPlayerEnabled = player == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
+        void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const bool isRemotePlayer = ped != localPlayer &&
+            *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
+        const bool playerVsPlayerEnabled = player == localPlayer &&
             isRemotePlayer && g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
         const int8_t attackerArea = *(int8_t*)((uint8_t*)ped + kPedArea);
         bool areaMatchesTeam = attackerArea == *(int8_t*)((uint8_t*)player + kPedArea);
@@ -1213,14 +1213,13 @@ namespace
 
     void RefreshSaCoopPlayerBridge()
     {
-        if (!g_saCoopCopyOf)
-            g_saCoopCopyOf = reinterpret_cast<SaCoopCopyOfFn>(dlsym(RTLD_DEFAULT, "_ZN4coop7players6CopyOfEPv"));
         if (!g_saCoopNoPlayerTargets && g_gameBase)
             g_saCoopNoPlayerTargets = reinterpret_cast<bool*>(aml ? aml->GetSym(g_gameBase, "_ZN10CGameLogic29bPlayersCannotTargetEachotherE") : 0);
-        if (!g_saCoopPlayerBridgeLogged && (g_saCoopCopyOf || g_saCoopNoPlayerTargets))
+        if (!g_saCoopPlayerBridgeLogged && g_gameBase)
         {
-            WriteLog("INFO", "SA:COOP player-defense bridge. copy_lookup=%d pvp_state=%d.",
-                g_saCoopCopyOf ? 1 : 0, g_saCoopNoPlayerTargets ? 1 : 0);
+            WriteLog(g_saCoopNoPlayerTargets ? "INFO" : "WARN",
+                "SA:COOP PvP state %s. Remote CPlayerPed copies are identified through CPed::m_pPlayerData +0x540.",
+                g_saCoopNoPlayerTargets ? "resolved" : "unavailable");
             g_saCoopPlayerBridgeLogged = true;
         }
     }
@@ -1252,7 +1251,9 @@ namespace
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            const bool isRemotePlayer = g_saCoopCopyOf && g_saCoopCopyOf(ped) >= 0;
+            void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            const bool isRemotePlayer = ped != localPlayer &&
+                *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
             if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType ||
                 (IsInVehicle(ped) && !isRemotePlayer)) continue;
             // SA:COOP player copies are never considered hostile unless the host's
