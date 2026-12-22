@@ -1089,11 +1089,9 @@ namespace
                 continue;
 
             // The native rope task can move a newly-created officer more than
-            // 25m from the aircraft between two 120ms updates. The pre-dispatch
-            // pool snapshot is the reliable discriminator, so track every new
-            // SWAT-model ped while this one helicopter deployment is active.
-            // Do not discard a real rappeller merely because it has descended
-            // quickly or the helicopter has already started moving away.
+            // 25m from the aircraft between two 120ms updates. Combine the
+            // pre-dispatch pool snapshot with a broad local deployment bound
+            // rather than relying on a narrow distance check or model alone.
             const Vec3 pedPosition = PedPosition(ped);
             // A second SA:COOP player can deploy the same SWAT model at the
             // same time. Only claim peds close to this Maverick and its local
