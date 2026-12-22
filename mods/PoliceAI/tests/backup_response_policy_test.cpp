@@ -22,6 +22,7 @@ int main()
     assert(kBackupVehicleTaskTargetChangeCooldownMs == 2500);
     assert(kBackupResponseSpawnOffset < 180.0f);
     assert(kBackupResponseCruiseSpeed > 45.0f);
+    assert(kBackupRushDrivingStyle == 4);
     assert(kBackupResponseNearSpeed < kBackupResponseCruiseSpeed);
     assert(kBackupResponseTargetRefreshDistanceSquared < 625.0f);
 
