@@ -3568,6 +3568,8 @@ namespace
         {
             for (int handle : g_officers)
             {
+                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                    continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
                     ScriptCommand(0x05DE).I(handle).Run(); // TASK_WANDER_STANDARD
@@ -3577,6 +3579,8 @@ namespace
         {
             for (int handle : g_officers)
             {
+                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                    continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
                     ScriptCommand(0x05B9).I(handle).I(3000).Run(); // TASK_STAND_STILL
@@ -3594,6 +3598,8 @@ namespace
                     playerPosition.y + std::sin(angle) * 4.5f,
                     playerPosition.z
                 };
+                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                    continue;
                 void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
                 if (!officer || IsInVehicle(officer))
                     continue;
@@ -3627,6 +3633,10 @@ namespace
             {
                 const float side = (i % 2 == 0) ? -2.5f : 2.5f;
                 Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
+                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                    continue;
+                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                    continue;
                 GoTo(g_officers[i], target, 4, 2200);
                 LookAt(g_officers[i], g_suspectHandle);
             }
@@ -3639,6 +3649,8 @@ namespace
                 for (int handle : g_officers)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (g_convoyModeActive && IsConvoyOfficer(handle))
+                        continue;
                     if (officer && !ScriptCommand(0x0118).I(handle).Run() &&
                         DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
                     { attackerNearTeam = true; break; }
@@ -3651,6 +3663,8 @@ namespace
 
             for (int handle : g_officers)
             {
+                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                    continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
                     std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
@@ -3680,6 +3694,8 @@ namespace
 
             for (int handle : g_officers)
             {
+                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                    continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
                     ScriptCommand(0x05D9).I(handle).I(g_suspectHandle).I(8000).F(2.0f).Run(); // TASK_GOTO_CHAR_ON_FOOT
@@ -4309,6 +4325,7 @@ namespace
                         break;
                     }
                 }
+                SetMode(OfficerMode::Follow);
                 g_convoyModeActive = true;
                 g_convoyForceAll = true;
                 g_convoyPoolWarning = false;
