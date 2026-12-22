@@ -1,6 +1,13 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.0
+**Mod version:** 0.9.1
+
+### 0.9.1 SWAT animation, weapons, follow, and helicopter gun safety
+- Request and wait for the Micro SMG weapon model (model 352) before dispatching the SWAT Maverick. Explicitly grant weapon type 28 and select it for every native model-285 rappeller, then re-apply the loadout after landing.
+- Keep GTA's native `CHeli::SendDownSwat` rope sequence as the primary movement task. If the original `abseil` blend is not active while a rappeller is airborne, request the original `PED/abseil` animation as a secondary task without replacing rope movement.
+- Clear the native post-rappel cop-wander task after the officer is confirmed on the ground, assign `TASK_FOLLOW_FOOTSTEPS`, and refresh the follow task during normal Follow orders so default cop behavior cannot leave the team behind.
+- Confirm landing with GTA's native height-above-ground query rather than comparing the officer's Z coordinate with the player's. This supports rooftops, slopes, and different ground elevations.
+- Temporarily enable `SET_POLICE_IGNORE_PLAYER` only while the Maverick is using the native police-heli insertion mission. This prevents the original searchlight gun from firing at the player. Restore normal wanted behavior when the helicopter switches to its departure waypoint.
 
 ### 0.9.0 SWAT rappel animation, follow behavior, and helicopter safety
 - Wait for the original PED animation block to be loaded before enabling native SWAT deployment. The game's abseil task uses the original `PED/abseil` animation.
