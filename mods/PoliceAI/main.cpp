@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.33, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.34, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,10 +413,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.33", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.34", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.33 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3550,6 +3550,102 @@ namespace
         Toast("Found an unoccupied civilian vehicle. Officer is taking the wheel.");
     }
 
+    bool AdoptPatrolCruiser(void* player, uint64_t now)
+    {
+        if (!g_vehiclePoolSlotAddress || !g_getVehicle || !g_getPed)
+            return false;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
+        if (!pool)
+            return false;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return false;
+
+        // A living, on-duty cop that the mod does not already manage.
+        auto isPatrolCop = [](int handle)
+        {
+            void* ped = handle >= 0 ? g_getPed(handle) : nullptr;
+            return ped && !IsOfficerHandle(handle) &&
+                *(float*)((uint8_t*)ped + kPedHealth) > 0.0f &&
+                *(int32_t*)((uint8_t*)ped + kPedType) == kCopPedType;
+        };
+
+        const Vec3 origin = PedPosition(player);
+        float bestDistance = 100.0f * 100.0f;
+        int car = -1;
+        int driver = -1;
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            if (!g_getVehicle(handle) || IsManagedConvoyVehicle(handle))
+                continue;
+            int model = 0;
+            ScriptCommand(0x0441).I(handle).Out(&model).Run();
+            if (model != kLAPDCruiserModel)
+                continue;
+            const int candidateDriver = GetVehicleDriverHandle(handle);
+            if (!isPatrolCop(candidateDriver))
+                continue;
+            const float distance = DistanceSquared(origin, PedPosition(g_getPed(candidateDriver)));
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                car = handle;
+                driver = candidateDriver;
+            }
+        }
+        if (car < 0)
+            return false;
+
+        g_backupOfficerHandles.clear();
+        g_backupPassengerSeats.clear();
+        auto recruit = [](int handle)
+        {
+            // Same ped type as spawned backup, so native cop AI stops overriding orders.
+            *(int32_t*)((uint8_t*)g_getPed(handle) + kPedType) = kBackupOfficerPedType;
+            GrantBackupAgencyLoadout(handle, BackupAgency::LAPD);
+            ApplyBackupCombatProfile(handle, BackupAgency::LAPD);
+            g_officers.push_back(handle);
+            g_backupOfficerHandles.push_back(handle);
+        };
+        recruit(driver);
+        const int capacity = GetVehiclePassengerCapacity(car);
+        for (int seat = 0; seat < capacity; ++seat)
+        {
+            int passenger = -1;
+            ScriptCommand(0x0432).I(car).I(seat).Out(&passenger).Run();
+            if (!isPatrolCop(passenger))
+                continue;
+            recruit(passenger);
+            g_backupPassengerSeats.push_back(seat);
+        }
+
+        ScriptCommand(0x00A9).I(car).Run(); // drop the patrol route
+        ScriptCommand(0x020A).I(car).I(1).Run();
+        ScriptCommand(0x0397).I(car).I(1).Run(); // siren on
+        g_backupVehicleHandle = car;
+        g_backupDriverHandle = driver;
+        float heading = 0.0f;
+        g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, heading, 18.0f);
+        g_backupDriveTaskIssued = false;
+        g_backupLastDriveTarget = {};
+        g_backupRequestedCount = (int)g_backupOfficerHandles.size();
+        g_pendingBackup = 0;
+        g_backupSpawnedAtMs = now;
+        g_lastBackupEntryRetryMs = 0;
+        g_backupArrivalHandled = false;
+        g_lastBackupOrderMs = now;
+        g_poolWarning = false;
+        g_lastOrderMs = 0;
+        Toast("A nearby patrol cruiser is responding as your backup.");
+        WriteLog("INFO", "Recruited patrol cruiser as backup. vehicle=%d officers=%d.",
+            car, g_backupRequestedCount);
+        return true;
+    }
+
     void UpdateBackupSpawning(void* player, uint64_t now)
     {
         if (!player)
@@ -3625,6 +3721,11 @@ namespace
             }
             return;
         }
+
+        // LAPD backup: recruit a patrolling cruiser nearby before creating one.
+        if (g_backupAgency == BackupAgency::LAPD && !g_backupIsHelicopter &&
+            AdoptPatrolCruiser(player, now))
+            return;
 
         const int carModel = g_backupVehicleModel;
         if (!ScriptCommand(0x0248).I(carModel).Run())
@@ -6247,8 +6348,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.33 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.33 native backend ready.");
+    logger->Info("Police AI 0.9.34 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
