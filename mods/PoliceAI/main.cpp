@@ -127,6 +127,12 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
+#if defined(__aarch64__)
+    using NativeRopeId = unsigned long long;
+#else
+    using NativeRopeId = uint32_t;
+#endif
+    using FindRopeFn = int32_t (*)(NativeRopeId);
 
 
     uintptr_t g_gameBase = 0;
@@ -145,6 +151,7 @@ namespace
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     TellHeliToGoToCoorsFn g_tellHeliToGoToCoors = nullptr;
+    FindRopeFn g_findRope = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -612,6 +619,23 @@ namespace
     bool PedPoolHasRoom()
     {
         return PedPoolFreeSlots() > kPedPoolKeepFree;
+    }
+
+    int CountActiveSwatRopes()
+    {
+        if (!g_findRope)
+            return -1;
+
+        // The original Android CreateRopeForSwatPed uses an 8-bit counter
+        // and assigns IDs 100..355. FindRope lets us count occupied SWAT slots
+        // without guessing from elapsed time or touching CRopes' private array.
+        int active = 0;
+        for (NativeRopeId ropeId = 100; ropeId <= 355; ++ropeId)
+        {
+            if (g_findRope(ropeId) >= 0)
+                ++active;
+        }
+        return active;
     }
 
     bool IsInVehicle(void* ped);
@@ -2347,16 +2371,18 @@ namespace
                     // first would allocate a second rope per officer and exhaust
                     // the game's fixed rope pool during repeated dispatches.
                     // The original opcode dereferences CPopulation::AddPed's
-                    // result without a null check, so preserve a free ped slot
-                    // before invoking it. If capacity runs low after earlier
-                    // rappellers spawned, let those officers finish descending.
-                    if (PedPoolFreeSlots() <= 1)
+                    // result without a null check, and CreateRopeForSwatPed
+                    // ignores RegisterRope's false result when all eight slots
+                    // are occupied. Verify both native pools before invoking it.
+                    const int freePedSlots = PedPoolFreeSlots();
+                    const int activeSwatRopes = CountActiveSwatRopes();
+                    if (freePedSlots <= 1 || activeSwatRopes < 0 || activeSwatRopes >= 8)
                     {
                         const int freeSlots = PedPoolFreeSlots();
                         g_swatDeploymentPending = false;
                         g_backupArrivalHandled = true;
-                        WriteLog("ERROR", "Aborting remaining SWAT rappels because the native ped pool has only %d free slot(s). created=%d requested=%d.",
-                            freeSlots, g_swatRappellersCreated, rappellersRequested);
+                        WriteLog("ERROR", "Aborting remaining SWAT rappels because native capacity is unsafe. free_ped_slots=%d active_swat_ropes=%d created=%d requested=%d.",
+                            freeSlots, activeSwatRopes, g_swatRappellersCreated, rappellersRequested);
                         if (g_swatRappellersCreated == 0)
                         {
                             BeginSwatHelicopterDeparture(player, now);
@@ -3805,6 +3831,15 @@ namespace
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
         g_tellHeliToGoToCoors = Resolve<TellHeliToGoToCoorsFn>("_ZN11CAutomobile19TellHeliToGoToCoorsEfffff");
+#if defined(__aarch64__)
+        g_findRope = Resolve<FindRopeFn>("_ZN6CRopes8FindRopeEy");
+#else
+        g_findRope = Resolve<FindRopeFn>("_ZN6CRopes8FindRopeEj");
+#endif
+        if (g_findRope)
+            WriteLog("INFO", "Native CRopes::FindRope resolved for SWAT rope-pool capacity checks.");
+        else
+            WriteLog("ERROR", "Native CRopes::FindRope unavailable. SWAT rappel will be disabled safely because rope-pool capacity cannot be verified.");
         WriteLog("INFO", "SWAT deployment uses SCM opcode 0503 CREATE_SWAT_ROPE, which internally creates the native CRopes rope and the rappelling ped. No separate rope creation call is made.");
         if (g_tellHeliToGoToCoors)
             WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
