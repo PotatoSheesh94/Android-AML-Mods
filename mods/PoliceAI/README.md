@@ -1,7 +1,7 @@
 ## Police AI 0.9.15
 
 - Made Ride With Me and Use Cruiser mutually exclusive. Selecting Ride With Me releases the convoy controller before passenger tasks are issued, preventing the cruiser scheduler from ordering newly boarded officers back out.
-- Ride With Me now handles officers who are still seated in a previous response or escort vehicle. It issues a timed, retried native exit task, then boards the officer into the player's current vehicle. Officers already seated in the player's vehicle are retained as passengers.
+- Ride With Me now handles officers who are still seated in a previous response or escort vehicle. It issues a timed, retried native exit task, then boards the officer into the player's current vehicle. Officers already seated in the player's vehicle are retained as passengers. Officers remain inside an arriving backup response vehicle until it reaches its arrival state, preventing premature exits while it is still driving.
 - Use Cruiser now creates an agency-appropriate escort vehicle on a nearby road node when no suitable empty police vehicle is available. The officer is assigned as its driver and receives the native vehicle-entry task.
 - Officers waiting for an escort vehicle are held in place instead of continuing to run after the player. Created escort vehicles are retired and removed only after they become empty. Borrowed world vehicles are never deleted.
 - Added diagnostics for escort vehicle creation, assignment, passenger transfer, and retired vehicle cleanup. In-game behavior still requires testing on GTA SA Android 2.11.311.
