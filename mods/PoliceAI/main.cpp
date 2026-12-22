@@ -5009,8 +5009,12 @@ namespace
         if (!active)
         {
             RestoreLAPD1GangChallengeRelationships();
+            g_lapd1GangRelationshipWarningLogged = false;
             return;
         }
+
+        if (g_lapd1GangRelationshipWarningLogged)
+            return;
 
         if (!g_getPedTypeAcquaintances)
         {
@@ -5057,6 +5061,7 @@ namespace
                 WriteLog("WARN", "LAPD1 gang-challenge suppression skipped because gang ped type %d has an IGNORE relationship toward PLAYER1 that cannot be safely round-tripped through SCM opcodes.",
                     pedType);
                 g_lapd1GangRelationships.clear();
+                g_lapd1GangRelationshipWarningLogged = true;
                 return;
             }
 
