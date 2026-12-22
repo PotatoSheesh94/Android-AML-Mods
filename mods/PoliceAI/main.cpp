@@ -504,10 +504,11 @@ namespace
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro).
         ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
         ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
-        // LAPD officers use STANDARD pistol skill to prevent GTA's dual-wield
-        // Colt animation. Accuracy and fire rate remain at 100. FBI and SWAT
-        // retain the PRO skill for their automatic weapons.
-        const int weaponSkill = agency == BackupAgency::LAPD ? 1 : 2;
+        // LAPD officers use GTA's dedicated COP Colt .45 skill (3), not PRO
+        // Hitman skill (2), which enables dual wielding. The COP skill uses
+        // the native single-pistol police animation. Accuracy and fire rate
+        // remain at 100. FBI and SWAT retain PRO skill for automatic weapons.
+        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
         // Restore the game's standard event/decision response so managed
@@ -518,7 +519,7 @@ namespace
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
         WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d default_decision_maker=%d.",
-            pedHandle, (int)agency, weaponSkill == 1 ? "STANDARD_SINGLE_WIELD" : "PRO", combatWeapon,
+            pedHandle, (int)agency, weaponSkill == kColt45CopWeaponSkill ? "COP_SINGLE_WIELD" : "PRO", combatWeapon,
             g_pedSetDefaultDecisionMaker ? 1 : 0);
     }
 
