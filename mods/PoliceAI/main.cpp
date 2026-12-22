@@ -2171,7 +2171,7 @@ namespace
                 }
                 else
                 {
-                    if (!unit.lastOrderMs || now - unit.lastOrderMs >= 3500)
+                    if (!unit.lastOrderMs || now - unit.lastOrderMs >= 16000)
                     {
                         ScriptCommand(0x05CB).I(unit.officerHandle).I(unit.vehicleHandle).I(15000).Run();
                         unit.lastOrderMs = now;
@@ -2322,6 +2322,9 @@ namespace
             officerHandle, availableVehicleHandle, availableVehicleModel,
             formationSlot, now, {}, false, true
         });
+        // Police vehicles can be left locked by ambient traffic or mission
+        // scripts. Unlock the empty car before asking the officer to enter.
+        ScriptCommand(0x0519).I(availableVehicleHandle).I(0).Run();
         ScriptCommand(0x05CB).I(officerHandle).I(availableVehicleHandle).I(15000).Run();
         g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
         ++g_convoyNextFormationSlot;
