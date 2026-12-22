@@ -1,3 +1,10 @@
+## Police AI 0.9.29
+
+- Added native LAPD1 player speech initialization. When the local player uses model 280, the mod rebuilds the player's speech audio entity from the model's configured emergency-police voice data instead of leaving the speech entity initialized for CJ. If the native speech symbols are unavailable or the model has no initialized voice, the previous speech entity is preserved.
+- Added contextual native LAPD1 voice reactions while walking or patrolling, pursuing nearby hostile gang members or criminal pedestrians on foot, and after a pedestrian death is confirmed as caused by the player.
+- Uses GTA's native global speech contexts and native `CPed::Say` playback. Patrol comments are throttled to 45 seconds and pursuit comments to 14 seconds to avoid repetitive chatter. Speech is local-player-skin-specific and does not change the player's ped type, movement, camera, weapon selection, or wanted-level logic.
+- Added diagnostics for native speech symbol availability, initialized voice type and ID, and each triggered speech context. Actual voice audibility and SA:COOP replication still require in-game verification on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.28
 
 - Corrected Maverick flight setup to match a working GTA helicopter autopilot sequence. The pilot receives `SET_CAR_TO_NORMAL_DRIVER` (00A9) after a 300ms seating delay, then the helicopter receives both `SET_CAR_MAX_SPEED` (00AD) and `SET_CAR_SPEED_ON_PATH` (06FD) at 300.
