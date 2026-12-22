@@ -310,6 +310,7 @@ namespace
     bool g_convoyPoolWarning = false;
     uint64_t g_convoyLastModelRequestMs = 0;
     uint64_t g_convoyNextSpawnAtMs = 0;
+    uint64_t g_convoyNextHoldAtMs = 0;
     int g_convoyNextFormationSlot = 0;
 
     uint64_t NowMs()
@@ -2051,9 +2052,8 @@ namespace
                 [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
     }
 
-    // Only officers already assigned to an escort vehicle should be excluded
-    // from normal on-foot AI. Pending officers must keep following/defending
-    // while the controller searches for an available police vehicle.
+    // Assigned and pending officers are controlled by the convoy scheduler,
+    // not by the ordinary on-foot follow loop.
     bool IsAssignedConvoyOfficer(int handle)
     {
         return std::find_if(g_convoyCruisers.begin(), g_convoyCruisers.end(),
@@ -2248,6 +2248,7 @@ namespace
         g_convoyPoolWarning = false;
         g_convoyLastModelRequestMs = 0;
         g_convoyNextSpawnAtMs = 0;
+        g_convoyNextHoldAtMs = 0;
         g_convoyNextFormationSlot = 0;
     }
 
@@ -2266,6 +2267,20 @@ namespace
                     GetPedVehicleHandle(handle) < 0)
                     QueueConvoyOfficer(handle);
             }
+        }
+
+        // Pending officers wait at their current location instead of running
+        // after the player while the controller streams or creates a cruiser.
+        if (g_convoyModeActive && now >= g_convoyNextHoldAtMs)
+        {
+            for (int handle : g_convoyPendingOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    GetPedVehicleHandle(handle) < 0)
+                    ScriptCommand(0x05B9).I(handle).I(2500).Run();
+            }
+            g_convoyNextHoldAtMs = now + 1800;
         }
 
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
@@ -3821,7 +3836,10 @@ namespace
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
                     if (!officer || officer == player || IsInVehicle(officer) ||
-                        (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
+                        (g_convoyModeActive &&
+                         (IsAssignedConvoyOfficer(handle) ||
+                          std::find(g_convoyPendingOfficerHandles.begin(),
+                              g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())) ||
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
