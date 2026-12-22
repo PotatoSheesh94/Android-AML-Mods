@@ -415,6 +415,8 @@ namespace
     uint64_t g_convoyNextHoldAtMs = 0;
     int g_convoyNextFormationSlot = 0;
 
+    void WriteLog(const char* level, const char* format, ...);
+
     uint64_t NowMs()
     {
         return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -476,7 +478,7 @@ namespace
         }
     }
 
-    bool HasActiveTaskRecord(int pedHandle, uint16_t opcode, void* ped)
+    bool HasActiveTaskRecord(uint16_t opcode, void* ped)
     {
         if (!g_scriptedTaskRecordsAddress || !ped)
             return false;
@@ -506,7 +508,7 @@ namespace
         if (pedHandle < 0)
             return false;
         void* ped = g_getPed(pedHandle);
-        if (!ped || !HasActiveTaskRecord(pedHandle, opcode, ped))
+        if (!ped || !HasActiveTaskRecord(opcode, ped))
             return false;
 
         const uint64_t fingerprint = TaskCommandFingerprint(code, size);
@@ -556,13 +558,8 @@ namespace
 
     void UpdateTaskRecordDiagnostics(uint64_t now)
     {
-        if (!g_scriptedTaskRecordsAddress || !g_lastTaskRecordDiagnosticMs ||
-            now - g_lastTaskRecordDiagnosticMs >= 10000)
-        {
-            if (!g_scriptedTaskRecordsAddress)
-                return;
-        }
-        else
+        if (!g_scriptedTaskRecordsAddress ||
+            (g_lastTaskRecordDiagnosticMs && now - g_lastTaskRecordDiagnosticMs < 10000))
             return;
 
         g_lastTaskRecordDiagnosticMs = now;
@@ -589,7 +586,7 @@ namespace
             if (managed)
                 ++policeAI;
         }
-        const char* level = total >= 112 ? "WARN" : total >= 96 ? "WARN" : "INFO";
+        const char* level = total >= 96 ? "WARN" : "INFO";
         WriteLog(level, "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d duplicate_task_commands_suppressed=%llu.",
             total, policeAI, (unsigned long long)g_suppressedTaskCommandCount);
         g_suppressedTaskCommandCount = 0;
