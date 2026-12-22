@@ -204,6 +204,7 @@ namespace
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
     uint64_t g_lapd1LastWalkVoiceMs = 0;
+    uint64_t g_lapd1LastWalkVoiceAttemptMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
@@ -441,10 +442,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.34", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.37-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.37", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.37 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5458,7 +5459,7 @@ namespace
 
     // GTA's global speech contexts are translated through the active ped speech
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
-    constexpr uint16_t kSpeechContextSearch = 180;
+    constexpr uint16_t kSpeechContextSolo = 199;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShoot = 182;
     constexpr size_t kPedSpeechOffset = 0x294;
@@ -5479,6 +5480,7 @@ namespace
         g_lapd1SpeechSampleValid = false;
         g_lapd1SpeechLastSampleMs = 0;
         g_lapd1LastWalkVoiceMs = 0;
+        g_lapd1LastWalkVoiceAttemptMs = 0;
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
         g_lapd1PendingKillVoice = false;
@@ -5631,11 +5633,19 @@ namespace
 
         // Ambient patrol/search comments are intentionally infrequent and only
         // occur while the player is actually moving on foot.
-        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 45000)
+        // CTX_GLOBAL_SOLO (199) maps to the emergency-ped solo/patrol voice
+        // table. It contains relaxed ambient comments rather than search/chase
+        // bark lines. A lower movement threshold includes ordinary slow walks.
+        // Only start the cooldown after GTA accepts the speech event.
+        if (speed >= 0.20f && now - g_lapd1LastWalkVoiceMs >= 30000 &&
+            now - g_lapd1LastWalkVoiceAttemptMs >= 5000)
         {
-            g_lapd1LastWalkVoiceMs = now;
-            if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
-                WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
+            g_lapd1LastWalkVoiceAttemptMs = now;
+            if (SayLAPD1PoliceContext(player, kSpeechContextSolo))
+            {
+                g_lapd1LastWalkVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 relaxed patrol voice context CTX_GLOBAL_SOLO (199). speed=%.2f.", speed);
+            }
         }
     }
 
@@ -6491,25 +6501,34 @@ namespace
             return;
         g_lastTickMs = now;
 
+        SetPoliceCrashStage(1); // player lookup and wanted-level protection
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
         // Preserve the local player's selected weapon and native player type.
-        // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
+        // Stage markers are written only on fatal crashes, not every tick.
         UpdateNeverWanted(player);
+        SetPoliceCrashStage(2); // LAPD1 ambient recognition
         UpdateLAPD1Recognition(player, now);
+        SetPoliceCrashStage(3); // native gang relationship override
         UpdateLAPD1GangChallengeSuppression(player);
+        SetPoliceCrashStage(4); // LAPD1 speech entity and voice playback
         UpdateLAPD1Voice(player, now);
+        SetPoliceCrashStage(5); // wanted-level SWAT dispatch and queued UI actions
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
         // Actions can create timed tasks using NowMs(). Refresh the tick time
         // after processing them so every scheduler sees a timestamp that is
         // not older than the work just queued in this same frame.
         const uint64_t updateNow = NowMs();
+        SetPoliceCrashStage(6); // backup voice playback
         UpdateBackupVoiceLine(updateNow);
+        SetPoliceCrashStage(7); // backup spawning, officers, vehicles and convoy
         UpdatePoliceAI(updateNow);
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
+        SetPoliceCrashStage(8); // helicopter and air-support lifecycle
         UpdateAirSupport(player, updateNow);
+        SetPoliceCrashStage(0);
     }
  
     bool HookApplicationTick(float deltaTime)
@@ -6792,8 +6811,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.35 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.36 native backend ready.");
+    logger->Info("Police AI 0.9.37 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.37 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
