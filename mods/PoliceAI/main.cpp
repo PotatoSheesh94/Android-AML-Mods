@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.18, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.19, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -305,6 +305,15 @@ namespace
     std::vector<int> g_convoyPendingOfficerHandles;
     std::vector<ConvoyExitState> g_convoyExitStates;
     std::vector<ConvoyCruiser> g_convoyCruisers;
+    struct ConvoyRider
+    {
+        int officerHandle;
+        int vehicleHandle;
+        int seat;
+        uint64_t startedAtMs;
+        bool boarded;
+    };
+    std::vector<ConvoyRider> g_convoyRiders; // passengers in escort cars
     std::vector<int> g_convoyRetiredVehicleHandles;
     bool g_convoyModeActive = false;
     bool g_convoyForceAll = false;
@@ -2085,9 +2094,15 @@ namespace
         return false;
     }
 
+    bool IsConvoyRider(int handle)
+    {
+        return std::find_if(g_convoyRiders.begin(), g_convoyRiders.end(),
+            [handle](const ConvoyRider& rider) { return rider.officerHandle == handle; }) != g_convoyRiders.end();
+    }
+
     bool IsConvoyOfficer(int handle)
     {
-        return std::find(g_convoyPendingOfficerHandles.begin(),
+        return IsConvoyRider(handle) || std::find(g_convoyPendingOfficerHandles.begin(),
                          g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end() ||
             std::find_if(g_convoyCruisers.begin(), g_convoyCruisers.end(),
                 [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
@@ -2097,13 +2112,13 @@ namespace
     // not by the ordinary on-foot follow loop.
     bool IsAssignedConvoyOfficer(int handle)
     {
-        return std::find_if(g_convoyCruisers.begin(), g_convoyCruisers.end(),
+        return IsConvoyRider(handle) || std::find_if(g_convoyCruisers.begin(), g_convoyCruisers.end(),
             [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
     }
 
     void QueueConvoyOfficer(int handle)
     {
-        if (handle < 0 ||
+        if (handle < 0 || IsConvoyRider(handle) ||
             std::find(g_convoyPendingOfficerHandles.begin(), g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())
             return;
         for (const ConvoyCruiser& unit : g_convoyCruisers)
@@ -2284,6 +2299,7 @@ namespace
             }
         }
         g_convoyCruisers.clear();
+        g_convoyRiders.clear();
         g_convoyPendingOfficerHandles.clear();
         g_convoyExitStates.clear();
         g_convoyBlockedVehicleHandles.clear();
@@ -2386,6 +2402,33 @@ namespace
                     state->lastIssuedAtMs = now;
                 WriteLog("INFO", "Escort assignment waiting for officer to exit current vehicle. officer=%d vehicle=%d.",
                     handle, occupiedVehicle);
+            }
+        }
+
+        // Keep passenger assignments up to date.
+        for (size_t i = g_convoyRiders.size(); i-- > 0;)
+        {
+            ConvoyRider& rider = g_convoyRiders[i];
+            const int handle = rider.officerHandle;
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+            {
+                g_convoyRiders.erase(g_convoyRiders.begin() + i);
+                continue;
+            }
+            const bool carHasDriver = std::any_of(g_convoyCruisers.begin(), g_convoyCruisers.end(),
+                [&rider](const ConvoyCruiser& unit) { return unit.vehicleHandle == rider.vehicleHandle; });
+            const bool seated = GetPedVehicleHandle(handle) == rider.vehicleHandle;
+            if (seated)
+                rider.boarded = true;
+            const bool failed = !seated &&
+                (rider.boarded || policeai::HasTimedOut(now, rider.startedAtMs, 20000));
+            if (!carHasDriver || failed)
+            {
+                if (!seated)
+                    ScriptCommand(0x05E1).I(handle).Run(); // clear the old entry task
+                g_convoyRiders.erase(g_convoyRiders.begin() + i);
+                QueueConvoyOfficer(handle); // find another seat or car
             }
         }
 
@@ -2578,7 +2621,12 @@ namespace
                 carAhead = inFront(otherPosition);
             }
 
-            const float speed = policeai::EscortCruiseSpeed(g_playerSpeed,
+            const bool waitingForRiders = std::any_of(g_convoyRiders.begin(), g_convoyRiders.end(),
+                [&unit, now](const ConvoyRider& rider) {
+                    return rider.vehicleHandle == unit.vehicleHandle && !rider.boarded &&
+                        !policeai::HasTimedOut(now, rider.startedAtMs, 12000);
+                });
+            const float speed = waitingForRiders ? 0.0f : policeai::EscortCruiseSpeed(g_playerSpeed,
                 std::sqrt(DistanceSquared(carPosition, target)),
                 std::sqrt(DistanceSquared(carPosition, playerPosition)),
                 backDistance, carAhead);
@@ -2587,7 +2635,7 @@ namespace
                 DistanceSquared(target, unit.lastTarget) >= 100.0f;
             const bool orderDue = !unit.lastOrderMs || now - unit.lastOrderMs >= 1000;
             const bool orderExpired = !unit.lastOrderMs || now - unit.lastOrderMs >= 5000;
-            if ((targetMoved && orderDue) || orderExpired)
+            if (!waitingForRiders && ((targetMoved && orderDue) || orderExpired))
             {
                 ScriptCommand(0x05D1)
                     .I(unit.officerHandle)
@@ -2639,6 +2687,40 @@ namespace
             return;
 
         void* pendingOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+
+        // Fill passenger seats in escort cars that already have a driver.
+        for (const ConvoyCruiser& unit : g_convoyCruisers)
+        {
+            if (!pendingOfficer || !g_getVehicle || !g_getVehicle(unit.vehicleHandle))
+                continue;
+            Vec3 carPosition{};
+            ScriptCommand(0x00AA).I(unit.vehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&carPosition.x))
+                .Out(reinterpret_cast<int32_t*>(&carPosition.y))
+                .Out(reinterpret_cast<int32_t*>(&carPosition.z))
+                .Run();
+            if (DistanceSquared(PedPosition(pendingOfficer), carPosition) > 1600.0f)
+                continue;
+            const int capacity = GetVehiclePassengerCapacity(unit.vehicleHandle);
+            for (int seat = 0; seat < capacity; ++seat)
+            {
+                const bool reserved = std::any_of(g_convoyRiders.begin(), g_convoyRiders.end(),
+                    [&unit, seat](const ConvoyRider& rider) {
+                        return rider.vehicleHandle == unit.vehicleHandle && rider.seat == seat;
+                    });
+                if (reserved || !IsVehiclePassengerSeatFree(unit.vehicleHandle, seat))
+                    continue;
+                ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run();
+                ScriptCommand(0x05CA).I(officerHandle).I(unit.vehicleHandle).I(15000).I(seat).Run();
+                g_convoyRiders.push_back({officerHandle, unit.vehicleHandle, seat, now, false});
+                g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
+                g_convoyNextSpawnAtMs = now + 600;
+                WriteLog("INFO", "Officer joining escort car as passenger. officer=%d vehicle=%d seat=%d.",
+                    officerHandle, unit.vehicleHandle, seat);
+                return;
+            }
+        }
+
         const int pendingPedModel = pendingOfficer ?
             *(int16_t*)((uint8_t*)pendingOfficer + kPedModel) : kLAPD1Model;
         const int preferredVehicleModel = pendingPedModel == 285 ? kSWATEnforcerModel :
