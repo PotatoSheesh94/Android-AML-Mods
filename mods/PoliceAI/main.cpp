@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.0, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.1, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2173,8 +2173,7 @@ namespace
         if (g_swatRappellersCreated > 0 && g_backupRappelReleaseAtMs > 0 && now >= g_backupRappelReleaseAtMs)
         {
             bool allLanded = true;
-            const Vec3 playerPos = PedPosition(player);
-            for (int handle : g_backupRappelHandles)
+                for (int handle : g_backupRappelHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
