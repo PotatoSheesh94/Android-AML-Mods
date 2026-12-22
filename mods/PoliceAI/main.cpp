@@ -211,6 +211,8 @@ namespace
     void* g_lapd1SpeechPed = nullptr;
     bool g_lapd1SpeechReady = false;
     bool g_lapd1SpeechInitWarningLogged = false;
+    bool g_lapd1SpeechNoVoiceWarningLogged = false;
+    uint64_t g_lapd1SpeechLastInitAttemptMs = 0;
     bool g_lapd1SpeechSampleValid = false;
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
@@ -5656,7 +5658,7 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr uint16_t kSpeechContextSolo = 199;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
-    constexpr uint16_t kSpeechContextShoot = 182;
+    constexpr uint16_t kSpeechContextShoot = 184;
     // Android GTA SA 2.11.311 CPed::m_pedSpeech layout, independently
     // verified against SA:COOP's PedSpeech.cpp and CopyPed.cpp:
     // CPed + 0x340, size 0x130, initialized 0xB8, voice type 0xBA, voice ID 0xBC.
@@ -5666,14 +5668,19 @@ namespace
     constexpr size_t kPedSpeechVoiceTypeOffset = 0xBA;
     constexpr size_t kPedSpeechVoiceIdOffset = 0xBC;
 
-    bool InitialiseLAPD1PlayerSpeech(void* player)
+    bool InitialiseLAPD1PlayerSpeech(void* player, uint64_t now)
     {
         if (!player || !IsLAPD1Player(player))
             return false;
         if (g_lapd1SpeechPed == player && g_lapd1SpeechReady)
             return true;
+        if (g_lapd1SpeechPed == player && g_lapd1SpeechLastInitAttemptMs &&
+            now >= g_lapd1SpeechLastInitAttemptMs && now - g_lapd1SpeechLastInitAttemptMs < 5000)
+            return false;
 
         g_lapd1SpeechPed = player;
+        g_lapd1SpeechLastInitAttemptMs = now;
+        g_lapd1SpeechNoVoiceWarningLogged = false;
         g_lapd1SpeechReady = false;
         g_lapd1SpeechSampleValid = false;
         g_lapd1SpeechLastSampleMs = 0;
@@ -5708,13 +5715,18 @@ namespace
         if (!initialized)
         {
             std::memcpy(speech, previousSpeech, sizeof(previousSpeech));
-            WriteLog("WARN", "LAPD1 model 280 speech entity did not initialize. Previous player speech entity was preserved.");
+            if (!g_lapd1SpeechNoVoiceWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 model 280 speech entity did not initialize. Previous player speech entity was preserved. Retry interval=5000ms.");
+                g_lapd1SpeechNoVoiceWarningLogged = true;
+            }
             return false;
         }
 
         const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
         const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
         g_lapd1SpeechReady = true;
+        g_lapd1SpeechNoVoiceWarningLogged = false;
         WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_voice_type=%d speech_voice_id=%d.",
             voiceType, voiceId);
         return true;
@@ -5739,6 +5751,8 @@ namespace
             {
                 g_lapd1SpeechPed = nullptr;
                 g_lapd1SpeechReady = false;
+                g_lapd1SpeechLastInitAttemptMs = 0;
+                g_lapd1SpeechNoVoiceWarningLogged = false;
                 g_lapd1SpeechSampleValid = false;
                 g_lapd1PendingKillVoice = false;
                 g_lapd1ReportedKillHandles.clear();
@@ -5746,7 +5760,7 @@ namespace
             return;
         }
 
-        if (!InitialiseLAPD1PlayerSpeech(player))
+        if (!InitialiseLAPD1PlayerSpeech(player, now))
             return;
 
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
