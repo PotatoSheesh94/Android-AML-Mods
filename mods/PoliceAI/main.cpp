@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.22, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.23, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -148,7 +148,7 @@ namespace
     using FindPlayerVehicleFn = void* (*)(int, bool);
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
-    using ScriptProcessFn = void (*)(void*);
+    using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
@@ -164,7 +164,7 @@ namespace
     FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
-    ScriptProcessFn g_originalScriptProcess = nullptr;
+    ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
@@ -5035,20 +5035,25 @@ namespace
         UpdatePoliceAI(updateNow);
     }
  
-    void HookRunningScriptProcess(void* script)
+    bool HookApplicationTick(float deltaTime)
     {
-        if (g_originalScriptProcess)
-            g_originalScriptProcess(script);
+        const bool keepRunning = g_originalApplicationTick
+            ? g_originalApplicationTick(deltaTime)
+            : true;
 
-        // CRunningScript::Process is entered once for every active script.
-        // Keep the mod update single-entry if script processing is re-entered.
+        // Run outside CRunningScript::Process. SA:COOP tracks CurrentScript()
+        // while a script is executing and uses it to classify script-created
+        // peds and vehicles. Running Police AI's ProcessOneCommand calls from
+        // inside that scope makes the multiplayer hooks mistake our officers
+        // and cruisers for objects created by the active mission script.
         static thread_local bool insidePoliceTick = false;
-        if (g_unloading || insidePoliceTick)
-            return;
-
-        insidePoliceTick = true;
-        GameThreadTick();
-        insidePoliceTick = false;
+        if (!g_unloading && !insidePoliceTick)
+        {
+            insidePoliceTick = true;
+            GameThreadTick();
+            insidePoliceTick = false;
+        }
+        return keepRunning;
     }
 
 
@@ -5164,24 +5169,27 @@ namespace
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
-        const uintptr_t processAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN14CRunningScript7ProcessEv");
+        const uintptr_t applicationTickAddress = (uintptr_t)aml->GetSym(g_gameBase, "_Z18OS_ApplicationTickf");
         if (!g_scriptInit || !g_processOneCommand || !g_findPlayerPed || !g_getPed || !g_getPedRef ||
-            !g_findPlayerVehicle || !g_getVehicleRef || !g_getVehicle || !g_pedPoolSlotAddress ||            !g_vehiclePoolSlotAddress || !processAddress)
+            !g_findPlayerVehicle || !g_getVehicleRef || !g_getVehicle || !g_pedPoolSlotAddress ||
+            !g_vehiclePoolSlotAddress || !applicationTickAddress)
         {
             logger->Error("Police AI could not resolve every required 2.11.311 game symbol.");
             return false;
         }
 
-        if (!aml->Hook((void*)processAddress, (void*)HookRunningScriptProcess,                       (void**)&g_originalScriptProcess))
+        if (!aml->Hook((void*)applicationTickAddress, (void*)HookApplicationTick,
+                       (void**)&g_originalApplicationTick))
         {
-            logger->Error("Police AI could not install its game-thread update hook.");            return false;
+            logger->Error("Police AI could not install its OS_ApplicationTick game-thread hook.");
+            return false;
         }
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
         WriteLog("INFO", "Relationship handling: script opcodes only. No native acquaintance pointers or accessors are used.");
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
-        WriteLog("INFO", "CRunningScript hook installed and gameplay symbols resolved.");
+        WriteLog("INFO", "OS_ApplicationTick hook installed. Police AI updates now run outside active script context.");
         return true;
     }
 }
