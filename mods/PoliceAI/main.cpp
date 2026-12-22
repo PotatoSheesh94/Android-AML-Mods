@@ -942,6 +942,57 @@ namespace
         return bestHandle;
     }
 
+    int FindNearestPoliceVoiceSuspect(void* player, float maxDistance)
+    {
+        if (!player || !g_getPed || !g_pedPoolSlotAddress)
+            return -1;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1;
+
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        const float maxDistanceSquared = maxDistance * maxDistance;
+        float bestDistance = maxDistanceSquared;
+        int bestHandle = -1;
+
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (IsOfficerHandle(handle))
+                continue;
+
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                IsInVehicle(ped) ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
+
+            const int type = *(int32_t*)((uint8_t*)ped + kPedType);
+            if (type != kCriminalPedType &&
+                (type < kFirstGangPedType || type > kLastGangPedType))
+                continue;
+
+            const float distance = DistanceSquared(origin, PedPosition(ped));
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestHandle = handle;
+            }
+        }
+        return bestHandle;
+    }
+
     int FindNearestAttacker(void* victim, float maxDistance)
     {
         if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress) return -1;
@@ -5055,7 +5106,7 @@ namespace
         if (IsInVehicle(player))
             return;
 
-        const int nearbyCriminal = FindNearestCriminal(player, 40.0f);
+        const int nearbyCriminal = FindNearestPoliceVoiceSuspect(player, 40.0f);
         if (nearbyCriminal >= 0 && speed >= 1.4f &&
             now - g_lapd1LastChaseVoiceMs >= 14000)
         {
