@@ -4983,21 +4983,20 @@ namespace
         if (!g_pedTypeExperimentEnabled)
             return;
 
-        if (currentPlayer != g_pedTypeExperimentPed ||
-            !currentPlayer ||
-            *(int16_t*)((uint8_t*)currentPlayer + kPedModel) != g_pedTypeExperimentModel)
+        if (!currentPlayer || currentPlayer != g_pedTypeExperimentPed)
         {
-            WriteLog("WARN", "PED_TYPE_COP experiment could not restore because the player ped changed. Old pointer was not dereferenced.");
+            WriteLog("WARN", "PED_TYPE_COP experiment could not restore because the player ped pointer changed. Old pointer was not dereferenced.");
             ClearPedTypeExperimentState();
             return;
         }
 
+        const int currentModel = *(int16_t*)((uint8_t*)currentPlayer + kPedModel);
         int32_t* type = (int32_t*)((uint8_t*)currentPlayer + kPedType);
         if (*type == kExperimentalCopPedType)
         {
             *type = g_pedTypeExperimentOriginalType;
-            WriteLog("INFO", "PED_TYPE_COP experiment restored original player ped type %d for model %d.",
-                g_pedTypeExperimentOriginalType, g_pedTypeExperimentModel);
+            WriteLog("INFO", "PED_TYPE_COP experiment restored original player ped type %d after player model transition (old_model=%d current_model=%d).",
+                g_pedTypeExperimentOriginalType, g_pedTypeExperimentModel, currentModel);
         }
         else
         {
@@ -5065,11 +5064,15 @@ namespace
     {
         if (!g_pedTypeExperimentEnabled)
             return;
-        if (!player || player != g_pedTypeExperimentPed ||
-            *(int16_t*)((uint8_t*)player + kPedModel) != g_pedTypeExperimentModel)
+        if (!player || player != g_pedTypeExperimentPed)
         {
-            WriteLog("WARN", "PED_TYPE_COP test auto-reset after player ped identity changed. Old pointer was not dereferenced.");
+            WriteLog("WARN", "PED_TYPE_COP test auto-reset after the player ped pointer changed. Old pointer was not dereferenced.");
             ClearPedTypeExperimentState();
+            return;
+        }
+        if (*(int16_t*)((uint8_t*)player + kPedModel) != g_pedTypeExperimentModel)
+        {
+            RestorePedTypeExperiment(player);
             return;
         }
         if (*(int32_t*)((uint8_t*)player + kPedType) != kExperimentalCopPedType)
