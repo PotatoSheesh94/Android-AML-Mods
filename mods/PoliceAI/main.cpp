@@ -1613,6 +1613,17 @@ namespace
             std::isfinite(position.y) && std::isfinite(position.z);
     }
 
+    bool ReadVehicleHeading(int vehicleHandle, float& headingDegrees)
+    {
+        if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
+            return false;
+
+        headingDegrees = std::numeric_limits<float>::quiet_NaN();
+        ScriptCommand(0x0174).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
+        return std::isfinite(headingDegrees);
+    }
+
     bool IsVehiclePassengerSeatFree(int vehicleHandle, int seat)
     {
         return ScriptCommand(0x0431).I(vehicleHandle).I(seat).Run();
@@ -2910,7 +2921,7 @@ namespace
                 [vehicleHandle](const ConvoyBlockedVehicle& blocked) { return blocked.vehicleHandle == vehicleHandle; }) != g_convoyBlockedVehicleHandles.end())
             return false;
 
-        int model = 0;
+        int model = -1;
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
         if (model == kPoliceMaverickModel)
             return false;
@@ -2979,12 +2990,8 @@ namespace
                     continue;
 
                 Vec3 position{};
-                ScriptCommand(0x00AA)
-                    .I(candidateHandle)
-                    .Out(reinterpret_cast<int32_t*>(&position.x))
-                    .Out(reinterpret_cast<int32_t*>(&position.y))
-                    .Out(reinterpret_cast<int32_t*>(&position.z))
-                    .Run();
+                if (!ReadVehiclePosition(candidateHandle, position))
+                    continue;
                 const float distanceSquared = DistanceSquared(origin, position);
                 if (distanceSquared < bestScore)
                 {
@@ -3336,15 +3343,10 @@ namespace
         g_convoyDismountStates.clear();
 
         Vec3 playerPosition{};
-        ScriptCommand(0x00AA)
-            .I(playerVehicleHandle)
-            .Out(reinterpret_cast<int32_t*>(&playerPosition.x))
-            .Out(reinterpret_cast<int32_t*>(&playerPosition.y))
-            .Out(reinterpret_cast<int32_t*>(&playerPosition.z))
-            .Run();
         float headingDegrees = 0.0f;
-        ScriptCommand(0x0174).I(playerVehicleHandle)
-            .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
+        if (!ReadVehiclePosition(playerVehicleHandle, playerPosition) ||
+            !ReadVehicleHeading(playerVehicleHandle, headingDegrees))
+            return;
         const float heading = headingDegrees * 0.0174532925f;
         // GTA SA heading zero points along +Y. Match CVector's native
         // heading basis so rear, left, and right formation slots are correct.
@@ -3479,14 +3481,16 @@ namespace
             auto carDistance = [&playerPosition](int vehicleHandle)
             {
                 Vec3 position{};
-                ScriptCommand(0x00AA).I(vehicleHandle)
-                    .Out(reinterpret_cast<int32_t*>(&position.x))
-                    .Out(reinterpret_cast<int32_t*>(&position.y))
-                    .Out(reinterpret_cast<int32_t*>(&position.z))
-                    .Run();
-                return DistanceSquared(position, playerPosition);
+                return ReadVehiclePosition(vehicleHandle, position)
+                    ? DistanceSquared(position, playerPosition)
+                    : std::numeric_limits<float>::infinity();
             };
             const float ownDistance = carDistance(unit.vehicleHandle);
+            if (!std::isfinite(ownDistance))
+            {
+                ++i;
+                continue;
+            }
             size_t rank = 0;
             for (size_t o = 0; o < g_convoyCruisers.size(); ++o)
             {
@@ -3530,14 +3534,13 @@ namespace
                 anchor.y - dirX * lateralDistance, anchor.z};
 
             Vec3 carPosition{};
-            ScriptCommand(0x00AA).I(unit.vehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&carPosition.x))
-                .Out(reinterpret_cast<int32_t*>(&carPosition.y))
-                .Out(reinterpret_cast<int32_t*>(&carPosition.z))
-                .Run();
             float carDegrees = 0.0f;
-            ScriptCommand(0x0174).I(unit.vehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&carDegrees)).Run();
+            if (!ReadVehiclePosition(unit.vehicleHandle, carPosition) ||
+                !ReadVehicleHeading(unit.vehicleHandle, carDegrees))
+            {
+                ++i;
+                continue;
+            }
             const float carX = -std::sin(carDegrees * 0.0174532925f);
             const float carY = std::cos(carDegrees * 0.0174532925f);
 
@@ -3556,11 +3559,8 @@ namespace
                 if (carAhead || other.officerHandle == unit.officerHandle || other.boarding)
                     continue;
                 Vec3 otherPosition{};
-                ScriptCommand(0x00AA).I(other.vehicleHandle)
-                    .Out(reinterpret_cast<int32_t*>(&otherPosition.x))
-                    .Out(reinterpret_cast<int32_t*>(&otherPosition.y))
-                    .Out(reinterpret_cast<int32_t*>(&otherPosition.z))
-                    .Run();
+                if (!ReadVehiclePosition(other.vehicleHandle, otherPosition))
+                    continue;
                 carAhead = inFront(otherPosition);
             }
 
@@ -3637,11 +3637,8 @@ namespace
             if (!pendingOfficer || !g_getVehicle || !g_getVehicle(unit.vehicleHandle))
                 continue;
             Vec3 carPosition{};
-            ScriptCommand(0x00AA).I(unit.vehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&carPosition.x))
-                .Out(reinterpret_cast<int32_t*>(&carPosition.y))
-                .Out(reinterpret_cast<int32_t*>(&carPosition.z))
-                .Run();
+            if (!ReadVehiclePosition(unit.vehicleHandle, carPosition))
+                continue;
             if (DistanceSquared(PedPosition(pendingOfficer), carPosition) > 1600.0f)
                 continue;
             const int capacity = GetVehiclePassengerCapacity(unit.vehicleHandle);
@@ -4130,10 +4127,8 @@ namespace
         if (g_swatHelicopterLeaving)
         {
             Vec3 heliPos{};
-            ScriptCommand(0x00AA).I(g_backupVehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&heliPos.x))
-                .Out(reinterpret_cast<int32_t*>(&heliPos.y))
-                .Out(reinterpret_cast<int32_t*>(&heliPos.z)).Run();
+            if (!ReadVehiclePosition(g_backupVehicleHandle, heliPos))
+                return;
             const float distanceSq = DistanceSquared(heliPos, PedPosition(player));
             if (distanceSq >= 25600.0f)
             {
@@ -4616,12 +4611,8 @@ namespace
                 WriteLog("INFO", "Police Maverick assigned native POLICE_HELI_CHASE_ENTITY pursuit task for SWAT deployment.");
             }
             Vec3 helicopterPosition{};
-            ScriptCommand(0x00AA)
-                .I(g_backupVehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
-                .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
-                .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z))
-                .Run();
+            if (!ReadVehiclePosition(g_backupVehicleHandle, helicopterPosition))
+                return;
 
             // Do not create rappellers with SCM opcode 0503. That opcode creates
             // a generic rope task, not CHeli's helicopter-attached SWAT sequence.
@@ -4673,12 +4664,8 @@ namespace
         // Read the actual vehicle coordinates through GTA's native opcode.
         // A pedestrian memory offset is not a safe way to read CVehicle position.
         Vec3 vehiclePosition{};
-        ScriptCommand(0x00AA)
-            .I(g_backupVehicleHandle)
-            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
-            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
-            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z))
-            .Run();
+        if (!ReadVehiclePosition(g_backupVehicleHandle, vehiclePosition))
+            return;
         if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
         {
             g_backupArrivalHandled = true;
