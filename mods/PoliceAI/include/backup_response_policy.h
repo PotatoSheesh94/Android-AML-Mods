@@ -6,6 +6,7 @@ namespace policeai
 {
     constexpr uint64_t kBackupEntryRetryIntervalMs = 2500;
     constexpr uint64_t kBackupVehicleTaskRetryMs = 7000;
+    constexpr uint64_t kBackupVehicleTaskTargetChangeCooldownMs = 2500;
     constexpr float kBackupResponseSpawnOffset = 145.0f;
     constexpr float kBackupResponseMinSpawnDistanceSquared = 10000.0f;
     constexpr float kBackupResponseMaxSpawnDistanceSquared = 32400.0f;
