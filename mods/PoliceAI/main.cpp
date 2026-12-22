@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.5, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.6, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2187,45 +2187,53 @@ namespace
 
         if (g_swatRappellersCreated > 0 && g_backupRappelReleaseAtMs > 0 && now >= g_backupRappelReleaseAtMs)
         {
-            bool allLanded = true;
+            // A deployment is not complete merely because every currently
+            // tracked ped is grounded. The native helicopter starts with FOUR
+            // SWAT occupants, so completion requires four distinct live peds
+            // and four confirmed ground contacts.
+            bool allLanded = g_backupRequestedCount == 4 &&
+                g_swatRappellersCreated >= g_backupRequestedCount;
             int released = 0;
+            int liveTracked = 0;
             const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
             for (int handle : g_backupRappelHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                {
+                    allLanded = false;
                     continue;
+                }
+                ++liveTracked;
 
                 float heightAboveGround = 0.0f;
-                ScriptCommand(0x0819).I(handle)
+                const bool heightRead = ScriptCommand(0x0819).I(handle)
                     .Out(reinterpret_cast<int32_t*>(&heightAboveGround)).Run();
-                if (heightAboveGround > 2.5f)
+                // 2.5m was too permissive. It allowed the controller to replace
+                // the rope task while the officer was still visibly descending.
+                // Wait until near ground AND until the native abseil clip ends.
+                const bool stillAbseiling = ScriptCommand(0x0611).I(handle).S("abseil").Run();
+                if (!heightRead || heightAboveGround > 0.35f || stillAbseiling)
                 {
                     allLanded = false;
                     continue;
                 }
 
-                // Native rappellers are created as COP peds. Keep that type
-                // during the rope descent, then convert them to the same
-                // mission-officer ped type used by managed backup units once
-                // they are safely grounded. This prevents CCopPed's autonomous
-                // cop brain from replacing our follow and combat tasks.
                 if (!IsInVehicle(officer))
                 {
                     const int oldPedType = *(int32_t*)((uint8_t*)officer + kPedType);
                     if (oldPedType != kBackupOfficerPedType)
                     {
                         *(int32_t*)((uint8_t*)officer + kPedType) = kBackupOfficerPedType;
-                        WriteLog("INFO", "Converted landed SWAT officer from native COP ped type %d to managed mission type %d. officer=%d.",
-                            oldPedType, kBackupOfficerPedType, handle);
+                        WriteLog("INFO", "Converted fully landed SWAT officer from native COP ped type %d to managed mission type %d. officer=%d height=%.2f.",
+                            oldPedType, kBackupOfficerPedType, handle, heightAboveGround);
                     }
                 }
 
-                // Release each grounded officer independently. A single stuck
-                // rope task must not keep the other three outside the controller.
                 if (std::find(g_officers.begin(), g_officers.end(), handle) == g_officers.end())
                     g_officers.push_back(handle);
                 ++released;
+
                 const bool followAlreadyIssued =
                     std::find(g_followFootstepsIssuedHandles.begin(),
                               g_followFootstepsIssuedHandles.end(), handle) !=
@@ -2235,27 +2243,19 @@ namespace
                     ScriptCommand(0x0687).I(handle).Run();
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
+                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
                     g_followFootstepsIssuedHandles.push_back(handle);
-                    WriteLog("INFO", "Released landed SWAT officer %d to follow the player with Micro SMG selected.", handle);
+                    WriteLog("INFO", "Released fully landed SWAT officer %d to follow the player. Micro SMG selected.", handle);
                 }
             }
 
-            // Native SendDownSwat can leave a rope task pending when its ground
-            // height does not match the target Z. Never let that block departure.
-            const bool fullTeamLandingTimedOut =
-                g_backupArrivalHandledAtMs != 0 &&
-                now - g_backupArrivalHandledAtMs >= 30000;
-            const bool partialTeamLandingTimedOut =
-                g_backupSpawnedAtMs != 0 &&
-                now - g_backupSpawnedAtMs >= 120000;
-            const bool landingTimedOut = fullTeamLandingTimedOut || partialTeamLandingTimedOut;
-            if (allLanded || landingTimedOut)
+            const bool fourOfficersLanded =
+                g_backupRequestedCount == 4 &&
+                g_swatRappellersCreated >= 4 &&
+                liveTracked >= 4 &&
+                released >= 4;
+            if (fourOfficersLanded && allLanded)
             {
-                if (landingTimedOut && !allLanded)
-                    WriteLog("WARN", "SWAT landing grace expired. Grounded=%d tracked=%d. Departing with any remaining native rope task intact.",
-                        released, g_swatRappellersCreated);
-
                 g_backupRappelReleaseAtMs = 0;
                 g_swatDeploymentPending = false;
                 g_mode = OfficerMode::Follow;
@@ -2265,9 +2265,22 @@ namespace
                 g_lastOrderMs = 0;
 
                 BeginSwatHelicopterDeparture(player, now);
-                WriteLog("INFO", "SWAT deployment release complete. Grounded officers=%d tracked=%d. Maverick departure started.",
+                WriteLog("INFO", "SWAT deployment complete. All four native rappellers are alive, grounded, and released. Grounded=%d tracked=%d requested=4. Maverick departure started.",
                     released, g_swatRappellersCreated);
-                Toast("SWAT deployment complete. Police Maverick is leaving the area.");
+                Toast("All four SWAT officers deployed. Police Maverick is leaving the area.");
+            }
+            else
+            {
+                // Never call a one-, two-, or three-officer partial team
+                // complete and never send the helicopter away while the native
+                // CHeli::SendDownSwat routine still has occupants aboard.
+                if (now - g_lastSwatPoolDiagnosticMs >= 5000)
+                {
+                    g_lastSwatPoolDiagnosticMs = now;
+                    WriteLog("INFO", "SWAT deployment still in progress. tracked=%d live_tracked=%d grounded=%d requested=4. Keeping Maverick on station.",
+                        g_swatRappellersCreated, liveTracked, released);
+                }
+                g_backupRappelReleaseAtMs = now + 500;
             }
         }
 
@@ -2893,7 +2906,7 @@ namespace
             g_mode == OfficerMode::Hold ? 2600 :
             g_mode == OfficerMode::Guard ? 2200 :
             g_mode == OfficerMode::Investigate ? 2200 :
-            g_mode == OfficerMode::Follow ? 4000 : 1800;
+            g_mode == OfficerMode::Follow ? 900 : 1800;
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
 
@@ -2928,9 +2941,12 @@ namespace
                     // TASK_FOLLOW_FOOTSTEPS follows a trail, not the player as
                     // a live moving target. Use GTA's native GOTO_CHAR_ON_FOOT
                     // task so officers actively close distance to the player.
-                    // Reissue it on the controller interval to keep up with a
-                    // moving player after the previous finite task completes.
-                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(8000).F(3.0f).Run();
+                    // Refresh the finite goto task frequently enough to follow
+                    // a moving player. Keep the arrival radius tight so officers
+                    // do not stop several metres behind, and avoid restarting a
+                    // task when already close enough to the player.
+                    if (DistanceSquared(PedPosition(officer), playerPosition) > 3.24f)
+                        ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
                     if (!followTaskAlreadyIssued)
                     {
                         g_followFootstepsIssuedHandles.push_back(handle);
