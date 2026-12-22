@@ -1,6 +1,10 @@
+## Police AI 0.9.32
+
+- Replaced the military backup Barracks with the four-seat Patriot (model 470). It carries one soldier driver and up to three M4-armed passengers.
+
 ## Police AI 0.9.31
 
-- Added a dedicated MILITARY BACKUP control. It dispatches a Barracks military truck (model 433) with Army soldiers (model 287), filling its available passenger seats and equipping each soldier with an M4 rifle. The stock GTA SA Barracks has only two seats total, so it carries a driver and one passenger. A larger visible squad requires a custom cargo-bed attachment or a different multi-seat transport model.
+- Added a dedicated MILITARY BACKUP control. It dispatches a Patriot military truck (model 470) with Army soldiers (model 287), filling its available passenger seats and equipping each soldier with an M4 rifle. The GTA SA Patriot has four seats total, carrying a driver and up to three passengers.
 - Added a pedestrian-pool reserve check based on the actual vehicle occupant capacity before creating backup peds, preventing a large requested squad from exhausting the native ped pool.
 - Ride With Me overflow officers can now take nearby unoccupied civilian world vehicles. Police AI response vehicles, escort-assigned vehicles, the military truck, and air-support vehicles are excluded from borrowing.
 - Removed the automatic escort dismount cycle when the player leaves their vehicle. Assigned escort drivers remain in their own cars instead of repeatedly exiting and re-entering when the player changes between on-foot and driving.
