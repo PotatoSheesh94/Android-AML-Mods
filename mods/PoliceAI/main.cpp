@@ -1096,10 +1096,11 @@ namespace
             // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
             // A second SA:COOP player can deploy the same SWAT model at the
-            // same time. Only claim new model-285 peds close to this mod's own
-            // Maverick. 150m allows the native rope task to move rappellers
-            // between 120ms scans without capturing another player's crew.
-            if (DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f)
+            // same time. Only claim peds close to this Maverick and its local
+            // player target. These bounds allow the native rope task to move
+            // rappellers between 120ms scans without capturing another crew.
+            if (DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f ||
+                DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f)
                 continue;
 
             // Do not issue weapon or animation tasks while the native rope
