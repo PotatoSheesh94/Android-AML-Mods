@@ -1095,7 +1095,7 @@ namespace
             else if (nearbyCriminals >= 3) requested = 4;
         }
         else if (agency == BackupAgency::SWAT)
-            requested = 4; // Native CHeli::SendDownSwat deploys a four-officer SWAT team.
+            requested = 4; // SWAT ground response always requests four officers.
         else
             requested = 3;
 
@@ -1108,7 +1108,7 @@ namespace
         if (queuedBehindAnotherUnit)
             Toast("Backup request accepted and queued. Another unit will respond when the current dispatch clears.");
         else if (agency == BackupAgency::SWAT)
-            Toast("SWAT helicopter backup request accepted.");
+            Toast("SWAT truck backup request accepted.");
         else if (agency == BackupAgency::FBI)
             Toast("FBI backup request accepted.");
         else
