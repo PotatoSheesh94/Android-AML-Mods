@@ -124,7 +124,8 @@ jobs:
           grep -Fq 'kBackupResponseCruiseSpeed' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupRushDrivingStyle = 4' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets' mods/PoliceAI/main.cpp
-          grep -Fq 'g_saCoopCopyOf(ped) >= 0' mods/PoliceAI/main.cpp
+          grep -Fq 'kPedPlayerData = 0x540' mods/PoliceAI/main.cpp
+          grep -Fq 'g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x04ED).S("COLT45").Run();' mods/PoliceAI/main.cpp
 
       - name: Check for accidental empty project files
