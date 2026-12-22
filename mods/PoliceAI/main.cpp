@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.23, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.24, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -55,6 +55,7 @@ namespace
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
+    constexpr int kPoliceMaverickModel = 497;
     constexpr int kCopPedType = 6;
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
@@ -200,6 +201,16 @@ namespace
     bool g_swatTeamActive = false;
     bool g_swatWantedDispatchTriggered = false;
     Vec3 g_swatHelicopterLeaveTarget{};
+    int g_airSupportVehicleHandle = -1;
+    int g_airSupportPilotHandle = -1;
+    int g_airSupportTargetHandle = -1;
+    uint64_t g_airSupportLastModelRequestMs = 0;
+    uint64_t g_airSupportLastOrderMs = 0;
+    uint64_t g_airSupportLastDepartureOrderMs = 0;
+    uint64_t g_airSupportSpawnedAtMs = 0;
+    bool g_airSupportPending = false;
+    bool g_airSupportLeaving = false;
+    Vec3 g_airSupportLeaveTarget{};
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
     std::vector<int> g_rideAlongPendingSeats;
@@ -1050,10 +1061,14 @@ namespace
     bool HasExternalVehicleOccupant(int vehicleHandle);
     void DeleteConvoyCruisers();
     void CleanupRetiredConvoyVehicles();
+    void DismissAirSupportBackup(void* player, uint64_t now);
+    void UpdateAirSupport(void* player, uint64_t now);
     void QueueConvoyOfficer(int handle);
 
     void DeleteOfficers()
     {
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        DismissAirSupportBackup(player, NowMs());
         DeleteConvoyCruisers();
         g_backupRequestQueue.clear();
         g_lastBackupRequestAtMs = 0;
@@ -1237,6 +1252,45 @@ namespace
             (unsigned long long)policeai::kBackupRequestCooldownMs);
     }
 
+    void RequestAirSupport(void* player)
+    {
+        if (!player)
+            return;
+        if (g_airSupportVehicleHandle >= 0 || g_airSupportPending)
+        {
+            Toast(g_airSupportLeaving
+                ? "Maverick is already departing. Wait until it clears the area."
+                : "Maverick air support is already active.");
+            return;
+        }
+        const uint64_t now = NowMs();
+        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
+        {
+            const uint64_t elapsed = now >= g_lastBackupRequestAtMs ? now - g_lastBackupRequestAtMs : 0;
+            const uint64_t remainingSeconds = (policeai::kBackupRequestCooldownMs - elapsed + 999) / 1000;
+            char message[96] = {};
+            std::snprintf(message, sizeof(message), "Backup request cooldown: wait %llu seconds.",
+                (unsigned long long)remainingSeconds);
+            Toast(message);
+            return;
+        }
+        if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
+        {
+            Toast("Maverick air support is available outdoors only.");
+            return;
+        }
+        g_airSupportPending = true;
+        g_airSupportLastModelRequestMs = 0;
+        g_airSupportLastOrderMs = 0;
+        g_airSupportTargetHandle = -1;
+        g_lastBackupRequestAtMs = now;
+        PlayPlayerPhoneCallAnimation(player);
+        RequestBackupVoiceLine(player);
+        Toast("Police Maverick air support requested. The helicopter is approaching.");
+        WriteLog("INFO", "Maverick air support request accepted. vehicle_model=%d cooldown_ms=%llu.",
+            kPoliceMaverickModel, (unsigned long long)policeai::kBackupRequestCooldownMs);
+    }
+
     bool IsInVehicle(void* ped)
     {
         return ped && ((*reinterpret_cast<uint8_t*>((uint8_t*)ped + kPedFlags1) & 1) != 0)
@@ -1348,7 +1402,7 @@ namespace
             return true;
 
         const int driverHandle = GetVehicleDriverHandle(vehicleHandle);
-        if (driverHandle >= 0 && !isManagedPed(driverHandle))
+        if (driverHandle >= 0 && !isManagedPed(driverHandle) && driverHandle != g_airSupportPilotHandle)
             return true;
 
         const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
@@ -2065,6 +2119,279 @@ namespace
             return true;
         }
         return false;
+    }
+
+    void ClearAirSupportTracking()
+    {
+        g_airSupportVehicleHandle = -1;
+        g_airSupportPilotHandle = -1;
+        g_airSupportTargetHandle = -1;
+        g_airSupportLastModelRequestMs = 0;
+        g_airSupportLastOrderMs = 0;
+        g_airSupportLastDepartureOrderMs = 0;
+        g_airSupportSpawnedAtMs = 0;
+        g_airSupportPending = false;
+        g_airSupportLeaving = false;
+        g_airSupportLeaveTarget = {};
+    }
+
+    void IssueAirSupportApproach(void* player, uint64_t now)
+    {
+        if (!player || g_airSupportVehicleHandle < 0)
+            return;
+        const Vec3 playerPosition = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const float sideAngle = heading + 1.5707963f;
+        const Vec3 waypoint{
+            playerPosition.x + std::cos(sideAngle) * 75.0f,
+            playerPosition.y + std::sin(sideAngle) * 75.0f,
+            playerPosition.z + 45.0f
+        };
+        ScriptCommand(0x04A2)
+            .I(g_airSupportVehicleHandle)
+            .F(waypoint.x).F(waypoint.y).F(waypoint.z)
+            .F(45.0f).F(65.0f).Run();
+        ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
+        g_airSupportTargetHandle = -1;
+        g_airSupportLastOrderMs = now;
+        WriteLog("INFO", "Maverick air support assigned a native approach waypoint. vehicle=%d target=player_area waypoint=(%.1f,%.1f,%.1f).",
+            g_airSupportVehicleHandle, waypoint.x, waypoint.y, waypoint.z);
+    }
+
+    void DismissAirSupportBackup(void* player, uint64_t now)
+    {
+        if (g_airSupportPending && g_airSupportVehicleHandle < 0)
+        {
+            g_airSupportPending = false;
+            g_airSupportLastModelRequestMs = 0;
+            Toast("Maverick air support request cancelled.");
+            WriteLog("INFO", "Pending Maverick air support request cancelled before vehicle creation.");
+            return;
+        }
+        if (g_airSupportVehicleHandle < 0)
+        {
+            Toast("No Maverick helicopter backup is active.");
+            return;
+        }
+        if (g_airSupportLeaving)
+        {
+            Toast("Maverick helicopter is already flying away.");
+            return;
+        }
+        if (!player || !g_getVehicle || !g_getVehicle(g_airSupportVehicleHandle))
+        {
+            WriteLog("WARN", "Maverick dismissal requested but player or helicopter is unavailable. Releasing tracking.");
+            ClearAirSupportTracking();
+            return;
+        }
+
+        const Vec3 playerPosition = PedPosition(player);
+        const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
+        g_airSupportLeaveTarget = {
+            playerPosition.x + std::cos(awayAngle) * 300.0f,
+            playerPosition.y + std::sin(awayAngle) * 300.0f,
+            playerPosition.z + 70.0f
+        };
+        ScriptCommand(0x04A2)
+            .I(g_airSupportVehicleHandle)
+            .F(g_airSupportLeaveTarget.x)
+            .F(g_airSupportLeaveTarget.y)
+            .F(g_airSupportLeaveTarget.z)
+            .F(45.0f).F(65.0f).Run();
+        g_airSupportTargetHandle = -1;
+        g_airSupportLeaving = true;
+        g_airSupportLastDepartureOrderMs = now;
+        WriteLog("INFO", "Maverick air support dismissed. Native helicopter departure waypoint assigned. vehicle=%d target=(%.1f,%.1f,%.1f).",
+            g_airSupportVehicleHandle, g_airSupportLeaveTarget.x,
+            g_airSupportLeaveTarget.y, g_airSupportLeaveTarget.z);
+        Toast("Maverick air support dismissed. Helicopter is flying away.");
+    }
+
+    void UpdateAirSupport(void* player, uint64_t now)
+    {
+        if (g_airSupportPending && g_airSupportVehicleHandle < 0)
+        {
+            if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
+            {
+                g_airSupportPending = false;
+                Toast("Maverick air support cancelled. You must be outdoors.");
+                WriteLog("WARN", "Maverick air support cancelled because the player is unavailable or indoors.");
+                return;
+            }
+            if (!VehiclePoolHasRoom() || !PedPoolHasRoom())
+            {
+                if (!g_airSupportLastModelRequestMs || now - g_airSupportLastModelRequestMs >= 5000)
+                {
+                    g_airSupportLastModelRequestMs = now;
+                    WriteLog("WARN", "Maverick air support waiting for free vehicle and pedestrian pool slots.");
+                }
+                return;
+            }
+            const bool vehicleLoaded = ScriptCommand(0x0248).I(kPoliceMaverickModel).Run();
+            const bool pilotLoaded = ScriptCommand(0x0248).I(kLAPD1Model).Run();
+            if (!vehicleLoaded || !pilotLoaded)
+            {
+                if (!g_airSupportLastModelRequestMs || now - g_airSupportLastModelRequestMs >= 1000)
+                {
+                    ScriptCommand(0x0247).I(kPoliceMaverickModel).Run();
+                    ScriptCommand(0x0247).I(kLAPD1Model).Run();
+                    g_airSupportLastModelRequestMs = now;
+                }
+                return;
+            }
+
+            Vec3 spawn{};
+            float spawnHeading = 0.0f;
+            const Vec3 origin = PedPosition(player);
+            const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
+            if (!FindBackupHelicopterSpawn(origin, playerHeading, spawn, spawnHeading))
+            {
+                g_airSupportPending = false;
+                Toast("No safe off-screen air spawn was found. Move to an open area and call again.");
+                WriteLog("WARN", "Maverick air support cancelled because no safe off-screen spawn point was found.");
+                return;
+            }
+
+            int vehicleHandle = -1;
+            if (!ScriptCommand(0x00A5).I(kPoliceMaverickModel)
+                .F(spawn.x).F(spawn.y).F(spawn.z).Out(&vehicleHandle).Run() ||
+                vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
+            {
+                g_airSupportPending = false;
+                Toast("Police Maverick could not be created.");
+                WriteLog("ERROR", "Maverick air support vehicle creation failed.");
+                return;
+            }
+
+            ScriptCommand(0x0175).I(vehicleHandle).F(spawnHeading * 57.2957795f).Run();
+            ScriptCommand(0x0825).I(vehicleHandle).Run();
+            ScriptCommand(0x00AD).I(vehicleHandle).F(70.0f).Run();
+
+            int pilotHandle = -1;
+            if (!ScriptCommand(0x0129).I(vehicleHandle).I(kBackupOfficerPedType)
+                .I(kLAPD1Model).Out(&pilotHandle).Run() ||
+                pilotHandle < 0 || !g_getPed || !g_getPed(pilotHandle) ||
+                GetVehicleDriverHandle(vehicleHandle) != pilotHandle)
+            {
+                if (pilotHandle >= 0 && g_getPed && g_getPed(pilotHandle))
+                    ScriptCommand(0x009B).I(pilotHandle).Run();
+                ScriptCommand(0x00A6).I(vehicleHandle).Run();
+                g_airSupportPending = false;
+                Toast("Maverick pilot could not be seated. Air support cancelled.");
+                WriteLog("ERROR", "Maverick pilot creation or driver-seat verification failed. vehicle=%d pilot=%d.",
+                    vehicleHandle, pilotHandle);
+                return;
+            }
+
+            g_airSupportVehicleHandle = vehicleHandle;
+            g_airSupportPilotHandle = pilotHandle;
+            g_airSupportPending = false;
+            g_airSupportLeaving = false;
+            g_airSupportTargetHandle = -1;
+            g_airSupportSpawnedAtMs = now;
+            g_airSupportLastOrderMs = 0;
+            g_airSupportLastDepartureOrderMs = 0;
+            WriteLog("INFO", "Police Maverick air support spawned off-screen. vehicle=%d model=%d pilot=%d spawn=(%.1f,%.1f,%.1f).",
+                vehicleHandle, kPoliceMaverickModel, pilotHandle, spawn.x, spawn.y, spawn.z);
+            Toast("Police Maverick air support is inbound.");
+        }
+
+        if (g_airSupportVehicleHandle < 0)
+            return;
+
+        void* helicopter = g_getVehicle ? g_getVehicle(g_airSupportVehicleHandle) : nullptr;
+        if (!helicopter)
+        {
+            WriteLog("WARN", "Maverick air support vehicle disappeared before its controller completed.");
+            ClearAirSupportTracking();
+            return;
+        }
+
+        const int currentDriver = GetVehicleDriverHandle(g_airSupportVehicleHandle);
+        if (currentDriver != g_airSupportPilotHandle)
+        {
+            WriteLog("WARN", "Maverick pilot seat changed. Releasing air support control without deleting the externally controlled helicopter. expected_pilot=%d actual_driver=%d.",
+                g_airSupportPilotHandle, currentDriver);
+            ClearAirSupportTracking();
+            return;
+        }
+        void* pilot = g_getPed ? g_getPed(g_airSupportPilotHandle) : nullptr;
+        if (!pilot || *(float*)((uint8_t*)pilot + kPedHealth) <= 0.0f)
+        {
+            WriteLog("WARN", "Maverick pilot is unavailable. Releasing flight control and preserving the helicopter world state.");
+            ClearAirSupportTracking();
+            return;
+        }
+
+        Vec3 helicopterPosition{};
+        if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run())
+            return;
+
+        if (g_airSupportLeaving)
+        {
+            if (player && DistanceSquared(helicopterPosition, PedPosition(player)) >= 25600.0f)
+            {
+                const bool preserveOccupied = HasExternalVehicleOccupant(g_airSupportVehicleHandle);
+                WriteLog("INFO", "Dismissed Maverick cleared the player by at least 160 metres. vehicle=%d occupied=%d. %s",
+                    g_airSupportVehicleHandle, preserveOccupied ? 1 : 0,
+                    preserveOccupied ? "Preserving externally occupied helicopter." : "Removing empty helicopter.");
+                if (!preserveOccupied)
+                    ScriptCommand(0x00A6).I(g_airSupportVehicleHandle).Run();
+                ClearAirSupportTracking();
+                Toast("Maverick helicopter has left the area.");
+                return;
+            }
+            if (now >= g_airSupportLastDepartureOrderMs &&
+                now - g_airSupportLastDepartureOrderMs >= 12000)
+            {
+                ScriptCommand(0x04A2)
+                    .I(g_airSupportVehicleHandle)
+                    .F(g_airSupportLeaveTarget.x)
+                    .F(g_airSupportLeaveTarget.y)
+                    .F(g_airSupportLeaveTarget.z)
+                    .F(45.0f).F(65.0f).Run();
+                g_airSupportLastDepartureOrderMs = now;
+                WriteLog("WARN", "Maverick has not cleared the area. Reissuing its departure waypoint. distance_sq=%.1f.",
+                    player ? DistanceSquared(helicopterPosition, PedPosition(player)) : -1.0f);
+            }
+            return;
+        }
+
+        if (!player)
+            return;
+        const int suspectHandle = FindNearestCriminal(player, 220.0f);
+        if (suspectHandle >= 0 && suspectHandle != g_airSupportTargetHandle)
+        {
+            if (ScriptCommand(0x0727)
+                .I(g_airSupportVehicleHandle)
+                .I(suspectHandle)
+                .I(-1)
+                .F(12.0f).Run())
+            {
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
+                g_airSupportTargetHandle = suspectHandle;
+                g_airSupportLastOrderMs = now;
+                WriteLog("INFO", "Maverick air support engaged hostile pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d min_height=12 cruise_speed=70.",
+                    g_airSupportVehicleHandle, suspectHandle);
+            }
+            else
+            {
+                WriteLog("WARN", "Native police-helicopter target command failed. vehicle=%d target_ped=%d.",
+                    g_airSupportVehicleHandle, suspectHandle);
+            }
+        }
+        else if (suspectHandle < 0 && g_airSupportTargetHandle >= 0)
+        {
+            IssueAirSupportApproach(player, now);
+        }
+        else if (suspectHandle < 0 &&
+            (!g_airSupportLastOrderMs || now - g_airSupportLastOrderMs >= 7000))
+        {
+            IssueAirSupportApproach(player, now);
+        }
     }
 
     bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
@@ -4715,7 +5042,7 @@ namespace
         }
 
         if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 && action != 22 &&
-            action != 25 && action != 26 && g_officers.empty() && g_pendingBackup <= 0)
+            action != 25 && action != 26 && action != 27 && action != 28 && g_officers.empty() && g_pendingBackup <= 0)
         {
             WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
             Toast("Call backup first to assign officers to your team.");
@@ -4733,6 +5060,12 @@ namespace
                 break;
             case 26:
                 RequestBackup(player, BackupAgency::FBI);
+                break;
+            case 27:
+                RequestAirSupport(player);
+                break;
+            case 28:
+                DismissAirSupportBackup(player, NowMs());
                 break;
             case 3:
                 if (g_officers.empty())
@@ -5035,6 +5368,9 @@ namespace
         const uint64_t updateNow = NowMs();
         UpdateBackupVoiceLine(updateNow);
         UpdatePoliceAI(updateNow);
+        // Air support has its own lifecycle and must continue its departure
+        // after STOP AI disables the ground-officer controller.
+        UpdateAirSupport(player, updateNow);
     }
  
     bool HookApplicationTick(float deltaTime)
@@ -5290,7 +5626,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.14 initialized. USE CRUISER uses one shared driver-verified vehicle resolver for the button and convoy controller, with diagnostic logging. LAPD backups use one Colt with 100 accuracy.");
+    logger->Info("Police AI 0.9.24 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
     WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.23 native backend ready.");
 }
 
