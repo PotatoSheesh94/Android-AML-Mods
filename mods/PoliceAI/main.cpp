@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.10, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.11, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -102,6 +102,7 @@ namespace
         uint64_t lastOrderMs = 0;
         Vec3 lastTarget{};
         bool taskIssued = false;
+        bool boarding = false;
     };
 
 
@@ -1917,6 +1918,108 @@ namespace
             handle, g_convoyPendingOfficerHandles.size());
     }
 
+    bool IsManagedConvoyVehicle(int vehicleHandle)
+    {
+        for (const ConvoyCruiser& unit : g_convoyCruisers)
+            if (unit.vehicleHandle == vehicleHandle)
+                return true;
+        return false;
+    }
+
+    bool IsEmptyPoliceVehicle(int vehicleHandle, int preferredModel, int& foundModel)
+    {
+        if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle) ||
+            IsManagedConvoyVehicle(vehicleHandle))
+            return false;
+
+        int model = 0;
+        if (!ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run())
+            return false;
+        if (model != kLAPDCruiserModel && model != kFBIRancherModel &&
+            model != kSWATEnforcerModel)
+            return false;
+
+        // A usable cruiser must be completely empty, not merely driverless.
+        if (GetVehicleDriverHandle(vehicleHandle) >= 0)
+            return false;
+        const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
+        for (int seat = 0; seat < passengerCapacity; ++seat)
+        {
+            int passengerHandle = -1;
+            if (ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run() &&
+                passengerHandle >= 0)
+                return false;
+        }
+
+        foundModel = model;
+        return true;
+    }
+
+    bool FindNearbyAvailablePoliceVehicle(const Vec3& origin, int preferredModel,
+        int& vehicleHandle, int& vehicleModel, float maxDistance = 120.0f)
+    {
+        vehicleHandle = -1;
+        vehicleModel = 0;
+        if (!g_vehiclePoolSlotAddress || !g_getVehicle)
+            return false;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
+        if (!pool)
+            return false;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return false;
+
+        const float maxDistanceSquared = maxDistance * maxDistance;
+        float bestScore = maxDistanceSquared;
+        int bestHandle = -1;
+        int bestModel = 0;
+        // Prefer the officer's agency vehicle, then accept either of the
+        // other two supported police models if it is the nearest empty car.
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            bestScore = maxDistanceSquared;
+            bestHandle = -1;
+            bestModel = 0;
+            for (int index = 0; index < size; ++index)
+            {
+                if (map[index] < 0)
+                    continue;
+                const int candidateHandle = (index << 8) | (uint8_t)map[index];
+                int candidateModel = 0;
+                if (!IsEmptyPoliceVehicle(candidateHandle, preferredModel, candidateModel))
+                    continue;
+                if ((pass == 0 && candidateModel != preferredModel) ||
+                    (pass == 1 && candidateModel == preferredModel))
+                    continue;
+
+                Vec3 position{};
+                if (!ScriptCommand(0x00AA)
+                    .I(candidateHandle)
+                    .Out(reinterpret_cast<int32_t*>(&position.x))
+                    .Out(reinterpret_cast<int32_t*>(&position.y))
+                    .Out(reinterpret_cast<int32_t*>(&position.z))
+                    .Run())
+                    continue;
+                const float distanceSquared = DistanceSquared(origin, position);
+                if (distanceSquared < bestScore)
+                {
+                    bestScore = distanceSquared;
+                    bestHandle = candidateHandle;
+                    bestModel = candidateModel;
+                }
+            }
+            if (bestHandle >= 0)
+            {
+                vehicleHandle = bestHandle;
+                vehicleModel = bestModel;
+                return true;
+            }
+        }
+        return false;
+    }
+
     void DeleteConvoyCruisers()
     {
         for (const ConvoyCruiser& unit : g_convoyCruisers)
@@ -2045,10 +2148,41 @@ namespace
                 continue;
             }
 
-            if (GetPedVehicleHandle(unit.officerHandle) != unit.vehicleHandle)
+            if (unit.boarding)
             {
-                if (!HasExternalVehicleOccupant(unit.vehicleHandle))
-                    ScriptCommand(0x00A6).I(unit.vehicleHandle).Run();
+                const int currentDriver = GetVehicleDriverHandle(unit.vehicleHandle);
+                if (currentDriver >= 0 && currentDriver != unit.officerHandle)
+                {
+                    WriteLog("WARN", "Available police vehicle was taken before officer boarded. officer=%d vehicle=%d driver=%d. Releasing assignment.",
+                        unit.officerHandle, unit.vehicleHandle, currentDriver);
+                    QueueConvoyOfficer(unit.officerHandle);
+                    g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
+                    continue;
+                }
+                if (GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle &&
+                    currentDriver == unit.officerHandle)
+                {
+                    unit.boarding = false;
+                    unit.lastOrderMs = 0;
+                    WriteLog("INFO", "Backup officer entered an existing empty police vehicle. officer=%d vehicle=%d model=%d.",
+                        unit.officerHandle, unit.vehicleHandle, unit.vehicleModel);
+                }
+                else
+                {
+                    if (!unit.lastOrderMs || now - unit.lastOrderMs >= 3500)
+                    {
+                        ScriptCommand(0x05CB).I(unit.officerHandle).I(unit.vehicleHandle).I(15000).Run();
+                        unit.lastOrderMs = now;
+                        WriteLog("INFO", "Issued or retried TASK_ENTER_CAR_AS_DRIVER for available police vehicle. officer=%d vehicle=%d model=%d.",
+                            unit.officerHandle, unit.vehicleHandle, unit.vehicleModel);
+                    }
+                    ++i;
+                    continue;
+                }
+            }
+            else if (GetPedVehicleHandle(unit.officerHandle) != unit.vehicleHandle ||
+                GetVehicleDriverHandle(unit.vehicleHandle) != unit.officerHandle)
+            {
                 WriteLog("WARN", "Escort officer is no longer driving assigned cruiser. driver=%d vehicle=%d.",
                     unit.officerHandle, unit.vehicleHandle);
                 g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
@@ -2157,129 +2291,44 @@ namespace
             return;
 
         void* pendingOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
-        const int pendingPedModel = pendingOfficer ? *(int16_t*)((uint8_t*)pendingOfficer + kPedModel) : kLAPD1Model;
-        const int convoyVehicleModel = pendingPedModel == 285 ? kSWATEnforcerModel :
+        const int pendingPedModel = pendingOfficer ?
+            *(int16_t*)((uint8_t*)pendingOfficer + kPedModel) : kLAPD1Model;
+        const int preferredVehicleModel = pendingPedModel == 285 ? kSWATEnforcerModel :
             pendingPedModel == 286 ? kFBIRancherModel : kLAPDCruiserModel;
-        if (!ScriptCommand(0x0248).I(convoyVehicleModel).Run())
-        {
-            if (!g_convoyLastModelRequestMs || now - g_convoyLastModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(convoyVehicleModel).Run();
-                g_convoyLastModelRequestMs = now;
-            }
-            return;
-        }
 
-        // Keep one spare slot for unrelated game traffic while allowing
-        // multiple officers to receive their own escort vehicles.
-        if (VehiclePoolFreeSlots() <= 1)
+        int availableVehicleHandle = -1;
+        int availableVehicleModel = 0;
+        if (!FindNearbyAvailablePoliceVehicle(playerPosition, preferredVehicleModel,
+                availableVehicleHandle, availableVehicleModel))
         {
-            if (!g_convoyPoolWarning)
+            g_convoyNextSpawnAtMs = now + 1800;
+            static uint64_t lastNoAvailablePoliceVehicleLogMs = 0;
+            if (!lastNoAvailablePoliceVehicleLogMs ||
+                now - lastNoAvailablePoliceVehicleLogMs >= 5000)
             {
-                Toast("Police AI: not enough vehicle pool space for all escort cruisers.");
-                g_convoyPoolWarning = true;
+                lastNoAvailablePoliceVehicleLogMs = now;
+                WriteLog("INFO", "No nearby empty police vehicle is available. officer=%d pending=%zu searched_models=596,490,427 radius=120m. Waiting for an available vehicle.",
+                    officerHandle, g_convoyPendingOfficerHandles.size());
             }
             return;
         }
 
         const int formationSlot = g_convoyNextFormationSlot;
-        const int slot = formationSlot % 3;
-        const float spawnBack = 28.0f + (formationSlot / 3) * 14.0f;
-        const float spawnLateral = slot == 1 ? -10.0f : slot == 2 ? 10.0f : 0.0f;
-        Vec3 spawn{};
-        float spawnHeading = headingDegrees;
-        bool foundSafeSpawnNode = false;
-        // Try progressively farther road nodes if a lane is occupied or the
-        // nearest node would place a new vehicle too close to the player.
-        for (int attempt = 0; attempt < 4 && !foundSafeSpawnNode; ++attempt)
-        {
-            const float adjustedBack = spawnBack + attempt * 12.0f;
-            const Vec3 spawnAnchor{
-                playerPosition.x - forwardX * adjustedBack + rightX * spawnLateral,
-                playerPosition.y - forwardY * adjustedBack + rightY * spawnLateral,
-                playerPosition.z
-            };
-            Vec3 candidateSpawn{};
-            float candidateHeading = headingDegrees;
-            if (!FindClosestBackupRoadNode(spawnAnchor, candidateSpawn, candidateHeading) ||
-                DistanceSquared(spawnAnchor, candidateSpawn) > 2025.0f ||
-                DistanceSquared(playerPosition, candidateSpawn) < 64.0f ||
-                DistanceSquared(playerPosition, candidateSpawn) > 10000.0f)
-                continue;
-
-            bool separated = true;
-            for (const ConvoyCruiser& unit : g_convoyCruisers)
-            {
-                Vec3 existingPosition{};
-                ScriptCommand(0x00AA)
-                    .I(unit.vehicleHandle)
-                    .Out(reinterpret_cast<int32_t*>(&existingPosition.x))
-                    .Out(reinterpret_cast<int32_t*>(&existingPosition.y))
-                    .Out(reinterpret_cast<int32_t*>(&existingPosition.z))
-                    .Run();
-                if (DistanceSquared(candidateSpawn, existingPosition) < 100.0f)
-                {
-                    separated = false;
-                    break;
-                }
-            }
-            if (separated)
-            {
-                spawn = candidateSpawn;
-                spawnHeading = candidateHeading;
-                foundSafeSpawnNode = true;
-            }
-        }
-        if (!foundSafeSpawnNode)
-        {
-            g_convoyNextSpawnAtMs = now + 1200;
-            static uint64_t lastNoRoadNodeLogMs = 0;
-            if (!lastNoRoadNodeLogMs || now - lastNoRoadNodeLogMs >= 5000)
-            {
-                lastNoRoadNodeLogMs = now;
-                WriteLog("WARN", "Escort vehicle spawn is waiting for a safe road node. pending=%zu player=(%.2f, %.2f, %.2f).",
-                    g_convoyPendingOfficerHandles.size(), playerPosition.x, playerPosition.y, playerPosition.z);
-            }
-            return;
-        }
-
-        int carHandle = -1;
-        ScriptCommand(0x00A5)
-            .I(convoyVehicleModel)
-            .F(spawn.x)
-            .F(spawn.y)
-            .F(spawn.z)
-            .Out(&carHandle)
-            .Run();
-        if (carHandle < 0 || !g_getVehicle || !g_getVehicle(carHandle))
-        {
-            WriteLog("WARN", "Could not create escort cruiser for officer %d. Retrying.", officerHandle);
-            g_convoyNextSpawnAtMs = now + 1500;
-            return;
-        }
-
-        ScriptCommand(0x0175).I(carHandle).F(spawnHeading).Run();
-        ScriptCommand(0x072A).I(officerHandle).I(carHandle).Run();
-        void* driverPed = g_getPed ? g_getPed(officerHandle) : nullptr;
-        void* cruiserCar = g_getVehicle ? g_getVehicle(carHandle) : nullptr;
-        if (!driverPed || !cruiserCar || GetPedVehicleHandle(officerHandle) != carHandle ||
-            GetVehicleDriverHandle(carHandle) != officerHandle)
-        {
-            ScriptCommand(0x00A6).I(carHandle).Run();
-            WriteLog("WARN", "Escort officer could not enter spawned cruiser. officer=%d vehicle=%d. Retrying.",
-                officerHandle, carHandle);
-            g_convoyNextSpawnAtMs = now + 1500;
-            return;
-        }
-
-        g_convoyCruisers.push_back({officerHandle, carHandle, convoyVehicleModel, formationSlot, 0, {}, false});
-        ++g_convoyNextFormationSlot;
+        // Reserve the discovered car before issuing the entry task so another
+        // queued officer cannot be assigned the same parked vehicle.
+        g_convoyCruisers.push_back({
+            officerHandle, availableVehicleHandle, availableVehicleModel,
+            formationSlot, now, {}, false, true
+        });
+        ScriptCommand(0x05CB).I(officerHandle).I(availableVehicleHandle).I(15000).Run();
         g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
+        ++g_convoyNextFormationSlot;
         g_convoyPoolWarning = false;
         g_convoyNextSpawnAtMs = now + 1200;
-        WriteLog("INFO", "Created agency escort vehicle for backup officer. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d total_vehicles=%zu.",
-            officerHandle, pendingPedModel, convoyVehicleModel, carHandle, formationSlot, g_convoyCruisers.size());
-        Toast("Escort cruiser deployed. Officers are forming up around your vehicle.");
+        WriteLog("INFO", "Found nearby empty police vehicle and assigned backup officer to enter as driver. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d remaining_pending=%zu.",
+            officerHandle, pendingPedModel, availableVehicleModel, availableVehicleHandle,
+            formationSlot, g_convoyPendingOfficerHandles.size());
+        Toast("Found an available police vehicle. Officer is getting inside.");
     }
 
     void UpdateBackupSpawning(void* player, uint64_t now)
