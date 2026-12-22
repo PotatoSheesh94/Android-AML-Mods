@@ -121,6 +121,7 @@ namespace
         bool boarding = false;
         bool ownedVehicle = false;
         uint64_t boardingStartedAtMs = 0;
+        uint64_t mismatchSinceMs = 0;
     };
 
 
@@ -3273,11 +3274,21 @@ namespace
             }
         }
 
+        if (!playerDriving && g_convoyPlayerOutSinceMs &&
+            now >= g_convoyPlayerOutSinceMs &&
+            now - g_convoyPlayerOutSinceMs < policeai::kConvoyPlayerVehicleDetectionGraceMs)
+        {
+            // SA:COOP can briefly desynchronize the local ped's vehicle link
+            // during seat transitions. Do not eject the escort team on a
+            // one-frame or short-lived false "player on foot" result.
+            return;
+        }
+
         if (!playerDriving)
         {
-            // USE CRUISER is a driving-only transport mode. When the player
-            // exits, escort drivers and passengers leave their borrowed cars
-            // and return to the ordinary on-foot Follow controller.
+            // USE CRUISER is a driving-only transport mode. Once the player
+            // has remained on foot beyond the detection grace, escort drivers
+            // and passengers leave their borrowed cars and return to Follow.
             auto orderDismount = [&](int officerHandle)
             {
                 void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
@@ -3448,13 +3459,58 @@ namespace
                     continue;
                 }
             }
-            else if (GetPedVehicleHandle(unit.officerHandle) != unit.vehicleHandle ||
-                GetVehicleDriverHandle(unit.vehicleHandle) != unit.officerHandle)
+            else
             {
-                WriteLog("WARN", "Escort officer is no longer driving assigned cruiser. driver=%d vehicle=%d.",
-                    unit.officerHandle, unit.vehicleHandle);
-                g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
-                continue;
+                const int officerVehicleHandle = GetPedVehicleHandle(unit.officerHandle);
+                const int assignedVehicleDriver = GetVehicleDriverHandle(unit.vehicleHandle);
+                const bool officerStillAssigned = officerVehicleHandle == unit.vehicleHandle &&
+                    assignedVehicleDriver == unit.officerHandle;
+                if (officerStillAssigned)
+                {
+                    unit.mismatchSinceMs = 0;
+                }
+                else
+                {
+                    // Preserve the original vehicle reservation while SA:COOP
+                    // or GTA briefly disagrees about the ped/vehicle link.
+                    // If both sides say the driver seat is empty, retry entry
+                    // into this same car instead of selecting another model.
+                    const bool vehicleSeatIsActuallyEmpty = officerVehicleHandle < 0 &&
+                        assignedVehicleDriver < 0;
+                    if (vehicleSeatIsActuallyEmpty)
+                    {
+                        if (!unit.mismatchSinceMs)
+                            unit.mismatchSinceMs = now;
+                        const uint64_t mismatchAge = now >= unit.mismatchSinceMs
+                            ? now - unit.mismatchSinceMs : 0;
+                        if (mismatchAge < policeai::kConvoyAssignmentRecoveryGraceMs)
+                        {
+                            if (!unit.lastOrderMs || now < unit.lastOrderMs ||
+                                now - unit.lastOrderMs >= policeai::kConvoyAssignmentReentryRetryMs)
+                            {
+                                ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run();
+                                ScriptCommand(0x05CB).I(unit.officerHandle)
+                                    .I(unit.vehicleHandle).I(15000).Run();
+                                unit.lastOrderMs = now;
+                                WriteLog("INFO", "Recovering escort officer into the same reserved vehicle. officer=%d vehicle=%d recovery_ms=%llu.",
+                                    unit.officerHandle, unit.vehicleHandle,
+                                    (unsigned long long)mismatchAge);
+                            }
+                            ++i;
+                            continue;
+                        }
+                    }
+
+                    WriteLog("WARN", "Escort vehicle assignment lost after recovery grace. driver=%d vehicle=%d officer_vehicle=%d assigned_driver=%d.",
+                        unit.officerHandle, unit.vehicleHandle, officerVehicleHandle,
+                        assignedVehicleDriver);
+                    if (assignedVehicleDriver >= 0 && assignedVehicleDriver != unit.officerHandle)
+                        g_convoyBlockedVehicleHandles.push_back(unit.vehicleHandle);
+                    g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
+                    if (officerVehicleHandle < 0)
+                        QueueConvoyOfficer(unit.officerHandle);
+                    continue;
+                }
             }
 
             // Rank cars by how close they already are, so none has to overtake.
