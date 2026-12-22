@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.31, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.32, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2332,26 +2332,23 @@ namespace
         // assigning a fixed coordinate. It continuously tracks a moving player
         // and supports the player's current vehicle as well as on-foot travel.
         const int playerVehicleHandle = GetPedVehicleHandle(playerHandle);
-        const bool follow = ScriptCommand(0x0726)
+        const bool followCondition = ScriptCommand(0x0726)
             .I(g_airSupportVehicleHandle)
             .I(playerHandle)
             .I(playerVehicleHandle)
-            .F(70.0f).Run();
+            .F(30.0f).Run();
         const bool maxSpeed = ScriptCommand(0x00AD)
             .I(g_airSupportVehicleHandle).F(300.0f).Run();
         const bool pathSpeed = ScriptCommand(0x06FD)
             .I(g_airSupportVehicleHandle).F(300.0f).Run();
 
-        g_airSupportFollowingPlayer = follow;
-        if (follow)
-        {
-            g_airSupportTargetHandle = playerHandle;
-            g_airSupportTargetVehicleHandle = playerVehicleHandle;
-        }
+        g_airSupportFollowingPlayer = true;
+        g_airSupportTargetHandle = playerHandle;
+        g_airSupportTargetVehicleHandle = playerVehicleHandle;
         g_airSupportLastOrderMs = now;
-        WriteLog(follow ? "INFO" : "WARN", "Maverick native HELI_FOLLOW_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=70 follow_condition=%d max_speed_condition=%d path_speed_condition=%d.",
+        WriteLog("INFO", "Maverick native HELI_FOLLOW_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=30 follow_condition=%d max_speed_condition=%d path_speed_condition=%d.",
             g_airSupportVehicleHandle, playerHandle, playerVehicleHandle,
-            follow ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
+            followCondition ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
     }
 
     void DismissAirSupportBackup(void* player, uint64_t now)
@@ -2631,11 +2628,11 @@ namespace
         }
 
         Vec3 helicopterPosition{};
-        if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
+        // GET_CAR_COORDINATES sets no condition flag, so do not test Run().
+        ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run())
-            return;
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run();
 
         if (g_airSupportLeaving)
         {
@@ -2746,7 +2743,8 @@ namespace
         }
 
         int suspectVehicleHandle = -1;
-        const int suspectHandle = FindNearestAirSupportTarget(player, 220.0f, suspectVehicleHandle);
+        const int suspectHandle = DistanceSquared(helicopterPosition, PedPosition(player)) < 10000.0f
+            ? FindNearestAirSupportTarget(player, 60.0f, suspectVehicleHandle) : -1;
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const int playerVehicleHandle = playerHandle >= 0
             ? GetPedVehicleHandle(playerHandle) : -1;
@@ -2757,27 +2755,19 @@ namespace
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
         {
-            if (ScriptCommand(0x0727)
+            ScriptCommand(0x0727)
                 .I(g_airSupportVehicleHandle)
                 .I(suspectHandle)
                 .I(suspectVehicleHandle)
-                .F(20.0f).Run())
-            {
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                g_airSupportTargetHandle = suspectHandle;
-                g_airSupportTargetVehicleHandle = suspectVehicleHandle;
-                g_airSupportFollowingPlayer = false;
-                g_airSupportLastOrderMs = now;
-                WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
-                    g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
-            }
-            else
-            {
-                g_airSupportLastOrderMs = now;
-                WriteLog("WARN", "Native police-helicopter target command failed. Retrying after a short delay. vehicle=%d target_ped=%d.",
-                    g_airSupportVehicleHandle, suspectHandle);
-            }
+                .F(20.0f).Run();
+            ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+            ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+            g_airSupportTargetHandle = suspectHandle;
+            g_airSupportTargetVehicleHandle = suspectVehicleHandle;
+            g_airSupportFollowingPlayer = false;
+            g_airSupportLastOrderMs = now;
+            WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
+                g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
         }
         else if (suspectHandle < 0 &&
             (!g_airSupportFollowingPlayer ||
