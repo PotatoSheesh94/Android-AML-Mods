@@ -34,8 +34,8 @@ int main()
     assert(ShouldIssueFollowFootsteps(false));
     assert(!ShouldIssueFollowFootsteps(true));
 
-    // The native CHeli::SendDownSwat routine only deploys within 50 metres.
-    // It performs its own ground-height, rope, model, and distance checks.
+    // SWAT deployment is restricted to the native 50-metre approach envelope.
+    // Rope coordinates are calculated from the heli position and GET_CAR_HEADING.
     using policeai::IsSwatRappelRange;
     assert(IsSwatRappelRange(0.0f, 35.0f));
     assert(IsSwatRappelRange(2500.0f, 45.0f));
