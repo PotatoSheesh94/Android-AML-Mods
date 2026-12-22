@@ -1926,7 +1926,7 @@ namespace
         return false;
     }
 
-    bool IsEmptyPoliceVehicle(int vehicleHandle, int preferredModel, int& foundModel)
+    bool IsEmptyPoliceVehicle(int vehicleHandle, int& foundModel)
     {
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle) ||
             IsManagedConvoyVehicle(vehicleHandle))
@@ -1988,7 +1988,7 @@ namespace
                     continue;
                 const int candidateHandle = (index << 8) | (uint8_t)map[index];
                 int candidateModel = 0;
-                if (!IsEmptyPoliceVehicle(candidateHandle, preferredModel, candidateModel))
+                if (!IsEmptyPoliceVehicle(candidateHandle, candidateModel))
                     continue;
                 if ((pass == 0 && candidateModel != preferredModel) ||
                     (pass == 1 && candidateModel == preferredModel))
@@ -2155,8 +2155,9 @@ namespace
                 {
                     WriteLog("WARN", "Available police vehicle was taken before officer boarded. officer=%d vehicle=%d driver=%d. Releasing assignment.",
                         unit.officerHandle, unit.vehicleHandle, currentDriver);
-                    QueueConvoyOfficer(unit.officerHandle);
+                    const int releasedOfficer = unit.officerHandle;
                     g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
+                    QueueConvoyOfficer(releasedOfficer);
                     continue;
                 }
                 if (GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle &&
