@@ -2389,12 +2389,12 @@ namespace
                 .I(g_airSupportVehicleHandle)
                 .I(suspectHandle)
                 .I(-1)
-                .F(12.0f).Run())
+                .F(20.0f).Run())
             {
                 ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
                 g_airSupportTargetHandle = suspectHandle;
                 g_airSupportLastOrderMs = now;
-                WriteLog("INFO", "Maverick air support engaged hostile pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d min_height=12 cruise_speed=70.",
+                WriteLog("INFO", "Maverick air support engaged hostile pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d follow_radius=20 cruise_speed=70.",
                     g_airSupportVehicleHandle, suspectHandle);
             }
             else
@@ -3952,7 +3952,7 @@ namespace
                 }
 
                 // Original POLICE_HELI_CHASE_ENTITY (0x0727) consumes four
-                // parameters: vehicle, target ped, target vehicle, and min height.
+                // parameters: helicopter, target ped, target vehicle, and follow radius.
                 // Use -1 for target vehicle because the chase target is the player ped.
                 // Suppress the native police helicopter's searchlight gun
                 // while it performs the SWAT insertion. The helicopter switches
@@ -3964,7 +3964,7 @@ namespace
                     .I(g_backupVehicleHandle)
                     .I(playerHandle)
                     .I(-1)
-                    .F(12.0f)
+                    .F(20.0f)
                     .Run();
                 // Match CHeli::GenerateHeli: native police Maverick cruise speed
                 // is 70 and minimum terrain clearance is 12 metres.
@@ -3972,7 +3972,7 @@ namespace
                     .I(g_backupVehicleHandle)
                     .F(70.0f)
                     .Run(); // SET_CAR_CRUISE_SPEED
-                WriteLog("INFO", "Native police-heli pursuit initialized. vehicle=%d target_ped=%d target_vehicle=-1 min_height=12 cruise_speed=70.",
+                WriteLog("INFO", "Native police-heli pursuit initialized. vehicle=%d target_ped=%d target_vehicle=-1 follow_radius=20 cruise_speed=70.",
                     g_backupVehicleHandle, playerHandle);
                 g_backupDriveTaskIssued = true;
                 WriteLog("INFO", "Police Maverick assigned native POLICE_HELI_CHASE_ENTITY pursuit task for SWAT deployment.");
