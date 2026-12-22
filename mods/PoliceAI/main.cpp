@@ -2238,11 +2238,15 @@ namespace
             playerPosition.y + std::sin(sideAngle) * 75.0f,
             playerPosition.z
         };
+        // A ped created directly inside a vehicle is not automatically
+        // guaranteed to have the normal vehicle AI driver task. Initialize
+        // that task once after seating the pilot, then use the native heli
+        // autopilot command. Keep the speed high enough for an air response.
         ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
             .F(waypoint.x).F(waypoint.y).F(waypoint.z)
             .F(45.0f).F(65.0f).Run();
-        ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
+        ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportLastOrderMs = now;
@@ -2446,6 +2450,12 @@ namespace
                 createPilotCondition ? 1 : 0, vehicleHandle, pilotHandle,
                 queriedDriverHandle);
 
+            // Match the stock CLEO/native vehicle autopilot setup. Without
+            // SET_CAR_TO_NORMAL_DRIVER (00A9), the newly created pilot can
+            // remain seated without receiving the normal helicopter flight AI.
+            ScriptCommand(0x00A9).I(vehicleHandle).Run();
+            ScriptCommand(0x00AD).I(vehicleHandle).F(300.0f).Run();
+
             g_airSupportVehicleHandle = vehicleHandle;
             g_airSupportPilotHandle = pilotHandle;
             g_airSupportPending = false;
@@ -2560,7 +2570,7 @@ namespace
                 .I(suspectVehicleHandle)
                 .F(20.0f).Run())
             {
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 g_airSupportTargetHandle = suspectHandle;
                 g_airSupportTargetVehicleHandle = suspectVehicleHandle;
                 g_airSupportLastOrderMs = now;
