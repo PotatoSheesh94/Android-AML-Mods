@@ -948,9 +948,12 @@ namespace
 
     bool IsOfficerHandle(int handle)
     {
-        if (handle >= 0 && handle == g_cruiserDriverHandle)
+        if (handle >= 0 && (handle == g_cruiserDriverHandle || handle == g_backupDriverHandle))
             return true;
         for (int officer : g_officers)
+            if (officer == handle)
+                return true;
+        for (int officer : g_backupOfficerHandles)
             if (officer == handle)
                 return true;
         return false;
@@ -1480,7 +1483,10 @@ namespace
         float bestDistance = maxDistance * maxDistance;
         int bestAttacker = -1;
         auto considerVictim = [&](void* victim) {
-            if (!victim || ScriptCommand(0x0118).I(g_getPedRef ? g_getPedRef(victim) : -1).Run())
+            if (!victim || !g_getPedRef)
+                return;
+            const int victimHandle = g_getPedRef(victim);
+            if (victimHandle < 0 || ScriptCommand(0x0118).I(victimHandle).Run())
                 return;
             const int attackerHandle = FindNearestAttacker(victim, maxDistance);
             if (attackerHandle < 0)
