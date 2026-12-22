@@ -1098,7 +1098,8 @@ namespace
             // player target. These bounds allow the native rope task to move
             // rappellers between 120ms scans without capturing another crew.
             if (DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f ||
-                DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f)
+                DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f ||
+                !ScriptCommand(0x0611).I(handle).S("abseil").Run())
                 continue;
 
             // Do not issue weapon or animation tasks while the native rope
