@@ -52,6 +52,8 @@ namespace
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
+    constexpr int kFBIRancherModel = 490;
+    constexpr int kSWATEnforcerModel = 427;
     constexpr int kCopPedType = 6;
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
@@ -89,6 +91,7 @@ namespace
     {
         int officerHandle = -1;
         int vehicleHandle = -1;
+        int vehicleModel = kLAPDCruiserModel;
         int formationSlot = 0;
         uint64_t lastOrderMs = 0;
         Vec3 lastTarget{};
