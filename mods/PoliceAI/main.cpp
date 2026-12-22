@@ -4681,7 +4681,8 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player)
     {
-        if (!player || (g_officers.empty() && g_cruiserDriverHandle < 0))
+        if (!player || (g_officers.empty() && g_backupOfficerHandles.empty() &&
+            g_backupDriverHandle < 0 && g_cruiserDriverHandle < 0))
             return;
 
         g_backupFriendlyHandles.erase(
