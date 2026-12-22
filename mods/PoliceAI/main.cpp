@@ -425,7 +425,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.30", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.34", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -6378,7 +6378,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.34 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    logger->Info("Police AI 0.9.34 initialized. LAPD1 virtual recognition uses reversible native pedestrian relationships.");
     WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
 }
 
