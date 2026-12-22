@@ -1,3 +1,11 @@
+## Police AI 0.9.36
+
+- Ground backup response vehicles now continuously retarget the player's current road position while the player is driving, rather than stopping at the original dispatch location. The arrival and disembark sequence only completes while the player is on foot.
+- If the player drives away during the ground crew's arrival/disembark sequence, the response vehicle resumes its mobile follow route unless Ride With Me owns the vehicle.
+- Automatically activates the existing escort-car controller for backup officers when the player is driving. Escort vehicles follow in formation while driving and are idled when the player exits and is on foot. The controller resumes automatically when the player drives again.
+- Ride With Me passenger control remains separate, and escort vehicles continue to use existing unoccupied world vehicles rather than spawning extra cars.
+- Automatic vehicle following, on-foot stopping, vehicle transitions, and SA:COOP synchronization require in-game testing on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.35
 
 - Fixed the LAPD1 player speech entity layout for GTA SA Android 2.11.311. The previous implementation used the desktop-style 0x294 speech offset and 0x90/0x92/0x94 fields, which do not match the mobile build.
