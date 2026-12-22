@@ -1041,7 +1041,9 @@ namespace
             // live peds and caused every native SWAT rappeller to go untracked.
             const int pedHandle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(pedHandle);
-            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+            if (!ped ||
+                *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr ||
+                *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
                 continue;
             const int handle = g_getPedRef(ped);
             if (handle >= 0)
@@ -1074,7 +1076,9 @@ namespace
             // live peds and caused every native SWAT rappeller to go untracked.
             const int pedHandle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(pedHandle);
-            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+            if (!ped ||
+                *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr ||
+                *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
                 continue;
             ++liveSwatModelPeds;
 
@@ -1195,6 +1199,7 @@ namespace
 
             void* ped = g_getPed(handle);
             if (!ped || ped == player ||
+                *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != area)
@@ -5328,7 +5333,9 @@ namespace
                 continue;
             const int handle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(handle);
-            if (!ped || ped == player || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+            if (!ped || ped == player ||
+                *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != playerArea)
                 continue;
 
@@ -5605,7 +5612,9 @@ namespace
                             continue;
 
                         void* victim = g_getPed(handle);
-                        if (!victim || *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
+                        if (!victim ||
+                            *reinterpret_cast<void**>((uint8_t*)victim + kPedPlayerData) != nullptr ||
+                            *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
                             continue;
                         if (!ScriptCommand(0x051A).I(handle).I(playerHandle).Run())
                             continue;
