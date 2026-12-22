@@ -1,3 +1,11 @@
+## Police AI 0.9.8
+
+- Added a shared elite combat profile to every LAPD, FBI, and SWAT backup officer. GTA's native `SET_CHAR_ACCURACY` is set to 100, `SET_CHAR_SHOOT_RATE` is set to 100, and `SET_CHAR_WEAPON_SKILL` is set to PRO (2). Each officer selects the firearm matching their agency: Colt .45, MP5, or Micro SMG.
+- Resolve and call the game's native `CPed::SetPedDefaultDecisionMaker` for managed backup officers so they use the standard GTA event and decision response instead of remaining passive mission peds. If that optional symbol is unavailable, the explicit threat scanner remains active and the log records the fallback.
+- Expanded automatic threat awareness to all backup agencies. In Follow, Guard, and Hold modes, the team scans for criminal pedestrians within 65 metres and coordinates a native `TASK_KILL_CHAR_ON_FOOT` response. Officers still assist teammates when GTA confirms that an attacker damaged them.
+- Explicit Patrol, Investigate, Pursuit, and Arrest orders are not interrupted by automatic criminal acquisition.
+- Accuracy, shoot rate, and weapon skill use verified GTA SA SCM opcodes. In-game combat balance and target acquisition still require device testing.
+
 ## Police AI 0.9.6
 
 - Fixed a false-completion condition where `allLanded` started true and only checked the officers currently tracked. A single landed officer could therefore trigger the completion toast and send the Maverick away. Completion now requires four distinct tracked, live, grounded officers.
@@ -23,7 +31,7 @@
 
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.3
+**Mod version:** 0.9.8
 
 ### 0.9.3 SWAT pool-handle and deployment-count fix
 - Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
@@ -116,7 +124,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 ## Native police loadout and animation
 
-- The player receives the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22). Backup officers receive agency-specific weapons: LAPD uses the Colt .45 (22), SWAT uses the Micro SMG (28), and FBI uses the SMG (29). The player keeps the previously selected weapon and manually chooses when to equip either police weapon.
+- The player receives the original GTA SA nightstick (weapon 3) and Colt .45 (weapon 22). Backup officers receive agency-specific weapons: LAPD uses the Colt .45 (22), SWAT uses the Micro SMG (28), and FBI uses the MP5 (29). All backup officers receive 100 weapon accuracy, 100 shooting rate, and PRO weapon skill through GTA's native SCM commands. Their standard native decision maker is restored for world-event awareness. The player keeps the previously selected weapon and manually chooses when to equip either police weapon.
 - LAPD1 uses the game's SWAT animation group from its original model definition. No replacement aiming or firing animation is injected.
 - While model 280 is active, a narrow hook on `CPed::GetWeaponSkill` returns GTA's hidden COP skill level (3) only when the local LAPD1 player requests the Colt .45 weapon skill. The mod requests the original `COLT45` animation block and waits until GTA confirms it is loaded before enabling the override. The weapon task then receives the native COP `CWeaponInfo` and selects the original `colt_cop` aiming and firing animations. This does not modify player statistics, play scripted animations over the player's controls, change the player's ped type, or affect other weapons.
 - LAPD backup uses model 280 officers in the native LSPD cruiser (model 596). FBI backup uses model 286 agents in the black FBI Rancher (model 490). SWAT backup uses four model 285 officers in the Enforcer SWAT truck (model 427). SWAT uses the same native ground-vehicle response route as the other agencies. All four officers are created directly in the truck, receive Micro SMGs (weapon 28), and exit in the normal staggered ground-arrival sequence. The dispatch is cancelled rather than reported as complete if all four officers cannot be seated. Ground vehicles use native `TASK_CAR_DRIVE_TO_COORD` with GTA's `DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS` style (4) and a 28.0 cruise speed. Ground vehicles are routed to a nearby road node, and the driver is not ordered to move until every created officer is seated. The siren is enabled during response and disabled after ground arrival. The mod does not teleport officers or take over the player's vehicle.
@@ -129,7 +137,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **SWAT BACKUP** sends an Enforcer SWAT truck (model 427) carrying four model 285 SWAT officers. They arrive by road, exit normally, and join the on-foot SWAT team.
 - **FBI BACKUP** sends FBI model 286 agents in a black FBI Rancher.
 - All three dispatch types use original GTA vehicle and pedestrian models. Vehicle backup is requested outdoors.
-- **JOIN TEAM** assigns GTA's native `TASK_FOLLOW_FOOTSTEPS` to on-foot officers. They follow your actual movement through native pedestrian pathfinding rather than repeated coordinate tasks. They do not hunt criminals or gang members on their own. They defend a teammate only after GTA confirms that a pedestrian damaged that officer, and nearby officers assist against the confirmed attacker. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
+- **JOIN TEAM** assigns GTA's native follow behavior to on-foot officers. While in Follow, Guard, or Hold, all backup agencies automatically scan for criminal pedestrians within 65 metres and engage them as a coordinated team. Officers also assist a teammate after GTA confirms that an attacker damaged that officer. Automatic threat acquisition does not interrupt explicit Patrol, Investigate, Pursuit, or Arrest orders. **RIDE WITH ME** is the separate vehicle-transport command. It uses GTA's native passenger-entry task, gives each officer a reserved available passenger seat, and does not retry timed-out entry tasks automatically.
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
