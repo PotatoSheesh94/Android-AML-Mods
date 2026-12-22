@@ -88,6 +88,15 @@ jobs:
             -o build/tests/policeai-safety-policy-test
           ./build/tests/policeai-safety-policy-test
 
+      - name: Run Police AI scripted-task guard regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/scripted_task_guard_test.cpp \
+            -o build/tests/policeai-scripted-task-guard-test
+          ./build/tests/policeai-scripted-task-guard-test
+
       - name: Check for accidental empty project files
         shell: bash
         run: |
