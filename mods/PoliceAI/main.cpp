@@ -442,6 +442,7 @@ namespace
             case 0x05BF: // TASK_LOOK_AT_CHAR
             case 0x05C4: // TASK_HANDS_UP
             case 0x05C8: // TASK_LOOK_AROUND
+            case 0x05D1: // TASK_CAR_DRIVE_TO_COORD
             case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
             case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
             case 0x05CD: // TASK_LEAVE_CAR
@@ -465,6 +466,7 @@ namespace
             case 0x05BF: return 2500;
             case 0x05C4: return 12000;
             case 0x05C8: return 10000;
+            case 0x05D1: return policeai::kBackupVehicleTaskRetryMs;
             case 0x05CA: return 12000;
             case 0x05CB: return 10000;
             case 0x05CD: return 3000;
@@ -4201,6 +4203,9 @@ namespace
                 {
                     ScriptCommand(0x0687).I(handle).Run();
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x081A).I(handle).I(1).Run(); // Standard skill keeps one Micro SMG.
+                    ScriptCommand(0x02E2).I(handle).I(100).Run();
+                    ScriptCommand(0x07DD).I(handle).I(100).Run();
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
@@ -4711,7 +4716,7 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player)
     {
-        if (!player || g_officers.empty())
+        if (!player || (g_officers.empty() && g_cruiserDriverHandle < 0))
             return;
 
         g_backupFriendlyHandles.erase(
@@ -4991,6 +4996,9 @@ namespace
                     if (g_swatTeamActive)
                     {
                         GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x081A).I(handle).I(1).Run(); // Standard skill keeps one Micro SMG.
+                    ScriptCommand(0x02E2).I(handle).I(100).Run();
+                    ScriptCommand(0x07DD).I(handle).I(100).Run();
                         ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     }
                     // TASK_FOLLOW_FOOTSTEPS follows a trail, not the player as
@@ -5099,6 +5107,9 @@ namespace
                     // before the combat task so the task uses weapon 28 rather
                     // than an old/default weapon selection.
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x081A).I(handle).I(1).Run(); // Standard skill keeps one Micro SMG.
+                    ScriptCommand(0x02E2).I(handle).I(100).Run();
+                    ScriptCommand(0x07DD).I(handle).I(100).Run();
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
