@@ -1201,6 +1201,8 @@ namespace
         return bestHandle;
     }
 
+    void RefreshSaCoopPlayerBridge();
+
     bool HookGenerateDamageEvent(void* victim, void* creator, int weapon, int damage, int piece, int direction)
     {
         RefreshSaCoopPlayerBridge();
@@ -6623,6 +6625,20 @@ namespace
             "SA:COOP scripted task-record monitor %s. Duplicate active task suppression %s.",
             g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
             g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
+
+        const uintptr_t damageEventAddress = (uintptr_t)aml->GetSym(g_gameBase,
+            "_ZN7CWeapon19GenerateDamageEventEP4CPedP7CEntity11eWeaponTypei14ePedPieceTypesi");
+        if (damageEventAddress && aml->Hook((void*)damageEventAddress, (void*)HookGenerateDamageEvent,
+                                             (void**)&g_originalGenerateDamageEvent))
+        {
+            g_remoteDamageHookInstalled = true;
+            WriteLog("INFO", "SA:COOP remote-player damage observer installed for NPC protection responses.");
+        }
+        else
+        {
+            g_remoteDamageHookInstalled = false;
+            WriteLog("WARN", "Could not hook CWeapon::GenerateDamageEvent. Protection of other SA:COOP players is unavailable.");
+        }
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
