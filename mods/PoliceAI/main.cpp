@@ -49,9 +49,7 @@ namespace
     constexpr const char* kGameVersion = "2.11.311";
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
-    constexpr int kCJModel = 0;
     constexpr int kLAPD1Model = 280;
-    constexpr int kExperimentalCopPedType = 6; // PED_TYPE_COP
 
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
