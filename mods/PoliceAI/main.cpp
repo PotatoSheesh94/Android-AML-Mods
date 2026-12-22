@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.46, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.47, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1450,7 +1450,10 @@ namespace
         g_lastBackupRequestAtMs = now;
         const bool queuedBehindAnotherUnit =
             g_pendingBackup > 0 || g_backupVehicleHandle >= 0 || g_backupRequestQueue.size() > 1;
-        if (queuedBehindAnotherUnit)
+        const bool waitingForExterior = *(int8_t*)((uint8_t*)player + kPedArea) != 0;
+        if (waitingForExterior)
+            Toast("Backup request accepted. Dispatch will start automatically when you return outdoors.");
+        else if (queuedBehindAnotherUnit)
             Toast("Backup request accepted and queued. Another unit will respond when the current dispatch clears.");
         else if (agency == BackupAgency::SWAT)
             Toast("SWAT truck backup request accepted.");
@@ -1485,11 +1488,7 @@ namespace
             Toast(message);
             return;
         }
-        if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
-        {
-            Toast("Maverick air support is available outdoors only.");
-            return;
-        }
+        const bool waitingForExterior = *(int8_t*)((uint8_t*)player + kPedArea) != 0;
         g_airSupportPending = true;
         g_airSupportLastModelRequestMs = 0;
         g_airSupportLastOrderMs = 0;
@@ -1498,7 +1497,9 @@ namespace
         g_lastBackupRequestAtMs = now;
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
-        Toast("Police Maverick air support requested. The helicopter is approaching.");
+        Toast(waitingForExterior
+            ? "Maverick request accepted. It will launch automatically when you return outdoors."
+            : "Police Maverick air support requested. The helicopter is approaching.");
         WriteLog("INFO", "Maverick air support request accepted. vehicle_model=%d cooldown_ms=%llu.",
             kPoliceMaverickModel, (unsigned long long)policeai::kBackupRequestCooldownMs);
     }
@@ -2548,13 +2549,12 @@ namespace
     {
         if (g_airSupportPending && g_airSupportVehicleHandle < 0)
         {
-            if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
-            {
-                g_airSupportPending = false;
-                Toast("Maverick air support cancelled. You must be outdoors.");
-                WriteLog("WARN", "Maverick air support cancelled because the player is unavailable or indoors.");
+            // Keep an accepted request pending while the player is inside an interior.
+            // Interior coordinates are not valid world spawn points for road units or helicopters.
+            // Dispatch automatically resumes once the player returns to the exterior world.
+            if (!policeai::IsBackupDispatchLocationReady(
+                player != nullptr, player ? *(int8_t*)((uint8_t*)player + kPedArea) : -1))
                 return;
-            }
             if (!VehiclePoolHasRoom() || !PedPoolHasRoom())
             {
                 if (!g_airSupportLastModelRequestMs || now - g_airSupportLastModelRequestMs >= 5000)
@@ -3766,7 +3766,8 @@ namespace
         if (!player)
             return;
         if (g_pendingBackup <= 0 && g_backupVehicleHandle < 0 &&
-            !g_backupRequestQueue.empty() && *(int8_t*)((uint8_t*)player + kPedArea) == 0)
+            !g_backupRequestQueue.empty() && policeai::IsBackupDispatchLocationReady(
+                true, *(int8_t*)((uint8_t*)player + kPedArea)))
         {
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();

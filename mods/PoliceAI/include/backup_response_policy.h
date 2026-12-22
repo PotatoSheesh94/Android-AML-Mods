@@ -21,6 +21,11 @@ namespace policeai
     constexpr float kBackupResponseNearSpeed = 18.0f;
     constexpr float kBackupResponseTargetRefreshDistanceSquared = 144.0f;
 
+    inline bool IsBackupDispatchLocationReady(bool playerAvailable, int areaCode) noexcept
+    {
+        return playerAvailable && areaCode == 0;
+    }
+
     inline bool AreBackupDispatchModelsReady(
         bool vehicleLoaded,
         bool pedestrianLoaded,

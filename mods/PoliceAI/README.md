@@ -1,3 +1,9 @@
+## Police AI 0.9.47: location-independent backup requests
+
+- Ground backup requests can be made from interiors and any exterior map location. Interior requests remain queued and automatically begin when the player returns to the exterior world, where GTA road nodes and safe vehicle spawn coordinates are valid.
+- Maverick air-support requests can also be made indoors. The accepted request remains pending instead of being cancelled, then launches automatically when the player exits to the exterior world.
+- Requests are not restricted to a city, district, police station, or wanted-level area. Safe off-screen spawn checks remain enabled to avoid creating vehicles inside buildings or around the player.
+
 ## Police AI 0.9.46: emergency traffic-light override and native obstacle avoidance
 
 - Convoy dismount now checks GTA's native `IS_CHAR_IN_ANY_CAR` state as well as the ped's vehicle pointer. A stale SA:COOP vehicle pointer can no longer make an officer appear already on foot while still seated.
