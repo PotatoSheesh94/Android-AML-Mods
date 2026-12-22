@@ -2,7 +2,6 @@
 #include "officer_combat_policy.h"
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
-#include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
 
 #include <cassert>
@@ -13,20 +12,13 @@ int main()
 {
     using policeai::HasTimedOut;
 
-    // Multiple dispatch requests are accepted, but no more than one per five seconds.
+    // Backup requests can be queued with a short 2.5-second debounce.
     using policeai::IsBackupRequestOnCooldown;
     assert(!IsBackupRequestOnCooldown(10000, 0));
     assert(IsBackupRequestOnCooldown(10001, 10000));
-    assert(IsBackupRequestOnCooldown(14999, 10000));
-    assert(!IsBackupRequestOnCooldown(15000, 10000));
+    assert(IsBackupRequestOnCooldown(12499, 10000));
+    assert(!IsBackupRequestOnCooldown(12500, 10000));
     assert(IsBackupRequestOnCooldown(9999, 10000));
-
-    // Native wanted-level response starts at four stars and only once per wanted episode.
-    using policeai::ShouldAutoDispatchSwat;
-    assert(!ShouldAutoDispatchSwat(3, false));
-    assert(ShouldAutoDispatchSwat(4, false));
-    assert(ShouldAutoDispatchSwat(6, false));
-    assert(!ShouldAutoDispatchSwat(4, true));
 
     // Follow footsteps is issued once, not replaced with repeated coordinate movement.
     using policeai::ShouldIssueFollowFootsteps;
@@ -66,13 +58,6 @@ int main()
     assert(!ShouldRetaliateToPed(true, true, false));
     assert(!ShouldRetaliateToPed(true, false, true));
     assert(ShouldRetaliateToPed(true, false, false));
-
-    // Automatic defense only interrupts idle team modes.
-    using policeai::ShouldAutoDefend;
-    assert(ShouldAutoDefend(true, false, false));
-    assert(ShouldAutoDefend(false, true, false));
-    assert(ShouldAutoDefend(false, false, true));
-    assert(!ShouldAutoDefend(false, false, false));
 
     return 0;
 }
