@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.21, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.22, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -319,6 +319,7 @@ namespace
     bool g_convoyForceAll = false;
     bool g_convoyPlayerDriving = false;
     bool g_convoySingleFile = false; // for one-way and narrow roads
+    uint64_t g_convoyPlayerOutSinceMs = 0;
     std::vector<Vec3> g_playerTrail; // where the player has driven, newest last
     Vec3 g_playerLastSample{};
     uint64_t g_playerLastSampleMs = 0;
@@ -2378,6 +2379,39 @@ namespace
                 g_vehiclePoolSlotAddress ? 1 : 0);
         }
 
+        // When the player gets out, the escorts get out too. Moving everyone
+        // back to the pending list makes the exit loop below order them out.
+        if (playerHandle >= 0 && GetPedVehicleHandle(playerHandle) < 0)
+        {
+            if (!g_convoyPlayerOutSinceMs)
+                g_convoyPlayerOutSinceMs = now;
+            if (policeai::HasTimedOut(now, g_convoyPlayerOutSinceMs, 1500) &&
+                (!g_convoyCruisers.empty() || !g_convoyRiders.empty()))
+            {
+                std::vector<int> dismounting;
+                for (const ConvoyCruiser& unit : g_convoyCruisers)
+                {
+                    if (g_getVehicle && g_getVehicle(unit.vehicleHandle))
+                        ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
+                    dismounting.push_back(unit.officerHandle);
+                }
+                for (const ConvoyRider& rider : g_convoyRiders)
+                    dismounting.push_back(rider.officerHandle);
+                g_convoyCruisers.clear();
+                g_convoyRiders.clear();
+                for (int handle : dismounting)
+                {
+                    if (GetPedVehicleHandle(handle) < 0)
+                        ScriptCommand(0x05E1).I(handle).Run(); // cancel car entry
+                    QueueConvoyOfficer(handle);
+                }
+                Toast("Officers are getting out with you.");
+                WriteLog("INFO", "Player left the vehicle. Escort officers dismounting. count=%zu.", dismounting.size());
+            }
+        }
+        else
+            g_convoyPlayerOutSinceMs = 0;
+
         // Escort officers must leave their current vehicle before a new escort
         // car can be created. Retry the native leave task if it is interrupted.
         for (int handle : g_convoyPendingOfficerHandles)
@@ -2558,12 +2592,35 @@ namespace
                 continue;
             }
 
-            // Formation by position in the convoy: left wing, right wing, rear.
-            const int slot = (int)(i % 3);
-            const float backDistance = g_convoySingleFile
-                ? 12.0f + (float)i * 11.0f
-                : 12.0f + (float)(i / 3) * 20.0f + (slot == 2 ? 10.0f : 0.0f);
-            const float lateralDistance = g_convoySingleFile || slot == 2 ? 0.0f
+            // Rank cars by how close they already are, so none has to overtake.
+            auto carDistance = [&playerPosition](int vehicleHandle)
+            {
+                Vec3 position{};
+                ScriptCommand(0x00AA).I(vehicleHandle)
+                    .Out(reinterpret_cast<int32_t*>(&position.x))
+                    .Out(reinterpret_cast<int32_t*>(&position.y))
+                    .Out(reinterpret_cast<int32_t*>(&position.z))
+                    .Run();
+                return DistanceSquared(position, playerPosition);
+            };
+            const float ownDistance = carDistance(unit.vehicleHandle);
+            size_t rank = 0;
+            for (size_t o = 0; o < g_convoyCruisers.size(); ++o)
+            {
+                if (o == i || g_convoyCruisers[o].boarding)
+                    continue;
+                const float otherDistance = carDistance(g_convoyCruisers[o].vehicleHandle);
+                if (otherDistance < ownDistance || (otherDistance == ownDistance && o < i))
+                    ++rank;
+            }
+
+            // Stopped players always get a single-file line.
+            const bool singleFile = g_convoySingleFile || g_playerSpeed < 2.0f;
+            const int slot = (int)(rank % 3);
+            const float backDistance = singleFile
+                ? 7.5f + (float)rank * 7.0f
+                : 7.5f + (float)(rank / 3) * 14.0f + (slot == 2 ? 7.0f : 0.0f);
+            const float lateralDistance = singleFile || slot == 2 ? 0.0f
                 : slot == 0 ? -3.5f : 3.5f;
 
             // Walk back along the player's path to this slot's distance.
@@ -2608,7 +2665,7 @@ namespace
                 const float dy = other.y - carPosition.y;
                 const float ahead = dx * carX + dy * carY;
                 const float side = std::fabs(dx * carY - dy * carX);
-                return ahead > 0.0f && ahead < 10.0f && side < 2.5f;
+                return ahead > 0.0f && ahead < 6.5f && side < 2.2f;
             };
             bool carAhead = inFront(playerPosition);
             for (const ConvoyCruiser& other : g_convoyCruisers)
@@ -2635,7 +2692,7 @@ namespace
                 backDistance, carAhead);
 
             const bool targetMoved = !unit.taskIssued ||
-                DistanceSquared(target, unit.lastTarget) >= 100.0f;
+                DistanceSquared(target, unit.lastTarget) >= 16.0f;
             const bool orderDue = !unit.lastOrderMs || now - unit.lastOrderMs >= 1000;
             const bool orderExpired = !unit.lastOrderMs || now - unit.lastOrderMs >= 5000;
             if (!waitingForRiders && ((targetMoved && orderDue) || orderExpired))

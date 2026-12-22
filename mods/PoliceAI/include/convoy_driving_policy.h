@@ -10,13 +10,15 @@ namespace policeai
     inline float EscortCruiseSpeed(float playerSpeed, float gap, float toPlayer,
         float slotBack, bool carAhead) noexcept
     {
-        float speed = playerSpeed + std::min((gap - 6.0f) * 0.6f, 15.0f);
-        if (toPlayer < slotBack - 5.0f)
+        const bool playerStopped = playerSpeed < 2.0f;
+        float speed = playerSpeed + std::min((gap - 2.0f) * 0.8f, 15.0f);
+        if (playerStopped)
+            // Keep creeping until actually lined up behind the player.
+            speed = (gap < 2.5f || toPlayer < slotBack - 2.0f) ? 0.0f : std::max(speed, 4.0f);
+        else if (toPlayer < slotBack - 2.0f)
             speed = playerSpeed - 6.0f; // too close to the player: drop back
-        if (playerSpeed < 2.0f && gap < 8.0f)
-            speed = 0.0f;               // player stopped and escort is in place
         if (carAhead)
-            speed = std::min(speed, 6.0f); // do not ram the car in front
+            speed = std::min(speed, playerStopped ? 0.0f : playerSpeed - 2.0f);
         return std::clamp(speed, 0.0f, 45.0f);
     }
 }
