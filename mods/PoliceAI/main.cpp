@@ -2286,10 +2286,12 @@ namespace
                     // SCM SWAT-rope creator and accepts world-space coordinates.
                     const int index = g_swatRappellersCreated;
                     float helicopterHeadingDegrees = 0.0f;
-                    ScriptCommand(0x0174)
+                    const bool headingRead = ScriptCommand(0x0174)
                         .I(g_backupVehicleHandle)
                         .Out(reinterpret_cast<int32_t*>(&helicopterHeadingDegrees))
                         .Run(); // GET_CAR_HEADING, returned in degrees
+                    if (!headingRead || !std::isfinite(helicopterHeadingDegrees))
+                        helicopterHeadingDegrees = 0.0f;
 
                     const float headingRadians = helicopterHeadingDegrees * 0.01745329252f;
                     const float localX = (index % 2 == 0) ? -1.2f : 1.2f;
