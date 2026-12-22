@@ -1,4 +1,19 @@
-## Police AI 0.9.48: native helicopter pursuit and style-2 escort
+## Police AI 0.9.49: SA:COOP synchronization and native wanted levels
+
+- Emergency backup and escort/convoy drivers both use GTA native driving style 2.
+- Removed the LAPD1 zero-wanted override. Police AI no longer clears wanted stars or changes the game's maximum wanted level. SA:COOP can now transmit the normal wanted level while the player is on foot or driving.
+- Compared SA:COOP's player state code. Its in-car `WireCommon` and on-foot `WireOnFoot` states both include the current wanted level.
+- Compared SA:COOP's `Peds::ScanOwned` and `Vehicles::ScanTraffic` paths. Nearby Police AI mission peds and supported police vehicles are eligible for the existing SA:COOP replication system. Police AI adds no custom protocol fields.
+- All manually created Police AI backup officers, including the patrol-cruiser driver and Maverick pilot, use managed mission ped type 27. This avoids treating the mod's own driver as an ordinary native COP ped and reserves the correct mission-ped mirror path.
+- Police AI's custom script commands run outside SA:COOP's active mission-script context. Its tick hook chains with SA:COOP's ELF PLT/GOT tick interposition, so Police AI entities are not accidentally classified as story-script-owned entities.
+- LAPD1 recognition and voice scans exclude SA:COOP player copies and mirrored Police AI backup models (LAPD1, SWAT, and military). SWAT rappeller discovery is bounded to the local Maverick and player deployment area so another nearby player's SWAT crew is not claimed.
+- Centralized native vehicle position and heading reads. GTA getter opcodes that only write output values are no longer treated as conditional success checks. The same correction applies to ground-height, road-node, vehicle-model, and SWAT landing-height reads.
+- Maverick air support uses native `POLICE_HELI_CHASE_ENTITY` with the player's current vehicle handle when driving, and the player ped when on foot. The follow state no longer depends on the script condition flag returned by a task command. Its pursuit order refreshes when the target changes and periodically while active.
+- Removed the helicopter's unrelated recorded-path speed command. The helicopter uses GTA's native flight task and cruise-speed setting.
+- CI must pass source validation and both Police AI ABI builds. Multiplayer entity visibility, seat transitions, damage, and disconnect behavior still require a two-player SA:COOP in-game test on GTA SA Android 2.11.311.
+
+## Previous Police AI 0.9.48 changes
+
 
 - Emergency backup and escort/convoy drivers both use GTA native driving style 2. Both avoid cars and pedestrians, ignore traffic lights, and retain native reverse recovery when blocked.
 - Maverick air support now uses GTA's native `POLICE_HELI_CHASE_ENTITY` task against the local player and their current vehicle. It no longer switches away from the player to chase a separate attacker, so the helicopter keeps tracking the player on foot or while driving.
@@ -10,6 +25,7 @@
 - Ground backup requests can be made from interiors and any exterior map location. Interior requests remain queued and automatically begin when the player returns to the exterior world, where GTA road nodes and safe vehicle spawn coordinates are valid.
 - Maverick air-support requests can also be made indoors. The accepted request remains pending instead of being cancelled, then launches automatically when the player exits to the exterior world.
 - Requests are not restricted to a city, district, police station, or wanted-level area. Safe off-screen spawn checks remain enabled to avoid creating vehicles inside buildings or around the player.
+
 
 ## Police AI 0.9.46: emergency traffic-light override and native obstacle avoidance
 
@@ -93,6 +109,10 @@ These are source-level changes. Actual SWAT retaliation, weapon animation, arriv
 - Compared the Police AI backend with `Karimov-Akbar/sa-coop-android` `main` at commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`.
 - Confirmed the ARM64 `libGame.so` GNU build ID used by Police AI matches the build ID pinned by SA:COOP for GTA SA Android 2.11.311.
 - Cross-checked the `CRunningScript` size and key offsets, the 128-entry scripted-task record size and ped-pointer offset, CPed position/health/type/vehicle offsets, pool handle encoding, and the CPed speech entity layout against SA:COOP source.
+- SA:COOP's `Peds::ScanOwned` scans nearby non-player peds, including mission peds, and excludes player peds and remote player copies. Police AI-created officers use mission ped type 27 and are eligible for this scan.
+- SA:COOP's `Vehicles::ScanTraffic` scans nearby supported vehicle models, including the Police AI fleet and Police Maverick. SA:COOP updates vehicles before peds so replicated occupants can reference the vehicle network ID.
+- SA:COOP includes wanted level in both in-car and on-foot player state. Police AI no longer suppresses wanted stars for LAPD1.
+- SA:COOP uses ELF PLT/GOT interposition for its `OS_ApplicationTick` wrapper. Police AI uses AML's function hook. The SA:COOP interposer preserves the original slot target, allowing the two tick paths to chain rather than replacing one another.
 - Police AI-created peds and vehicles are left to SA:COOP's normal owned-entity scanning and replication. Police AI does not add or change SA:COOP protocol fields.
 - ARMv7 currently compiles in CI but Police AI deliberately refuses to activate there. Runtime support is limited to the verified ARM64 game build.
 - Source inspection cannot prove that every task, vehicle seat transition, combat event, or multiplayer mission remains synchronized in a live session. Test with at least two SA:COOP players before treating multiplayer behavior as verified.
@@ -360,8 +380,9 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 
 ## LAPD1 wanted-level and pedestrian response
 
-- While the player uses LAPD1 model 280, the mod sets GTA's maximum wanted level to zero and repeatedly clears the current wanted level. Crime reports therefore cannot produce a wanted star while this protection is active.
-- The mod uses GTA's native wanted-level script commands. It does not add a custom crime detector or custom wanted system. When the player changes away from LAPD1 or the mod unloads, the normal six-star ceiling is restored.
+- Police AI does not clear the player's wanted level or change GTA's maximum wanted level. LAPD1 model 280 can receive the normal wanted stars.
+- SA:COOP includes the current wanted level in both its in-car and on-foot player state, so wanted stars remain synchronized with other players.
+- Backup and air-support requests remain controlled by the Police AI overlay. Removing the zero-wanted override does not add automatic SWAT dispatch or a custom wanted-level system.
 - No player ped-type mutation or global relationship-table modification is performed. Nearby ambient pedestrians can receive a reversible per-character respect relationship toward PLAYER1 while LAPD1 is active. Backup officers use a reserved mission ped type so native COP criminal-hunting behavior does not take over their tasks.
 
 ## Native police loadout and animation

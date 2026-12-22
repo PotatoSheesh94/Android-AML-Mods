@@ -54,8 +54,13 @@ jobs:
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_follow_policy.h
           test -f mods/PoliceAI/include/backup_response_policy.h
+          test -f mods/PoliceAI/include/native_gtasa_211311.h
+          test -f mods/PoliceAI/include/native_task_inspector.h
+          test -f mods/PoliceAI/include/police_ai_config.h
+          test -f mods/PoliceAI/src/native_task_inspector.cpp
           test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
           test -f mods/PoliceAI/tests/backup_response_policy_test.cpp
+          test -f mods/PoliceAI/tests/police_ai_config_test.cpp
           test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
@@ -107,6 +112,15 @@ jobs:
             -o build/tests/policeai-rapid-backup-test
           ./build/tests/policeai-rapid-backup-test
 
+      - name: Run Police AI AML config policy tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/police_ai_config_test.cpp \
+            -o build/tests/policeai-config-test
+          ./build/tests/policeai-config-test
+
       - name: Verify Police AI protection-only contract
         shell: bash
         run: |
@@ -146,6 +160,49 @@ jobs:
           grep -Fq 'g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets' mods/PoliceAI/main.cpp
           grep -Fq 'kPedPlayerData = 0x540' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x04ED).S("COLT45").Run();' mods/PoliceAI/main.cpp
+
+      - name: Verify Police AI SA:COOP compatibility contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Eq 'UpdateNeverWanted|g_neverWantedApplied|ScriptCommand\(0x01F0\)\.I\(0\)|ScriptCommand\(0x010D\)\.I\(0\)\.I\(0\)|ScriptCommand\(0x0110\)\.I\(0\)' mods/PoliceAI/main.cpp; then
+            echo "Police AI must not suppress or clear native wanted levels."
+            exit 1
+          fi
+          grep -Fq 'bool ReadVehiclePosition' mods/PoliceAI/main.cpp
+          grep -Fq 'bool ReadVehicleHeading' mods/PoliceAI/main.cpp
+          test "$(grep -Fc 'ScriptCommand(0x00AA)' mods/PoliceAI/main.cpp)" -eq 1
+          test "$(grep -Fc 'ScriptCommand(0x0174)' mods/PoliceAI/main.cpp)" -eq 1
+          grep -Fq 'std::isfinite(groundZ)' mods/PoliceAI/main.cpp
+          grep -Fq 'std::isfinite(heightAboveGround)' mods/PoliceAI/main.cpp
+          grep -Fq 'g_airSupportFollowingPlayer = true' mods/PoliceAI/main.cpp
+          grep -Fq 'g_airSupportTargetVehicleHandle = playerVehicleHandle' mods/PoliceAI/main.cpp
+          grep -Fq 'POLICE_HELI_CHASE_ENTITY task issued' mods/PoliceAI/main.cpp
+          grep -Fq '.F(20.0f).Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'kBackupOfficerPedType = 27' mods/PoliceAI/main.cpp
+          grep -Fq 'remotePoliceCopy' mods/PoliceAI/main.cpp
+          grep -Fq 'pedModel == kMilitarySoldierModel' mods/PoliceAI/main.cpp
+          grep -Fq 'victimModel == kMilitarySoldierModel' mods/PoliceAI/main.cpp
+          grep -Fq 'kPedPlayerData) != nullptr' mods/PoliceAI/main.cpp
+          grep -Fq 'DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f' mods/PoliceAI/main.cpp
+          grep -Fq 'TrackNativeSwatRappellers(helicopterPosition, PedPosition(player), now)' mods/PoliceAI/main.cpp
+          grep -Fq '!ScriptCommand(0x0611).I(handle).S("abseil").Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'kBackupEscortDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
+          if grep -Fq '0x06FD' mods/PoliceAI/main.cpp; then
+            echo "Unrelated recorded-path speed command must not be used for helicopter flight."
+            exit 1
+          fi
+          grep -Fq '_ZNK12CTaskManager20FindActiveTaskByTypeEi' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq '_ZNK16CPedIntelligence13GetTaskUseGunEv' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq '_ZN16CPedIntelligence10ClearTasksEbb' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq 'kPedWeaponSkillOffset = 0x8FC' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq 'defined(__aarch64__) || defined(AML64)' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq 'ResolveNativeTaskApi' mods/PoliceAI/main.cpp
+          grep -Fq 'IsPedEnteringVehicle' mods/PoliceAI/main.cpp
+          grep -Fq 'FormatPedTaskSnapshot' mods/PoliceAI/main.cpp
+          grep -Fq 'SyncOfficerCopWeaponSkillByte' mods/PoliceAI/main.cpp
+          grep -Fq 'GetInterface("AMLConfig")' mods/PoliceAI/main.cpp
+          grep -Fq 'src/native_task_inspector.cpp' mods/PoliceAI/Android.mk
 
       - name: Check for accidental empty project files
         shell: bash
