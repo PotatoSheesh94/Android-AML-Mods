@@ -75,7 +75,11 @@ public final class PoliceAIOverlay {
             final Button button = makeButton(activity, LABELS[i]);
             controls.add(button);
             FrameLayout.LayoutParams params = defaultParams(activity, i);
-            String key = "button_" + i;
+            // Keep the old edit-button preference slot (9) reserved. The two
+            // new air-support controls use slots 10 and 11 so saved layouts do
+            // not unexpectedly move the new buttons to the old edit position.
+            int positionIndex = i < 9 ? i : i + 1;
+            String key = "button_" + positionIndex;
             if (prefs.contains(key + "_x") && prefs.contains(key + "_y")) {
                 params.gravity = Gravity.TOP | Gravity.LEFT;
                 params.leftMargin = clamp(prefs.getInt(key + "_x", params.leftMargin), 0,
@@ -90,7 +94,7 @@ public final class PoliceAIOverlay {
                     }
                 }
             });
-            installDrag(activity, button, i);
+            installDrag(activity, button, positionIndex);
             root.addView(button, params);
         }
 
@@ -101,6 +105,14 @@ public final class PoliceAIOverlay {
                 Gravity.BOTTOM | Gravity.RIGHT);
         editParams.rightMargin = dp(activity, 12);
         editParams.bottomMargin = dp(activity, 18);
+        String editKey = "button_9";
+        if (prefs.contains(editKey + "_x") && prefs.contains(editKey + "_y")) {
+            editParams.gravity = Gravity.TOP | Gravity.LEFT;
+            editParams.leftMargin = clamp(prefs.getInt(editKey + "_x", editParams.leftMargin), 0,
+                    Math.max(0, activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 124)));
+            editParams.topMargin = clamp(prefs.getInt(editKey + "_y", editParams.topMargin), 0,
+                    Math.max(0, activity.getResources().getDisplayMetrics().heightPixels - dp(activity, 48)));
+        }
         editButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 editMode = !editMode;
@@ -110,7 +122,7 @@ public final class PoliceAIOverlay {
             }
         });
         root.addView(editButton, editParams);
-        installDrag(activity, editButton, LABELS.length - 1);
+        installDrag(activity, editButton, 9);
         editButton.bringToFront();
 
         activity.addContentView(root, new ViewGroup.LayoutParams(
