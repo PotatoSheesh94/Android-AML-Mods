@@ -164,6 +164,8 @@ jobs:
           grep -Fq '.F(20.0f).Run()' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupOfficerPedType = 27' mods/PoliceAI/main.cpp
           grep -Fq 'remotePoliceCopy' mods/PoliceAI/main.cpp
+          grep -Fq 'pedModel == kMilitarySoldierModel' mods/PoliceAI/main.cpp
+          grep -Fq 'victimModel == kMilitarySoldierModel' mods/PoliceAI/main.cpp
           grep -Fq 'kPedPlayerData) != nullptr' mods/PoliceAI/main.cpp
           grep -Fq 'DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f' mods/PoliceAI/main.cpp
           grep -Fq 'TrackNativeSwatRappellers(helicopterPosition, PedPosition(player), now)' mods/PoliceAI/main.cpp
