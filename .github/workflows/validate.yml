@@ -54,8 +54,13 @@ jobs:
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_follow_policy.h
           test -f mods/PoliceAI/include/backup_response_policy.h
+          test -f mods/PoliceAI/include/native_gtasa_211311.h
+          test -f mods/PoliceAI/include/native_task_inspector.h
+          test -f mods/PoliceAI/include/police_ai_config.h
+          test -f mods/PoliceAI/src/native_task_inspector.cpp
           test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
           test -f mods/PoliceAI/tests/backup_response_policy_test.cpp
+          test -f mods/PoliceAI/tests/police_ai_config_test.cpp
           test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
@@ -106,6 +111,15 @@ jobs:
             mods/PoliceAI/tests/backup_response_policy_test.cpp \
             -o build/tests/policeai-rapid-backup-test
           ./build/tests/policeai-rapid-backup-test
+
+      - name: Run Police AI AML config policy tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/police_ai_config_test.cpp \
+            -o build/tests/policeai-config-test
+          ./build/tests/policeai-config-test
 
       - name: Verify Police AI protection-only contract
         shell: bash
@@ -178,6 +192,17 @@ jobs:
             echo "Unrelated recorded-path speed command must not be used for helicopter flight."
             exit 1
           fi
+          grep -Fq '_ZNK12CTaskManager20FindActiveTaskByTypeEi' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq '_ZNK16CPedIntelligence13GetTaskUseGunEv' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq '_ZN16CPedIntelligence10ClearTasksEbb' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq 'kPedWeaponSkillOffset = 0x8FC' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq 'defined(__aarch64__) || defined(AML64)' mods/PoliceAI/include/native_gtasa_211311.h
+          grep -Fq 'ResolveNativeTaskApi' mods/PoliceAI/main.cpp
+          grep -Fq 'IsPedEnteringVehicle' mods/PoliceAI/main.cpp
+          grep -Fq 'FormatPedTaskSnapshot' mods/PoliceAI/main.cpp
+          grep -Fq 'SyncOfficerCopWeaponSkillByte' mods/PoliceAI/main.cpp
+          grep -Fq 'GetInterface("AMLConfig")' mods/PoliceAI/main.cpp
+          grep -Fq 'src/native_task_inspector.cpp' mods/PoliceAI/Android.mk
 
       - name: Check for accidental empty project files
         shell: bash
