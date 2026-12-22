@@ -3853,7 +3853,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.5 initialized. SWAT deployment uses the native CHeli::SendDownSwat routine.");
+    logger->Info("Police AI 0.8.5 initialized. SWAT deployment uses native SCM opcode 0503.");
     WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.5 native backend ready.");
 }
 
