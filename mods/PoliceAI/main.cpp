@@ -1133,6 +1133,8 @@ namespace
 
     bool IsInVehicle(void* ped);
 
+    void RefreshSaCoopPlayerBridge();
+
     void* GetAttackerByHandle(int handle, void* player)
     {
         if (handle < 0 || !player || !g_getPed)
