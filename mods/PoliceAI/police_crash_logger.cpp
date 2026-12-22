@@ -28,6 +28,7 @@ namespace
     struct ModuleRange { uintptr_t start=0; uintptr_t end=0; uintptr_t imageBase=0; char name[96]{}; };
     ModuleRange g_modules[1024]{};
     size_t g_moduleCount=0;
+    volatile sig_atomic_t g_crashStage=0;
 
     int CollectModuleRanges(dl_phdr_info* info, size_t, void*)
     {
@@ -151,6 +152,8 @@ namespace
             AppendText(line, sizeof(line), length, " tid=");
             AppendUnsigned(line, sizeof(line), length,
                 (uint64_t)syscall(SYS_gettid), 10);
+            AppendText(line, sizeof(line), length, " police_ai_stage=");
+            AppendUnsigned(line, sizeof(line), length, (uint64_t)g_crashStage, 10);
             AppendText(line, sizeof(line), length, "\n");
             WriteAll(g_crashLogFd, line, length);
             fsync(g_crashLogFd);
@@ -173,13 +176,18 @@ namespace
             }
 
             if (previous.sa_flags & SA_SIGINFO)
-                previous.sa_sigaction(signalNumber, info, nullptr);
+                previous.sa_sigaction(signalNumber, info, context);
             else
                 previous.sa_handler(signalNumber);
         }
 
         _exit(128 + signalNumber);
     }
+}
+
+void SetPoliceCrashStage(int stage)
+{
+    g_crashStage = (sig_atomic_t)stage;
 }
 
 void InitializePoliceCrashLogger()
