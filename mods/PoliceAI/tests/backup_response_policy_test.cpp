@@ -19,6 +19,7 @@ int main()
 
     assert(kBackupEntryRetryIntervalMs == 2500);
     assert(kBackupVehicleTaskRetryMs == 7000);
+    assert(kBackupVehicleTaskTargetChangeCooldownMs == 2500);
     assert(kBackupResponseSpawnOffset < 180.0f);
     assert(kBackupResponseCruiseSpeed > 45.0f);
     assert(kBackupResponseNearSpeed < kBackupResponseCruiseSpeed);
