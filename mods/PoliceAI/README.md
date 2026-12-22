@@ -1,3 +1,18 @@
+## Police AI 0.9.39: protection-only officers and faster backup
+
+- Removed automatic criminal scanning and the old Investigate, Pursuit, and Arrest side-quest behavior. Backup officers no longer abandon the protection detail to hunt unrelated pedestrians.
+- Removed the patrol-cruiser suspect pursuit order. The patrol cruiser is escort-only and follows the player.
+- Removed automatic wanted-level SWAT dispatch. Backup units are requested through the player's backup controls.
+- Officers respond to confirmed damage against the player, backup officers, and the patrol-cruiser officer. The response no longer depends on whether the team is currently in Follow, Guard, or Hold mode.
+- Added per-pedestrian respect toward PLAYER1 for managed officers. This avoids global ped-type changes and prevents a managed SWAT officer from treating an accidental punch as a reason to kill the player.
+- LAPD backup count is fixed at two officers and no longer scales up by scanning for nearby criminals.
+- SWAT uses Standard weapon skill for a single Micro SMG. Accuracy and shoot rate remain at 100.
+- Vehicle, pedestrian, and weapon models are requested in parallel. Ground response spawn points are closer, emergency driving speed is increased, and the vehicle route refreshes more often.
+- Passenger entry retries every 2.5 seconds. Vehicle route tasks are refreshed when the target moves or after seven seconds, while duplicate active task suppression remains enabled.
+- The backup request debounce is reduced to 2.5 seconds.
+
+These are source-level changes. Actual SWAT retaliation, weapon animation, arrival timing, and SA:COOP mission stability still require in-game verification on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.38
 
 - Corrected the AML mod metadata version to 0.9.38 so the installed-mod listing and runtime session header identify the same build.
