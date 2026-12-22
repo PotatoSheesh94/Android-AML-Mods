@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.9, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.0, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -663,12 +663,13 @@ namespace
                 std::find(g_swatKnownPedHandles.begin(), g_swatKnownPedHandles.end(), handle) != g_swatKnownPedHandles.end())
                 continue;
 
-            // CHeli::SendDownSwat creates the ped at one of the four rope
-            // attachment points. A newly-created SWAT model within this small
-            // radius is therefore an officer deployed by this helicopter.
+            // The native rope task can move a newly-created officer more than
+            // 25m from the aircraft between two 120ms updates. The pre-dispatch
+            // pool snapshot is the reliable discriminator, so track every new
+            // SWAT-model ped while this one helicopter deployment is active.
+            // Do not discard a real rappeller merely because it has descended
+            // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
-            if (DistanceSquared(pedPosition, helicopterPosition) > 625.0f)
-                continue;
 
             g_swatKnownPedHandles.push_back(handle);
             g_backupRappelHandles.push_back(handle);
@@ -1883,7 +1884,11 @@ namespace
         }
 
         // The native create-inside-car opcode places the driver in the seat.
-        GrantBackupAgencyLoadout(driverHandle, g_backupAgency);
+        // The SWAT pilot must remain an unarmed transport pilot. Giving the
+        // model-285 driver the SWAT minigun loadout makes the helicopter engage
+        // the player during its police-heli chase mission.
+        if (!g_backupIsHelicopter)
+            GrantBackupAgencyLoadout(driverHandle, g_backupAgency);
         g_officers.push_back(driverHandle);
         g_backupOfficerHandles.push_back(driverHandle);
         int created = 1;
@@ -2145,8 +2150,32 @@ namespace
                 }
                 g_backupRappelReleaseAtMs = 0;
                 g_swatDeploymentPending = false;
-                g_lastOrderMs = 0;
-                WriteLog("INFO", "SWAT rappel descent completed. %d living rappellers confirmed below helicopter height.", released);
+
+                // CHeli's native rope sequence ends with WANDER_COP. Replace
+                // that post-landing wander task only after every living
+                // rappeller is confirmed on the ground, then register each
+                // officer with the normal Police AI follow/protect controller.
+                g_mode = OfficerMode::Follow;
+                g_suspectHandle = -1;
+                g_followFootstepsIssuedHandles.clear();
+                g_protectTaskIssuedHandles.clear();
+                for (int handle : g_backupRappelHandles)
+                {
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (!officer || officer == player ||
+                        *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                        IsInVehicle(officer))
+                        continue;
+                    const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+                    if (playerHandle >= 0)
+                    {
+                        ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
+                        g_followFootstepsIssuedHandles.push_back(handle);
+                        WriteLog("INFO", "Assigned native follow-footsteps task to landed SWAT officer %d.", handle);
+                    }
+                }
+                g_lastOrderMs = now;
+                WriteLog("INFO", "SWAT rappel descent completed. %d living rappellers confirmed below helicopter height and assigned to follow the player.", released);
 
                 BeginSwatHelicopterDeparture(player, now);
                 WriteLog("INFO", "SWAT rappellers are clear of the helicopter. Departure sequence started.");
