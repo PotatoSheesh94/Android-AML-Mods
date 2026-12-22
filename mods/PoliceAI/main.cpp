@@ -5990,12 +5990,12 @@ namespace
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
+        else
+            WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         WriteLog(g_pedSayContext && g_pedGetTalking && g_pedSpeechInitialise && g_pedSpeechStop ? "INFO" : "WARN",
             "LAPD1 native speech backend: Say=%d GetPedTalking=%d SpeechInitialise=%d StopCurrentSpeech=%d.",
             g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
             g_pedSpeechInitialise ? 1 : 0, g_pedSpeechStop ? 1 : 0);
-        else
-            WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         if (g_pedSetDefaultDecisionMaker)
             WriteLog("INFO", "Native CPed::SetPedDefaultDecisionMaker resolved for backup NPC threat awareness.");
         else
