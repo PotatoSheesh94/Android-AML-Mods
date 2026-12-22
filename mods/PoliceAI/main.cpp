@@ -3122,8 +3122,10 @@ namespace
             playerHandle, playerVehicleHandle, playerVehicleModel,
             playerVehicleDriver, playerIsOnBike);
         g_convoyPlayerDriving = playerDriving;
-        // Pending officers wait at their current location instead of running
-        // after the player while the controller streams or creates a cruiser.
+        // Officers who have not found an escort car must keep moving toward
+        // the player. Standing them still here caused them to be left behind,
+        // then the original response van drove to the player and dropped them
+        // off at the dispatch arrival point.
         if (g_convoyModeActive && playerDriving && now >= g_convoyNextHoldAtMs)
         {
             for (int handle : g_convoyPendingOfficerHandles)
@@ -3131,7 +3133,11 @@ namespace
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
                     GetPedVehicleHandle(handle) < 0)
-                    ScriptCommand(0x05B9).I(handle).I(2500).Run();
+                {
+                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
+                    WriteLog("INFO", "USE CRUISER pending officer continues on-foot pursuit until an escort car is available. officer=%d player=%d.",
+                        handle, playerHandle);
+                }
             }
             g_convoyNextHoldAtMs = now + 1800;
         }
@@ -4205,6 +4211,78 @@ namespace
                 }
                 g_backupRappelReleaseAtMs = now + 500;
             }
+        }
+
+        // USE CRUISER takes ownership of ground-backup transport. Do not let
+        // the original dispatch van continue toward the player's moving
+        // position and perform its normal arrival drop-off. Release its crew
+        // immediately so each officer can follow on foot until assigned an
+        // individual police/military escort vehicle.
+        if (g_convoyModeActive && g_convoyForceAll && !g_backupIsHelicopter &&
+            g_backupVehicleHandle >= 0)
+        {
+            g_backupArrivalHandled = true;
+            g_backupArrivalHandledAtMs = now;
+            g_backupArrivalNodeValid = false;
+            g_backupDriveTaskIssued = false;
+            g_backupPatrolWanderIssued = false;
+            ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run();
+
+            bool crewStillInside = false;
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                    GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+                {
+                    g_convoyDismountStates.erase(std::remove_if(g_convoyDismountStates.begin(),
+                        g_convoyDismountStates.end(),
+                        [handle](const ConvoyExitState& state) {
+                            return state.officerHandle == handle;
+                        }), g_convoyDismountStates.end());
+                    continue;
+                }
+
+                crewStillInside = true;
+                auto state = std::find_if(g_convoyDismountStates.begin(),
+                    g_convoyDismountStates.end(),
+                    [handle](const ConvoyExitState& entry) {
+                        return entry.officerHandle == handle;
+                    });
+                if (state == g_convoyDismountStates.end() ||
+                    policeai::HasTimedOut(now, state->lastIssuedAtMs, 2500))
+                {
+                    ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+                    if (state == g_convoyDismountStates.end())
+                        g_convoyDismountStates.push_back({handle, now});
+                    else
+                        state->lastIssuedAtMs = now;
+                    WriteLog("INFO", "USE CRUISER released response-vehicle occupant for individual escort assignment. officer=%d vehicle=%d.",
+                        handle, g_backupVehicleHandle);
+                }
+            }
+
+            if (!crewStillInside)
+            {
+                WriteLog("INFO", "USE CRUISER released original dispatch vehicle. Individual escort assignments now control ground backup.");
+                g_backupVehicleHandle = -1;
+                g_backupDriverHandle = -1;
+                g_backupVehicleModel = 0;
+                g_backupPedModel = kLAPD1Model;
+                g_backupRequestedCount = 0;
+                g_backupSpawnedAtMs = 0;
+                g_backupArrivalHandled = false;
+                g_backupArrivalNodeValid = false;
+                g_backupDriveTaskIssued = false;
+                g_backupOfficerHandles.clear();
+                g_backupPassengerSeats.clear();
+                g_backupArrivalExitIssuedHandles.clear();
+                g_backupNextExitTaskAtMs = 0;
+                g_backupArrivalHandledAtMs = 0;
+                g_backupAgency = BackupAgency::LAPD;
+                g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+            }
+            return;
         }
 
         if (g_backupArrivalHandled)
