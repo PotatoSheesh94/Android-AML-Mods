@@ -2862,15 +2862,16 @@ namespace
         for (float offset : offsets)
         {
             const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 180.0f;
-            const float candidateY = origin.y + std::sin(angle) * 180.0f;
+            const float candidateX = origin.x + std::cos(angle) * policeai::kBackupResponseSpawnOffset;
+            const float candidateY = origin.y + std::sin(angle) * policeai::kBackupResponseSpawnOffset;
             Vec3 candidate{};
             float heading = 0.0f;
             if (!FindClosestBackupRoadNode({candidateX, candidateY, origin.z}, candidate, heading))
                 continue;
 
             const float distance = DistanceSquared(origin, candidate);
-            if (distance < 14400.0f || distance > 48400.0f)
+            if (distance < policeai::kBackupResponseMinSpawnDistanceSquared ||
+                distance > policeai::kBackupResponseMaxSpawnDistanceSquared)
                 continue;
 
             // Do not create the backup vehicle in the player's visible view.
@@ -3696,6 +3697,8 @@ namespace
                 request.agency == BackupAgency::FBI ? 490 :
                 request.agency == BackupAgency::Military ? kMilitaryPatriotModel : 596;
             g_lastBackupModelRequestMs = 0;
+            g_backupModelsRequested = false;
+            g_backupDriveTaskLastIssuedMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
             g_backupArrivalHandled = false;
@@ -3750,35 +3753,31 @@ namespace
         }
 
         const int carModel = g_backupVehicleModel;
-        if (!ScriptCommand(0x0248).I(carModel).Run())
-        {
-            if (now - g_lastBackupModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(carModel).Run();
-                g_lastBackupModelRequestMs = now;
-            }
-            return;
-        }
-        if (!ScriptCommand(0x0248).I(g_backupPedModel).Run())
-        {
-            if (now - g_lastBackupModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(g_backupPedModel).Run();
-                g_lastBackupModelRequestMs = now;
-            }
-            return;
-        }
         const int requiredWeaponModel = g_backupAgency == BackupAgency::SWAT ? kMicroSmgWeaponModel :
             g_backupAgency == BackupAgency::Military ? kM4WeaponModel : 0;
-        if (requiredWeaponModel > 0 && !ScriptCommand(0x0248).I(requiredWeaponModel).Run())
+        const bool carLoaded = ScriptCommand(0x0248).I(carModel).Run();
+        const bool pedLoaded = ScriptCommand(0x0248).I(g_backupPedModel).Run();
+        const bool weaponLoaded = requiredWeaponModel <= 0 ||
+            ScriptCommand(0x0248).I(requiredWeaponModel).Run();
+
+        // Stream all missing assets together instead of waiting one second
+        // between the vehicle, officer model, and weapon.
+        if (!policeai::AreBackupDispatchModelsReady(
+            carLoaded, pedLoaded, requiredWeaponModel > 0, weaponLoaded))
         {
-            if (now - g_lastBackupModelRequestMs >= 1000)
+            if (!g_backupModelsRequested || now < g_lastBackupModelRequestMs ||
+                now - g_lastBackupModelRequestMs >= 1500)
             {
-                ScriptCommand(0x0247).I(requiredWeaponModel).Run();
+                if (!carLoaded) ScriptCommand(0x0247).I(carModel).Run();
+                if (!pedLoaded) ScriptCommand(0x0247).I(g_backupPedModel).Run();
+                if (requiredWeaponModel > 0 && !weaponLoaded)
+                    ScriptCommand(0x0247).I(requiredWeaponModel).Run();
+                g_backupModelsRequested = true;
                 g_lastBackupModelRequestMs = now;
             }
             return;
         }
+        g_backupModelsRequested = false;
 
         const Vec3 origin = PedPosition(player);
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
@@ -4453,7 +4452,8 @@ namespace
         // the response pending if GTA has not yet registered a seat occupant.
         const bool driverSeated =
             GetVehicleDriverHandle(g_backupVehicleHandle) == g_backupDriverHandle;
-        if (now - g_lastBackupEntryRetryMs >= 12000)
+        if (!g_lastBackupEntryRetryMs || now < g_lastBackupEntryRetryMs ||
+            now - g_lastBackupEntryRetryMs >= policeai::kBackupEntryRetryIntervalMs)
         {
             if (!driverSeated && !g_backupIsHelicopter)
             {
@@ -4674,8 +4674,11 @@ namespace
 
         // Dispatch only after every officer has completed native seat entry.
         const Vec3 target = g_backupArrivalNode;
-        if (!g_backupDriveTaskIssued ||
-            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
+        const bool targetMoved =
+            DistanceSquared(target, g_backupLastDriveTarget) > policeai::kBackupResponseTargetRefreshDistanceSquared;
+        const bool retryDue = !g_backupDriveTaskLastIssuedMs || now < g_backupDriveTaskLastIssuedMs ||
+            now - g_backupDriveTaskLastIssuedMs >= policeai::kBackupVehicleTaskRetryMs;
+        if (policeai::ShouldIssueBackupVehicleOrder(g_backupDriveTaskIssued, targetMoved, retryDue))
         {
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
@@ -4690,11 +4693,12 @@ namespace
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             g_backupLastDriveTarget = target;
             g_backupDriveTaskIssued = true;
+            g_backupDriveTaskLastIssuedMs = now;
             g_lastBackupOrderMs = now;
         }
-        // Rush while far away, ease off before stopping.
         ScriptCommand(0x00AD).I(g_backupVehicleHandle)
-            .F(DistanceSquared(vehiclePosition, target) < 1225.0f ? 14.0f : kBackupResponseCruiseSpeed)
+            .F(DistanceSquared(vehiclePosition, target) < policeai::kBackupResponseNearDistanceSquared
+                ? policeai::kBackupResponseNearSpeed : kBackupResponseCruiseSpeed)
             .Run();
     }
 
