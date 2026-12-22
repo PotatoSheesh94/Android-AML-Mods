@@ -629,26 +629,30 @@ namespace
         return false;
     }
 
-    bool VehiclePoolHasRoom()
+    int VehiclePoolFreeSlots()
     {
         if (!g_vehiclePoolSlotAddress)
-            return false;
+            return 0;
 
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
         if (!pool)
-            return false;
+            return 0;
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
         if (!map || size <= 0)
-            return false;
+            return 0;
 
         int used = 0;
         for (int i = 0; i < size; ++i)
             if (map[i] >= 0)
                 ++used;
+        return size - used;
+    }
 
-        return (size - used) > 4;
+    bool VehiclePoolHasRoom()
+    {
+        return VehiclePoolFreeSlots() > 4;
     }
 
     int PedPoolFreeSlots()
@@ -2069,7 +2073,9 @@ namespace
             return;
         }
 
-        if (!VehiclePoolHasRoom())
+        // Keep one spare slot for unrelated game traffic while allowing
+        // multiple officers to receive their own escort vehicles.
+        if (VehiclePoolFreeSlots() <= 1)
         {
             if (!g_convoyPoolWarning)
             {
