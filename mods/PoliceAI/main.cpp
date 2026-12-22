@@ -94,15 +94,6 @@ namespace
         float z;
     };
 
-    struct RemotePlayerThreat
-    {
-        int victimPlayerId = -1;
-        int victimHandle = -1;
-        int attackerHandle = -1;
-        uint64_t observedAtMs = 0;
-    };
-    std::vector<RemotePlayerThreat> g_remotePlayerThreats;
-
     struct TaskCommandStamp
     {
         int pedHandle = -1;
@@ -187,7 +178,6 @@ namespace
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
     using SaCoopCopyOfFn = int (*)(void*);
-    using GenerateDamageEventFn = bool (*)(void*, void*, int, int, int, int);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -218,11 +208,6 @@ namespace
     // Optional SA:COOP bridge. Its player-copy lookup is used only when exported.
     // PvP is enabled when SA:COOP clears CGameLogic::bPlayersCannotTargetEachother.
     SaCoopCopyOfFn g_saCoopCopyOf = nullptr;
-    GenerateDamageEventFn g_originalGenerateDamageEvent = nullptr;
-    bool g_remoteDamageHookInstalled = false;
-    int g_pvpAttackerHandle = -1;
-    int g_pvpAttackerPlayerId = -1;
-    uint64_t g_pvpAttackObservedAtMs = 0;
     bool* g_saCoopNoPlayerTargets = nullptr;
     bool g_saCoopPlayerBridgeLogged = false;
     bool g_coltCopWeaponSkillHookInstalled = false;
@@ -1224,81 +1209,6 @@ namespace
             }
         }
         return bestHandle;
-    }
-
-    void RefreshSaCoopPlayerBridge();
-
-    bool HookGenerateDamageEvent(void* victim, void* creator, int weapon, int damage, int piece, int direction)
-    {
-        RefreshSaCoopPlayerBridge();
-        int victimPlayerId = -1;
-        int victimHandle = -1;
-        int attackerHandle = -1;
-        int pvpAttackerPlayerId = -1;
-        int pvpAttackerHandle = -1;
-        bool captureRemotePlayerDefense = false;
-        bool captureLocalPlayerPvP = false;
-        if (victim && creator && damage > 0 && damage < 10000 && g_saCoopCopyOf && g_getPed && g_getPedRef)
-        {
-            const int attackerPlayerId = g_saCoopCopyOf(creator);
-            void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-            const bool pvpEnabled = g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
-            if (victim == localPlayer && attackerPlayerId >= 0 && pvpEnabled)
-            {
-                pvpAttackerHandle = g_getPedRef(creator);
-                void* attacker = pvpAttackerHandle >= 0 ? g_getPed(pvpAttackerHandle) : nullptr;
-                if (attacker == creator && !IsOfficerHandle(pvpAttackerHandle) &&
-                    *(float*)((uint8_t*)attacker + kPedHealth) > 0.0f &&
-                    *(int8_t*)((uint8_t*)attacker + kPedArea) == *(int8_t*)((uint8_t*)victim + kPedArea) &&
-                    DistanceSquared(PedPosition(attacker), PedPosition(victim)) <= 3025.0f)
-                {
-                    pvpAttackerPlayerId = attackerPlayerId;
-                    captureLocalPlayerPvP = true;
-                }
-            }
-            victimPlayerId = g_saCoopCopyOf(victim);
-            if (victimPlayerId >= 0 && attackerPlayerId < 0)
-            {
-                victimHandle = g_getPedRef(victim);
-                attackerHandle = g_getPedRef(creator);
-                void* attacker = attackerHandle >= 0 ? g_getPed(attackerHandle) : nullptr;
-                if (victimHandle >= 0 && g_getPed(victimHandle) == victim && attacker == creator &&
-                    !IsOfficerHandle(attackerHandle) &&
-                    *(float*)((uint8_t*)attacker + kPedHealth) > 0.0f &&
-                    *(int32_t*)((uint8_t*)attacker + kPedType) != kCopPedType &&
-                    *(int8_t*)((uint8_t*)attacker + kPedArea) == *(int8_t*)((uint8_t*)victim + kPedArea) &&
-                    DistanceSquared(PedPosition(attacker), PedPosition(victim)) <= 3025.0f)
-                    captureRemotePlayerDefense = true;
-            }
-        }
-
-        const bool accepted = g_originalGenerateDamageEvent &&
-            g_originalGenerateDamageEvent(victim, creator, weapon, damage, piece, direction);
-        if (accepted && captureLocalPlayerPvP)
-        {
-            g_pvpAttackerHandle = pvpAttackerHandle;
-            g_pvpAttackerPlayerId = pvpAttackerPlayerId;
-            g_pvpAttackObservedAtMs = NowMs();
-        }
-        if (accepted && captureRemotePlayerDefense)
-        {
-            auto it = std::find_if(g_remotePlayerThreats.begin(), g_remotePlayerThreats.end(),
-                [&](const RemotePlayerThreat& threat) {
-                    return threat.victimHandle == victimHandle && threat.attackerHandle == attackerHandle;
-                });
-            if (it == g_remotePlayerThreats.end())
-            {
-                if (g_remotePlayerThreats.size() >= 8)
-                    g_remotePlayerThreats.erase(g_remotePlayerThreats.begin());
-                g_remotePlayerThreats.push_back({victimPlayerId, victimHandle, attackerHandle, NowMs()});
-            }
-            else
-            {
-                it->victimPlayerId = victimPlayerId;
-                it->observedAtMs = NowMs();
-            }
-        }
-        return accepted;
     }
 
     void RefreshSaCoopPlayerBridge()
@@ -4873,67 +4783,7 @@ namespace
         if (playerHandle >= 0 && respondToAttacker(playerHandle, player, "player"))
             return;
 
-        const uint64_t now = NowMs();
-        if (g_pvpAttackerHandle >= 0)
-        {
-            if (now < g_pvpAttackObservedAtMs || now - g_pvpAttackObservedAtMs > 6000 ||
-                !g_saCoopNoPlayerTargets || *g_saCoopNoPlayerTargets ||
-                !GetAttackerByHandle(g_pvpAttackerHandle, player))
-            {
-                g_pvpAttackerHandle = -1;
-                g_pvpAttackerPlayerId = -1;
-                g_pvpAttackObservedAtMs = 0;
-            }
-            else if (g_mode != OfficerMode::Protect || g_suspectHandle != g_pvpAttackerHandle)
-            {
-                SetMode(OfficerMode::Protect, g_pvpAttackerHandle);
-                WriteLog("INFO", "Protection detail retaliating against a PvP attacker. host_friendly_fire=1 attacker_player=%d attacker=%d victim=local_player.",
-                    g_pvpAttackerPlayerId, g_pvpAttackerHandle);
-                Toast("Police AI: officers protecting you from a hostile player.");
-                return;
-            }
-        }
-        g_remotePlayerThreats.erase(
-            std::remove_if(g_remotePlayerThreats.begin(), g_remotePlayerThreats.end(),
-                [&](const RemotePlayerThreat& threat) {
-                    return now < threat.observedAtMs || now - threat.observedAtMs > 6000 ||
-                        !g_getPed || !g_getPed(threat.victimHandle) || !g_getPed(threat.attackerHandle);
-                }),
-            g_remotePlayerThreats.end());
-        for (const RemotePlayerThreat& threat : g_remotePlayerThreats)
-        {
-            void* remoteVictim = g_getPed ? g_getPed(threat.victimHandle) : nullptr;
-            void* attacker = g_getPed ? g_getPed(threat.attackerHandle) : nullptr;
-            if (!remoteVictim || !attacker ||
-                ScriptCommand(0x0118).I(threat.victimHandle).Run() ||
-                ScriptCommand(0x0118).I(threat.attackerHandle).Run() ||
-                *(int8_t*)((uint8_t*)remoteVictim + kPedArea) != *(int8_t*)((uint8_t*)attacker + kPedArea))
-                continue;
 
-            bool officerCanRespond = false;
-            for (int officerHandle : g_officers)
-            {
-                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-                if (!officer || IsInVehicle(officer) || ScriptCommand(0x0118).I(officerHandle).Run())
-                    continue;
-                if (DistanceSquared(PedPosition(officer), PedPosition(remoteVictim)) <= 3600.0f &&
-                    DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
-                {
-                    officerCanRespond = true;
-                    break;
-                }
-            }
-            if (!officerCanRespond)
-                continue;
-            if (g_mode != OfficerMode::Protect || g_suspectHandle != threat.attackerHandle)
-            {
-                SetMode(OfficerMode::Protect, threat.attackerHandle);
-                WriteLog("INFO", "Backup protecting another SA:COOP player after NPC damage. victim_player=%d victim=%d attacker=%d.",
-                    threat.victimPlayerId, threat.victimHandle, threat.attackerHandle);
-                Toast("Police AI: backup protecting another player under attack.");
-            }
-            return;
-        }
     }
 
     bool EnsureAnimationLoaded(const char* block)
@@ -6695,19 +6545,6 @@ namespace
             g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
             g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
-        const uintptr_t damageEventAddress = (uintptr_t)aml->GetSym(g_gameBase,
-            "_ZN7CWeapon19GenerateDamageEventEP4CPedP7CEntity11eWeaponTypei14ePedPieceTypesi");
-        if (damageEventAddress && aml->Hook((void*)damageEventAddress, (void*)HookGenerateDamageEvent,
-                                             (void**)&g_originalGenerateDamageEvent))
-        {
-            g_remoteDamageHookInstalled = true;
-            WriteLog("INFO", "SA:COOP remote-player damage observer installed for NPC protection responses.");
-        }
-        else
-        {
-            g_remoteDamageHookInstalled = false;
-            WriteLog("WARN", "Could not hook CWeapon::GenerateDamageEvent. Protection of other SA:COOP players is unavailable.");
-        }
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
