@@ -18,6 +18,7 @@
 #include "include/backup_request_policy.h"
 #include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
+#include "include/backup_response_policy.h"
 #include "include/scripted_task_guard.h"
 
 #include <jni.h>
@@ -68,7 +69,7 @@ namespace
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
-    constexpr float kBackupResponseCruiseSpeed = 45.0f;
+    constexpr float kBackupResponseCruiseSpeed = policeai::kBackupResponseCruiseSpeed;
     // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
     constexpr int kBackupResponseDrivingStyle = 5;
     // Native GTA SA DRIVING_STYLE_AVOID_CARS. The convoy still uses the
@@ -250,6 +251,7 @@ namespace
     FILE* g_logFile = nullptr;
     std::deque<int> g_actionQueue;
     std::vector<int> g_officers;
+    std::vector<int> g_backupFriendlyHandles;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
     std::vector<int> g_swatKnownPedHandles;
@@ -354,6 +356,8 @@ namespace
     Vec3 g_backupLastDriveTarget{};
     bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
+    bool g_backupModelsRequested = false;
+    uint64_t g_backupDriveTaskLastIssuedMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
@@ -781,6 +785,21 @@ namespace
         }
     }
 
+    void EnsureOfficerRespectForPlayer(int pedHandle)
+    {
+        if (pedHandle < 0 ||
+            std::find(g_backupFriendlyHandles.begin(), g_backupFriendlyHandles.end(), pedHandle) != g_backupFriendlyHandles.end())
+            return;
+
+        // Per-ped PLAYER1 relationship override. This avoids global ped-type
+        // edits and prevents managed SWAT/LAPD/FBI officers from retaliating
+        // when the player accidentally punches them.
+        for (int relationship = 1; relationship <= 4; ++relationship)
+            ScriptCommand(0x077B).I(pedHandle).I(relationship).I(0).Run();
+        ScriptCommand(0x077A).I(pedHandle).I(1).I(0).Run();
+        g_backupFriendlyHandles.push_back(pedHandle);
+    }
+
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
     {
         if (pedHandle < 0)
@@ -794,23 +813,25 @@ namespace
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro, 3 cop).
         ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
         ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
-        // LAPD officers use GTA's dedicated COP Colt .45 skill (3), not PRO
-        // Hitman skill (2), which enables dual wielding. The COP skill uses
-        // the native single-pistol police animation. Accuracy and fire rate
-        // remain at 100. FBI and SWAT retain PRO skill for automatic weapons.
-        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill : 2;
+        // SWAT uses Standard skill to keep the Micro SMG single-wielded.
+        // LAPD uses the native COP single-pistol skill. Accuracy and fire rate
+        // remain at 100 for every agency.
+        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill :
+            agency == BackupAgency::SWAT ? 1 : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
         // Restore the game's standard event/decision response so managed
         // mission peds can perceive and react to nearby world events.
         if (g_pedSetDefaultDecisionMaker)
             g_pedSetDefaultDecisionMaker(ped);
+        EnsureOfficerRespectForPlayer(pedHandle);
 
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
-        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d default_decision_maker=%d.",
-            pedHandle, (int)agency, weaponSkill == kColt45CopWeaponSkill ? "COP_SINGLE_WIELD" : "PRO", combatWeapon,
-            g_pedSetDefaultDecisionMaker ? 1 : 0);
+        const char* skillName = weaponSkill == kColt45CopWeaponSkill ? "COP_SINGLE_WIELD" :
+            weaponSkill == 1 ? "STANDARD_SINGLE_WIELD" : "PRO";
+        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d player_relationship=RESPECT default_decision_maker=%d.",
+            pedHandle, (int)agency, skillName, combatWeapon, g_pedSetDefaultDecisionMaker ? 1 : 0);
     }
 
     void Toast(const char* message)
@@ -928,6 +949,8 @@ namespace
 
     bool IsOfficerHandle(int handle)
     {
+        if (handle >= 0 && handle == g_cruiserDriverHandle)
+            return true;
         for (int officer : g_officers)
             if (officer == handle)
                 return true;
