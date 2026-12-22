@@ -1,6 +1,11 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.7
+**Mod version:** 0.8.8
+
+### 0.8.8 realistic SWAT helicopter hover deployment
+- SWAT rappel no longer begins as soon as the Maverick enters a broad 50-metre chase envelope. The mod measures helicopter movement from consecutive native world-position samples.
+- The helicopter must be within 24 metres horizontally, between 22 and 48 metres above the player, moving no faster than 2.5 m/s horizontally or 1.0 m/s vertically, and maintain that stable hover for at least 1.8 seconds before the first rope is created.
+- If the helicopter drifts, climbs, descends, or passes over the player too quickly, the hover timer resets. The deployment resumes only after it settles back into a safe hover. Each rappeller still deploys sequentially through native opcode 0503.
 
 ### 0.8.7 SWAT helicopter command argument correction
 - Corrected the original POLICE_HELI_CHASE_ENTITY command to pass all four required parameters: helicopter handle, target pedestrian handle, target vehicle handle (-1), and minimum flight height. The previous call omitted the target-vehicle parameter.
@@ -12,9 +17,9 @@
 - Before each SWAT rope opcode, the mod checks the original eight-slot rope pool through CRopes::FindRope and checks free pedestrian slots. It stops safely if either pool cannot support another rappeller, because the original opcode does not validate those allocation failures.
 - SWAT helicopters use a dedicated off-screen aerial spawn search and no longer require a road node. Ground backup vehicles continue to require a valid off-screen road node.
 - Rope start positions are derived from the helicopter's world position and native GET_CAR_HEADING opcode 0174. The local offsets are rotated into world space before the native rope opcode is called.
-- The Maverick uses native POLICE_HELI_CHASE_ENTITY opcode 0727 and only attempts rappelling inside a 50-metre approach envelope. Each SWAT actor is created one at a time and tracked until descent completes.
+- The Maverick uses native POLICE_HELI_CHASE_ENTITY opcode 0727 to approach the player. Rappelling is gated by a close, low-speed hover that must remain stable for 1.8 seconds. Each SWAT actor is created one at a time and tracked until descent completes.
 - On-foot backup officers use native TASK_FOLLOW_FOOTSTEPS opcode 0850, issued once per officer instead of repeatedly replacing movement tasks.
-- After rappellers descend, the Maverick receives the native CAutomobile::TellHeliToGoToCoors flight command to leave the area.
+- After rappellers descend, the Maverick receives the original SCM HELI_GOTO_COORDS command (1186 / 0x04A2) to leave the area.
 
 ### 0.8.2 group behavior and vehicle exit correction
 - Ground backup officers begin the staggered native exit sequence immediately when the response cruiser reaches its stopped arrival point.
