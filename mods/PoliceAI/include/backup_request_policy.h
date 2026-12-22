@@ -4,7 +4,7 @@
 
 namespace policeai
 {
-    constexpr uint64_t kBackupRequestCooldownMs = 5000;
+    constexpr uint64_t kBackupRequestCooldownMs = 2500;
 
     inline bool IsBackupRequestOnCooldown(uint64_t now, uint64_t lastRequest) noexcept
     {
