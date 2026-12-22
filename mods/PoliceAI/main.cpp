@@ -2389,6 +2389,15 @@ namespace
                 return;
             if (!g_backupDriveTaskIssued)
             {
+                // CTaskSimpleAbseil plays the original "abseil" animation from
+                // the PED IFP block. Request it and wait until it is resident
+                // before enabling the native helicopter rappel routine.
+                if (!ScriptCommand(0x04EE).S("PED").Run())
+                {
+                    ScriptCommand(0x04ED).S("PED").Run();
+                    return;
+                }
+
                 // CHeli::SendDownSwat calls CPopulation::AddPed without checking
                 // for a null result. Keep a full reserve for its four native
                 // SWAT occupants before enabling the police-helicopter mission.
