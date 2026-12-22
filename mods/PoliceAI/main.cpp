@@ -2750,14 +2750,17 @@ namespace
         // acquire nearby criminal peds even before they damage the player.
         // Explicit Patrol, Hold, Investigate, Pursuit, and Arrest orders remain
         // respected because automatic acquisition is limited to Follow mode.
-        if (g_mode == OfficerMode::Follow)
+        if (policeai::ShouldAutoDefend(
+            g_mode == OfficerMode::Follow,
+            g_mode == OfficerMode::Guard,
+            g_mode == OfficerMode::Hold))
         {
             const int criminalHandle = FindNearestCriminal(player, 65.0f);
             if (criminalHandle >= 0)
             {
                 SetMode(OfficerMode::Protect, criminalHandle);
-                WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
-                    criminalHandle, g_officers.size());
+                WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. mode=%d officers=%zu.",
+                    criminalHandle, (int)g_mode, g_officers.size());
                 return;
             }
         }
