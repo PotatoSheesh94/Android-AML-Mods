@@ -54,6 +54,7 @@ namespace
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kCopPedType = 6;
+    constexpr int kSwatRopeMissionPedType = 27; // Required by native SCM opcode 0503
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
     // Their police appearance and loadout remain unchanged.
