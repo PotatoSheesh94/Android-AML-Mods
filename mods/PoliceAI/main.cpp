@@ -2629,10 +2629,19 @@ namespace
         {
             const bool playerOutdoors = player &&
                 *(int8_t*)((uint8_t*)player + kPedArea) == 0;
+            // Departure completion must be based on horizontal travel.
+            // A full 3D distance lets a helicopter appear to have left simply
+            // by climbing vertically while remaining directly over the player.
+            const float originDx = helicopterPosition.x - g_airSupportLeaveOrigin.x;
+            const float originDy = helicopterPosition.y - g_airSupportLeaveOrigin.y;
             const float distanceFromDepartureOriginSq =
-                DistanceSquared(helicopterPosition, g_airSupportLeaveOrigin);
+                originDx * originDx + originDy * originDy;
+            const Vec3 currentPlayerPosition = player
+                ? PedPosition(player) : g_airSupportLeaveOrigin;
+            const float playerDx = helicopterPosition.x - currentPlayerPosition.x;
+            const float playerDy = helicopterPosition.y - currentPlayerPosition.y;
             const float distanceFromPlayerSq = playerOutdoors
-                ? DistanceSquared(helicopterPosition, PedPosition(player)) : 0.0f;
+                ? playerDx * playerDx + playerDy * playerDy : 0.0f;
             const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= 25600.0f;
             const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= 25600.0f;
             if (!g_airSupportLastPositionLogMs ||
@@ -2640,9 +2649,10 @@ namespace
                 now - g_airSupportLastPositionLogMs >= 5000)
             {
                 g_airSupportLastPositionLogMs = now;
-                const float targetDistance = std::sqrt(DistanceSquared(
-                    helicopterPosition, g_airSupportLeaveTarget));
-                WriteLog("INFO", "Maverick departure monitor. vehicle=%d position=(%.1f,%.1f,%.1f) player_distance=%.1f origin_distance=%.1f target_distance=%.1f target=(%.1f,%.1f,%.1f).",
+                const float targetDx = helicopterPosition.x - g_airSupportLeaveTarget.x;
+                const float targetDy = helicopterPosition.y - g_airSupportLeaveTarget.y;
+                const float targetDistance = std::sqrt(targetDx * targetDx + targetDy * targetDy);
+                WriteLog("INFO", "Maverick departure monitor (horizontal distances). vehicle=%d position=(%.1f,%.1f,%.1f) player_xy_distance=%.1f origin_xy_distance=%.1f target_xy_distance=%.1f target=(%.1f,%.1f,%.1f).",
                     g_airSupportVehicleHandle, helicopterPosition.x,
                     helicopterPosition.y, helicopterPosition.z,
                     std::sqrt(distanceFromPlayerSq),
@@ -2679,8 +2689,8 @@ namespace
                 ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 g_airSupportLastDepartureOrderMs = now;
-                WriteLog("WARN", "Maverick has not cleared the area. Reissuing its horizontal departure waypoint at altitude 80..110. distance_sq=%.1f.",
-                    player ? DistanceSquared(helicopterPosition, PedPosition(player)) : -1.0f);
+                WriteLog("WARN", "Maverick has not cleared the area horizontally. Reissuing its departure waypoint. player_xy_distance_sq=%.1f origin_xy_distance_sq=%.1f.",
+                    distanceFromPlayerSq, distanceFromDepartureOriginSq);
             }
             return;
         }
