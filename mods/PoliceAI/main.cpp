@@ -5861,6 +5861,121 @@ namespace
         }
     }
 
+    void EnterNearestPatrolCruiserAsPassenger(void* player)
+    {
+        if (!player || !g_getPedRef || !g_vehiclePoolSlotAddress || !g_getVehicle)
+        {
+            Toast("Patrol cruiser boarding is unavailable.");
+            WriteLog("WARN", "Patrol cruiser boarding rejected because player or vehicle-pool references are unavailable.");
+            return;
+        }
+
+        if (IsInVehicle(player))
+        {
+            Toast("Exit your current vehicle first.");
+            return;
+        }
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+        {
+            Toast("Could not identify the player.");
+            return;
+        }
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
+        if (!pool)
+        {
+            Toast("Vehicle pool is unavailable.");
+            return;
+        }
+
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+        {
+            Toast("No patrol cruisers found nearby.");
+            return;
+        }
+
+        const Vec3 playerPosition = PedPosition(player);
+        const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+        constexpr float kMaxPatrolCruiserDistanceSquared = 55.0f * 55.0f;
+        float nearestDistance = kMaxPatrolCruiserDistanceSquared;
+        int nearestVehicle = -1;
+        int nearestDriver = -1;
+        int nearestSeat = -1;
+
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+
+            const int vehicleHandle = (index << 8) | (uint8_t)map[index];
+            void* vehicle = g_getVehicle(vehicleHandle);
+            if (!vehicle || vehicleHandle == g_backupVehicleHandle ||
+                vehicleHandle == g_airSupportVehicleHandle ||
+                IsManagedConvoyVehicle(vehicleHandle))
+                continue;
+
+            int model = 0;
+            if (!ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run() ||
+                model != kLAPDCruiserModel)
+                continue;
+
+            const int driverHandle = GetVehicleDriverHandle(vehicleHandle);
+            void* driver = driverHandle >= 0 ? g_getPed(driverHandle) : nullptr;
+            if (!driver || driver == player ||
+                *(int16_t*)((uint8_t*)driver + kPedModel) < 0 ||
+                *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
+                *(int32_t*)((uint8_t*)driver + kPedType) != kCopPedType ||
+                *(int8_t*)((uint8_t*)driver + kPedArea) != playerArea)
+                continue;
+
+            const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
+            int freeSeat = -1;
+            for (int seat = 0; seat < passengerCapacity; ++seat)
+            {
+                if (IsVehiclePassengerSeatFree(vehicleHandle, seat))
+                {
+                    freeSeat = seat;
+                    break;
+                }
+            }
+            if (freeSeat < 0)
+                continue;
+
+            Vec3 vehiclePosition{};
+            if (!ScriptCommand(0x00AA).I(vehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
+                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
+                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z)).Run())
+                continue;
+
+            const float distance = DistanceSquared(playerPosition, vehiclePosition);
+            if (distance >= nearestDistance)
+                continue;
+
+            nearestDistance = distance;
+            nearestVehicle = vehicleHandle;
+            nearestDriver = driverHandle;
+            nearestSeat = freeSeat;
+        }
+
+        if (nearestVehicle < 0 || nearestSeat < 0)
+        {
+            Toast("No nearby occupied LAPD patrol cruiser with an empty passenger seat.");
+            WriteLog("INFO", "No eligible LAPD patrol cruiser found within 55 metres. Player remains on foot.");
+            return;
+        }
+
+        // 05CA is TASK_ENTER_CAR_AS_PASSENGER. The officer remains the driver.
+        ScriptCommand(0x05CA).I(playerHandle).I(nearestVehicle).I(15000).I(nearestSeat).Run();
+        WriteLog("INFO", "Player ordered to board occupied LAPD patrol cruiser as passenger. player=%d driver=%d vehicle=%d seat=%d distance=%.1f.",
+            playerHandle, nearestDriver, nearestVehicle, nearestSeat, std::sqrt(nearestDistance));
+        Toast("Joining the LAPD patrol cruiser as a passenger.");
+    }
+
     void HandleAction(int action, void* player)
     {
         if (action == 0)
@@ -5901,7 +6016,7 @@ namespace
         }
 
         if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 && action != 22 &&
-            action != 25 && action != 26 && action != 27 && action != 28 && action != 29 && g_officers.empty() && g_pendingBackup <= 0)
+            action != 25 && action != 26 && action != 27 && action != 28 && action != 29 && action != 30 && g_officers.empty() && g_pendingBackup <= 0)
         {
             WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
             Toast("Call backup first to assign officers to your team.");
@@ -5911,6 +6026,9 @@ namespace
         WriteLog("INFO", "Executing Police AI action %d.", action);
         switch (action)
         {
+            case 30:
+                EnterNearestPatrolCruiserAsPassenger(player);
+                break;
             case 2:
                 RequestBackup(player);
                 break;
@@ -6519,7 +6637,7 @@ ON_MOD_LOAD()
     }
 
     logger->Info("Police AI 0.9.35 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.35 native backend ready.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.36 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
