@@ -4640,7 +4640,10 @@ namespace
 
         // Dispatch only after every officer has completed native seat entry.
         const Vec3 target = g_backupArrivalNode;
-        const bool targetMoved =
+        const bool targetChangeCooldownElapsed = !g_backupDriveTaskLastIssuedMs ||
+            now < g_backupDriveTaskLastIssuedMs ||
+            now - g_backupDriveTaskLastIssuedMs >= policeai::kBackupVehicleTaskTargetChangeCooldownMs;
+        const bool targetMoved = targetChangeCooldownElapsed &&
             DistanceSquared(target, g_backupLastDriveTarget) > policeai::kBackupResponseTargetRefreshDistanceSquared;
         const bool retryDue = !g_backupDriveTaskLastIssuedMs || now < g_backupDriveTaskLastIssuedMs ||
             now - g_backupDriveTaskLastIssuedMs >= policeai::kBackupVehicleTaskRetryMs;
