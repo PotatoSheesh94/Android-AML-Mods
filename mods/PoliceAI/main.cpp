@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.32, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.33, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,10 +413,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.30", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.33", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.32 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.33 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -2454,6 +2454,42 @@ namespace
         Toast("Maverick air support dismissed. Helicopter is flying away.");
     }
 
+    // The native police helicopter gun does not reliably engage NPCs, so fire
+    // aimed shots at whoever has actually hurt the player or a managed officer.
+    void FireAirSupportGun(void* player, const Vec3& helicopterPosition, uint64_t now)
+    {
+        static uint64_t lastShotMs = 0;
+        if (lastShotMs && now >= lastShotMs && now - lastShotMs < 200)
+            return;
+        if (DistanceSquared(helicopterPosition, PedPosition(player)) > 10000.0f)
+            return;
+
+        int targetHandle = FindNearestAttacker(player, 80.0f);
+        for (size_t i = 0; targetHandle < 0 && i < g_officers.size(); ++i)
+        {
+            void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
+            if (officer)
+                targetHandle = FindNearestAttacker(officer, 60.0f);
+        }
+        void* target = targetHandle >= 0 ? g_getPed(targetHandle) : nullptr;
+        if (!target || targetHandle == g_airSupportPilotHandle)
+            return;
+
+        const Vec3 aim = PedPosition(target);
+        const float muzzleZ = helicopterPosition.z - 3.0f; // below the fuselage
+        // Buildings and objects only: do not shoot through walls.
+        if (!ScriptCommand(0x06BD)
+            .F(helicopterPosition.x).F(helicopterPosition.y).F(muzzleZ)
+            .F(aim.x).F(aim.y).F(aim.z + 0.2f)
+            .I(1).I(0).I(0).I(1).I(0).Run())
+            return;
+        ScriptCommand(0x06BC)
+            .F(helicopterPosition.x).F(helicopterPosition.y).F(muzzleZ)
+            .F(aim.x).F(aim.y).F(aim.z + 0.2f)
+            .I(20).Run(); // FIRE_SINGLE_BULLET
+        lastShotMs = now;
+    }
+
     void UpdateAirSupport(void* player, uint64_t now)
     {
         if (g_airSupportPending && g_airSupportVehicleHandle < 0)
@@ -2737,6 +2773,8 @@ namespace
                 g_airSupportPilotHandle, g_airSupportFlightInitialized ? 1 : 0,
                 g_airSupportLeaving ? 1 : 0);
         }
+
+        FireAirSupportGun(player, helicopterPosition, now);
 
         int suspectVehicleHandle = -1;
         const int suspectHandle = DistanceSquared(helicopterPosition, PedPosition(player)) < 10000.0f
@@ -6209,8 +6247,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.32 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.32 native backend ready.");
+    logger->Info("Police AI 0.9.33 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.33 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
