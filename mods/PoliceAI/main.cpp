@@ -1325,6 +1325,7 @@ namespace
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
                 g_rideAlongExitIssuedHandles.push_back(handle);
+                g_rideAlongExitIssuedAtMs.push_back(NowMs());
             WriteLog("INFO", "Native TASK_LEAVE_ANY_CAR issued for backup officer. ped=%d transport=%d.",
                 handle, (int)g_backupTransportMode);
             return;
@@ -1372,6 +1373,7 @@ namespace
         g_rideAlongPlayerExited = false;
         g_rideAlongNextExitTaskAtMs = 0;
         g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongExitIssuedAtMs.clear();
         g_backupPatrolWanderIssued = false;
         if (g_rideAlongVehicleHandle != vehicleHandle)
         {
@@ -1528,6 +1530,7 @@ namespace
                 g_rideAlongPlayerExited = true;
                 g_rideAlongNextExitTaskAtMs = now;
                 g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongExitIssuedAtMs.clear();
                 for (int handle : g_officers)
                     if (GetPedVehicleHandle(handle) == g_rideAlongVehicleHandle &&
                         std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
@@ -1616,6 +1619,7 @@ namespace
                     g_rideAlongBoardedHandles.clear();
                     g_rideAlongAttemptedHandles.clear();
                     g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongExitIssuedAtMs.clear();
                     SetMode(OfficerMode::Follow);
                     WriteLog("INFO", "Ride-along disembarkation complete. Officers returned to independent on-foot group behavior.");
                 }
@@ -2307,6 +2311,7 @@ namespace
             g_backupPatrolWanderIssued = false;
             g_backupArrivalExitIssuedHandles.clear();
             g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongExitIssuedAtMs.clear();
             g_rideAlongPendingHandles.clear();
             g_rideAlongPendingSeats.clear();
             g_rideAlongPendingSinceMs.clear();
@@ -4253,6 +4258,7 @@ namespace
                 g_backupTransportMode = BackupTransportMode::PatrolCruiser;
                 g_backupChoiceDeadlineAtMs = 0;
                 g_rideAlongExitIssuedHandles.clear();
+        g_rideAlongExitIssuedAtMs.clear();
                 g_rideAlongPendingHandles.clear();
                 g_rideAlongPendingSeats.clear();
                 g_rideAlongPendingSinceMs.clear();
