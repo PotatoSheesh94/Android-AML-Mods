@@ -1,3 +1,11 @@
+## Police AI 0.9.6
+
+- Fixed a false-completion condition where `allLanded` started true and only checked the officers currently tracked. A single landed officer could therefore trigger the completion toast and send the Maverick away. Completion now requires four distinct tracked, live, grounded officers.
+- Removed the partial-team timeout path that could release a one-to-three-officer deployment as complete. The Maverick stays on station while the native helicopter still has SWAT occupants to deploy.
+- The controller no longer takes over a rappeller at 2.5m above ground. It waits until the native `abseil` animation has ended and the officer is within 0.35m of ground before changing ped type or issuing follow tasks.
+- Follow orders now refresh at 900ms instead of 4 seconds, with a 1.5m arrival radius and no task restart when the officer is already close.
+- Runtime animation and deployment still require in-game verification.
+
 ## Police AI 0.9.5
 
 - Convert each native SWAT rappeller from COP ped type to the same managed mission-officer type used by ground backup, but only after confirming it has landed. This prevents the native cop AI from taking back control of the officer's follow and combat tasks during the escort phase.
