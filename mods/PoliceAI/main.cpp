@@ -466,7 +466,7 @@ namespace
             case 0x05BF: return 2500;
             case 0x05C4: return 12000;
             case 0x05C8: return 10000;
-            case 0x05D1: return policeai::kBackupVehicleTaskRetryMs;
+            case 0x05D1: return policeai::kBackupVehicleTaskTargetChangeCooldownMs;
             case 0x05CA: return 12000;
             case 0x05CB: return 10000;
             case 0x05CD: return 3000;
