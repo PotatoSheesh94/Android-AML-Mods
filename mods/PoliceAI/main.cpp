@@ -2746,10 +2746,9 @@ namespace
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
         }
-        // Every backup agency is an active protection detail. While following,
-        // acquire nearby criminal peds even before they damage the player.
-        // Explicit Patrol, Hold, Investigate, Pursuit, and Arrest orders remain
-        // respected because automatic acquisition is limited to Follow mode.
+        // Every backup agency is an active protection detail. In Follow, Guard,
+        // or Hold, acquire nearby criminal peds even before they damage the player.
+        // Explicit Patrol, Investigate, Pursuit, and Arrest orders remain respected.
         if (policeai::ShouldAutoDefend(
             g_mode == OfficerMode::Follow,
             g_mode == OfficerMode::Guard,
@@ -2758,9 +2757,10 @@ namespace
             const int criminalHandle = FindNearestCriminal(player, 65.0f);
             if (criminalHandle >= 0)
             {
+                const size_t teamSize = g_officers.size();
                 SetMode(OfficerMode::Protect, criminalHandle);
                 WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
-                    criminalHandle, g_officers.size());
+                    criminalHandle, teamSize);
                 return;
             }
         }
