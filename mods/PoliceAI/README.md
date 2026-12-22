@@ -1,3 +1,10 @@
+## Police AI 0.9.5
+
+- Convert each native SWAT rappeller from COP ped type to the same managed mission-officer type used by ground backup, but only after confirming it has landed. This prevents the native cop AI from taking back control of the officer's follow and combat tasks during the escort phase.
+- Reassert the Micro SMG loadout and selected weapon during SWAT follow updates, and immediately before the SWAT combat task.
+- The conversion is deliberately not performed while the native rope task is active.
+- Runtime behavior remains unverified until tested in GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.4
 
 - Removed the airborne `0A1A TASK_PLAY_ANIM` fallback. It could replace the native `CTaskComplexUseSwatRope` task and interrupt the actual helicopter rappel. GTA's `CHeli::SendDownSwat` is now left in control of both the rope task and its original `ANIM_STD_ABSEIL` animation.
