@@ -1029,6 +1029,7 @@ namespace
 
     bool HasExternalVehicleOccupant(int vehicleHandle);
     void DeleteConvoyCruisers();
+    void CleanupRetiredConvoyVehicles();
     void QueueConvoyOfficer(int handle);
 
     void DeleteOfficers()
@@ -1121,6 +1122,8 @@ namespace
         g_convoyPoolWarning = false;
         g_convoyLastModelRequestMs = 0;
         g_convoyNextSpawnAtMs = 0;
+        g_convoyNextHoldAtMs = 0;
+        CleanupRetiredConvoyVehicles();
     }
 
     int CountNearbyCriminals(void* player, float maxDistance)
