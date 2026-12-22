@@ -2338,16 +2338,18 @@ namespace
                     // first would allocate a second rope per officer and exhaust
                     // the game's fixed rope pool during repeated dispatches.
                     int rappellerHandle = -1;
-                    const bool rappellerCommandSucceeded = ScriptCommand(0x0503)
+                    ScriptCommand(0x0503)
                         .I(kSwatRopeMissionPedType)
                         .I(285)
                         .F(ropeStart.x)
                         .F(ropeStart.y)
                         .F(ropeStart.z)
                         .Out(&rappellerHandle)
-                        .Run(); // CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE
-
-                    void* rappeller = rappellerCommandSucceeded && rappellerHandle >= 0 && g_getPed
+                        .Run(); // CREATE_SWAT_ROPE
+                    // ScriptCommand::Run returns the SCM condition flag, not a
+                    // generic command-success status. Validate the output handle
+                    // and resolve it through the ped pool instead.
+                    void* rappeller = rappellerHandle >= 0 && g_getPed
                         ? g_getPed(rappellerHandle) : nullptr;
                     if (!rappeller)
                     {
@@ -2356,8 +2358,8 @@ namespace
                         // because that can leak another rope slot each time.
                         g_swatDeploymentPending = false;
                         g_backupArrivalHandled = true;
-                        WriteLog("ERROR", "Native CREATE_SWAT_ROPE failed for SWAT rappeller %d. Aborting this deployment to avoid repeated partial rope allocations. command_completed=%d handle=%d.",
-                            index + 1, rappellerCommandSucceeded ? 1 : 0, rappellerHandle);
+                        WriteLog("ERROR", "Native CREATE_SWAT_ROPE did not produce a valid SWAT ped for rappeller %d. Aborting this deployment to avoid repeated partial rope allocations. output_handle=%d.",
+                            index + 1, rappellerHandle);
                         Toast("SWAT rappel deployment failed safely. The helicopter is leaving.");
                         BeginSwatHelicopterDeparture(player, now);
                         return;
