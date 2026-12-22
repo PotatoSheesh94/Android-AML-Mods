@@ -1368,6 +1368,17 @@ namespace
                  candidateVehicleHandle == g_backupVehicleHandle ||
                  candidateVehicleHandle == g_cruiserHandle))
                 continue;
+            if (candidateVehicleHandle >= 0)
+            {
+                const int targetDriverHandle = GetVehicleDriverHandle(candidateVehicleHandle);
+                void* targetDriver = targetDriverHandle >= 0 && g_getPed
+                    ? g_getPed(targetDriverHandle) : nullptr;
+                if (targetDriver &&
+                    (*(int32_t*)((uint8_t*)targetDriver + kPedType) <= 3 ||
+                     *(int32_t*)((uint8_t*)targetDriver + kPedType) == kCopPedType ||
+                     IsOfficerHandle(targetDriverHandle)))
+                    continue;
+            }
             bool managedConvoyVehicle = false;
             if (candidateVehicleHandle >= 0)
             {
