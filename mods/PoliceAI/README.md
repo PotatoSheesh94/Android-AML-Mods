@@ -1,3 +1,11 @@
+## Police AI 0.9.4
+
+- Removed the airborne `0A1A TASK_PLAY_ANIM` fallback. It could replace the native `CTaskComplexUseSwatRope` task and interrupt the actual helicopter rappel. GTA's `CHeli::SendDownSwat` is now left in control of both the rope task and its original `ANIM_STD_ABSEIL` animation.
+- Deferred Micro SMG grant and selection until each rappeller is confirmed on the ground, avoiding task changes during descent.
+- Reasserted Micro SMG weapon 28 immediately before assigning the native SWAT combat task.
+- Reduced the post-detection landing monitor delay so the Maverick can begin departure promptly once all tracked officers are grounded.
+- This is source-level correction only. In-game rappel, combat, following, and helicopter departure still require runtime verification on GTA SA Android 2.11.311 with SA:COOP.
+
 # LAPD1 Native Police Behavior
 
 **Mod version:** 0.9.3
