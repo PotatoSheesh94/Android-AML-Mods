@@ -7,6 +7,7 @@
 - This restores the original deployment safety checks: helicopter within 50 metres of its target, total 3D movement speed no greater than 0.1 m/s, ground below the rope point within 2.5 metres of the target's height, and no water beneath the rope. The native function also checks rope registration before creating each officer.
 - Matched CHeli::GenerateHeli response settings: initial spawn 250 metres away and 50 metres above the player, minimum terrain clearance 12 metres, and cruise speed 70. This replaces the previous 35-metre clearance and 100 cruise speed that kept the helicopter unnecessarily high and fast.
 - The mod now detects the four newly created native SWAT peds and waits for their descent before sending the helicopter away. It no longer creates generic rope tasks or manually positions officers outside the helicopter's own rope system.
+- The original wanted-level code marks SWAT as required at exactly four stars and requests two helicopters at wanted levels four through six. This standalone SWAT backup action manages the Police Maverick only. It does not create the separate News Chopper that the full wanted-level helicopter manager may add.
 
 ### 0.8.7 SWAT helicopter command argument correction
 - Corrected the original POLICE_HELI_CHASE_ENTITY command to pass all four required parameters: helicopter handle, target pedestrian handle, target vehicle handle (-1), and minimum flight height. The previous call omitted the target-vehicle parameter.
