@@ -1274,7 +1274,8 @@ namespace
             // peds. Keep remote LAPD1/SWAT officer copies out of local retaliation,
             // while still allowing real remote players when friendly fire is on.
             const bool remotePoliceCopy = !isRemotePlayer &&
-                (pedModel == kLAPD1Model || pedModel == kSwatPedModel);
+                (pedModel == kLAPD1Model || pedModel == kSwatPedModel ||
+                 pedModel == kMilitarySoldierModel);
             if ((pedType <= 1 && !isRemotePlayer) || pedType == kCopPedType ||
                 remotePoliceCopy || (IsInVehicle(ped) && !isRemotePlayer)) continue;
             // SA:COOP player copies are never considered hostile unless the host's
@@ -5357,7 +5358,7 @@ namespace
             // mission-specific actors. Only ambient pedestrians are adjusted.
             if (pedType <= 3 || pedType == kCopPedType || pedType < 4 || pedType > 23 ||
                 pedModel == kLAPD1Model || pedModel == kSwatPedModel ||
-                IsOfficerHandle(handle))
+                pedModel == kMilitarySoldierModel || IsOfficerHandle(handle))
                 continue;
             if (DistanceSquared(playerPosition, PedPosition(ped)) > kRecognitionRadiusSquared)
                 continue;
@@ -5629,6 +5630,10 @@ namespace
                         if (!victim ||
                             *reinterpret_cast<void**>((uint8_t*)victim + kPedPlayerData) != nullptr ||
                             *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
+                            continue;
+                        const int victimModel = *(int16_t*)((uint8_t*)victim + kPedModel);
+                        if (victimModel == kLAPD1Model || victimModel == kSwatPedModel ||
+                            victimModel == kMilitarySoldierModel)
                             continue;
                         if (!ScriptCommand(0x051A).I(handle).I(playerHandle).Run())
                             continue;
