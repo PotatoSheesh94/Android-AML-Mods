@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.44, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.46, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -69,9 +69,9 @@ namespace
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr float kBackupResponseCruiseSpeed = policeai::kBackupResponseCruiseSpeed;
-    // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
-    // Emergency style 4 ignores traffic lights while still reacting to blocking cars.
-    constexpr int kBackupResponseDrivingStyle = policeai::kBackupRushDrivingStyle;
+    // Rush backup uses native style 2: avoid cars and pedestrians, reverse when stuck,
+    // and ignore traffic lights for emergency response. Escort/convoy drivers retain style 5.
+    constexpr int kBackupResponseDrivingStyle = policeai::kBackupEmergencyDrivingStyle;
     constexpr int kBackupConvoyDrivingStyle = policeai::kBackupRushDrivingStyle;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
@@ -5990,7 +5990,7 @@ namespace
             .F(speed)
             .I(0)
             .I(kLAPDCruiserModel)
-            .I(kBackupResponseDrivingStyle)
+            .I(kBackupConvoyDrivingStyle)
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
     }

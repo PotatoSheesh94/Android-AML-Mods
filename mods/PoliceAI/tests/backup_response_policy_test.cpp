@@ -23,8 +23,9 @@ int main()
     assert(kConvoyPlayerVehicleDetectionGraceMs == 3000);
     assert(kConvoyAssignmentRecoveryGraceMs >= 10000);
     assert(kBackupResponseSpawnOffset < 180.0f);
-    assert(kBackupResponseCruiseSpeed > 45.0f);
-    assert(kBackupRushDrivingStyle == 4);
+    assert(kBackupResponseCruiseSpeed == 45.0f);
+    assert(kBackupRushDrivingStyle == 5);
+    assert(kBackupEmergencyDrivingStyle == 2);
     assert(kBackupResponseNearSpeed < kBackupResponseCruiseSpeed);
     assert(kBackupResponseTargetRefreshDistanceSquared < 625.0f);
 
