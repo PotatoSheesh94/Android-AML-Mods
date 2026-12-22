@@ -1,0 +1,33 @@
+#pragma once
+
+#include <cstdint>
+
+namespace policeai
+{
+    constexpr uint64_t kBackupEntryRetryIntervalMs = 2500;
+    constexpr uint64_t kBackupVehicleTaskRetryMs = 7000;
+    constexpr float kBackupResponseSpawnOffset = 145.0f;
+    constexpr float kBackupResponseMinSpawnDistanceSquared = 10000.0f;
+    constexpr float kBackupResponseMaxSpawnDistanceSquared = 32400.0f;
+    constexpr float kBackupResponseCruiseSpeed = 60.0f;
+    constexpr float kBackupResponseNearDistanceSquared = 484.0f;
+    constexpr float kBackupResponseNearSpeed = 18.0f;
+    constexpr float kBackupResponseTargetRefreshDistanceSquared = 144.0f;
+
+    inline bool AreBackupDispatchModelsReady(
+        bool vehicleLoaded,
+        bool pedestrianLoaded,
+        bool weaponRequired,
+        bool weaponLoaded) noexcept
+    {
+        return vehicleLoaded && pedestrianLoaded && (!weaponRequired || weaponLoaded);
+    }
+
+    inline bool ShouldIssueBackupVehicleOrder(
+        bool taskAlreadyIssued,
+        bool targetMoved,
+        bool retryDue) noexcept
+    {
+        return !taskAlreadyIssued || targetMoved || retryDue;
+    }
+}
