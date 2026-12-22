@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.29, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.30, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -234,6 +234,7 @@ namespace
     bool g_airSupportPending = false;
     bool g_airSupportLeaving = false;
     bool g_airSupportFlightInitialized = false;
+    bool g_airSupportFollowingPlayer = false;
     Vec3 g_airSupportLeaveTarget{};
     Vec3 g_airSupportLeaveOrigin{};
     std::vector<int> g_backupPassengerSeats;
@@ -407,7 +408,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.29", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.30", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.24 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -2298,38 +2299,47 @@ namespace
         g_airSupportPending = false;
         g_airSupportLeaving = false;
         g_airSupportFlightInitialized = false;
+        g_airSupportFollowingPlayer = false;
         g_airSupportLeaveTarget = {};
         g_airSupportLeaveOrigin = {};
     }
 
     void IssueAirSupportApproach(void* player, uint64_t now)
     {
-        if (!player || g_airSupportVehicleHandle < 0)
+        if (!player || g_airSupportVehicleHandle < 0 || !g_getPedRef)
             return;
-        const Vec3 playerPosition = PedPosition(player);
-        const float heading = *(float*)((uint8_t*)player + 0x6C4);
-        const float sideAngle = heading + 1.5707963f;
-        const Vec3 waypoint{
-            playerPosition.x + std::cos(sideAngle) * 75.0f,
-            playerPosition.y + std::sin(sideAngle) * 75.0f,
-            playerPosition.z
-        };
-        // GTA's working helicopter autopilot setup uses a high altitude
-        // band plus BOTH max speed (00AD) and path speed (06FD).
-        const bool heliGoto = ScriptCommand(0x04A2)
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+        {
+            WriteLog("WARN", "Maverick follow-player task skipped because the local player handle is invalid.");
+            return;
+        }
+
+        // Use GTA's native HELI_FOLLOW_ENTITY task instead of repeatedly
+        // assigning a fixed coordinate. It continuously tracks a moving player
+        // and supports the player's current vehicle as well as on-foot travel.
+        const int playerVehicleHandle = GetPedVehicleHandle(playerHandle);
+        const bool follow = ScriptCommand(0x0726)
             .I(g_airSupportVehicleHandle)
-            .F(waypoint.x).F(waypoint.y).F(waypoint.z)
-            .F(200.0f).F(280.0f).Run();
+            .I(playerHandle)
+            .I(playerVehicleHandle)
+            .F(70.0f).Run();
         const bool maxSpeed = ScriptCommand(0x00AD)
             .I(g_airSupportVehicleHandle).F(300.0f).Run();
         const bool pathSpeed = ScriptCommand(0x06FD)
             .I(g_airSupportVehicleHandle).F(300.0f).Run();
-        g_airSupportTargetHandle = -1;
-        g_airSupportTargetVehicleHandle = -1;
+
+        g_airSupportFollowingPlayer = follow;
+        if (follow)
+        {
+            g_airSupportTargetHandle = playerHandle;
+            g_airSupportTargetVehicleHandle = playerVehicleHandle;
+        }
         g_airSupportLastOrderMs = now;
-        WriteLog("INFO", "Maverick approach order issued. vehicle=%d heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d waypoint=(%.1f,%.1f,%.1f) altitude=200..280 speed=300.",
-            g_airSupportVehicleHandle, heliGoto ? 1 : 0, maxSpeed ? 1 : 0,
-            pathSpeed ? 1 : 0, waypoint.x, waypoint.y, waypoint.z);
+        WriteLog(follow ? "INFO" : "WARN", "Maverick native HELI_FOLLOW_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=70 follow_condition=%d max_speed_condition=%d path_speed_condition=%d.",
+            g_airSupportVehicleHandle, playerHandle, playerVehicleHandle,
+            follow ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
     }
 
     void DismissAirSupportBackup(void* player, uint64_t now)
@@ -2377,44 +2387,64 @@ namespace
             return;
         }
 
-        Vec3 departureOrigin = PedPosition(player);
-        float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
+        Vec3 playerPosition = PedPosition(player);
+        Vec3 helicopterPosition{};
+        if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
+            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run())
+        {
+            Toast("Maverick departure could not read its current position.");
+            return;
+        }
+
         const bool playerOutdoors = *(int8_t*)((uint8_t*)player + kPedArea) == 0;
         if (!playerOutdoors)
+            playerPosition = helicopterPosition;
+
+        // Calculate the departure vector from the helicopter's actual position
+        // away from the player. The old player-heading waypoint could sit almost
+        // directly under the helicopter when it spawned behind the player.
+        float awayX = helicopterPosition.x - playerPosition.x;
+        float awayY = helicopterPosition.y - playerPosition.y;
+        float awayLength = std::sqrt(awayX * awayX + awayY * awayY);
+        if (awayLength < 1.0f)
         {
-            // Interior coordinates are not in the outdoor world coordinate
-            // space. Start the departure vector from the helicopter itself.
-            if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&departureOrigin.x))
-                .Out(reinterpret_cast<int32_t*>(&departureOrigin.y))
-                .Out(reinterpret_cast<int32_t*>(&departureOrigin.z)).Run())
-            {
-                Toast("Maverick departure could not read its current position.");
-                return;
-            }
-            awayAngle = 0.78539816f;
+            const float awayAngle = *(float*)((uint8_t*)player + 0x6C4) + 3.14159265f;
+            awayX = std::cos(awayAngle);
+            awayY = std::sin(awayAngle);
+            awayLength = 1.0f;
         }
-        g_airSupportLeaveOrigin = departureOrigin;
+        awayX /= awayLength;
+        awayY /= awayLength;
+
+        g_airSupportLeaveOrigin = playerPosition;
         g_airSupportLeaveTarget = {
-            departureOrigin.x + std::cos(awayAngle) * 300.0f,
-            departureOrigin.y + std::sin(awayAngle) * 300.0f,
-            departureOrigin.z
+            helicopterPosition.x + awayX * 450.0f,
+            helicopterPosition.y + awayY * 450.0f,
+            playerPosition.z
         };
-        ScriptCommand(0x04A2)
+        const bool heliGoto = ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
             .F(g_airSupportLeaveTarget.x)
             .F(g_airSupportLeaveTarget.y)
             .F(g_airSupportLeaveTarget.z)
-            .F(200.0f).F(280.0f).Run();
-        ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-        ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+            .F(80.0f).F(110.0f).Run();
+        const bool maxSpeed = ScriptCommand(0x00AD)
+            .I(g_airSupportVehicleHandle).F(300.0f).Run();
+        const bool pathSpeed = ScriptCommand(0x06FD)
+            .I(g_airSupportVehicleHandle).F(300.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
+        g_airSupportFollowingPlayer = false;
         g_airSupportLeaving = true;
         g_airSupportLastDepartureOrderMs = now;
-        WriteLog("INFO", "Maverick air support dismissed. Native helicopter departure waypoint assigned. vehicle=%d target=(%.1f,%.1f,%.1f).",
-            g_airSupportVehicleHandle, g_airSupportLeaveTarget.x,
-            g_airSupportLeaveTarget.y, g_airSupportLeaveTarget.z);
+        WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d altitude=80..110.",
+            g_airSupportVehicleHandle, helicopterPosition.x, helicopterPosition.y,
+            helicopterPosition.z, playerPosition.x, playerPosition.y, playerPosition.z,
+            g_airSupportLeaveTarget.x, g_airSupportLeaveTarget.y,
+            g_airSupportLeaveTarget.z, heliGoto ? 1 : 0, maxSpeed ? 1 : 0,
+            pathSpeed ? 1 : 0);
         Toast("Maverick air support dismissed. Helicopter is flying away.");
     }
 
@@ -2629,11 +2659,11 @@ namespace
                     .F(g_airSupportLeaveTarget.x)
                     .F(g_airSupportLeaveTarget.y)
                     .F(g_airSupportLeaveTarget.z)
-                    .F(200.0f).F(280.0f).Run();
+                    .F(80.0f).F(110.0f).Run();
                 ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 g_airSupportLastDepartureOrderMs = now;
-                WriteLog("WARN", "Maverick has not cleared the area. Reissuing its departure waypoint. distance_sq=%.1f.",
+                WriteLog("WARN", "Maverick has not cleared the area. Reissuing its horizontal departure waypoint at altitude 80..110. distance_sq=%.1f.",
                     player ? DistanceSquared(helicopterPosition, PedPosition(player)) : -1.0f);
             }
             return;
@@ -2656,6 +2686,7 @@ namespace
             const bool pathSpeed = ScriptCommand(0x06FD)
                 .I(g_airSupportVehicleHandle).F(300.0f).Run();
             g_airSupportFlightInitialized = true;
+            g_airSupportFollowingPlayer = false;
             g_airSupportLastOrderMs = 0;
             WriteLog("INFO", "Maverick flight driver initialized after seating delay. vehicle=%d normal_driver_condition=%d max_speed_condition=%d path_speed_condition=%d.",
                 g_airSupportVehicleHandle, normalDriver ? 1 : 0,
@@ -2678,8 +2709,12 @@ namespace
 
         int suspectVehicleHandle = -1;
         const int suspectHandle = FindNearestAirSupportTarget(player, 220.0f, suspectVehicleHandle);
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const int playerVehicleHandle = playerHandle >= 0
+            ? GetPedVehicleHandle(playerHandle) : -1;
         if (suspectHandle >= 0 &&
-            (suspectHandle != g_airSupportTargetHandle ||
+            (g_airSupportFollowingPlayer ||
+             suspectHandle != g_airSupportTargetHandle ||
              suspectVehicleHandle != g_airSupportTargetVehicleHandle) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
@@ -2694,6 +2729,7 @@ namespace
                 ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 g_airSupportTargetHandle = suspectHandle;
                 g_airSupportTargetVehicleHandle = suspectVehicleHandle;
+                g_airSupportFollowingPlayer = false;
                 g_airSupportLastOrderMs = now;
                 WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
                     g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
@@ -2705,12 +2741,12 @@ namespace
                     g_airSupportVehicleHandle, suspectHandle);
             }
         }
-        else if (suspectHandle < 0 && g_airSupportTargetHandle >= 0)
-        {
-            IssueAirSupportApproach(player, now);
-        }
         else if (suspectHandle < 0 &&
-            (!g_airSupportLastOrderMs || now - g_airSupportLastOrderMs >= 7000))
+            (!g_airSupportFollowingPlayer ||
+             g_airSupportTargetHandle != playerHandle ||
+             g_airSupportTargetVehicleHandle != playerVehicleHandle) &&
+            (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
+             now - g_airSupportLastOrderMs >= 2500))
         {
             IssueAirSupportApproach(player, now);
         }
