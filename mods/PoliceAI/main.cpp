@@ -2179,7 +2179,13 @@ namespace
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                     continue;
-                if (PedPosition(officer).z > playerPos.z + 3.0f)
+                // Player Z is not a reliable ground reference on roofs,
+                // slopes, bridges, or different-height terrain. Use GTA's own
+                // height-above-ground query for each rappeller instead.
+                float heightAboveGround = 0.0f;
+                ScriptCommand(0x0819).I(handle)
+                    .Out(reinterpret_cast<int32_t*>(&heightAboveGround)).Run();
+                if (heightAboveGround > 2.5f)
                     allLanded = false;
             }
             if (allLanded)
