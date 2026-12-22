@@ -501,7 +501,7 @@ namespace
 
         // Native GTA SA SCM fields consumed directly by the weapon tasks:
         // 02E2 = SET_CHAR_ACCURACY, 07DD = SET_CHAR_SHOOT_RATE,
-        // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro).
+        // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro, 3 cop).
         ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
         ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
         // LAPD officers use GTA's dedicated COP Colt .45 skill (3), not PRO
