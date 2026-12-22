@@ -57,6 +57,8 @@ namespace
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
     // Their police appearance and loadout remain unchanged.
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
+    constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
+    constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr float kBackupResponseCruiseSpeed = 28.0f;
     // GTA SA CAutoPilot::DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS.
     // Responds through traffic signals while still yielding to obstructing cars.
@@ -166,6 +168,7 @@ namespace
     uint64_t g_swatHeliLeaveStartedAtMs = 0;
     int g_swatRappellersCreated = 0;
     bool g_swatHelicopterLeaving = false;
+    bool g_swatPoliceIgnorePlayerActive = false;
     bool g_swatWantedDispatchTriggered = false;
     Vec3 g_swatHelicopterLeaveTarget{};
     std::vector<int> g_backupPassengerSeats;
@@ -431,7 +434,7 @@ namespace
         }
         else if (agency == BackupAgency::SWAT)
         {
-            ScriptCommand(0x01B2).I(pedHandle).I(28).I(999999).Run();
+            ScriptCommand(0x01B2).I(pedHandle).I(kMicroSmgWeaponType).I(1000).Run();
         }
         else
         {
@@ -670,6 +673,26 @@ namespace
             // Do not discard a real rappeller merely because it has descended
             // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
+
+            // Native COPTYPE_HELI_SWAT has a Micro SMG, but explicitly grant
+            // and select it after ensuring weapon model 352 is resident.
+            GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+            ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+
+            // Native CHeli::SendDownSwat blends ANIM_STD_ABSEIL. If that blend
+            // is not visible on this build, add the original PED/abseil clip as
+            // a secondary animation without replacing the rope movement task.
+            float heightAboveGround = 0.0f;
+            ScriptCommand(0x0819).I(handle)
+                .Out(reinterpret_cast<int32_t*>(&heightAboveGround)).Run();
+            if (heightAboveGround > 2.0f &&
+                !ScriptCommand(0x0611).I(handle).S("abseil").Run())
+            {
+                ScriptCommand(0x0A1A)
+                    .I(handle).S("abseil").S("PED").F(4.0f)
+                    .I(1).I(0).I(0).I(0).I(-1).Run();
+                WriteLog("INFO", "Applied original PED/abseil secondary animation to airborne SWAT officer %d.", handle);
+            }
 
             g_swatKnownPedHandles.push_back(handle);
             g_backupRappelHandles.push_back(handle);
@@ -915,6 +938,11 @@ namespace
     {
         g_backupRequestQueue.clear();
         g_lastBackupRequestAtMs = 0;
+        if (g_swatPoliceIgnorePlayerActive)
+        {
+            ScriptCommand(0x01F7).I(0).I(0).Run();
+            g_swatPoliceIgnorePlayerActive = false;
+        }
         const bool preserveBackupVehicle =
             g_backupVehicleHandle >= 0 && HasExternalVehicleOccupant(g_backupVehicleHandle);
         for (int handle : g_officers)
@@ -1812,6 +1840,15 @@ namespace
             }
             return;
         }
+        if (g_backupIsHelicopter && !ScriptCommand(0x0248).I(kMicroSmgWeaponModel).Run())
+        {
+            if (now - g_lastBackupModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(kMicroSmgWeaponModel).Run();
+                g_lastBackupModelRequestMs = now;
+            }
+            return;
+        }
 
         const Vec3 origin = PedPosition(player);
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
@@ -1951,6 +1988,15 @@ namespace
     {
         if (!player || !g_backupIsHelicopter || g_backupVehicleHandle < 0 || g_swatHelicopterLeaving)
             return;
+
+        // Police-heli behavior deliberately fires its searchlight gun at the
+        // player at 3+ wanted stars. Restore normal police behavior as soon as
+        // this helicopter leaves its police mission for the departure waypoint.
+        if (g_swatPoliceIgnorePlayerActive)
+        {
+            ScriptCommand(0x01F7).I(0).I(0).Run();
+            g_swatPoliceIgnorePlayerActive = false;
+        }
 
         void* pilot = g_backupDriverHandle >= 0 && g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
         if (!pilot || *(float*)((uint8_t*)pilot + kPedHealth) <= 0.0f)
@@ -2169,8 +2215,17 @@ namespace
                     const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
                     if (playerHandle >= 0)
                     {
+                        // Officers are confirmed grounded. Clear the native
+                        // post-rope WANDER_COP task, re-equip the Micro SMG, and
+                        // install the follow task as the new primary task.
+                        ScriptCommand(0x0687).I(handle).Run();
+                        GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                         ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
-                        g_followFootstepsIssuedHandles.push_back(handle);
+                        if (std::find(g_followFootstepsIssuedHandles.begin(),
+                                      g_followFootstepsIssuedHandles.end(), handle) ==
+                            g_followFootstepsIssuedHandles.end())
+                            g_followFootstepsIssuedHandles.push_back(handle);
                         WriteLog("INFO", "Assigned native follow-footsteps task to landed SWAT officer %d.", handle);
                     }
                 }
@@ -2416,6 +2471,12 @@ namespace
                 // Original POLICE_HELI_CHASE_ENTITY (0x0727) consumes four
                 // parameters: vehicle, target ped, target vehicle, and min height.
                 // Use -1 for target vehicle because the chase target is the player ped.
+                // Suppress the native police helicopter's searchlight gun
+                // while it performs the SWAT insertion. The helicopter switches
+                // to HELI_GOTO_COORDS on departure and normal police behavior is
+                // restored there.
+                ScriptCommand(0x01F7).I(0).I(1).Run();
+                g_swatPoliceIgnorePlayerActive = true;
                 ScriptCommand(0x0727)
                     .I(g_backupVehicleHandle)
                     .I(playerHandle)
@@ -2806,16 +2867,16 @@ namespace
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
-                    // 0850 is GTA's native TASK_FOLLOW_FOOTSTEPS. It tracks the
-                    // moving leader through the ped task system. Do not repeatedly
-                    // replace it with short coordinate tasks that make movement snap.
                     const bool followTaskAlreadyIssued =
                         std::find(g_followFootstepsIssuedHandles.begin(),
                                   g_followFootstepsIssuedHandles.end(), handle) !=
                         g_followFootstepsIssuedHandles.end();
-                    if (policeai::ShouldIssueFollowFootsteps(followTaskAlreadyIssued))
+                    // Native cop decision makers can replace stale follow tasks
+                    // with their default wander/response task. Refresh the
+                    // primary follower task on every normal Follow order cycle.
+                    ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
+                    if (!followTaskAlreadyIssued)
                     {
-                        ScriptCommand(0x0850).I(handle).I(playerHandle).Run();
                         g_followFootstepsIssuedHandles.push_back(handle);
                         WriteLog("INFO", "Assigned native TASK_FOLLOW_FOOTSTEPS to backup officer %d.", handle);
                     }
