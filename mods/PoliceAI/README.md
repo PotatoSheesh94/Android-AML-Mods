@@ -1,11 +1,12 @@
-## Police AI 0.9.45: native rush-backup driving and reliable convoy dismount
+## Police AI 0.9.46: emergency traffic-light override and native obstacle avoidance
 
 - Convoy dismount now checks GTA's native `IS_CHAR_IN_ANY_CAR` state as well as the ped's vehicle pointer. A stale SA:COOP vehicle pointer can no longer make an officer appear already on foot while still seated.
 - When the assigned vehicle link is available, officers receive `TASK_LEAVE_CAR`. If the link is temporarily missing but GTA still reports the officer in a car, the controller issues `TASK_LEAVE_ANY_CAR` and keeps retrying until both checks confirm the officer is out.
 - The same native occupancy check is used for pending officers who must leave their original backup transport before receiving a convoy assignment.
 - Failed-entry vehicle exclusions now expire after 12 seconds instead of blocking an otherwise empty police vehicle for the whole convoy session.
 - The existing police fleet search radius is expanded from 60m to 120m. It still accepts only LSPD Cruiser, SWAT Enforcer, FBI Rancher, and Military Patriot vehicles, and never commandeers occupied civilian cars.
-- Rush backup and escort drivers continue to use GTA's original `TASK_CAR_DRIVE_TO_COORD` task. The native driving style is changed from style 4, which waits behind blocking traffic, to style 5, which steers around cars and pedestrians, obeys traffic lights, and uses GTA's own reverse-when-stuck recovery.
+- Rush backup and escort drivers continue to use GTA's original `TASK_CAR_DRIVE_TO_COORD` task. Emergency response vehicles use native driving style 2, which steers around cars and pedestrians, ignores traffic lights, and uses GTA's own reverse-when-stuck recovery. This allows emergency backup to cross red lights while keeping native obstacle avoidance.
+- Escort and convoy vehicles use native driving style 5, which steers around cars and pedestrians and stops for red lights. This keeps the normal follow convoy less aggressive than emergency response.
 - Rush backup cruise speed is reduced from 60 to 45 so the original road AI has more time to steer and brake around traffic. The slower near-destination approach is retained.
 
 This is a source-level fix. Test by exiting the player's vehicle with officers driving their own escort cars, then confirm they all dismount. Also leave an unoccupied FBI Rancher and LSPD Cruiser nearby with a pending officer and confirm one is assigned after the cooldown. Live game behavior is not established by CI alone.
