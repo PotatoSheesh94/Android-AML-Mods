@@ -73,7 +73,7 @@ namespace
     // Rush backup uses native style 2: avoid cars and pedestrians, reverse when stuck,
     // and ignore traffic lights for emergency response. Escort/convoy drivers retain style 5.
     constexpr int kBackupResponseDrivingStyle = policeai::kBackupEmergencyDrivingStyle;
-    constexpr int kBackupConvoyDrivingStyle = policeai::kBackupRushDrivingStyle;
+    constexpr int kBackupConvoyDrivingStyle = policeai::kBackupEscortDrivingStyle;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
