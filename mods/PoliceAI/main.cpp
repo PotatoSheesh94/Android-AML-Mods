@@ -127,6 +127,8 @@ namespace
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using TellHeliToGoToCoorsFn = void (*)(void*, float, float, float, float, float);
+    // CRopes::CreateRopeForSwatPed(const CVector&) returns the native rope ID.
+    using CreateSwatRopeFn = uint32_t (*)(const Vec3&);
 
 
     uintptr_t g_gameBase = 0;
@@ -145,6 +147,7 @@ namespace
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
     TellHeliToGoToCoorsFn g_tellHeliToGoToCoors = nullptr;
+    CreateSwatRopeFn g_createSwatRope = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -2304,8 +2307,31 @@ namespace
                         helicopterPosition.z - 0.5f
                     };
 
+                    // Opcode 0503 only creates the ped/task on an existing SWAT rope.
+                    // The original game creates that rope separately through CRopes.
+                    // Do not invoke 0503 unless native rope creation succeeded.
+                    if (!g_createSwatRope)
+                    {
+                        g_swatDeploymentPending = false;
+                        g_backupArrivalHandled = true;
+                        WriteLog("ERROR", "CRopes::CreateRopeForSwatPed is unavailable in this game build. Skipping opcode 0503 to prevent a rope-less SWAT task.");
+                        Toast("SWAT rappel is unavailable because native rope creation could not be resolved.");
+                        BeginSwatHelicopterDeparture(player, now);
+                        return;
+                    }
+                    const uint32_t ropeId = g_createSwatRope(ropeStart);
+                    if (ropeId == UINT32_MAX)
+                    {
+                        g_swatNextRappelAtMs = now + 1500;
+                        WriteLog("WARN", "Native CRopes::CreateRopeForSwatPed failed. rope_start=(%.2f, %.2f, %.2f). Retrying.",
+                            ropeStart.x, ropeStart.y, ropeStart.z);
+                        return;
+                    }
+                    WriteLog("INFO", "Native SWAT rope created. rope_id=%u anchor=(%.2f, %.2f, %.2f).",
+                        ropeId, ropeStart.x, ropeStart.y, ropeStart.z);
+
                     int rappellerHandle = -1;
-                    ScriptCommand(0x0503)
+                    const bool rappellerCommandSucceeded = ScriptCommand(0x0503)
                         .I(kSwatRopeMissionPedType)
                         .I(285)
                         .F(ropeStart.x)
@@ -2314,7 +2340,7 @@ namespace
                         .Out(&rappellerHandle)
                         .Run(); // CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE
 
-                    void* rappeller = rappellerHandle >= 0 && g_getPed
+                    void* rappeller = rappellerCommandSucceeded && rappellerHandle >= 0 && g_getPed
                         ? g_getPed(rappellerHandle) : nullptr;
                     if (!rappeller)
                     {
@@ -3731,7 +3757,12 @@ namespace
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
         g_tellHeliToGoToCoors = Resolve<TellHeliToGoToCoorsFn>("_ZN11CAutomobile19TellHeliToGoToCoorsEfffff");
-        WriteLog("INFO", "SWAT deployment uses the documented native SCM CREATE_ACTOR_ON_ROPE_WITH_PEDTYPE opcode 0503. No direct CHeli CVector-return or SendDownSwat call is used.");
+        g_createSwatRope = Resolve<CreateSwatRopeFn>("_ZN6CRopes20CreateRopeForSwatPedERK7CVector");
+        WriteLog("INFO", "SWAT deployment uses native CRopes::CreateRopeForSwatPed followed by SCM opcode 0503. No direct CHeli CVector-return or SendDownSwat call is used.");
+        if (g_createSwatRope)
+            WriteLog("INFO", "Native CRopes::CreateRopeForSwatPed resolved.");
+        else
+            WriteLog("ERROR", "Native CRopes::CreateRopeForSwatPed is unavailable. SWAT rappel will be safely disabled rather than invoking opcode 0503 without a rope.");
         if (g_tellHeliToGoToCoors)
             WriteLog("INFO", "Native CAutomobile::TellHeliToGoToCoors resolved for SWAT helicopter departure.");
         else
