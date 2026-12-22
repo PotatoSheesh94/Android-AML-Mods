@@ -12,9 +12,11 @@ namespace policeai
     constexpr float kBackupResponseSpawnOffset = 145.0f;
     constexpr float kBackupResponseMinSpawnDistanceSquared = 10000.0f;
     constexpr float kBackupResponseMaxSpawnDistanceSquared = 32400.0f;
-    constexpr float kBackupResponseCruiseSpeed = 60.0f;
-    // GTA SA driving style 4: stop for blocking cars but ignore traffic lights.
-    constexpr int kBackupRushDrivingStyle = 4;
+    constexpr float kBackupResponseCruiseSpeed = 45.0f;
+    // GTA SA native driving style 5: drive around cars and pedestrians, obey traffic lights,
+    // and use the native reverse recovery when blocked. This is safer for rush backup
+    // than style 4, which waits behind traffic and can stall the response convoy.
+    constexpr int kBackupRushDrivingStyle = 5;
     constexpr float kBackupResponseNearDistanceSquared = 484.0f;
     constexpr float kBackupResponseNearSpeed = 18.0f;
     constexpr float kBackupResponseTargetRefreshDistanceSquared = 144.0f;
