@@ -1,3 +1,12 @@
+## Police AI 0.9.42: prevent escort driver enter/exit loops
+
+- Once an escort officer has successfully boarded and become an assigned driver, temporary disagreement between the GTA ped-to-vehicle link and vehicle driver lookup no longer triggers another TASK_ENTER_CAR_AS_DRIVER command.
+- The controller now preserves the confirmed vehicle reservation through the 15-second seat-state recovery grace period. It does not interrupt an already-seated driver by repeatedly asking them to enter the same car.
+- If the assignment remains genuinely lost after the grace period, the existing recovery path releases the stale assignment and only queues the officer again when the officer is confirmed on foot.
+- Removed the old periodic re-entry retry policy because it could restart the enter-car task for an officer who was already seated.
+
+This is a source-level fix. Verify in-game with a full player vehicle and multiple backup cars, checking that assigned officers remain seated and continue following without repeatedly exiting or entering.
+
 ## Police AI 0.9.41: stable escort vehicle assignments
 
 - Escort drivers retain their original LSPD cruiser or SWAT Enforcer assignment while GTA and SA:COOP vehicle-seat references briefly disagree.

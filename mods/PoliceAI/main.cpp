@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.41, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.42, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -633,7 +633,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.41-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.41", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Build=policeai-0.9.42-20261222. Target=GTA SA Android %s. Log file reset for this session.", "0.9.42", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.40 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -3482,32 +3482,18 @@ namespace
                 }
                 else
                 {
-                    // Preserve the original vehicle reservation while SA:COOP
-                    // or GTA briefly disagrees about the ped/vehicle link.
-                    // If both sides say the driver seat is empty, retry entry
-                    // into this same car instead of selecting another model.
+                    // Once an officer has boarded, never issue another
+                    // TASK_ENTER_CAR_AS_DRIVER during a temporary seat-state
+                    // disagreement. Re-entering an already occupied vehicle
+                    // can interrupt the driver's current task and create an
+                    // enter/exit loop. Keep the reservation for the full grace
+                    // period and let GTA/SA:COOP settle the native seat links.
                     if (!unit.mismatchSinceMs)
                         unit.mismatchSinceMs = now;
                     const uint64_t mismatchAge = now >= unit.mismatchSinceMs
                         ? now - unit.mismatchSinceMs : 0;
                     if (mismatchAge < policeai::kConvoyAssignmentRecoveryGraceMs)
                     {
-                        // Only issue a new entry task when both the ped and
-                        // vehicle pool report an empty driver seat. Otherwise
-                        // retain the reservation and let the native seat state
-                        // settle without sending the officer to another car.
-                        if (officerVehicleHandle < 0 && assignedVehicleDriver < 0 &&
-                            (!unit.lastOrderMs || now < unit.lastOrderMs ||
-                             now - unit.lastOrderMs >= policeai::kConvoyAssignmentReentryRetryMs))
-                        {
-                            ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run();
-                            ScriptCommand(0x05CB).I(unit.officerHandle)
-                                .I(unit.vehicleHandle).I(15000).Run();
-                            unit.lastOrderMs = now;
-                            WriteLog("INFO", "Recovering escort officer into the same reserved vehicle. officer=%d vehicle=%d recovery_ms=%llu.",
-                                unit.officerHandle, unit.vehicleHandle,
-                                (unsigned long long)mismatchAge);
-                        }
                         ++i;
                         continue;
                     }
