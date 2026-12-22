@@ -1,3 +1,10 @@
+## Police AI 0.9.28
+
+- Corrected Maverick flight setup to match a working GTA helicopter autopilot sequence. The pilot receives `SET_CAR_TO_NORMAL_DRIVER` (00A9) after a 300ms seating delay, then the helicopter receives both `SET_CAR_MAX_SPEED` (00AD) and `SET_CAR_SPEED_ON_PATH` (06FD) at 300.
+- Changed the `HELI_GOTO_COORDS` (04A2) altitude band from 45–65 to 200–280, matching the established GTA helicopter-control script pattern. Applied the same altitude and speed settings to approach and departure orders.
+- Added periodic flight-position and player-distance logging, plus command-condition diagnostics for the approach order. These logs will distinguish a helicopter that is stationary from one that is moving but not reaching the player.
+- This is a source-level correction. Actual flight, arrival, combat, and SA:COOP synchronization still require in-game verification on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.27
 
 - Fixed Maverick air support spawning without actually beginning its flight. The pilot is now initialized with GTA's native `SET_CAR_TO_NORMAL_DRIVER` (00A9) command before receiving the helicopter autopilot order, matching the stock vehicle-autopilot setup used by GTA scripts.
