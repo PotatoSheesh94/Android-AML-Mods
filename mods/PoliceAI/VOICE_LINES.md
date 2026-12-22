@@ -19,11 +19,11 @@ After initialization, Police AI verifies audio type `PED_TYPE_EMG` (1) and voice
 
 The mod requests original native GTA speech contexts through `CPed::Say`:
 
-- `CTX_GLOBAL_SEARCH` (180) for occasional walking and patrol comments.
+- No speech is requested during ordinary walking or free-roam wandering. The native emergency search context is intentionally not used because its LAPD1 lines sound like active police work rather than calm patrol.
 - `CTX_GLOBAL_CHASE_FOOT` (43) for foot-pursuit comments when a nearby criminal or gang member is detected.
 - `CTX_GLOBAL_SHOOT_GENERIC` (184) after a pedestrian death is confirmed as caused by the local player.
 
-All requests use forced audibility. The mod logs whether GTA rejects a context or returns a queued sound ID. Walking comments have a 30-second cooldown. Chase and kill cooldowns advance only after GTA accepts the request.
+Chase and kill requests use forced audibility. The mod logs whether GTA rejects a context or returns a queued sound ID. Ordinary walking is silent. Chase and kill cooldowns advance only after GTA accepts the request.
 
 In SA:COOP, the native ped speech system is hooked by the multiplayer client. Its `G_PED_SPEECH` feature sends the actual bank and sound ID to other clients when the local player's speech begins. This is why the mod uses GTA's native `CPed::Say` path instead of playing an unrelated local sound. Multiplayer playback still needs in-game confirmation.
 
