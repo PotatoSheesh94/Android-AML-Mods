@@ -1,6 +1,6 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.5
+**Mod version:** 0.8.6
 
 ### 0.8.5 native SWAT crash correction
 - Removed direct calls to CHeli::FindSwatPositionRelativeToHeli and CHeli::SendDownSwat. The former returns a non-trivial CVector by value and requires exact target ABI handling. The latter uses internal helicopter SWAT-occupant state that is not populated by this mod's script-created pilot-only Maverick.
