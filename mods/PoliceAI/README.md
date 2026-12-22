@@ -1,15 +1,24 @@
+## Police AI 0.9.11
+
+- Replaced escort-vehicle spawning with a scan of the existing GTA vehicle pool. USE CRUISER now searches nearby vehicles and accepts only LAPD cruisers (model 596), FBI Ranchers (model 490), and SWAT Enforcers (model 427).
+- A candidate vehicle is rejected if it has a driver or any occupied passenger seat. The nearest available vehicle matching the officer's agency is preferred, with the other two supported police vehicle types as fallback.
+- Each discovered vehicle is reserved to one officer before issuing native TASK_ENTER_CAR_AS_DRIVER. Boarding is retried if the entry task does not complete, and a vehicle taken by another driver is released and the officer is returned to the queue.
+- Officers waiting for a vehicle are held in place. The normal on-foot Follow task is suppressed for queued and boarding officers so it cannot replace the vehicle-entry task.
+- USE CRUISER no longer creates vehicles or deletes/changes the borrowed world vehicles when Police AI is stopped. If no eligible empty vehicle is nearby, the officer stays queued and the scan retries.
+- Native boarding, ambient vehicle availability, and convoy driving still require in-game verification on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.10
 
 - Fixed Ride With Me disembarkation when GTA still reports the player's previous vehicle after the player has exited. Passenger exit tasks now target the actual ride-along vehicle and retry if an officer remains seated.
 - Disembarkation does not finish while passenger-entry tasks are still pending, so late-entering officers remain tracked and receive an exit order.
-- Fixed USE CRUISER transport switching so it can take over from an existing ride-along session. Queued officers are ordered out of their current vehicles and monitored until they are on foot before their own agency-matched escort vehicles are spawned.
+- Fixed USE CRUISER transport switching so it can take over from an existing ride-along session. Queued officers are ordered out of their current vehicles and monitored until they are on foot before they search for an available police vehicle.
 - Improved escort spawn recovery by widening safe road-node search bounds and logging when a safe spawn node cannot be found. Officers remain queued instead of silently standing idle.
 - In-game exit timing, vehicle entry, and road spawning still require device verification.
 
 ## Police AI 0.9.9
 
 - Reworked USE CRUISER into a coordinated escort formation. Each available backup officer can drive an agency-matched escort vehicle, with vehicles assigned to a rear, left-wing, or right-wing road position behind the player's vehicle.
-- RIDE WITH ME now fills available passenger seats first. Officers who cannot fit are queued for their own agency-matched escort vehicles instead of being left behind.
+- RIDE WITH ME now fills available passenger seats first. Officers who cannot fit are queued to search for an available police vehicle instead of being left behind.
 - Escort cars use GTA's native road-node lookup and TASK_CAR_DRIVE_TO_COORD with the native avoid-cars driving style (2), a conservative 20.0 cruise speed, and limited task refreshes to reduce traffic collisions and navigation jitter.
 - Escort vehicles are created only when the player is driving. If the player stops driving, active escort cruisers are idled instead of continuing toward stale coordinates.
 - Vehicle-pool limits and failed road-node lookups leave officers queued for retry. Native driving still requires in-game testing, especially around unusual road geometry and dense traffic.
@@ -47,7 +56,7 @@
 
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.10
+**Mod version:** 0.9.11
 
 ### 0.9.3 SWAT pool-handle and deployment-count fix
 - Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
@@ -157,7 +166,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
-The overlay also includes **RIDE WITH ME** and **USE CRUISER** for ground backup, including the SWAT Enforcer truck. Officers immediately exit the response vehicle in a staggered sequence when it stops at the arrival point, unless Ride With Me was selected for that same response vehicle before arrival. **RIDE WITH ME** fills the player's available passenger seats first. Any officers who do not fit are assigned individual agency-matched escort vehicles and join the escort formation. **USE CRUISER** assigns each available officer an individual agency-matched vehicle. The cruisers follow the player's vehicle in rotating rear, left-wing, and right-wing positions using GTA's native road-node and vehicle-driving tasks. They are idled when the player is no longer driving. SWAT uses the same ground transport choices as the other backup agencies. The overlay avoids unrelated police systems and custom player-vehicle control.
+The overlay also includes **RIDE WITH ME** and **USE CRUISER** for ground backup, including the SWAT Enforcer truck. Officers immediately exit the response vehicle in a staggered sequence when it stops at the arrival point, unless Ride With Me was selected for that same response vehicle before arrival. **RIDE WITH ME** fills the player's available passenger seats first. Any officers who do not fit are assigned individual agency-matched escort vehicles and join the escort formation. **USE CRUISER** scans nearby world vehicles and assigns each available officer an empty LAPD cruiser (596), FBI Rancher (490), or SWAT Enforcer (427). It never creates a replacement vehicle. The cruisers follow the player's vehicle in rotating rear, left-wing, and right-wing positions using GTA's native road-node and vehicle-driving tasks. They are idled when the player is no longer driving. SWAT uses the same ground transport choices as the other backup agencies. The overlay avoids unrelated police systems and custom player-vehicle control.
 
 ## Native speech
 
