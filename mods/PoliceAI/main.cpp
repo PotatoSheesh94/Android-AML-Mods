@@ -2746,33 +2746,38 @@ namespace
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
         }
-        // Every backup agency is an active protection detail. In Follow, Guard,
-        // or Hold, acquire nearby criminal peds even before they damage the player.
-        // Explicit Patrol, Investigate, Pursuit, and Arrest orders remain respected.
-        if (policeai::ShouldAutoDefend(
+        // Automatic threat response only interrupts idle team behavior. Damage-
+        // confirmed attacks take priority over passive criminal awareness.
+        if (!policeai::ShouldAutoDefend(
             g_mode == OfficerMode::Follow,
             g_mode == OfficerMode::Guard,
             g_mode == OfficerMode::Hold))
-        {
-            const int criminalHandle = FindNearestCriminal(player, 65.0f);
-            if (criminalHandle >= 0)
-            {
-                const size_t teamSize = g_officers.size();
-                SetMode(OfficerMode::Protect, criminalHandle);
-                WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
-                    criminalHandle, teamSize);
-                return;
-            }
-        }
-        if (!policeai::ShouldAutoDefend(g_mode == OfficerMode::Follow, g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
+
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
-        if (attackerHandle < 0) return;
-        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        if (playerHandle >= 0) ScriptCommand(0x054E).I(playerHandle).Run();
-        SetMode(OfficerMode::Protect, attackerHandle);
-        WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
-        Toast("Police AI: officers responding to an attacker who damaged you.");
+        if (attackerHandle >= 0)
+        {
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            if (playerHandle >= 0)
+                ScriptCommand(0x054E).I(playerHandle).Run();
+            SetMode(OfficerMode::Protect, attackerHandle);
+            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
+            Toast("Police AI: officers responding to an attacker who damaged you.");
+            return;
+        }
+
+        // Every backup agency is an active protection detail. In Follow, Guard,
+        // or Hold, acquire nearby criminal peds within 65 metres. Explicit Patrol,
+        // Investigate, Pursuit, and Arrest orders remain respected.
+        const int criminalHandle = FindNearestCriminal(player, 65.0f);
+        if (criminalHandle >= 0)
+        {
+            const size_t teamSize = g_officers.size();
+            SetMode(OfficerMode::Protect, criminalHandle);
+            WriteLog("INFO", "Backup team acquired nearby criminal %d for automatic protection. officers=%zu.",
+                criminalHandle, teamSize);
+            Toast("Police AI: backup team detected a nearby criminal.");
+        }
     }
 
     bool EnsureAnimationLoaded(const char* block)
