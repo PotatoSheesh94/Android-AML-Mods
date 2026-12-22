@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.28, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.29, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -154,6 +154,10 @@ namespace
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
+    using PedSayContextFn = uint16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
+    using PedGetTalkingFn = bool (*)(void*);
+    using PedSpeechInitialiseFn = void (*)(void*, void*);
+    using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
 
     uintptr_t g_gameBase = 0;
@@ -171,11 +175,26 @@ namespace
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
+    PedSayContextFn g_pedSayContext = nullptr;
+    PedGetTalkingFn g_pedGetTalking = nullptr;
+    PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
+    PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
     uint64_t g_lastColt45AnimationCheckMs = 0;
+    void* g_lapd1SpeechPed = nullptr;
+    bool g_lapd1SpeechReady = false;
+    bool g_lapd1SpeechInitWarningLogged = false;
+    bool g_lapd1SpeechSampleValid = false;
+    Vec3 g_lapd1SpeechLastPosition{};
+    uint64_t g_lapd1SpeechLastSampleMs = 0;
+    uint64_t g_lapd1LastWalkVoiceMs = 0;
+    uint64_t g_lapd1LastChaseVoiceMs = 0;
+    uint64_t g_lapd1LastKillVoiceMs = 0;
+    bool g_lapd1PendingKillVoice = false;
+    std::vector<int> g_lapd1ReportedKillHandles;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -388,7 +407,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.24", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.29", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.24 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -4876,6 +4895,191 @@ namespace
         return originalSkill;
     }
 
+    // GTA's global speech contexts are translated through the active ped speech
+    // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
+    constexpr uint16_t kSpeechContextSearch = 180;
+    constexpr uint16_t kSpeechContextChaseFoot = 43;
+    constexpr uint16_t kSpeechContextShoot = 182;
+    constexpr size_t kPedSpeechOffset = 0x294;
+    constexpr size_t kPedSpeechSize = 0x100;
+    constexpr size_t kPedSpeechInitializedOffset = 0x90;
+    constexpr size_t kPedSpeechVoiceTypeOffset = 0x92;
+    constexpr size_t kPedSpeechVoiceIdOffset = 0x94;
+
+    bool InitialiseLAPD1PlayerSpeech(void* player)
+    {
+        if (!player || !IsLAPD1Player(player))
+            return false;
+        if (g_lapd1SpeechPed == player && g_lapd1SpeechReady)
+            return true;
+
+        g_lapd1SpeechPed = player;
+        g_lapd1SpeechReady = false;
+        g_lapd1SpeechSampleValid = false;
+        g_lapd1SpeechLastSampleMs = 0;
+        g_lapd1LastWalkVoiceMs = 0;
+        g_lapd1LastChaseVoiceMs = 0;
+        g_lapd1LastKillVoiceMs = 0;
+        g_lapd1PendingKillVoice = false;
+        g_lapd1ReportedKillHandles.clear();
+
+        if (!g_pedSpeechInitialise || !g_pedSpeechStop)
+        {
+            if (!g_lapd1SpeechInitWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 player voice initialization unavailable. Required native CAEPedSpeechAudioEntity symbols were not resolved.");
+                g_lapd1SpeechInitWarningLogged = true;
+            }
+            return false;
+        }
+
+        // SA:COOP's player-model implementation uses this exact CPed layout:
+        // m_pedSpeech begins at 0x294 and occupies 0x100 bytes. Stop the old
+        // speech slot, rebuild from model 280, and restore the previous entity
+        // if the model has no initialized voice.
+        uint8_t* speech = (uint8_t*)player + kPedSpeechOffset;
+        g_pedSpeechStop(speech);
+        uint8_t previousSpeech[kPedSpeechSize]{};
+        std::memcpy(previousSpeech, speech, sizeof(previousSpeech));
+        g_pedSpeechInitialise(speech, player);
+
+        const bool initialized = speech[kPedSpeechInitializedOffset] != 0;
+        if (!initialized)
+        {
+            std::memcpy(speech, previousSpeech, sizeof(previousSpeech));
+            WriteLog("WARN", "LAPD1 model 280 speech entity did not initialize. Previous player speech entity was preserved.");
+            return false;
+        }
+
+        const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
+        const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
+        g_lapd1SpeechReady = true;
+        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_voice_type=%d speech_voice_id=%d.",
+            voiceType, voiceId);
+        return true;
+    }
+
+    bool SayLAPD1PoliceContext(void* player, uint16_t context)
+    {
+        if (!player || !g_lapd1SpeechReady || !g_pedSayContext)
+            return false;
+        if (g_pedGetTalking && g_pedGetTalking(player))
+            return false;
+
+        g_pedSayContext(player, context, 0, 1.0f, false, false, false);
+        return true;
+    }
+
+    void UpdateLAPD1Voice(void* player, uint64_t now)
+    {
+        if (!player || !IsLAPD1Player(player))
+        {
+            if (g_lapd1SpeechPed)
+            {
+                g_lapd1SpeechPed = nullptr;
+                g_lapd1SpeechReady = false;
+                g_lapd1SpeechSampleValid = false;
+                g_lapd1PendingKillVoice = false;
+                g_lapd1ReportedKillHandles.clear();
+            }
+            return;
+        }
+
+        if (!InitialiseLAPD1PlayerSpeech(player))
+            return;
+
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle < 0)
+            return;
+
+        // A dead pedestrian whose last recorded damage source is the LAPD1
+        // player is a confirmed player kill. Do not react to unrelated deaths.
+        if (g_pedPoolSlotAddress && g_getPed)
+        {
+            uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+            if (pool)
+            {
+                int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+                const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+                if (map && size > 0)
+                {
+                    for (int i = 0; i < size; ++i)
+                    {
+                        if (map[i] < 0)
+                            continue;
+                        const int handle = (i << 8) | (uint8_t)map[i];
+                        if (handle == playerHandle ||
+                            std::find(g_lapd1ReportedKillHandles.begin(), g_lapd1ReportedKillHandles.end(), handle) != g_lapd1ReportedKillHandles.end())
+                            continue;
+
+                        void* victim = g_getPed(handle);
+                        if (!victim || *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
+                            continue;
+                        if (!ScriptCommand(0x051A).I(handle).I(playerHandle).Run())
+                            continue;
+
+                        g_lapd1ReportedKillHandles.push_back(handle);
+                        if (g_lapd1ReportedKillHandles.size() > 128)
+                            g_lapd1ReportedKillHandles.erase(g_lapd1ReportedKillHandles.begin(),
+                                g_lapd1ReportedKillHandles.begin() + 64);
+                        g_lapd1PendingKillVoice = true;
+                        WriteLog("INFO", "Detected player-attributed pedestrian kill for LAPD1 voice response. victim=%d.", handle);
+                    }
+                }
+            }
+        }
+
+        if (g_lapd1PendingKillVoice && now - g_lapd1LastKillVoiceMs >= 1800)
+        {
+            if (SayLAPD1PoliceContext(player, kSpeechContextShoot))
+            {
+                g_lapd1PendingKillVoice = false;
+                g_lapd1LastKillVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native police shoot response after confirmed player kill.");
+                return;
+            }
+        }
+
+        const Vec3 position = PedPosition(player);
+        float speed = 0.0f;
+        if (g_lapd1SpeechSampleValid && now > g_lapd1SpeechLastSampleMs)
+        {
+            const float seconds = (float)(now - g_lapd1SpeechLastSampleMs) / 1000.0f;
+            if (seconds > 0.0f)
+                speed = std::sqrt(DistanceSquared(position, g_lapd1SpeechLastPosition)) / seconds;
+        }
+        g_lapd1SpeechLastPosition = position;
+        g_lapd1SpeechLastSampleMs = now;
+        g_lapd1SpeechSampleValid = true;
+
+        if (IsInVehicle(player))
+            return;
+
+        const int nearbyCriminal = FindNearestCriminal(player, 40.0f);
+        if (nearbyCriminal >= 0 && speed >= 1.4f &&
+            now - g_lapd1LastChaseVoiceMs >= 14000)
+        {
+            if (SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
+            {
+                g_lapd1LastChaseVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native police foot-pursuit voice context. suspect=%d speed=%.2f.",
+                    nearbyCriminal, speed);
+                return;
+            }
+        }
+
+        // Ambient patrol/search comments are intentionally infrequent and only
+        // occur while the player is actually moving on foot.
+        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 45000)
+        {
+            if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
+            {
+                g_lapd1LastWalkVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
+            }
+        }
+    }
+
     void UpdateNeverWanted(void* player)
     {
         if (!player || !IsLAPD1Player(player))
@@ -5612,6 +5816,7 @@ namespace
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
         UpdateNeverWanted(player);
+        UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
         // Actions can create timed tasks using NowMs(). Refresh the tick time
@@ -5727,9 +5932,17 @@ namespace
         g_scriptInit = Resolve<ScriptInitFn>("_ZN14CRunningScript4InitEv");
         g_getPedWeaponSkill = Resolve<GetPedWeaponSkillFn>("_ZN4CPed14GetWeaponSkillE11eWeaponType");
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
+        g_pedSayContext = Resolve<PedSayContextFn>("_ZN4CPed3SayEtjfhhh");
+        g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
+        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN22CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
+        g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN22CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
+        WriteLog(g_pedSayContext && g_pedGetTalking && g_pedSpeechInitialise && g_pedSpeechStop ? "INFO" : "WARN",
+            "LAPD1 native speech backend: Say=%d GetPedTalking=%d SpeechInitialise=%d StopCurrentSpeech=%d.",
+            g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
+            g_pedSpeechInitialise ? 1 : 0, g_pedSpeechStop ? 1 : 0);
         else
             WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
         if (g_pedSetDefaultDecisionMaker)
