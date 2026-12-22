@@ -87,6 +87,12 @@ namespace
         float z;
     };
 
+    struct ConvoyExitState
+    {
+        int officerHandle = -1;
+        uint64_t lastIssuedAtMs = 0;
+    };
+
     struct ConvoyCruiser
     {
         int officerHandle = -1;
@@ -293,6 +299,7 @@ namespace
     uint64_t g_lastCruiserOrderMs = 0;
     uint64_t g_lastCruiserModelRequestMs = 0;
     std::vector<int> g_convoyPendingOfficerHandles;
+    std::vector<ConvoyExitState> g_convoyExitStates;
     std::vector<ConvoyCruiser> g_convoyCruisers;
     bool g_convoyModeActive = false;
     bool g_convoyForceAll = false;
@@ -1504,7 +1511,14 @@ namespace
             return;
 
         void* vehicle = g_findPlayerVehicle(-1, false);
-        if (!vehicle)
+        const int currentVehicleHandle = vehicle ? g_getVehicleRef(vehicle) : -1;
+        const int playerHandle = g_getPedRef(player);
+        const bool playerStillDrivingRideAlong =
+            vehicle && currentVehicleHandle >= 0 && playerHandle >= 0 &&
+            currentVehicleHandle == g_rideAlongVehicleHandle &&
+            GetPedVehicleHandle(playerHandle) == currentVehicleHandle &&
+            GetVehicleDriverHandle(currentVehicleHandle) == playerHandle;
+        if (!playerStillDrivingRideAlong)
         {
             g_lastRideAlongOrderMs = 0;
             if (!g_rideAlongPlayerExited && g_rideAlongVehicleHandle >= 0)
@@ -1533,7 +1547,8 @@ namespace
                 {
                     const int handle = g_rideAlongPendingHandles[i];
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    const bool enteredVehicle = officer && GetPedVehicleHandle(handle) >= 0;
+                    const bool enteredVehicle = officer &&
+                        GetPedVehicleHandle(handle) == g_rideAlongVehicleHandle;
                     const bool expired = policeai::HasTimedOut(
                         now, g_rideAlongPendingSinceMs[i], policeai::kRideAlongMonitorTimeoutMs);
                     if (enteredVehicle || !officer || expired)
@@ -1591,19 +1606,7 @@ namespace
             return;
         }
 
-        const int vehicleHandle = g_getVehicleRef(vehicle);
-        const int playerHandle = g_getPedRef(player);
-        if (vehicleHandle < 0 || playerHandle < 0 ||
-            GetVehicleDriverHandle(vehicleHandle) != playerHandle)
-        {
-            g_lastRideAlongOrderMs = 0;
-            g_rideAlongPendingHandles.clear();
-            g_rideAlongPendingSeats.clear();
-            g_rideAlongPendingSinceMs.clear();
-            // Keep completed/attempted markers through transient driver-query changes.
-            return;
-        }
-
+        const int vehicleHandle = currentVehicleHandle;
         if (vehicleHandle != g_rideAlongVehicleHandle)
         {
             g_rideAlongVehicleHandle = vehicleHandle;
@@ -1904,6 +1907,7 @@ namespace
         }
         g_convoyCruisers.clear();
         g_convoyPendingOfficerHandles.clear();
+        g_convoyExitStates.clear();
         g_convoyModeActive = false;
         g_convoyForceAll = false;
         g_convoyPoolWarning = false;
@@ -1936,6 +1940,33 @@ namespace
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const bool playerDriving = playerVehicleHandle >= 0 && playerHandle >= 0 &&
             GetVehicleDriverHandle(playerVehicleHandle) == playerHandle;
+
+        // Escort officers must leave their current vehicle before a new escort
+        // car can be created. Retry the native leave task if it is interrupted.
+        for (int handle : g_convoyPendingOfficerHandles)
+        {
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            const int occupiedVehicle = officer ? GetPedVehicleHandle(handle) : -1;
+            auto state = std::find_if(g_convoyExitStates.begin(), g_convoyExitStates.end(),
+                [handle](const ConvoyExitState& entry) { return entry.officerHandle == handle; });
+            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f || occupiedVehicle < 0)
+            {
+                if (state != g_convoyExitStates.end())
+                    g_convoyExitStates.erase(state);
+                continue;
+            }
+            if (state == g_convoyExitStates.end() ||
+                policeai::HasTimedOut(now, state->lastIssuedAtMs, 2600))
+            {
+                ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+                if (state == g_convoyExitStates.end())
+                    g_convoyExitStates.push_back({handle, now});
+                else
+                    state->lastIssuedAtMs = now;
+                WriteLog("INFO", "Escort assignment waiting for officer to exit current vehicle. officer=%d vehicle=%d.",
+                    handle, occupiedVehicle);
+            }
+        }
 
         if (!playerDriving)
         {
@@ -4180,14 +4211,6 @@ namespace
                     Toast("SWAT helicopter transport cannot be changed to a patrol car.");
                     break;
                 }
-                if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
-                    (!g_rideAlongExitIssuedHandles.empty() ||
-                     !g_rideAlongPendingHandles.empty() ||
-                     !g_rideAlongBoardedHandles.empty()))
-                {
-                    Toast("Officers have already started boarding. Request fresh backup to choose another transport.");
-                    break;
-                }
                 {
                     void* playerVehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
                     const int playerVehicleHandle = playerVehicle && g_getVehicleRef ? g_getVehicleRef(playerVehicle) : -1;
@@ -4210,6 +4233,10 @@ namespace
                 g_rideAlongPendingSeats.clear();
                 g_rideAlongPendingSinceMs.clear();
                 g_rideAlongBoardedHandles.clear();
+                g_rideAlongAttemptedHandles.clear();
+                g_convoyExitStates.clear();
+                g_rideAlongVehicleHandle = -1;
+                g_rideAlongPlayerExited = false;
                 g_lastRideAlongOrderMs = 0;
                 g_backupPatrolWanderIssued = false;
                 for (int handle : g_officers)
