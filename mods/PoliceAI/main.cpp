@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.34, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.35, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,10 +413,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.34", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.35", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.34 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.35 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -1584,6 +1584,8 @@ namespace
         const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
         for (int seat = 0; seat < passengerCapacity; ++seat)
         {
+            if (IsVehiclePassengerSeatFree(vehicleHandle, seat))
+                continue; // 0432 is unsafe on an empty seat
             int passengerHandle = -1;
             ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run();
             if (passengerHandle >= 0 && !isManagedPed(passengerHandle))
@@ -2917,6 +2919,8 @@ namespace
         const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
         for (int seat = 0; seat < passengerCapacity; ++seat)
         {
+            if (IsVehiclePassengerSeatFree(vehicleHandle, seat))
+                continue; // 0432 is unsafe on an empty seat
             int passengerHandle = -1;
             ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run();
             if (passengerHandle >= 0)
@@ -3015,6 +3019,8 @@ namespace
             const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
             for (int seat = 0; !occupied && seat < passengerCapacity; ++seat)
             {
+                if (IsVehiclePassengerSeatFree(vehicleHandle, seat))
+                    continue; // 0432 is unsafe on an empty seat
                 int passengerHandle = -1;
                 ScriptCommand(0x0432).I(vehicleHandle).I(seat).Out(&passengerHandle).Run();
                 if (passengerHandle >= 0)
@@ -3615,6 +3621,8 @@ namespace
         const int capacity = GetVehiclePassengerCapacity(car);
         for (int seat = 0; seat < capacity; ++seat)
         {
+            if (IsVehiclePassengerSeatFree(car, seat))
+                continue; // 0432 is unsafe on an empty seat
             int passenger = -1;
             ScriptCommand(0x0432).I(car).I(seat).Out(&passenger).Run();
             if (!isPatrolCop(passenger))
@@ -6348,8 +6356,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.34 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.34 native backend ready.");
+    logger->Info("Police AI 0.9.35 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.35 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
