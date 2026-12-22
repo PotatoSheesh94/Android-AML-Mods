@@ -14,6 +14,15 @@
 
 These are source-level changes. Actual SWAT retaliation, weapon animation, arrival timing, and SA:COOP mission stability still require in-game verification on GTA SA Android 2.11.311.
 
+### SA:COOP compatibility audit
+
+- Compared the Police AI backend with `Karimov-Akbar/sa-coop-android` `main` at commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`.
+- Confirmed the ARM64 `libGame.so` GNU build ID used by Police AI matches the build ID pinned by SA:COOP for GTA SA Android 2.11.311.
+- Cross-checked the `CRunningScript` size and key offsets, the 128-entry scripted-task record size and ped-pointer offset, CPed position/health/type/vehicle offsets, pool handle encoding, and the CPed speech entity layout against SA:COOP source.
+- Police AI-created peds and vehicles are left to SA:COOP's normal owned-entity scanning and replication. Police AI does not add or change SA:COOP protocol fields.
+- ARMv7 currently compiles in CI but Police AI deliberately refuses to activate there. Runtime support is limited to the verified ARM64 game build.
+- Source inspection cannot prove that every task, vehicle seat transition, combat event, or multiplayer mission remains synchronized in a live session. Test with at least two SA:COOP players before treating multiplayer behavior as verified.
+
 ## Police AI 0.9.38
 
 - Corrected the AML mod metadata version to 0.9.38 so the installed-mod listing and runtime session header identify the same build.
