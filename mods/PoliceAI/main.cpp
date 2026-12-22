@@ -2378,19 +2378,27 @@ namespace
                     const int activeSwatRopes = CountActiveSwatRopes();
                     if (freePedSlots <= 1 || activeSwatRopes < 0 || activeSwatRopes >= 8)
                     {
-                        const int freeSlots = PedPoolFreeSlots();
                         g_swatDeploymentPending = false;
                         g_backupArrivalHandled = true;
                         WriteLog("ERROR", "Aborting remaining SWAT rappels because native capacity is unsafe. free_ped_slots=%d active_swat_ropes=%d created=%d requested=%d.",
-                            freeSlots, activeSwatRopes, g_swatRappellersCreated, rappellersRequested);
+                            freePedSlots, activeSwatRopes, g_swatRappellersCreated, rappellersRequested);
+                        const char* capacityReason = activeSwatRopes < 0
+                            ? "native rope-pool lookup is unavailable"
+                            : activeSwatRopes >= 8
+                                ? "all eight native rope slots are occupied"
+                                : "the pedestrian pool is nearly full";
                         if (g_swatRappellersCreated == 0)
                         {
                             BeginSwatHelicopterDeparture(player, now);
-                            Toast("Not enough free pedestrian slots for SWAT rappel. Helicopter is leaving.");
+                            char message[160] = {};
+                            std::snprintf(message, sizeof(message), "SWAT rappel unavailable because %s. Helicopter is leaving.", capacityReason);
+                            Toast(message);
                         }
                         else
                         {
-                            Toast("SWAT rappel paused because the pedestrian pool is nearly full. Existing officers will finish descending.");
+                            char message[176] = {};
+                            std::snprintf(message, sizeof(message), "SWAT rappel paused because %s. Existing officers will finish descending.", capacityReason);
+                            Toast(message);
                         }
                         return;
                     }
