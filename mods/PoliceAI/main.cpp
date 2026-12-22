@@ -1970,6 +1970,15 @@ namespace
                 [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
     }
 
+    // Only officers already assigned to an escort vehicle should be excluded
+    // from normal on-foot AI. Pending officers must keep following/defending
+    // while the controller searches for an available police vehicle.
+    bool IsAssignedConvoyOfficer(int handle)
+    {
+        return std::find_if(g_convoyCruisers.begin(), g_convoyCruisers.end(),
+            [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
+    }
+
     void QueueConvoyOfficer(int handle)
     {
         if (handle < 0 ||
@@ -3355,7 +3364,7 @@ namespace
         if (!player || g_officers.empty()) return;
         for (int officerHandle : g_officers)
         {
-            if (g_convoyModeActive && IsConvoyOfficer(officerHandle))
+            if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
                 continue;
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run() || IsInVehicle(officer))
@@ -3617,7 +3626,7 @@ namespace
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
                     if (!officer || officer == player || IsInVehicle(officer) ||
-                        (g_convoyModeActive && IsConvoyOfficer(handle)) ||
+                        (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                         continue;
@@ -3654,7 +3663,7 @@ namespace
         {
             for (int handle : g_officers)
             {
-                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
@@ -3665,7 +3674,7 @@ namespace
         {
             for (int handle : g_officers)
             {
-                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
@@ -3684,7 +3693,7 @@ namespace
                     playerPosition.y + std::sin(angle) * 4.5f,
                     playerPosition.z
                 };
-                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
                     continue;
                 void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
                 if (!officer || IsInVehicle(officer))
@@ -3719,7 +3728,7 @@ namespace
             {
                 const float side = (i % 2 == 0) ? -2.5f : 2.5f;
                 Vec3 target{suspectPosition.x + side, suspectPosition.y - 2.0f, suspectPosition.z};
-                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
                     continue;
                 GoTo(g_officers[i], target, 4, 2200);
                 LookAt(g_officers[i], g_suspectHandle);
@@ -3733,7 +3742,7 @@ namespace
                 for (int handle : g_officers)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (g_convoyModeActive && IsConvoyOfficer(handle))
+                    if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                         continue;
                     if (officer && !ScriptCommand(0x0118).I(handle).Run() &&
                         DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
@@ -3747,7 +3756,7 @@ namespace
 
             for (int handle : g_officers)
             {
-                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
@@ -3778,7 +3787,7 @@ namespace
 
             for (int handle : g_officers)
             {
-                if (g_convoyModeActive && IsConvoyOfficer(handle))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && !IsInVehicle(officer))
@@ -3802,7 +3811,7 @@ namespace
             {
                 const float side = (i % 2 == 0) ? -1.8f : 1.8f;
                 Vec3 target{suspectPosition.x + side, suspectPosition.y - 1.5f, suspectPosition.z};
-                if (g_convoyModeActive && IsConvoyOfficer(g_officers[i]))
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
                     continue;
                 GoTo(g_officers[i], target, 4, 2200);
                 LookAt(g_officers[i], g_suspectHandle);
@@ -4442,8 +4451,9 @@ namespace
                 for (int handle : g_officers)
                 {
                     QueueConvoyOfficer(handle);
-                    if (GetPedVehicleHandle(handle) < 0)
-                        ScriptCommand(0x05B9).I(handle).I(-1).Run(); // Hold until a cruiser is found.
+                    // Pending officers are deliberately not given TASK_STAND_STILL.
+                    // They remain under normal Follow/Protect AI until a cruiser is
+                    // found and an escort vehicle assignment is actually reserved.
                 }
                 if (g_backupVehicleHandle >= 0 && g_backupArrivalHandled && !g_backupIsHelicopter)
                     IssueBackupArrivalExitTasks(g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr);
