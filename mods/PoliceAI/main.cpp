@@ -67,7 +67,6 @@ namespace
     // road-network TASK_CAR_DRIVE_TO_COORD task, but steers around traffic.
     constexpr int kBackupConvoyDrivingStyle = 2;
     constexpr float kBackupConvoyCruiseSpeed = 20.0f;
-    constexpr uint64_t kBackupConvoyOrderIntervalMs = 1800;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -297,6 +296,7 @@ namespace
     bool g_convoyPoolWarning = false;
     uint64_t g_convoyLastModelRequestMs = 0;
     uint64_t g_convoyNextSpawnAtMs = 0;
+    int g_convoyNextFormationSlot = 0;
 
     uint64_t NowMs()
     {
@@ -1351,6 +1351,7 @@ namespace
         }
 
         g_backupTransportMode = BackupTransportMode::RideWithPlayer;
+        g_convoyForceAll = false;
         g_backupChoiceDeadlineAtMs = 0;
         g_rideAlongPlayerExited = false;
         g_rideAlongNextExitTaskAtMs = 0;
@@ -1475,6 +1476,8 @@ namespace
             Toast("Backup officers are already riding with you.");
         else if (convoyQueued > 0)
             Toast("Your passenger seats are full. The remaining officers are preparing escort cruisers.");
+        else if (maxPassengers <= 0 && g_backupVehicleHandle >= 0 && !g_backupArrivalHandled)
+            Toast("Your vehicle has no passenger seats. Backup will deploy escort cruisers after arrival.");
         else if (g_backupVehicleHandle >= 0 && !g_backupArrivalHandled)
             Toast("Backup will board your vehicle after reaching your location.");
         else
@@ -1888,6 +1891,7 @@ namespace
         g_convoyPoolWarning = false;
         g_convoyLastModelRequestMs = 0;
         g_convoyNextSpawnAtMs = 0;
+        g_convoyNextFormationSlot = 0;
     }
 
     void UpdateBackupConvoy(void* player, uint64_t now)
@@ -2068,7 +2072,7 @@ namespace
             return;
         }
 
-        const int formationSlot = (int)g_convoyCruisers.size();
+        const int formationSlot = g_convoyNextFormationSlot;
         const int slot = formationSlot % 3;
         const float spawnBack = 28.0f + (formationSlot / 3) * 14.0f;
         const float spawnLateral = slot == 1 ? -10.0f : slot == 2 ? 10.0f : 0.0f;
@@ -2132,6 +2136,7 @@ namespace
         }
 
         g_convoyCruisers.push_back({officerHandle, carHandle, formationSlot, 0, {}, false});
+        ++g_convoyNextFormationSlot;
         g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
         g_convoyPoolWarning = false;
         g_convoyNextSpawnAtMs = now + 1200;
