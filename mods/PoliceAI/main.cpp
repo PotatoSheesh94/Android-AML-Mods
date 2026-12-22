@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.11, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.12, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -504,7 +504,11 @@ namespace
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro).
         ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
         ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
-        ScriptCommand(0x081A).I(pedHandle).I(2).Run();
+        // LAPD officers use STANDARD pistol skill to prevent GTA's dual-wield
+        // Colt animation. Accuracy and fire rate remain at 100. FBI and SWAT
+        // retain the PRO skill for their automatic weapons.
+        const int weaponSkill = agency == BackupAgency::LAPD ? 1 : 2;
+        ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
         // Restore the game's standard event/decision response so managed
         // mission peds can perceive and react to nearby world events.
@@ -513,8 +517,9 @@ namespace
 
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
-        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=PRO weapon=%d default_decision_maker=%d.",
-            pedHandle, (int)agency, combatWeapon, g_pedSetDefaultDecisionMaker ? 1 : 0);
+        WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d default_decision_maker=%d.",
+            pedHandle, (int)agency, weaponSkill == 1 ? "STANDARD_SINGLE_WIELD" : "PRO", combatWeapon,
+            g_pedSetDefaultDecisionMaker ? 1 : 0);
     }
 
     void Toast(const char* message)
@@ -2065,11 +2070,30 @@ namespace
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
             return;
 
-        void* playerVehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
-        const int playerVehicleHandle = playerVehicle && g_getVehicleRef ? g_getVehicleRef(playerVehicle) : -1;
+        // Resolve the vehicle from the player's actual CPlayerPed vehicle
+        // pointer. FindPlayerVehicle can return null for motorcycles in this
+        // Android build, which previously stopped the cruiser scan entirely.
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        const bool playerDriving = playerVehicleHandle >= 0 && playerHandle >= 0 &&
-            GetVehicleDriverHandle(playerVehicleHandle) == playerHandle;
+        const int playerVehicleHandle = playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
+        void* playerVehicle = playerVehicleHandle >= 0 && g_getVehicle
+            ? g_getVehicle(playerVehicleHandle) : nullptr;
+        int playerVehicleModel = 0;
+        const bool hasPlayerVehicle = playerVehicle &&
+            ScriptCommand(0x0441).I(playerVehicleHandle).Out(&playerVehicleModel).Run();
+        const bool playerIsOnBike = hasPlayerVehicle &&
+            ScriptCommand(0x04C8).I(playerVehicleModel).Run(); // IS_THIS_MODEL_A_BIKE
+        const bool playerDriving = hasPlayerVehicle && playerHandle >= 0 &&
+            (GetVehicleDriverHandle(playerVehicleHandle) == playerHandle || playerIsOnBike);
+        if (playerDriving && playerIsOnBike)
+        {
+            static bool loggedBikeAnchor = false;
+            if (!loggedBikeAnchor)
+            {
+                loggedBikeAnchor = true;
+                WriteLog("INFO", "USE CRUISER recognizes the player's motorcycle as a valid convoy anchor. vehicle=%d model=%d. Continuing nearby police-vehicle scan.",
+                    playerVehicleHandle, playerVehicleModel);
+            }
+        }
 
         // Escort officers must leave their current vehicle before a new escort
         // car can be created. Retry the native leave task if it is interrupted.
@@ -4763,8 +4787,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.11 initialized. USE CRUISER scans for nearby empty FBI Ranchers, LAPD cruisers, and SWAT trucks.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.11 native backend ready.");
+    logger->Info("Police AI 0.9.12 initialized. USE CRUISER scans empty police vehicles from cars and motorcycles. LAPD backups use one Colt with 100 accuracy.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.12 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
