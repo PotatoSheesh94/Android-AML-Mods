@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.30, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.31, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -56,6 +56,10 @@ namespace
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
+    constexpr int kMilitaryBarracksModel = 433;
+    constexpr int kMilitarySoldierModel = 287;
+    constexpr int kM4WeaponType = 31;
+    constexpr int kM4WeaponModel = 356;
     constexpr int kCopPedType = 6;
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
@@ -259,7 +263,8 @@ namespace
     {
         LAPD,
         SWAT,
-        FBI
+        FBI,
+        Military
     };
 
     struct BackupRequest
@@ -534,6 +539,10 @@ namespace
         {
             ScriptCommand(0x01B2).I(pedHandle).I(kMicroSmgWeaponType).I(1000).Run();
         }
+        else if (agency == BackupAgency::Military)
+        {
+            ScriptCommand(0x01B2).I(pedHandle).I(kM4WeaponType).I(999999).Run();
+        }
         else
         {
             ScriptCommand(0x01B2).I(pedHandle).I(29).I(999999).Run();
@@ -546,6 +555,7 @@ namespace
         {
             case BackupAgency::SWAT: return kMicroSmgWeaponType;
             case BackupAgency::FBI: return 29; // MP5
+            case BackupAgency::Military: return kM4WeaponType;
             case BackupAgency::LAPD: return kColt45WeaponType;
             default: return kColt45WeaponType;
         }
@@ -1308,8 +1318,10 @@ namespace
         }
         else if (agency == BackupAgency::SWAT)
             requested = 4; // SWAT ground response always requests four officers.
-        else
+        else if (agency == BackupAgency::FBI)
             requested = 3;
+        else
+            requested = 8; // Fill the Barracks with as many soldiers as its passenger capacity allows.
 
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
@@ -2861,19 +2873,21 @@ namespace
     bool IsEmptyPoliceVehicle(int vehicleHandle, int& foundModel)
     {
         if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle) ||
+            vehicleHandle == g_backupVehicleHandle || vehicleHandle == g_airSupportVehicleHandle ||
             IsManagedConvoyVehicle(vehicleHandle) ||
             std::find(g_convoyBlockedVehicleHandles.begin(), g_convoyBlockedVehicleHandles.end(),
                 vehicleHandle) != g_convoyBlockedVehicleHandles.end())
             return false;
 
-        // GET_CAR_MODEL sets no condition flag, so Run() cannot report success.
         int model = 0;
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
-        if (model != kLAPDCruiserModel && model != kFBIRancherModel &&
-            model != kSWATEnforcerModel)
+        // Do not borrow another Police AI response/escort vehicle. Overflow
+        // officers may use ordinary unoccupied world traffic vehicles only.
+        if (model == kLAPDCruiserModel || model == kFBIRancherModel ||
+            model == kSWATEnforcerModel || model == kPoliceMaverickModel ||
+            model == kMilitaryBarracksModel)
             return false;
 
-        // A usable cruiser must be completely empty, not merely driverless.
         if (GetVehicleDriverHandle(vehicleHandle) >= 0)
             return false;
         const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
@@ -2884,7 +2898,6 @@ namespace
             if (passengerHandle >= 0)
                 return false;
         }
-
         foundModel = model;
         return true;
     }
@@ -3092,36 +3105,11 @@ namespace
                 g_vehiclePoolSlotAddress ? 1 : 0);
         }
 
-        // When the player gets out, the escorts get out too. Moving everyone
-        // back to the pending list makes the exit loop below order them out.
+        // Keep assigned escort drivers in their own vehicles when the player
+        // gets out. Repeated forced dismounts caused the same officers to
+        // abandon a working car and then board another one on the next drive.
         if (playerHandle >= 0 && GetPedVehicleHandle(playerHandle) < 0)
-        {
-            if (!g_convoyPlayerOutSinceMs)
-                g_convoyPlayerOutSinceMs = now;
-            if (policeai::HasTimedOut(now, g_convoyPlayerOutSinceMs, 1500) &&
-                (!g_convoyCruisers.empty() || !g_convoyRiders.empty()))
-            {
-                std::vector<int> dismounting;
-                for (const ConvoyCruiser& unit : g_convoyCruisers)
-                {
-                    if (g_getVehicle && g_getVehicle(unit.vehicleHandle))
-                        ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
-                    dismounting.push_back(unit.officerHandle);
-                }
-                for (const ConvoyRider& rider : g_convoyRiders)
-                    dismounting.push_back(rider.officerHandle);
-                g_convoyCruisers.clear();
-                g_convoyRiders.clear();
-                for (int handle : dismounting)
-                {
-                    if (GetPedVehicleHandle(handle) < 0)
-                        ScriptCommand(0x05E1).I(handle).Run(); // cancel car entry
-                    QueueConvoyOfficer(handle);
-                }
-                Toast("Officers are getting out with you.");
-                WriteLog("INFO", "Player left the vehicle. Escort officers dismounting. count=%zu.", dismounting.size());
-            }
-        }
+            g_convoyPlayerOutSinceMs = now;
         else
             g_convoyPlayerOutSinceMs = 0;
 
@@ -3266,7 +3254,7 @@ namespace
                 {
                     unit.boarding = false;
                     unit.lastOrderMs = 0;
-                    WriteLog("INFO", "Backup officer entered an existing empty police vehicle. officer=%d vehicle=%d model=%d.",
+                    WriteLog("INFO", "Backup officer entered an available world vehicle. officer=%d vehicle=%d model=%d.",
                         unit.officerHandle, unit.vehicleHandle, unit.vehicleModel);
                 }
                 else
@@ -3511,8 +3499,8 @@ namespace
             if (!g_convoyPoolWarning)
             {
                 g_convoyPoolWarning = true;
-                Toast("Police AI: no empty police vehicle nearby. Officers are waiting.");
-                WriteLog("INFO", "No empty police vehicle within range. officer=%d pending=%zu.",
+                Toast("Police AI: no unoccupied civilian vehicle nearby. Officers are waiting.");
+                WriteLog("INFO", "No unoccupied civilian vehicle within range. officer=%d pending=%zu.",
                     officerHandle, g_convoyPendingOfficerHandles.size());
             }
             return;
@@ -3532,10 +3520,10 @@ namespace
         ++g_convoyNextFormationSlot;
         g_convoyPoolWarning = false;
         g_convoyNextSpawnAtMs = now + 1800;
-        WriteLog("INFO", "Assigned backup officer to escort cruiser. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d created=%d remaining_pending=%zu.",
+        WriteLog("INFO", "Assigned backup officer to available world vehicle. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d created=%d remaining_pending=%zu.",
             officerHandle, pendingPedModel, availableVehicleModel, availableVehicleHandle,
             formationSlot, createdEscortVehicle ? 1 : 0, g_convoyPendingOfficerHandles.size());
-        Toast("Found an available police vehicle. Officer is getting inside.");
+        Toast("Found an unoccupied civilian vehicle. Officer is taking the wheel.");
     }
 
     void UpdateBackupSpawning(void* player, uint64_t now)
@@ -3555,9 +3543,11 @@ namespace
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
             g_backupPedModel = request.agency == BackupAgency::SWAT ? 285 :
-                request.agency == BackupAgency::FBI ? 286 : kLAPD1Model;
+                request.agency == BackupAgency::FBI ? 286 :
+                request.agency == BackupAgency::Military ? kMilitarySoldierModel : kLAPD1Model;
             g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 427 :
-                request.agency == BackupAgency::FBI ? 490 : 596;
+                request.agency == BackupAgency::FBI ? 490 :
+                request.agency == BackupAgency::Military ? kMilitaryBarracksModel : 596;
             g_lastBackupModelRequestMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
@@ -3631,11 +3621,13 @@ namespace
             }
             return;
         }
-        if (g_backupAgency == BackupAgency::SWAT && !ScriptCommand(0x0248).I(kMicroSmgWeaponModel).Run())
+        const int requiredWeaponModel = g_backupAgency == BackupAgency::SWAT ? kMicroSmgWeaponModel :
+            g_backupAgency == BackupAgency::Military ? kM4WeaponModel : 0;
+        if (requiredWeaponModel > 0 && !ScriptCommand(0x0248).I(requiredWeaponModel).Run())
         {
             if (now - g_lastBackupModelRequestMs >= 1000)
             {
-                ScriptCommand(0x0247).I(kMicroSmgWeaponModel).Run();
+                ScriptCommand(0x0247).I(requiredWeaponModel).Run();
                 g_lastBackupModelRequestMs = now;
             }
             return;
@@ -3721,9 +3713,10 @@ namespace
         g_officers.push_back(driverHandle);
         g_backupOfficerHandles.push_back(driverHandle);
         int created = 1;
+        const int passengerLimit = g_backupAgency == BackupAgency::Military ? 7 : 3;
         const int passengerCount = g_backupIsHelicopter ? 0 :
             std::min(g_pendingBackup - 1,
-                std::min(GetVehiclePassengerCapacity(carHandle), 3));
+                std::min(GetVehiclePassengerCapacity(carHandle), passengerLimit));
         for (int seat = 0; seat < passengerCount; ++seat)
         {
             int passengerHandle = -1;
@@ -3786,6 +3779,8 @@ namespace
         g_lastOrderMs = 0;
         if (g_backupAgency == BackupAgency::SWAT)
             Toast("SWAT Enforcer truck dispatched with four officers.");
+        else if (g_backupAgency == BackupAgency::Military)
+            Toast("Military Barracks truck dispatched with soldiers armed with M4 rifles.");
         else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
         else
@@ -5609,7 +5604,7 @@ namespace
         }
 
         if (action != 2 && action != 3 && action != 11 && action != 20 && action != 21 && action != 22 &&
-            action != 25 && action != 26 && action != 27 && action != 28 && g_officers.empty() && g_pendingBackup <= 0)
+            action != 25 && action != 26 && action != 27 && action != 28 && action != 29 && g_officers.empty() && g_pendingBackup <= 0)
         {
             WriteLog("WARN", "Action %d rejected because no officers are assigned.", action);
             Toast("Call backup first to assign officers to your team.");
@@ -5627,6 +5622,9 @@ namespace
                 break;
             case 26:
                 RequestBackup(player, BackupAgency::FBI);
+                break;
+            case 29:
+                RequestBackup(player, BackupAgency::Military);
                 break;
             case 27:
                 RequestAirSupport(player);
