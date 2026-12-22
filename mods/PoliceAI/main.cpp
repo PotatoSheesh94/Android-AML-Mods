@@ -35,7 +35,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.3, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.4, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -686,27 +686,20 @@ namespace
             // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
 
-            // Native COPTYPE_HELI_SWAT has a Micro SMG, but explicitly grant
-            // and select it after ensuring weapon model 352 is resident.
-            GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
-            ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-
-            // Native CHeli::SendDownSwat blends ANIM_STD_ABSEIL. Check the
-            // animation immediately and add the original PED/abseil clip as a
-            // secondary layer whenever the native blend is not yet observable.
-            // Do not gate this on height because the rope can start near roofs.
-            if (!ScriptCommand(0x0611).I(handle).S("abseil").Run())
-            {
-                ScriptCommand(0x0A1A)
-                    .I(handle).S("abseil").S("PED").F(4.0f)
-                    .I(1).I(0).I(0).I(0).I(-1).Run();
-                WriteLog("INFO", "Applied original PED/abseil secondary animation to airborne SWAT officer %d.", handle);
-            }
+            // Do not issue weapon or animation tasks while the native rope
+            // task is active. In particular, 0A1A (TASK_PLAY_ANIM) installs a
+            // new pedestrian task and can replace CTaskComplexUseSwatRope,
+            // cancelling the helicopter-attached descent. CHeli::SendDownSwat
+            // already blends the original ANIM_STD_ABSEIL association itself.
+            // Loadout selection is deliberately deferred until the officer is
+            // confirmed on the ground in UpdateBackupVehicle.
+            WriteLog("INFO", "Preserving native CTaskComplexUseSwatRope and ANIM_STD_ABSEIL during descent. officer=%d.",
+                handle);
 
             g_swatKnownPedHandles.push_back(handle);
             g_backupRappelHandles.push_back(handle);
             ++g_swatRappellersCreated;
-            g_backupRappelReleaseAtMs = now + 18000;
+            g_backupRappelReleaseAtMs = now + 1500;
             g_swatTeamActive = true;
             g_backupArrivalHandled = g_swatRappellersCreated >= g_backupRequestedCount;
             g_backupArrivalHandledAtMs = g_backupArrivalHandled ? now : 0;
@@ -3012,6 +3005,15 @@ namespace
                 if (!officer || ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
                     std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
                     continue;
+                if (g_swatTeamActive)
+                {
+                    // Native SWAT rappellers receive their Micro SMG only once
+                    // they are grounded. Reassert the selected weapon immediately
+                    // before the combat task so the task uses weapon 28 rather
+                    // than an old/default weapon selection.
+                    GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                }
                 ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
                 g_protectTaskIssuedHandles.push_back(handle);
             }
