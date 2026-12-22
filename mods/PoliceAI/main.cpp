@@ -5678,9 +5678,11 @@ namespace
             now >= g_lapd1SpeechLastInitAttemptMs && now - g_lapd1SpeechLastInitAttemptMs < 5000)
             return false;
 
+        const bool speechPedChanged = g_lapd1SpeechPed != player;
         g_lapd1SpeechPed = player;
         g_lapd1SpeechLastInitAttemptMs = now;
-        g_lapd1SpeechNoVoiceWarningLogged = false;
+        if (speechPedChanged)
+            g_lapd1SpeechNoVoiceWarningLogged = false;
         g_lapd1SpeechReady = false;
         g_lapd1SpeechSampleValid = false;
         g_lapd1SpeechLastSampleMs = 0;
