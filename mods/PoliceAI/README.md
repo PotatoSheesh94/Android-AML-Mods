@@ -1,9 +1,9 @@
-## Police AI 0.9.37
+## Police AI 0.9.38
 
-- Removed automatic LAPD1 speech during ordinary walking and free-roam wandering. The native `CTX_GLOBAL_SEARCH` context uses assertive police search chatter, which can sound like LAPD1 is already confronting a suspect.
-- Foot-pursuit comments remain tied to nearby suspect detection and movement. Kill comments remain tied to confirmed player-attributed pedestrian deaths.
+- Restored LAPD1 voice comments during ordinary walking using GTA's native `CTX_GLOBAL_CHAT` (45), which maps to the emergency voice group's `CTX_EMG_CHAT` rather than assertive `CTX_EMG_SEARCH` dialogue.
+- Relaxed patrol comments are limited to walking pace and a 30-second cooldown. Foot-pursuit comments still require a nearby suspect and faster movement. Kill comments still require a confirmed player-attributed pedestrian death.
 - The LAPD1 player remains `PEDTYPE_PLAYER` and continues using the original model 280 emergency voice bank.
-- In-game tone and trigger behavior still require testing on GTA SA Android 2.11.311 and SA:COOP.
+- Native voice selection and actual in-game tone still require testing on GTA SA Android 2.11.311 and SA:COOP.
 
 ## Police AI 0.9.35
 
