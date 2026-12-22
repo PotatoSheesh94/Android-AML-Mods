@@ -1,10 +1,10 @@
-## Police AI 0.9.34
+## Police AI 0.9.35
 
-- Added LAPD1 virtual pedestrian recognition without changing the local player's actual ped type. While model 280 is active, nearby ambient pedestrians within 80 metres receive a native GTA relationship update that makes them respect PLAYER1. The update covers civilians, gang members, dealers, criminals, and other ambient pedestrian types while excluding player peds, cops, managed backup officers, and mission-specific ped types.
-- Uses GTA's native per-character relationship commands (077A/077B) and the native ped-type relationship table only to snapshot the default relationship for restoration. It does not write the player's ped-type field, change the global relationship matrix, or access a private acquaintance-memory offset.
-- Pedestrian relationships are restored when a pedestrian leaves the recognition radius, the player changes away from LAPD1, or the mod unloads. The feature runs independently of the POLICE AI toggle because uniform recognition is tied to the LAPD1 skin.
-- This is a relationship-based recognition layer, not a conversion to CCopPed. Systems that explicitly require a real COP ped type, such as some mission scripts or native wanted-level checks, continue to see the player as PLAYER1. Gang challenge dialogue and civilian reactions require in-game confirmation.
-- Native relationship behavior, relationship restoration, and SA:COOP multiplayer compatibility require in-game testing on GTA SA Android 2.11.311.
+- Added LAPD1 gang-challenge suppression. While model 280 is active, GTA's native gang ped-type relationships for GANG1 through GANG10 are temporarily changed to respect PLAYER1. This targets the native relationship table used by gang behavior, rather than relying only on per-ped relationship changes.
+- The original relationship for each gang ped type is snapshotted and restored when the player changes away from LAPD1 or the mod unloads. The implementation skips the change if it detects an IGNORE relationship that cannot be safely round-tripped through the SCM relationship opcodes.
+- Retains LAPD1 virtual pedestrian recognition for nearby ambient pedestrians within 80 metres, using native per-character relationship commands (077A/077B). Neither feature changes the local player's actual ped type or converts CPlayerPed into CCopPed.
+- Uniform recognition and gang-challenge suppression run independently of the POLICE AI toggle because they are tied to the LAPD1 skin. Mission systems that explicitly require a real COP ped type still see PLAYER1.
+- This is a source-level implementation. Confirm that Ballas and other gangs stop issuing hood challenges, that ordinary gang behavior remains intact, and that relationships restore correctly in-game on GTA SA Android 2.11.311. SA:COOP multiplayer behavior also remains unverified.
 
 ## Police AI 0.9.32
 
