@@ -10,6 +10,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <limits>
 #include <vector>
 #include "include/ride_along_timing.h"
 #include "include/convoy_driving_policy.h"
@@ -37,7 +38,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.48, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.49, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -70,8 +71,8 @@ namespace
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr float kBackupResponseCruiseSpeed = policeai::kBackupResponseCruiseSpeed;
-    // Rush backup uses native style 2: avoid cars and pedestrians, reverse when stuck,
-    // and ignore traffic lights for emergency response. Escort/convoy drivers retain style 5.
+    // Both rush backup and escort/convoy drivers use native style 2: avoid cars and pedestrians,
+    // reverse when stuck, and ignore traffic lights.
     constexpr int kBackupResponseDrivingStyle = policeai::kBackupEmergencyDrivingStyle;
     constexpr int kBackupConvoyDrivingStyle = policeai::kBackupEscortDrivingStyle;
     constexpr int kPedModel = 0x32;
@@ -339,7 +340,6 @@ namespace
 
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
-    bool g_neverWantedApplied = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -373,7 +373,6 @@ namespace
     uint64_t g_rideAlongNotDrivingSinceMs = 0;
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<int> g_protectTaskIssuedHandles;
-    uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     uint64_t g_lastTickMs = 0;
@@ -1599,6 +1598,21 @@ namespace
         return std::clamp(capacity, 0, 8);
     }
 
+    bool ReadVehiclePosition(int vehicleHandle, Vec3& position)
+    {
+        if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
+            return false;
+
+        const float invalid = std::numeric_limits<float>::quiet_NaN();
+        position = {invalid, invalid, invalid};
+        ScriptCommand(0x00AA).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&position.x))
+            .Out(reinterpret_cast<int32_t*>(&position.y))
+            .Out(reinterpret_cast<int32_t*>(&position.z)).Run();
+        return std::isfinite(position.x) &&
+            std::isfinite(position.y) && std::isfinite(position.z);
+    }
+
     bool IsVehiclePassengerSeatFree(int vehicleHandle, int seat)
     {
         return ScriptCommand(0x0431).I(vehicleHandle).I(seat).Run();
@@ -2291,19 +2305,24 @@ namespace
     bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
         float maxHeightDifference = 5.5f)
     {
-        float nodeX = 0.0f;
-        float nodeY = 0.0f;
-        float nodeZ = 0.0f;
-        float heading = 0.0f;
-        if (!ScriptCommand(0x03D3)
+        // GET_ROUTE_NEAREST_FOR (03D3) writes coordinates and heading. It is
+        // not a conditional query, so validate its output values instead.
+        const float invalid = std::numeric_limits<float>::quiet_NaN();
+        float nodeX = invalid;
+        float nodeY = invalid;
+        float nodeZ = invalid;
+        float heading = invalid;
+        ScriptCommand(0x03D3)
             .F(origin.x)
             .F(origin.y)
             .F(origin.z)
             .Out(reinterpret_cast<int32_t*>(&nodeX))
             .Out(reinterpret_cast<int32_t*>(&nodeY))
             .Out(reinterpret_cast<int32_t*>(&nodeZ))
-            .Out(reinterpret_cast<int32_t*>(&heading))
-            .Run())
+            .Out(reinterpret_cast<int32_t*>(&heading)).Run();
+
+        if (!std::isfinite(nodeX) || !std::isfinite(nodeY) ||
+            !std::isfinite(nodeZ) || !std::isfinite(heading))
             return false;
 
         const Vec3 candidate{nodeX, nodeY, nodeZ};
@@ -2318,9 +2337,8 @@ namespace
 
     bool FindBackupHelicopterSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
-        // Search a ring of off-screen points and use GTA's ground-height query
-        // at each candidate. A fixed player Z offset can put a Maverick inside
-        // hills or buildings when the player is on a different elevation.
+        // GET_GROUND_Z_FOR_3D_COORD (02CE) writes a float output. Its script
+        // condition flag is not a reliable success result for this getter.
         const float radii[] = {320.0f, 400.0f, 480.0f};
         constexpr float kGroundQueryHeight = 300.0f;
         constexpr float kHelicopterSpawnClearance = 85.0f;
@@ -2332,11 +2350,11 @@ namespace
                     (float)direction * 0.523598776f;
                 const float candidateX = origin.x + std::cos(angle) * radius;
                 const float candidateY = origin.y + std::sin(angle) * radius;
-                float groundZ = 0.0f;
-                const bool groundFound = ScriptCommand(0x02CE)
+                float groundZ = std::numeric_limits<float>::quiet_NaN();
+                ScriptCommand(0x02CE)
                     .F(candidateX).F(candidateY).F(origin.z + kGroundQueryHeight)
                     .Out(reinterpret_cast<int32_t*>(&groundZ)).Run();
-                if (!groundFound)
+                if (!std::isfinite(groundZ))
                     continue;
 
                 // The query can return the seabed offshore. Keep the spawn
@@ -2346,8 +2364,6 @@ namespace
                     baseZ + kHelicopterSpawnClearance, origin.z + 40.0f);
                 const Vec3 candidateSpawn{candidateX, candidateY, spawnZ};
 
-                // Test visibility at the actual spawn height, not at a point
-                // near the player's ground level.
                 if (ScriptCommand(0x00C2)
                     .F(candidateSpawn.x).F(candidateSpawn.y).F(candidateSpawn.z).F(8.0f).Run())
                     continue;
@@ -2392,30 +2408,24 @@ namespace
             return;
         }
 
-        // 0727 is GTA's native POLICE_HELI_CHASE_ENTITY command. It gives the
-        // Maverick the same police-helicopter pursuit behavior used by GTA's
-        // wanted-level response, following the player on foot or in a vehicle.
         const int playerVehicleHandle = GetPedVehicleHandle(playerHandle);
-        const bool chase = ScriptCommand(0x0727)
+        // POLICE_HELI_CHASE_ENTITY (0727) takes heli, target ped, target
+        // vehicle, and radius. A -1 vehicle means the player is on foot.
+        // It is a task command, not a conditional query.
+        ScriptCommand(0x0727)
             .I(g_airSupportVehicleHandle)
             .I(playerHandle)
             .I(playerVehicleHandle)
-            .F(70.0f).Run();
-        const bool maxSpeed = ScriptCommand(0x00AD)
-            .I(g_airSupportVehicleHandle).F(300.0f).Run();
-        const bool pathSpeed = ScriptCommand(0x06FD)
-            .I(g_airSupportVehicleHandle).F(300.0f).Run();
+            .F(20.0f).Run();
+        ScriptCommand(0x00AD)
+            .I(g_airSupportVehicleHandle).F(70.0f).Run();
 
-        g_airSupportFollowingPlayer = chase;
-        if (chase)
-        {
-            g_airSupportTargetHandle = playerHandle;
-            g_airSupportTargetVehicleHandle = playerVehicleHandle;
-        }
+        g_airSupportFollowingPlayer = true;
+        g_airSupportTargetHandle = playerHandle;
+        g_airSupportTargetVehicleHandle = playerVehicleHandle;
         g_airSupportLastOrderMs = now;
-        WriteLog(chase ? "INFO" : "WARN", "Maverick native POLICE_HELI_CHASE_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=70 chase_condition=%d max_speed_condition=%d path_speed_condition=%d.",
-            g_airSupportVehicleHandle, playerHandle, playerVehicleHandle,
-            chase ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
+        WriteLog("INFO", "Maverick native POLICE_HELI_CHASE_ENTITY task issued. vehicle=%d player=%d player_vehicle=%d radius=20 cruise_speed=70.",
+            g_airSupportVehicleHandle, playerHandle, playerVehicleHandle);
     }
 
     void DismissAirSupportBackup(void* player, uint64_t now)
@@ -2465,10 +2475,7 @@ namespace
 
         Vec3 playerPosition = PedPosition(player);
         Vec3 helicopterPosition{};
-        if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run())
+        if (!ReadVehiclePosition(g_airSupportVehicleHandle, helicopterPosition))
         {
             Toast("Maverick departure could not read its current position.");
             return;
@@ -2478,9 +2485,6 @@ namespace
         if (!playerOutdoors)
             playerPosition = helicopterPosition;
 
-        // Calculate the departure vector from the helicopter's actual position
-        // away from the player. The old player-heading waypoint could sit almost
-        // directly under the helicopter when it spawned behind the player.
         float awayX = helicopterPosition.x - playerPosition.x;
         float awayY = helicopterPosition.y - playerPosition.y;
         float awayLength = std::sqrt(awayX * awayX + awayY * awayY);
@@ -2500,28 +2504,25 @@ namespace
             helicopterPosition.y + awayY * 450.0f,
             playerPosition.z
         };
-        const bool heliGoto = ScriptCommand(0x04A2)
+        ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
             .F(g_airSupportLeaveTarget.x)
             .F(g_airSupportLeaveTarget.y)
             .F(g_airSupportLeaveTarget.z)
             .F(80.0f).F(110.0f).Run();
-        const bool maxSpeed = ScriptCommand(0x00AD)
-            .I(g_airSupportVehicleHandle).F(300.0f).Run();
-        const bool pathSpeed = ScriptCommand(0x06FD)
-            .I(g_airSupportVehicleHandle).F(300.0f).Run();
+        ScriptCommand(0x00AD)
+            .I(g_airSupportVehicleHandle).F(70.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportFollowingPlayer = false;
         g_airSupportLeaving = true;
         g_airSupportLastPositionLogMs = 0;
         g_airSupportLastDepartureOrderMs = now;
-        WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d altitude=80..110.",
+        WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) altitude=80..110.",
             g_airSupportVehicleHandle, helicopterPosition.x, helicopterPosition.y,
             helicopterPosition.z, playerPosition.x, playerPosition.y, playerPosition.z,
             g_airSupportLeaveTarget.x, g_airSupportLeaveTarget.y,
-            g_airSupportLeaveTarget.z, heliGoto ? 1 : 0, maxSpeed ? 1 : 0,
-            pathSpeed ? 1 : 0);
+            g_airSupportLeaveTarget.z);
         Toast("Maverick air support dismissed. Helicopter is flying away.");
     }
 
@@ -2697,10 +2698,7 @@ namespace
         }
 
         Vec3 helicopterPosition{};
-        if (!ScriptCommand(0x00AA).I(g_airSupportVehicleHandle)
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
-            .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run())
+        if (!ReadVehiclePosition(g_airSupportVehicleHandle, helicopterPosition))
             return;
 
         if (g_airSupportLeaving)
@@ -2764,8 +2762,7 @@ namespace
                     .F(g_airSupportLeaveTarget.y)
                     .F(g_airSupportLeaveTarget.z)
                     .F(80.0f).F(110.0f).Run();
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
                 g_airSupportLastDepartureOrderMs = now;
                 WriteLog("WARN", "Maverick has not cleared the area horizontally. Reissuing its departure waypoint. player_xy_distance_sq=%.1f origin_xy_distance_sq=%.1f.",
                     distanceFromPlayerSq, distanceFromDepartureOriginSq);
@@ -2783,18 +2780,13 @@ namespace
         {
             if (now < g_airSupportPilotInitAtMs)
                 return;
-            const bool normalDriver = ScriptCommand(0x00A9)
-                .I(g_airSupportVehicleHandle).Run();
-            const bool maxSpeed = ScriptCommand(0x00AD)
-                .I(g_airSupportVehicleHandle).F(300.0f).Run();
-            const bool pathSpeed = ScriptCommand(0x06FD)
-                .I(g_airSupportVehicleHandle).F(300.0f).Run();
+            ScriptCommand(0x00A9).I(g_airSupportVehicleHandle).Run();
+            ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
             g_airSupportFlightInitialized = true;
             g_airSupportFollowingPlayer = false;
             g_airSupportLastOrderMs = 0;
-            WriteLog("INFO", "Maverick flight driver initialized after seating delay. vehicle=%d normal_driver_condition=%d max_speed_condition=%d path_speed_condition=%d.",
-                g_airSupportVehicleHandle, normalDriver ? 1 : 0,
-                maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
+            WriteLog("INFO", "Maverick flight driver initialized after seating delay. vehicle=%d cruise_speed=70.",
+                g_airSupportVehicleHandle);
         }
 
         if (!g_airSupportLastPositionLogMs ||
@@ -4211,14 +4203,15 @@ namespace
                 }
                 ++liveTracked;
 
-                float heightAboveGround = 0.0f;
-                const bool heightRead = ScriptCommand(0x0819).I(handle)
+                float heightAboveGround = std::numeric_limits<float>::quiet_NaN();
+                ScriptCommand(0x0819).I(handle)
                     .Out(reinterpret_cast<int32_t*>(&heightAboveGround)).Run();
                 // 2.5m was too permissive. It allowed the controller to replace
                 // the rope task while the officer was still visibly descending.
                 // Wait until near ground AND until the native abseil clip ends.
                 const bool stillAbseiling = ScriptCommand(0x0611).I(handle).S("abseil").Run();
-                if (!heightRead || heightAboveGround > 0.35f || stillAbseiling)
+                if (!std::isfinite(heightAboveGround) || heightAboveGround < 0.0f ||
+                    heightAboveGround > 0.35f || stillAbseiling)
                 {
                     allLanded = false;
                     continue;
@@ -5698,37 +5691,7 @@ namespace
         }
     }
 
-    void UpdateNeverWanted(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            if (g_neverWantedApplied)
-            {
-                ScriptCommand(0x01F0).I(6).Run();
-                g_neverWantedApplied = false;
-                g_lastWantedProtectionMs = 0;
-                WriteLog("INFO", "LAPD1 never-wanted protection ended. Restored the normal six-star ceiling.");
-            }
-            return;
-        }
-
-        if (!g_neverWantedApplied)
-        {
-            g_neverWantedApplied = true;
-            WriteLog("INFO", "LAPD1 never-wanted protection active. Maximum wanted level is zero.");
-        }
-
-        const uint64_t now = NowMs();
-        if (now - g_lastWantedProtectionMs < 500)
-            return;
-        g_lastWantedProtectionMs = now;
-
-        // Reapply the zero-star ceiling in case another game script changes it.
-        // Clear both a current level and queued crime escalation every half-second.
-        ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL 0
-        ScriptCommand(0x010D).I(0).I(0).Run(); // ALTER_WANTED_LEVEL player 0 to level 0
-        ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
-    }
+    
 
 
     void DeleteCruiser()
@@ -5861,7 +5824,7 @@ namespace
 
             int driverHandle = -1;
             ScriptCommand(0x009A)
-                .I(6)
+                .I(kBackupOfficerPedType)
                 .I(kLAPD1Model)
                 .F(spawn.x)
                 .F(spawn.y)
@@ -6023,9 +5986,9 @@ namespace
                 IsManagedConvoyVehicle(vehicleHandle))
                 continue;
 
-            int model = 0;
-            if (!ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run() ||
-                model != kLAPDCruiserModel)
+            int model = -1;
+            ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
+            if (model != kLAPDCruiserModel)
                 continue;
 
             const int driverHandle = GetVehicleDriverHandle(vehicleHandle);
@@ -6033,7 +5996,8 @@ namespace
             if (!driver || driver == player ||
                 *(int16_t*)((uint8_t*)driver + kPedModel) < 0 ||
                 *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
-                *(int32_t*)((uint8_t*)driver + kPedType) != kCopPedType ||
+                (*(int32_t*)((uint8_t*)driver + kPedType) != kCopPedType &&
+                 *(int32_t*)((uint8_t*)driver + kPedType) != kBackupOfficerPedType) ||
                 *(int8_t*)((uint8_t*)driver + kPedArea) != playerArea)
                 continue;
 
@@ -6051,10 +6015,7 @@ namespace
                 continue;
 
             Vec3 vehiclePosition{};
-            if (!ScriptCommand(0x00AA).I(vehicleHandle)
-                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
-                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
-                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z)).Run())
+            if (!ReadVehiclePosition(vehicleHandle, vehiclePosition))
                 continue;
 
             const float distance = DistanceSquared(playerPosition, vehiclePosition);
@@ -6394,12 +6355,11 @@ namespace
             return;
         g_lastTickMs = now;
 
-        SetPoliceCrashStage(1); // player lookup and wanted-level protection
+        SetPoliceCrashStage(1); // player lookup and native wanted-level state
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
 
-        // Preserve the local player's selected weapon and native player type.
-        // Stage markers are written only on fatal crashes, not every tick.
-        UpdateNeverWanted(player);
+        // Preserve the local player's selected weapon, native player type, and wanted level.
+        // Wanted level remains under GTA and SA:COOP control.
         SetPoliceCrashStage(2); // LAPD1 ambient recognition
         UpdateLAPD1Recognition(player, now);
         SetPoliceCrashStage(3); // native gang relationship override
@@ -6612,7 +6572,7 @@ namespace
             g_getPedTypeAcquaintances ? "RESOLVED" : "UNAVAILABLE");
         WriteLog("INFO", "LAPD1 recognition uses native actor relationship opcodes 077A/077B. Gang challenge suppression uses reversible CPedType relationships with save-time restoration. Player ped type is never modified.");
         logger->Info("Police AI gameplay backend bound to verified GTA SA 2.11.311 ARM64 symbols.");
-        WriteLog("INFO", "OS_ApplicationTick hook installed. Police AI updates now run outside active script context.");
+        WriteLog("INFO", "OS_ApplicationTick hook installed. Police AI updates run outside active script context and chain with SA:COOP's ELF tick interposition.");
         WriteLog("INFO", "Native speech layout: CPed+0x340 size=0x130 initialized=0xB8 voice_type=0xBA voice_id=0xBC.");
         return true;
     }
@@ -6712,8 +6672,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.40 initialized. LAPD1 recognition and gang-challenge suppression use reversible native relationships.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.40 native backend ready.");
+    logger->Info("Police AI 0.9.49 initialized. Native wanted levels and SA:COOP entity synchronization remain enabled.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.49 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
@@ -6721,15 +6681,8 @@ ON_MOD_UNLOAD()
     WriteLog("INFO", "Mod unload callback started.");
     UpdateLAPD1Recognition(nullptr, NowMs());
     RestoreLAPD1GangChallengeRelationships();
-    void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
     g_unloading = true;
     g_enabled = false;
-    if (g_neverWantedApplied)
-    {
-        ScriptCommand(0x01F0).I(6).Run();
-        g_neverWantedApplied = false;
-        g_lastWantedProtectionMs = 0;
-    }
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
     if (env && g_overlay && g_activity)
     {
