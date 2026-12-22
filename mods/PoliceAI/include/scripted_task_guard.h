@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "backup_response_policy.h"
 
 namespace policeai {
 
