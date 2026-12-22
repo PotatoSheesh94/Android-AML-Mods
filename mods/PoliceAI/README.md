@@ -1,6 +1,12 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.2
+**Mod version:** 0.9.3
+
+### 0.9.3 SWAT pool-handle and deployment-count fix
+- Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
+- Capture pre-existing model-285 peds with the same correct handle encoding so existing SWAT peds are not mistaken for newly deployed officers.
+- Request exactly four officers for SWAT dispatch, matching the four-person native `CHeli::SendDownSwat` team instead of the previous three-officer request count.
+- Correct the startup log version to 0.9.3 so runtime logs identify the actual installed build instead of incorrectly reporting 0.8.9.
 
 ### 0.9.2 SWAT deployment release, escort, and combat corrections
 - Apply the original PED/abseil secondary animation fallback immediately when the native blend is not visible. Do not suppress the fallback just because the officer is already close to the ground.
