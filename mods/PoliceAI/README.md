@@ -2,7 +2,7 @@
 
 - Added a shared elite combat profile to every LAPD, FBI, and SWAT backup officer. GTA's native `SET_CHAR_ACCURACY` is set to 100, `SET_CHAR_SHOOT_RATE` is set to 100, and `SET_CHAR_WEAPON_SKILL` is set to PRO (2). Each officer selects the firearm matching their agency: Colt .45, MP5, or Micro SMG.
 - Resolve and call the game's native `CPed::SetPedDefaultDecisionMaker` for managed backup officers so they use the standard GTA event and decision response instead of remaining passive mission peds. If that optional symbol is unavailable, the explicit threat scanner remains active and the log records the fallback.
-- Expanded automatic threat awareness to all backup agencies. In Follow, Guard, and Hold modes, the team scans for criminal pedestrians within 65 metres and coordinates a native `TASK_KILL_CHAR_ON_FOOT` response. Officers still assist teammates when GTA confirms that an attacker damaged them.
+- Expanded automatic threat awareness to all backup agencies. In Follow, Guard, and Hold modes, the team scans for criminal pedestrians within 65 metres and coordinates a native `TASK_KILL_CHAR_ON_FOOT` response. Officers still assist teammates when GTA confirms that an attacker damaged them. Damage-confirmed attacks on the player take priority over passive criminal scanning.
 - Explicit Patrol, Investigate, Pursuit, and Arrest orders are not interrupted by automatic criminal acquisition.
 - Accuracy, shoot rate, and weapon skill use verified GTA SA SCM opcodes. In-game combat balance and target acquisition still require device testing.
 
