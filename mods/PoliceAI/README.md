@@ -1,6 +1,12 @@
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.8.9
+**Mod version:** 0.9.0
+
+### 0.9.0 SWAT rappel animation, follow behavior, and helicopter safety
+- Wait for the original PED animation block to be loaded before enabling native SWAT deployment. The game's abseil task uses the original `PED/abseil` animation.
+- Track every newly-created model-285 SWAT ped during the active deployment instead of requiring it to remain within 25 metres of the helicopter during a polling interval. This prevents fast-descending officers from being missed and avoids a false deployment-failure result after they have already spawned.
+- Do not give the model-285 helicopter pilot the SWAT minigun loadout. The pilot remains an unarmed transport pilot, preventing the police-heli chase mission from making the Maverick attack the player.
+- After the rappellers are confirmed landed, replace the native post-rope cop-wander task with native `TASK_FOLLOW_FOOTSTEPS` for each living officer. They join the normal Follow and damage-confirmed Protect controller, and the helicopter is then sent away.
 
 ### 0.8.9 original native SWAT helicopter deployment
 - Replaced manual SCM opcode 0503 rappeller creation with the game's original CHeli::ProcessControl and CHeli::SendDownSwat path. With POLICE_HELI_CHASE_ENTITY active, GTA itself creates the four SWAT officers, attaches each rope to the helicopter, disables ped collision during descent, starts the original abseil animation, and assigns the native rope task followed by normal cop wandering.
