@@ -1599,7 +1599,10 @@ namespace
             }
             if (g_rideAlongPlayerExited)
             {
-                bool allOut = true;
+                // Do not finish disembarkation while any passenger-entry task
+                // is still pending. A late entrant must remain tracked and be
+                // ordered back out instead of being stranded in the vehicle.
+                bool allOut = g_rideAlongPendingHandles.empty();
                 for (int handle : g_rideAlongBoardedHandles)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
