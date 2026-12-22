@@ -4896,7 +4896,8 @@ namespace
         ScriptCommand(0x04ED).S("POLICE").Run();
         ScriptCommand(0x04ED).S("PED").Run();
         // The native colt_cop association group is backed by the COLT45 IFP
-        // block. Request it before allowing the COP weapon-skill override.        ScriptCommand(0x04ED).S("COLT45").Run();
+        // block. Request it before allowing the COP weapon-skill override.
+        ScriptCommand(0x04ED).S("COLT45").Run();
         g_colt45AnimationLoaded = false;
         g_lastColt45AnimationCheckMs = 0;
         WriteLog("INFO", "Requested COLT45 animation block for native LAPD1 COP weapon animations.");
