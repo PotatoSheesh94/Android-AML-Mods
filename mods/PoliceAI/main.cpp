@@ -3684,6 +3684,22 @@ namespace
         else
             ScriptCommand(0x0825).I(carHandle).Run(); // native instant helicopter rotor start
         ScriptCommand(0x0397).I(carHandle).I(1).Run(); // siren on during emergency response
+
+        // Reserve the pedestrian-pool safety margin for every occupant before
+        // creating any managed peds. The stock Barracks has only two seats in
+        // GTA SA, despite its large cargo body.
+        const int vehicleOccupantCapacity = g_backupIsHelicopter ? 1 :
+            std::min(g_pendingBackup, GetVehiclePassengerCapacity(carHandle) + 1);
+        if (PedPoolFreeSlots() <= vehicleOccupantCapacity + kPedPoolKeepFree)
+        {
+            ScriptCommand(0x00A6).I(carHandle).Run();
+            g_pendingBackup = 0;
+            Toast("Military or police backup cancelled. Not enough free pedestrian slots.");
+            WriteLog("WARN", "Backup dispatch cancelled before ped creation to preserve the pedestrian-pool reserve. free_slots=%d required_occupants=%d reserve=%d.",
+                PedPoolFreeSlots(), vehicleOccupantCapacity, kPedPoolKeepFree);
+            return;
+        }
+
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
         int driverHandle = -1;
@@ -3780,7 +3796,14 @@ namespace
         if (g_backupAgency == BackupAgency::SWAT)
             Toast("SWAT Enforcer truck dispatched with four officers.");
         else if (g_backupAgency == BackupAgency::Military)
-            Toast("Military Barracks truck dispatched with soldiers armed with M4 rifles.");
+        {
+            const int truckCapacity = GetVehiclePassengerCapacity(carHandle) + 1;
+            char message[128] = {};
+            std::snprintf(message, sizeof(message),
+                "Military Barracks dispatched with %d/%d M4 soldiers. Stock truck capacity is two.",
+                created, truckCapacity);
+            Toast(message);
+        }
         else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
         else
