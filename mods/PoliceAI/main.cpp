@@ -373,6 +373,7 @@ namespace
     uint64_t g_lastCruiserModelRequestMs = 0;
     std::vector<int> g_convoyPendingOfficerHandles;
     std::vector<ConvoyExitState> g_convoyExitStates;
+    std::vector<ConvoyExitState> g_convoyDismountStates;
     std::vector<ConvoyCruiser> g_convoyCruisers;
     struct ConvoyRider
     {
@@ -2908,13 +2909,10 @@ namespace
 
         int model = 0;
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
-        // Do not borrow another Police AI response/escort vehicle. Overflow
-        // officers may use ordinary unoccupied world traffic vehicles only.
-        if (model == kLAPDCruiserModel || model == kFBIRancherModel ||
-            model == kSWATEnforcerModel || model == kPoliceMaverickModel ||
-            model == kMilitaryPatriotModel)
+        if (model == kPoliceMaverickModel)
             return false;
 
+        // Never take a vehicle away from an ambient driver or passenger.
         if (GetVehicleDriverHandle(vehicleHandle) >= 0)
             return false;
         const int passengerCapacity = GetVehiclePassengerCapacity(vehicleHandle);
@@ -2927,6 +2925,12 @@ namespace
         }
         foundModel = model;
         return true;
+    }
+
+    bool IsPriorityConvoyVehicleModel(int model)
+    {
+        return model == kLAPDCruiserModel || model == kSWATEnforcerModel ||
+            model == kFBIRancherModel || model == kMilitaryPatriotModel;
     }
 
     bool FindNearbyAvailablePoliceVehicle(const Vec3& origin, int preferredModel,
@@ -2946,16 +2950,15 @@ namespace
             return false;
 
         const float maxDistanceSquared = maxDistance * maxDistance;
-        float bestScore = maxDistanceSquared;
-        int bestHandle = -1;
-        int bestModel = 0;
-        // Prefer the officer's agency vehicle, then accept either of the
-        // other two supported police models if it is the nearest empty car.
-        for (int pass = 0; pass < 2; ++pass)
+        // Tier 0: the officer's agency vehicle.
+        // Tier 1: any other supported police/military vehicle.
+        // Tier 2: an unoccupied ordinary traffic vehicle, only if no priority
+        // vehicle exists nearby. Occupied NPC vehicles are never commandeered.
+        for (int pass = 0; pass < 3; ++pass)
         {
-            bestScore = maxDistanceSquared;
-            bestHandle = -1;
-            bestModel = 0;
+            float bestScore = maxDistanceSquared;
+            int bestHandle = -1;
+            int bestModel = 0;
             for (int index = 0; index < size; ++index)
             {
                 if (map[index] < 0)
@@ -2964,8 +2967,11 @@ namespace
                 int candidateModel = 0;
                 if (!IsEmptyPoliceVehicle(candidateHandle, candidateModel))
                     continue;
+
+                const bool priorityModel = IsPriorityConvoyVehicleModel(candidateModel);
                 if ((pass == 0 && candidateModel != preferredModel) ||
-                    (pass == 1 && candidateModel == preferredModel))
+                    (pass == 1 && (!priorityModel || candidateModel == preferredModel)) ||
+                    (pass == 2 && priorityModel))
                     continue;
 
                 Vec3 position{};
@@ -3056,6 +3062,7 @@ namespace
         g_convoyRiders.clear();
         g_convoyPendingOfficerHandles.clear();
         g_convoyExitStates.clear();
+        g_convoyDismountStates.clear();
         g_convoyBlockedVehicleHandles.clear();
         g_convoyPlayerDriving = false;
         g_playerTrail.clear();
@@ -3076,14 +3083,27 @@ namespace
         if (!player)
             return;
 
-        if (g_convoyForceAll)
+        // Officers only seek or board escort vehicles while the player is
+        // actually driving. On foot, they remain in normal Follow mode.
+        if (g_convoyForceAll && player)
         {
-            for (int handle : g_officers)
+            int queuePlayerHandle = -1;
+            int queueVehicleHandle = -1;
+            int queueVehicleModel = 0;
+            int queueVehicleDriver = -1;
+            bool queueIsBike = false;
+            const bool playerDrivingForQueue = ResolvePlayerDrivingVehicle(player,
+                queuePlayerHandle, queueVehicleHandle, queueVehicleModel,
+                queueVehicleDriver, queueIsBike);
+            if (playerDrivingForQueue)
             {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
-                    GetPedVehicleHandle(handle) < 0)
-                    QueueConvoyOfficer(handle);
+                for (int handle : g_officers)
+                {
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                        GetPedVehicleHandle(handle) < 0)
+                        QueueConvoyOfficer(handle);
+                }
             }
         }
 
@@ -3196,21 +3216,74 @@ namespace
 
         if (!playerDriving)
         {
-            // Park the escort units rather than letting stale coordinate tasks
-            // drive them toward the player's last known position.
-            for (ConvoyCruiser& unit : g_convoyCruisers)
+            // USE CRUISER is a driving-only transport mode. When the player
+            // exits, escort drivers and passengers leave their borrowed cars
+            // and return to the ordinary on-foot Follow controller.
+            g_convoyPendingOfficerHandles.clear();
+
+            auto orderDismount = [&](int officerHandle)
             {
-                if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle) &&
-                    unit.taskIssued)
+                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                    return true;
+                if (GetPedVehicleHandle(officerHandle) < 0)
                 {
-                    ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
-                    unit.taskIssued = false;
-                    WriteLog("INFO", "Escort cruiser idled because the player is not driving. vehicle=%d driver=%d.",
-                        unit.vehicleHandle, unit.officerHandle);
+                    g_convoyDismountStates.erase(std::remove_if(g_convoyDismountStates.begin(),
+                        g_convoyDismountStates.end(),
+                        [officerHandle](const ConvoyExitState& state) {
+                            return state.officerHandle == officerHandle;
+                        }), g_convoyDismountStates.end());
+                    return true;
+                }
+
+                auto state = std::find_if(g_convoyDismountStates.begin(),
+                    g_convoyDismountStates.end(),
+                    [officerHandle](const ConvoyExitState& entry) {
+                        return entry.officerHandle == officerHandle;
+                    });
+                if (state == g_convoyDismountStates.end() ||
+                    policeai::HasTimedOut(now, state->lastIssuedAtMs, 2600))
+                {
+                    ScriptCommand(0x0633).I(officerHandle).Run(); // TASK_LEAVE_ANY_CAR
+                    if (state == g_convoyDismountStates.end())
+                        g_convoyDismountStates.push_back({officerHandle, now});
+                    else
+                        state->lastIssuedAtMs = now;
+                    WriteLog("INFO", "USE CRUISER dismount issued. officer=%d vehicle=%d. Returning to on-foot Follow mode.",
+                        officerHandle, GetPedVehicleHandle(officerHandle));
+                }
+                return false;
+            };
+
+            for (size_t i = g_convoyRiders.size(); i-- > 0;)
+            {
+                const int officerHandle = g_convoyRiders[i].officerHandle;
+                if (orderDismount(officerHandle))
+                    g_convoyRiders.erase(g_convoyRiders.begin() + i);
+            }
+            for (size_t i = g_convoyCruisers.size(); i-- > 0;)
+            {
+                const ConvoyCruiser& unit = g_convoyCruisers[i];
+                if (orderDismount(unit.officerHandle))
+                {
+                    if (unit.ownedVehicle)
+                        RetireOwnedConvoyVehicle(unit.vehicleHandle);
+                    WriteLog("INFO", "USE CRUISER officer released to on-foot Follow mode. officer=%d vehicle=%d.",
+                        unit.officerHandle, unit.vehicleHandle);
+                    g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
                 }
             }
             return;
         }
+
+        // If the player gets back into a vehicle before an exit task completes,
+        // cancel any still-pending dismount task so the escort can resume.
+        for (const ConvoyExitState& state : g_convoyDismountStates)
+        {
+            if (GetPedVehicleHandle(state.officerHandle) >= 0)
+                ScriptCommand(0x05E1).I(state.officerHandle).Run();
+        }
+        g_convoyDismountStates.clear();
 
         Vec3 playerPosition{};
         ScriptCommand(0x00AA)
