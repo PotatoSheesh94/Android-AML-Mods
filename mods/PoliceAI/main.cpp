@@ -58,6 +58,7 @@ namespace
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
     constexpr int kMilitaryPatriotModel = 470; // GTA SA Patriot, four seats
+    constexpr uint64_t kAirSupportFollowRefreshMs = 8000;
     constexpr int kMilitarySoldierModel = 287;
     constexpr int kM4WeaponType = 31;
     constexpr int kM4WeaponModel = 356;
@@ -2341,10 +2342,9 @@ namespace
                 // The query can return the seabed offshore. Keep the spawn
                 // above sea level as well as above the sampled terrain.
                 const float baseZ = std::max(groundZ, 0.0f);
-                const Vec3 candidateSpawn{candidateX, candidateY,
-                    baseZ + kHelicopterSpawnClearance};
-                if (candidateSpawn.z < origin.z + 20.0f)
-                    continue;
+                const float spawnZ = std::max(
+                    baseZ + kHelicopterSpawnClearance, origin.z + 40.0f);
+                const Vec3 candidateSpawn{candidateX, candidateY, spawnZ};
 
                 // Test visibility at the actual spawn height, not at a point
                 // near the player's ground level.
@@ -2814,9 +2814,13 @@ namespace
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const int playerVehicleHandle = playerHandle >= 0
             ? GetPedVehicleHandle(playerHandle) : -1;
-        if ((!g_airSupportFollowingPlayer ||
-             g_airSupportTargetHandle != playerHandle ||
-             g_airSupportTargetVehicleHandle != playerVehicleHandle) &&
+        const bool followTargetChanged = !g_airSupportFollowingPlayer ||
+            g_airSupportTargetHandle != playerHandle ||
+            g_airSupportTargetVehicleHandle != playerVehicleHandle;
+        const bool followRefreshDue = !g_airSupportLastOrderMs ||
+            now < g_airSupportLastOrderMs ||
+            now - g_airSupportLastOrderMs >= kAirSupportFollowRefreshMs;
+        if ((followTargetChanged || followRefreshDue) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
         {
