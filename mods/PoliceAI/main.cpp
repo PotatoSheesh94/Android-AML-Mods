@@ -2147,10 +2147,10 @@ namespace
         {
             lastPlayerVehicleDiagnosticMs = now;
             WriteLog(playerDriving ? "INFO" : "WARN",
-                "USE CRUISER vehicle-anchor diagnostic. player=%d find_player_vehicle=%p ped_vehicle=%d selected_vehicle=%d model=%d driver=%d is_bike=%d driving=%d pending=%zu assigned=%zu pool_symbol=%d.",
-                playerHandle, nativePlayerVehicle, playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1,
-                playerVehicleHandle, playerVehicleModel, playerVehicleDriver,
-                playerIsOnBike ? 1 : 0, playerDriving ? 1 : 0,
+                "USE CRUISER vehicle-anchor diagnostic. player=%d ped_vehicle=%d selected_vehicle=%d vehicle_valid=%d model=%d driver=%d is_bike=%d driving=%d pending=%zu assigned=%zu pool_symbol=%d.",
+                playerHandle, playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1,
+                playerVehicleHandle, hasPlayerVehicle ? 1 : 0, playerVehicleModel,
+                playerVehicleDriver, playerIsOnBike ? 1 : 0, playerDriving ? 1 : 0,
                 g_convoyPendingOfficerHandles.size(), g_convoyCruisers.size(),
                 g_vehiclePoolSlotAddress ? 1 : 0);
         }
