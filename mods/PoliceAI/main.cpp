@@ -220,6 +220,9 @@ namespace
     SaCoopCopyOfFn g_saCoopCopyOf = nullptr;
     GenerateDamageEventFn g_originalGenerateDamageEvent = nullptr;
     bool g_remoteDamageHookInstalled = false;
+    int g_pvpAttackerHandle = -1;
+    int g_pvpAttackerPlayerId = -1;
+    uint64_t g_pvpAttackObservedAtMs = 0;
     bool* g_saCoopNoPlayerTargets = nullptr;
     bool g_saCoopPlayerBridgeLogged = false;
     bool g_coltCopWeaponSkillHookInstalled = false;
@@ -1215,11 +1218,29 @@ namespace
         int victimPlayerId = -1;
         int victimHandle = -1;
         int attackerHandle = -1;
+        int pvpAttackerPlayerId = -1;
+        int pvpAttackerHandle = -1;
         bool captureRemotePlayerDefense = false;
+        bool captureLocalPlayerPvP = false;
         if (victim && creator && damage > 0 && damage < 10000 && g_saCoopCopyOf && g_getPed && g_getPedRef)
         {
-            victimPlayerId = g_saCoopCopyOf(victim);
             const int attackerPlayerId = g_saCoopCopyOf(creator);
+            void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            const bool pvpEnabled = g_saCoopNoPlayerTargets && !*g_saCoopNoPlayerTargets;
+            if (victim == localPlayer && attackerPlayerId >= 0 && pvpEnabled)
+            {
+                pvpAttackerHandle = g_getPedRef(creator);
+                void* attacker = pvpAttackerHandle >= 0 ? g_getPed(pvpAttackerHandle) : nullptr;
+                if (attacker == creator && !IsOfficerHandle(pvpAttackerHandle) &&
+                    *(float*)((uint8_t*)attacker + kPedHealth) > 0.0f &&
+                    *(int8_t*)((uint8_t*)attacker + kPedArea) == *(int8_t*)((uint8_t*)victim + kPedArea) &&
+                    DistanceSquared(PedPosition(attacker), PedPosition(victim)) <= 3025.0f)
+                {
+                    pvpAttackerPlayerId = attackerPlayerId;
+                    captureLocalPlayerPvP = true;
+                }
+            }
+            victimPlayerId = g_saCoopCopyOf(victim);
             if (victimPlayerId >= 0 && attackerPlayerId < 0)
             {
                 victimHandle = g_getPedRef(victim);
@@ -1237,6 +1258,12 @@ namespace
 
         const bool accepted = g_originalGenerateDamageEvent &&
             g_originalGenerateDamageEvent(victim, creator, weapon, damage, piece, direction);
+        if (accepted && captureLocalPlayerPvP)
+        {
+            g_pvpAttackerHandle = pvpAttackerHandle;
+            g_pvpAttackerPlayerId = pvpAttackerPlayerId;
+            g_pvpAttackObservedAtMs = NowMs();
+        }
         if (accepted && captureRemotePlayerDefense)
         {
             auto it = std::find_if(g_remotePlayerThreats.begin(), g_remotePlayerThreats.end(),
@@ -4831,6 +4858,25 @@ namespace
             return;
 
         const uint64_t now = NowMs();
+        if (g_pvpAttackerHandle >= 0)
+        {
+            if (now < g_pvpAttackObservedAtMs || now - g_pvpAttackObservedAtMs > 6000 ||
+                !g_saCoopNoPlayerTargets || *g_saCoopNoPlayerTargets ||
+                !GetAttackerByHandle(g_pvpAttackerHandle, player))
+            {
+                g_pvpAttackerHandle = -1;
+                g_pvpAttackerPlayerId = -1;
+                g_pvpAttackObservedAtMs = 0;
+            }
+            else if (g_mode != OfficerMode::Protect || g_suspectHandle != g_pvpAttackerHandle)
+            {
+                SetMode(OfficerMode::Protect, g_pvpAttackerHandle);
+                WriteLog("INFO", "Protection detail retaliating against a PvP attacker. host_friendly_fire=1 attacker_player=%d attacker=%d victim=local_player.",
+                    g_pvpAttackerPlayerId, g_pvpAttackerHandle);
+                Toast("Police AI: officers protecting you from a hostile player.");
+                return;
+            }
+        }
         g_remotePlayerThreats.erase(
             std::remove_if(g_remotePlayerThreats.begin(), g_remotePlayerThreats.end(),
                 [&](const RemotePlayerThreat& threat) {
