@@ -4518,8 +4518,17 @@ namespace
             (!g_backupFollowTargetUpdatedAtMs ||
              policeai::HasTimedOut(now, g_backupFollowTargetUpdatedAtMs, 1400)))
         {
+            Vec3 routeAnchor = playerAnchor;
+            if (playerDriving)
+            {
+                const float headingRadians = playerHeading * 0.0174532925f;
+                // Keep the response vehicle aiming for a road point behind
+                // the player's vehicle instead of driving into its position.
+                routeAnchor.x += std::sin(headingRadians) * 24.0f;
+                routeAnchor.y -= std::cos(headingRadians) * 24.0f;
+            }
             Vec3 movingTarget{};
-            if (FindClosestBackupRoadNode(playerAnchor, movingTarget, playerHeading, 22.0f))
+            if (FindClosestBackupRoadNode(routeAnchor, movingTarget, playerHeading, 22.0f))
             {
                 if (!g_backupArrivalNodeValid ||
                     DistanceSquared(movingTarget, g_backupArrivalNode) >= 100.0f)
@@ -4567,7 +4576,8 @@ namespace
         // Dispatch only after every officer has completed native seat entry.
         const Vec3 target = g_backupArrivalNode;
         if (!g_backupDriveTaskIssued ||
-            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
+            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f ||
+            (playerDriving && policeai::HasTimedOut(now, g_lastBackupOrderMs, 2200)))
         {
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
