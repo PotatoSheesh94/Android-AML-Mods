@@ -1361,6 +1361,10 @@ namespace
             if (!gangPed && pedType != kCriminalPedType)
                 continue;
 
+            const float distance = DistanceSquared(origin, PedPosition(ped));
+            if (distance >= bestDistance)
+                continue;
+
             const int candidateVehicleHandle =
                 IsInVehicle(ped) ? GetPedVehicleHandle(handle) : -1;
             if (candidateVehicleHandle >= 0 &&
@@ -1392,10 +1396,6 @@ namespace
                 }
             }
             if (managedConvoyVehicle)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance >= bestDistance)
                 continue;
 
             bestDistance = distance;
