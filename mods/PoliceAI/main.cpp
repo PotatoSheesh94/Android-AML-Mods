@@ -37,7 +37,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.47, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.48, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -58,6 +58,7 @@ namespace
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
     constexpr int kMilitaryPatriotModel = 470; // GTA SA Patriot, four seats
+    constexpr uint64_t kAirSupportFollowRefreshMs = 8000;
     constexpr int kMilitarySoldierModel = 287;
     constexpr int kM4WeaponType = 31;
     constexpr int kM4WeaponModel = 356;
@@ -72,7 +73,7 @@ namespace
     // Rush backup uses native style 2: avoid cars and pedestrians, reverse when stuck,
     // and ignore traffic lights for emergency response. Escort/convoy drivers retain style 5.
     constexpr int kBackupResponseDrivingStyle = policeai::kBackupEmergencyDrivingStyle;
-    constexpr int kBackupConvoyDrivingStyle = policeai::kBackupRushDrivingStyle;
+    constexpr int kBackupConvoyDrivingStyle = policeai::kBackupEscortDrivingStyle;
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -285,6 +286,7 @@ namespace
     bool g_airSupportLeaving = false;
     bool g_airSupportFlightInitialized = false;
     bool g_airSupportFollowingPlayer = false;
+    uint64_t g_airSupportNextSpawnRetryMs = 0;
     Vec3 g_airSupportLeaveTarget{};
     Vec3 g_airSupportLeaveOrigin{};
     std::vector<int> g_backupPassengerSeats;
@@ -1494,6 +1496,7 @@ namespace
         g_airSupportLastOrderMs = 0;
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
+        g_airSupportNextSpawnRetryMs = 0;
         g_lastBackupRequestAtMs = now;
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
@@ -1530,52 +1533,7 @@ namespace
         return driverHandle;
     }
 
-    int FindNearestAirSupportAttacker(void* player, float maxDistance, int& targetVehicleHandle)
-    {
-        targetVehicleHandle = -1;
-        if (!player)
-            return -1;
-
-        float bestDistance = maxDistance * maxDistance;
-        int bestAttacker = -1;
-        auto considerVictim = [&](void* victim) {
-            if (!victim || !g_getPedRef)
-                return;
-            const int victimHandle = g_getPedRef(victim);
-            if (victimHandle < 0 || ScriptCommand(0x0118).I(victimHandle).Run())
-                return;
-            const int attackerHandle = FindNearestAttacker(victim, maxDistance);
-            if (attackerHandle < 0)
-                return;
-            void* attacker = g_getPed ? g_getPed(attackerHandle) : nullptr;
-            if (!attacker)
-                return;
-            const float distance = DistanceSquared(PedPosition(victim), PedPosition(attacker));
-            if (distance >= bestDistance)
-                return;
-            bestDistance = distance;
-            bestAttacker = attackerHandle;
-            targetVehicleHandle = IsInVehicle(attacker)
-                ? GetPedVehicleHandle(attackerHandle) : -1;
-        };
-
-        // Air support only engages someone who has actually damaged the player
-        // or a managed officer. It no longer searches for unrelated criminals.
-        considerVictim(player);
-        for (int officerHandle : g_officers)
-        {
-            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (officer && officer != player)
-                considerVictim(officer);
-        }
-        if (g_cruiserDriverHandle >= 0)
-        {
-            void* cruiserDriver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
-            if (cruiserDriver)
-                considerVictim(cruiserDriver);
-        }
-        return bestAttacker;
-    }
+    
 
     // Resolve the player's actual vehicle using both GTA's player-vehicle
     // helper and the vehicle pointer stored on the player ped. The action
@@ -2360,23 +2318,44 @@ namespace
 
     bool FindBackupHelicopterSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
-        // Aircraft do not use road nodes. Pick an off-screen aerial spawn point
-        // behind the player and let the native police-heli pursuit task fly in.
-        const float offsets[] = {-1.25f, -0.95f, -0.65f, -0.30f, 0.0f, 0.30f, 0.65f, 0.95f, 1.25f};
-        for (float offset : offsets)
+        // Search a ring of off-screen points and use GTA's ground-height query
+        // at each candidate. A fixed player Z offset can put a Maverick inside
+        // hills or buildings when the player is on a different elevation.
+        const float radii[] = {320.0f, 400.0f, 480.0f};
+        constexpr float kGroundQueryHeight = 300.0f;
+        constexpr float kHelicopterSpawnClearance = 85.0f;
+        for (float radius : radii)
         {
-            const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 250.0f;
-            const float candidateY = origin.y + std::sin(angle) * 250.0f;
-            const Vec3 screenProbe{candidateX, candidateY, origin.z + 8.0f};
-            if (ScriptCommand(0x00C2)
-                .F(screenProbe.x).F(screenProbe.y).F(screenProbe.z).F(5.0f).Run())
-                continue;
+            for (int direction = 0; direction < 12; ++direction)
+            {
+                const float angle = playerHeading + 3.14159265f +
+                    (float)direction * 0.523598776f;
+                const float candidateX = origin.x + std::cos(angle) * radius;
+                const float candidateY = origin.y + std::sin(angle) * radius;
+                float groundZ = 0.0f;
+                const bool groundFound = ScriptCommand(0x02CE)
+                    .F(candidateX).F(candidateY).F(origin.z + kGroundQueryHeight)
+                    .Out(reinterpret_cast<int32_t*>(&groundZ)).Run();
+                if (!groundFound)
+                    continue;
 
-            // Match native CHeli::GenerateHeli's initial +50m spawn height.
-            spawn = {candidateX, candidateY, origin.z + 50.0f};
-            spawnHeading = playerHeading;
-            return true;
+                // The query can return the seabed offshore. Keep the spawn
+                // above sea level as well as above the sampled terrain.
+                const float baseZ = std::max(groundZ, 0.0f);
+                const float spawnZ = std::max(
+                    baseZ + kHelicopterSpawnClearance, origin.z + 40.0f);
+                const Vec3 candidateSpawn{candidateX, candidateY, spawnZ};
+
+                // Test visibility at the actual spawn height, not at a point
+                // near the player's ground level.
+                if (ScriptCommand(0x00C2)
+                    .F(candidateSpawn.x).F(candidateSpawn.y).F(candidateSpawn.z).F(8.0f).Run())
+                    continue;
+
+                spawn = candidateSpawn;
+                spawnHeading = std::atan2(origin.y - candidateY, origin.x - candidateX);
+                return true;
+            }
         }
         return false;
     }
@@ -2396,6 +2375,7 @@ namespace
         g_airSupportLeaving = false;
         g_airSupportFlightInitialized = false;
         g_airSupportFollowingPlayer = false;
+        g_airSupportNextSpawnRetryMs = 0;
         g_airSupportLeaveTarget = {};
         g_airSupportLeaveOrigin = {};
     }
@@ -2412,11 +2392,11 @@ namespace
             return;
         }
 
-        // Use GTA's native HELI_FOLLOW_ENTITY task instead of repeatedly
-        // assigning a fixed coordinate. It continuously tracks a moving player
-        // and supports the player's current vehicle as well as on-foot travel.
+        // 0727 is GTA's native POLICE_HELI_CHASE_ENTITY command. It gives the
+        // Maverick the same police-helicopter pursuit behavior used by GTA's
+        // wanted-level response, following the player on foot or in a vehicle.
         const int playerVehicleHandle = GetPedVehicleHandle(playerHandle);
-        const bool follow = ScriptCommand(0x0726)
+        const bool chase = ScriptCommand(0x0727)
             .I(g_airSupportVehicleHandle)
             .I(playerHandle)
             .I(playerVehicleHandle)
@@ -2426,16 +2406,16 @@ namespace
         const bool pathSpeed = ScriptCommand(0x06FD)
             .I(g_airSupportVehicleHandle).F(300.0f).Run();
 
-        g_airSupportFollowingPlayer = follow;
-        if (follow)
+        g_airSupportFollowingPlayer = chase;
+        if (chase)
         {
             g_airSupportTargetHandle = playerHandle;
             g_airSupportTargetVehicleHandle = playerVehicleHandle;
         }
         g_airSupportLastOrderMs = now;
-        WriteLog(follow ? "INFO" : "WARN", "Maverick native HELI_FOLLOW_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=70 follow_condition=%d max_speed_condition=%d path_speed_condition=%d.",
+        WriteLog(chase ? "INFO" : "WARN", "Maverick native POLICE_HELI_CHASE_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=70 chase_condition=%d max_speed_condition=%d path_speed_condition=%d.",
             g_airSupportVehicleHandle, playerHandle, playerVehicleHandle,
-            follow ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
+            chase ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
     }
 
     void DismissAirSupportBackup(void* player, uint64_t now)
@@ -2577,15 +2557,17 @@ namespace
                 return;
             }
 
+            if (now < g_airSupportNextSpawnRetryMs)
+                return;
+
             Vec3 spawn{};
             float spawnHeading = 0.0f;
             const Vec3 origin = PedPosition(player);
             const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
             if (!FindBackupHelicopterSpawn(origin, playerHeading, spawn, spawnHeading))
             {
-                g_airSupportPending = false;
-                Toast("No safe off-screen air spawn was found. Move to an open area and call again.");
-                WriteLog("WARN", "Maverick air support cancelled because no safe off-screen spawn point was found.");
+                g_airSupportNextSpawnRetryMs = now + 5000;
+                WriteLog("WARN", "No safe off-screen Maverick spawn candidate yet. Keeping the request pending and retrying in 5 seconds.");
                 return;
             }
 
@@ -2662,6 +2644,7 @@ namespace
             // Allow GTA one full scheduler interval to finish creating and
             // seating the driver before assigning its native flight task.
             g_airSupportPilotInitAtMs = now + 300;
+            g_airSupportNextSpawnRetryMs = 0;
             g_airSupportFlightInitialized = false;
             g_airSupportLastPositionLogMs = 0;
 
@@ -2828,44 +2811,16 @@ namespace
                 g_airSupportLeaving ? 1 : 0);
         }
 
-        int suspectVehicleHandle = -1;
-        const int suspectHandle = FindNearestAirSupportAttacker(player, 220.0f, suspectVehicleHandle);
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const int playerVehicleHandle = playerHandle >= 0
             ? GetPedVehicleHandle(playerHandle) : -1;
-        if (suspectHandle >= 0 &&
-            (g_airSupportFollowingPlayer ||
-             suspectHandle != g_airSupportTargetHandle ||
-             suspectVehicleHandle != g_airSupportTargetVehicleHandle) &&
-            (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
-             now - g_airSupportLastOrderMs >= 2500))
-        {
-            if (ScriptCommand(0x0727)
-                .I(g_airSupportVehicleHandle)
-                .I(suspectHandle)
-                .I(suspectVehicleHandle)
-                .F(20.0f).Run())
-            {
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                g_airSupportTargetHandle = suspectHandle;
-                g_airSupportTargetVehicleHandle = suspectVehicleHandle;
-                g_airSupportFollowingPlayer = false;
-                g_airSupportLastOrderMs = now;
-                WriteLog("INFO", "Maverick air support engaged a damage-confirmed attacker against the player or a managed officer. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
-                    g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
-            }
-            else
-            {
-                g_airSupportLastOrderMs = now;
-                WriteLog("WARN", "Native police-helicopter target command failed. Retrying after a short delay. vehicle=%d target_ped=%d.",
-                    g_airSupportVehicleHandle, suspectHandle);
-            }
-        }
-        else if (suspectHandle < 0 &&
-            (!g_airSupportFollowingPlayer ||
-             g_airSupportTargetHandle != playerHandle ||
-             g_airSupportTargetVehicleHandle != playerVehicleHandle) &&
+        const bool followTargetChanged = !g_airSupportFollowingPlayer ||
+            g_airSupportTargetHandle != playerHandle ||
+            g_airSupportTargetVehicleHandle != playerVehicleHandle;
+        const bool followRefreshDue = !g_airSupportLastOrderMs ||
+            now < g_airSupportLastOrderMs ||
+            now - g_airSupportLastOrderMs >= kAirSupportFollowRefreshMs;
+        if ((followTargetChanged || followRefreshDue) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
         {

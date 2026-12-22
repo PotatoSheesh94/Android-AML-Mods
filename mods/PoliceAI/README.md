@@ -1,4 +1,11 @@
-## Police AI 0.9.47: location-independent backup requests
+## Police AI 0.9.48: native helicopter pursuit and style-2 escort
+
+- Emergency backup and escort/convoy drivers both use GTA native driving style 2. Both avoid cars and pedestrians, ignore traffic lights, and retain native reverse recovery when blocked.
+- Maverick air support now uses GTA's native `POLICE_HELI_CHASE_ENTITY` task against the local player and their current vehicle. It no longer switches away from the player to chase a separate attacker, so the helicopter keeps tracking the player on foot or while driving.
+- Maverick spawn candidates are sampled around the player at several distances. Each candidate uses GTA's ground-height query and spawns above the sampled terrain, with the off-screen check performed at the actual spawn height. This avoids using the player's elevation for a distant hill or valley.
+- If no safe off-screen spawn point is available, the request remains pending and retries instead of being cancelled immediately.
+- SA:COOP's Android player code confirms the local player remains the native game player ped and carries the current vehicle state, while its vehicle code synchronizes helicopter vehicle state and searchlight data. The Police AI continues to issue tasks only to its own managed Maverick and pilot.
+- In-game checks are still required on GTA SA Android 2.11.311 with SA:COOP, especially in hilly areas and at 3-4 wanted stars.
 
 - Ground backup requests can be made from interiors and any exterior map location. Interior requests remain queued and automatically begin when the player returns to the exterior world, where GTA road nodes and safe vehicle spawn coordinates are valid.
 - Maverick air-support requests can also be made indoors. The accepted request remains pending instead of being cancelled, then launches automatically when the player exits to the exterior world.

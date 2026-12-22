@@ -115,17 +115,23 @@ jobs:
             echo "Removed criminal-search or pursuit behavior was reintroduced."
             exit 1
           fi
-          grep -Fq 'FindNearestAirSupportAttacker' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0727)' mods/PoliceAI/main.cpp
+          grep -Fq 'POLICE_HELI_CHASE_ENTITY' mods/PoliceAI/main.cpp
+          grep -Fq 'g_airSupportNextSpawnRetryMs = now + 5000' mods/PoliceAI/main.cpp
           grep -Fq 'EnsureOfficerRespectForPlayer(pedHandle)' mods/PoliceAI/main.cpp
           grep -Fq 'agency == BackupAgency::SWAT ? 1 : 2' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x02E2).I(pedHandle).I(100).Run()' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x07DD).I(pedHandle).I(100).Run()' mods/PoliceAI/main.cpp
           grep -Fq 'AreBackupDispatchModelsReady' mods/PoliceAI/main.cpp
           grep -Fq 'kBackupResponseCruiseSpeed' mods/PoliceAI/main.cpp
-          grep -Fq 'kBackupRushDrivingStyle = 5' mods/PoliceAI/include/backup_response_policy.h
+          grep -Fq 'kBackupRushDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'kBackupEmergencyDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
+          grep -Fq 'kBackupEscortDrivingStyle = 2' mods/PoliceAI/include/backup_response_policy.h
+          grep -Fq 'kAirSupportFollowRefreshMs = 8000' mods/PoliceAI/main.cpp
           grep -Fq 'IsBackupDispatchLocationReady' mods/PoliceAI/include/backup_response_policy.h
           grep -Fq 'Dispatch will start automatically when you return outdoors' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x02CE)' mods/PoliceAI/main.cpp
+          grep -Fq 'candidateSpawn.z' mods/PoliceAI/main.cpp
           grep -Fq 'kConvoyPlayerVehicleDetectionGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'kConvoyAssignmentRecoveryGraceMs' mods/PoliceAI/main.cpp
           grep -Fq 'never issue another' mods/PoliceAI/main.cpp
