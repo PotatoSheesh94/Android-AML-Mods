@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.27, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.28, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -210,8 +210,11 @@ namespace
     uint64_t g_airSupportLastModelRequestMs = 0;
     uint64_t g_airSupportLastOrderMs = 0;
     uint64_t g_airSupportLastDepartureOrderMs = 0;
+    uint64_t g_airSupportPilotInitAtMs = 0;
+    uint64_t g_airSupportLastPositionLogMs = 0;
     bool g_airSupportPending = false;
     bool g_airSupportLeaving = false;
+    bool g_airSupportFlightInitialized = false;
     Vec3 g_airSupportLeaveTarget{};
     Vec3 g_airSupportLeaveOrigin{};
     std::vector<int> g_backupPassengerSeats;
@@ -2220,8 +2223,11 @@ namespace
         g_airSupportLastModelRequestMs = 0;
         g_airSupportLastOrderMs = 0;
         g_airSupportLastDepartureOrderMs = 0;
+        g_airSupportPilotInitAtMs = 0;
+        g_airSupportLastPositionLogMs = 0;
         g_airSupportPending = false;
         g_airSupportLeaving = false;
+        g_airSupportFlightInitialized = false;
         g_airSupportLeaveTarget = {};
         g_airSupportLeaveOrigin = {};
     }
@@ -2238,20 +2244,22 @@ namespace
             playerPosition.y + std::sin(sideAngle) * 75.0f,
             playerPosition.z
         };
-        // A ped created directly inside a vehicle is not automatically
-        // guaranteed to have the normal vehicle AI driver task. Initialize
-        // that task once after seating the pilot, then use the native heli
-        // autopilot command. Keep the speed high enough for an air response.
-        ScriptCommand(0x04A2)
+        // GTA's working helicopter autopilot setup uses a high altitude
+        // band plus BOTH max speed (00AD) and path speed (06FD).
+        const bool heliGoto = ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
             .F(waypoint.x).F(waypoint.y).F(waypoint.z)
-            .F(45.0f).F(65.0f).Run();
-        ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+            .F(200.0f).F(280.0f).Run();
+        const bool maxSpeed = ScriptCommand(0x00AD)
+            .I(g_airSupportVehicleHandle).F(300.0f).Run();
+        const bool pathSpeed = ScriptCommand(0x06FD)
+            .I(g_airSupportVehicleHandle).F(300.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportLastOrderMs = now;
-        WriteLog("INFO", "Maverick air support assigned a native approach waypoint. vehicle=%d target=player_area waypoint=(%.1f,%.1f,%.1f).",
-            g_airSupportVehicleHandle, waypoint.x, waypoint.y, waypoint.z);
+        WriteLog("INFO", "Maverick approach order issued. vehicle=%d heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d waypoint=(%.1f,%.1f,%.1f) altitude=200..280 speed=300.",
+            g_airSupportVehicleHandle, heliGoto ? 1 : 0, maxSpeed ? 1 : 0,
+            pathSpeed ? 1 : 0, waypoint.x, waypoint.y, waypoint.z);
     }
 
     void DismissAirSupportBackup(void* player, uint64_t now)
@@ -2327,7 +2335,9 @@ namespace
             .F(g_airSupportLeaveTarget.x)
             .F(g_airSupportLeaveTarget.y)
             .F(g_airSupportLeaveTarget.z)
-            .F(45.0f).F(65.0f).Run();
+            .F(200.0f).F(280.0f).Run();
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportLeaving = true;
@@ -2453,8 +2463,11 @@ namespace
             // Match the stock CLEO/native vehicle autopilot setup. Without
             // SET_CAR_TO_NORMAL_DRIVER (00A9), the newly created pilot can
             // remain seated without receiving the normal helicopter flight AI.
-            ScriptCommand(0x00A9).I(vehicleHandle).Run();
-            ScriptCommand(0x00AD).I(vehicleHandle).F(300.0f).Run();
+            // Allow GTA one full scheduler interval to finish creating and
+            // seating the driver before assigning its native flight task.
+            g_airSupportPilotInitAtMs = now + 300;
+            g_airSupportFlightInitialized = false;
+            g_airSupportLastPositionLogMs = 0;
 
             g_airSupportVehicleHandle = vehicleHandle;
             g_airSupportPilotHandle = pilotHandle;
@@ -2556,6 +2569,41 @@ namespace
 
         if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
+
+        // CREATE_CHAR_INSIDE_CAR and SET_CAR_TO_NORMAL_DRIVER must not be
+        // executed in the same tick. Initialize the pilot after creation,
+        // then set both speed controls before the first flight waypoint.
+        if (!g_airSupportFlightInitialized)
+        {
+            if (now < g_airSupportPilotInitAtMs)
+                return;
+            const bool normalDriver = ScriptCommand(0x00A9)
+                .I(g_airSupportVehicleHandle).Run();
+            const bool maxSpeed = ScriptCommand(0x00AD)
+                .I(g_airSupportVehicleHandle).F(300.0f).Run();
+            const bool pathSpeed = ScriptCommand(0x06FD)
+                .I(g_airSupportVehicleHandle).F(300.0f).Run();
+            g_airSupportFlightInitialized = true;
+            g_airSupportLastOrderMs = 0;
+            WriteLog("INFO", "Maverick flight driver initialized after seating delay. vehicle=%d normal_driver_condition=%d max_speed_condition=%d path_speed_condition=%d.",
+                g_airSupportVehicleHandle, normalDriver ? 1 : 0,
+                maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
+        }
+
+        if (!g_airSupportLastPositionLogMs ||
+            now < g_airSupportLastPositionLogMs ||
+            now - g_airSupportLastPositionLogMs >= 5000)
+        {
+            g_airSupportLastPositionLogMs = now;
+            const float playerDistance = player
+                ? std::sqrt(DistanceSquared(helicopterPosition, PedPosition(player))) : -1.0f;
+            WriteLog("INFO", "Maverick flight monitor. vehicle=%d position=(%.1f,%.1f,%.1f) player_distance=%.1f pilot=%d initialized=%d leaving=%d.",
+                g_airSupportVehicleHandle, helicopterPosition.x,
+                helicopterPosition.y, helicopterPosition.z, playerDistance,
+                g_airSupportPilotHandle, g_airSupportFlightInitialized ? 1 : 0,
+                g_airSupportLeaving ? 1 : 0);
+        }
+
         int suspectVehicleHandle = -1;
         const int suspectHandle = FindNearestAirSupportTarget(player, 220.0f, suspectVehicleHandle);
         if (suspectHandle >= 0 &&
@@ -2571,6 +2619,7 @@ namespace
                 .F(20.0f).Run())
             {
                 ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
                 g_airSupportTargetHandle = suspectHandle;
                 g_airSupportTargetVehicleHandle = suspectVehicleHandle;
                 g_airSupportLastOrderMs = now;
