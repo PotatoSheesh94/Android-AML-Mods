@@ -1,0 +1,28 @@
+#include "backup_response_policy.h"
+
+#include <cassert>
+
+int main()
+{
+    using namespace policeai;
+
+    assert(!AreBackupDispatchModelsReady(false, false, true, false));
+    assert(!AreBackupDispatchModelsReady(true, false, true, true));
+    assert(!AreBackupDispatchModelsReady(true, true, true, false));
+    assert(AreBackupDispatchModelsReady(true, true, false, false));
+    assert(AreBackupDispatchModelsReady(true, true, true, true));
+
+    assert(ShouldIssueBackupVehicleOrder(false, false, false));
+    assert(ShouldIssueBackupVehicleOrder(true, true, false));
+    assert(ShouldIssueBackupVehicleOrder(true, false, true));
+    assert(!ShouldIssueBackupVehicleOrder(true, false, false));
+
+    assert(kBackupEntryRetryIntervalMs == 2500);
+    assert(kBackupVehicleTaskRetryMs == 7000);
+    assert(kBackupResponseSpawnOffset < 180.0f);
+    assert(kBackupResponseCruiseSpeed > 45.0f);
+    assert(kBackupResponseNearSpeed < kBackupResponseCruiseSpeed);
+    assert(kBackupResponseTargetRefreshDistanceSquared < 625.0f);
+
+    return 0;
+}
