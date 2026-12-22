@@ -4711,43 +4711,52 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player)
     {
-        if (!player || g_officers.empty()) return;
+        if (!player || g_officers.empty())
+            return;
+
+        g_backupFriendlyHandles.erase(
+            std::remove_if(g_backupFriendlyHandles.begin(), g_backupFriendlyHandles.end(),
+                [](int handle) { return !g_getPed || !g_getPed(handle); }),
+            g_backupFriendlyHandles.end());
+
+        auto respondToAttacker = [&](int victimHandle, void* victim, const char* victimKind) {
+            if (!victim || ScriptCommand(0x0118).I(victimHandle).Run())
+                return false;
+            const int attackerHandle = FindNearestAttacker(victim, 55.0f);
+            if (attackerHandle < 0)
+                return false;
+            if (g_mode != OfficerMode::Protect || g_suspectHandle != attackerHandle)
+            {
+                ScriptCommand(0x054E).I(victimHandle).Run();
+                SetMode(OfficerMode::Protect, attackerHandle);
+                WriteLog("INFO", "Protection detail responding to confirmed damage. victim_kind=%s victim=%d attacker=%d.",
+                    victimKind, victimHandle, attackerHandle);
+                Toast("Police AI: officers protecting a teammate under attack.");
+            }
+            return true;
+        };
+
+        // Check every backup officer, including those assigned to convoy cars.
+        // A teammate being attacked takes priority over the current follow mode.
         for (int officerHandle : g_officers)
         {
-            if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
-                continue;
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run() || IsInVehicle(officer))
-                continue;
-            const int attackerHandle = FindNearestAttacker(officer, 55.0f);
-            if (attackerHandle < 0) continue;
-            ScriptCommand(0x054E).I(officerHandle).Run();
-            SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Nearby managed officers are assisting.", officerHandle, attackerHandle);
-            Toast("Police AI: officers assisting a teammate under attack.");
-            return;
+            if (officer && officer != player &&
+                respondToAttacker(officerHandle, officer, "backup_officer"))
+                return;
         }
-        // Automatic threat response only interrupts idle team behavior. Damage-
-        // confirmed attacks take priority over passive criminal awareness.
-        if (!policeai::ShouldAutoDefend(
-            g_mode == OfficerMode::Follow,
-            g_mode == OfficerMode::Guard,
-            g_mode == OfficerMode::Hold))
-            return;
 
-        const int attackerHandle = FindNearestAttacker(player, 55.0f);
-        if (attackerHandle >= 0)
+        if (g_cruiserDriverHandle >= 0)
         {
-            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            if (playerHandle >= 0)
-                ScriptCommand(0x054E).I(playerHandle).Run();
-            SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
-            Toast("Police AI: officers responding to an attacker who damaged you.");
-            return;
+            void* cruiserDriver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
+            if (cruiserDriver &&
+                respondToAttacker(g_cruiserDriverHandle, cruiserDriver, "patrol_cruiser_officer"))
+                return;
         }
 
-
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle >= 0)
+            respondToAttacker(playerHandle, player, "player");
     }
 
     bool EnsureAnimationLoaded(const char* block)
@@ -5828,6 +5837,7 @@ namespace
                 return;
             }
 
+            EnsureOfficerRespectForPlayer(driverHandle);
             g_cruiserHandle = carHandle;
             g_cruiserDriverHandle = driverHandle;
             g_cruiserPoolWarning = false;
