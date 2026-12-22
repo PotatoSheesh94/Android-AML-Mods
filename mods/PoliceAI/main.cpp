@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.8.4, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.8.5, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -58,7 +58,6 @@ namespace
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
     // Their police appearance and loadout remain unchanged.
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
-    constexpr int kSwatRopeMissionPedType = 27;
     constexpr float kBackupResponseCruiseSpeed = 28.0f;
     // GTA SA CAutoPilot::DRIVING_STYLE_STOP_FOR_CARS_IGNORE_LIGHTS.
     // Responds through traffic signals while still yielding to obstructing cars.
@@ -2318,8 +2317,13 @@ namespace
                     // helicopter reference, and starts the original abseil task.
                     if (!g_sendDownSwat(car))
                     {
-                        g_swatNextRappelAtMs = now + 1500;
-                        WriteLog("INFO", "Native CHeli::SendDownSwat declined deployment. GTA's own ground, rope, distance, or model checks were not satisfied. Retrying.");
+                        g_swatNextRappelAtMs = now + 120;
+                        static uint64_t lastNativeDeclineLogMs = 0;
+                        if (!lastNativeDeclineLogMs || now - lastNativeDeclineLogMs >= 5000)
+                        {
+                            WriteLog("INFO", "Native CHeli::SendDownSwat declined deployment. GTA's own ground-height, 50-metre range, rope, or model checks were not satisfied. Retrying at the next game tick.");
+                            lastNativeDeclineLogMs = now;
+                        }
                     }
                     else
                     {
@@ -3893,8 +3897,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.8.2 initialized. Backup officers use independent group wandering, immediate arrival disembarkation, and damage-confirmed team defense.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.2 native backend ready.");
+    logger->Info("Police AI 0.8.5 initialized. SWAT deployment uses the native CHeli::SendDownSwat routine.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.8.5 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
