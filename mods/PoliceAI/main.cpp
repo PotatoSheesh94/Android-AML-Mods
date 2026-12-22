@@ -1054,7 +1054,7 @@ namespace
             g_swatKnownPedHandles.size());
     }
 
-    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, uint64_t now)
+    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, const Vec3& playerPosition, uint64_t now)
     {
         if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
             return;
@@ -4639,7 +4639,7 @@ namespace
             // original native function enforces its own strict conditions:
             // within 50m, total 3D speed <= 0.1m/s, rope-point ground within
             // 2.5m of target height, and no water below the rope.
-            TrackNativeSwatRappellers(helicopterPosition, now);
+            TrackNativeSwatRappellers(helicopterPosition, PedPosition(player), now);
 
             if (g_swatRappellersCreated >= g_backupRequestedCount && g_backupRequestedCount > 0)
             {
