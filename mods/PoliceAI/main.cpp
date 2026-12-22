@@ -1352,13 +1352,14 @@ namespace
         // keep its officers seated while the transport choice is pending.
         // Ride With Me can then adopt them as passengers instead of fighting
         // an already-issued TASK_LEAVE_ANY_CAR.
+        const bool awaitingChoiceWithoutPlayer = awaitingChoice && !playerDrivingResponseVehicle;
         const bool ridingInResponseVehicle = playerDrivingResponseVehicle &&
             (awaitingChoice ||
              (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
               g_rideAlongVehicleHandle == g_backupVehicleHandle));
         const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run();
         if (!policeai::ShouldDisembarkOnArrival(
-            vehicleStopped, ridingInResponseVehicle))
+            vehicleStopped, awaitingChoiceWithoutPlayer, ridingInResponseVehicle))
             return;
         if (awaitingChoice)
         {
