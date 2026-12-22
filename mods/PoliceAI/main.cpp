@@ -74,6 +74,8 @@ namespace
     constexpr int kPedHealth = 0x6AC;
     constexpr int kPedType = 0x720;
     constexpr int kCriminalPedType = 20;
+    constexpr int kFirstGangPedType = 7;
+    constexpr int kLastGangPedType = 16;
     constexpr int kPedMatrix = 0x18;
     constexpr int kPedPlacement = 0x08;
     constexpr int kPedPoolKeepFree = 8;
@@ -1318,6 +1320,55 @@ namespace
         return driverHandle;
     }
 
+    int FindNearestAirSupportTarget(void* player, float maxDistance, int& targetVehicleHandle)
+    {
+        targetVehicleHandle = -1;
+        if (!player || !g_getPed || !g_pedPoolSlotAddress)
+            return -1;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1;
+
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        float bestDistance = maxDistance * maxDistance;
+        int bestHandle = -1;
+
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (IsOfficerHandle(handle))
+                continue;
+
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
+
+            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
+            const bool gangPed = pedType >= kFirstGangPedType && pedType <= kLastGangPedType;
+            if (!gangPed && pedType != kCriminalPedType)
+                continue;
+
+            const float distance = DistanceSquared(origin, PedPosition(ped));
+            if (distance >= bestDistance)
+                continue;
+
+            bestDistance = distance;
+            bestHandle = handle;
+            targetVehicleHandle = IsInVehicle(ped) ? GetPedVehicleHandle(handle) : -1;
+        }
+        return bestHandle;
+    }
+
     // Resolve the player's actual vehicle using both GTA's player-vehicle
     // helper and the vehicle pointer stored on the player ped. The action
     // handler and the recurring convoy controller must share this exact
@@ -2417,7 +2468,8 @@ namespace
 
         if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
-        const int suspectHandle = FindNearestCriminal(player, 220.0f);
+        int suspectVehicleHandle = -1;
+        const int suspectHandle = FindNearestAirSupportTarget(player, 220.0f, suspectVehicleHandle);
         if (suspectHandle >= 0 && suspectHandle != g_airSupportTargetHandle &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
              now - g_airSupportLastOrderMs >= 2500))
@@ -2425,14 +2477,14 @@ namespace
             if (ScriptCommand(0x0727)
                 .I(g_airSupportVehicleHandle)
                 .I(suspectHandle)
-                .I(-1)
+                .I(suspectVehicleHandle)
                 .F(20.0f).Run())
             {
                 ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(70.0f).Run();
                 g_airSupportTargetHandle = suspectHandle;
                 g_airSupportLastOrderMs = now;
-                WriteLog("INFO", "Maverick air support engaged hostile pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d follow_radius=20 cruise_speed=70.",
-                    g_airSupportVehicleHandle, suspectHandle);
+                WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=70.",
+                    g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
             }
             else
             {
