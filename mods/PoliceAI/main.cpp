@@ -1940,16 +1940,6 @@ namespace
             return;
         }
 
-        if (!ScriptCommand(0x0248).I(kLAPDCruiserModel).Run())
-        {
-            if (!g_convoyLastModelRequestMs || now - g_convoyLastModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(kLAPDCruiserModel).Run();
-                g_convoyLastModelRequestMs = now;
-            }
-            return;
-        }
-
         Vec3 playerPosition{};
         ScriptCommand(0x00AA)
             .I(playerVehicleHandle)
@@ -2020,7 +2010,7 @@ namespace
                         .F(roadTarget.z)
                         .F(kBackupConvoyCruiseSpeed)
                         .I(0)
-                        .I(kLAPDCruiserModel)
+                        .I(unit.vehicleModel)
                         .I(kBackupConvoyDrivingStyle)
                         .Run();
                     unit.lastTarget = roadTarget;
@@ -2064,6 +2054,20 @@ namespace
         }
         if (pendingIndex < 0)
             return;
+
+        void* pendingOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+        const int pendingPedModel = pendingOfficer ? *(int16_t*)((uint8_t*)pendingOfficer + kPedModel) : kLAPD1Model;
+        const int convoyVehicleModel = pendingPedModel == 285 ? kSWATEnforcerModel :
+            pendingPedModel == 286 ? kFBIRancherModel : kLAPDCruiserModel;
+        if (!ScriptCommand(0x0248).I(convoyVehicleModel).Run())
+        {
+            if (!g_convoyLastModelRequestMs || now - g_convoyLastModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(convoyVehicleModel).Run();
+                g_convoyLastModelRequestMs = now;
+            }
+            return;
+        }
 
         if (!VehiclePoolHasRoom())
         {
@@ -2111,7 +2115,7 @@ namespace
 
         int carHandle = -1;
         ScriptCommand(0x00A5)
-            .I(kLAPDCruiserModel)
+            .I(convoyVehicleModel)
             .F(spawn.x)
             .F(spawn.y)
             .F(spawn.z)
@@ -2138,13 +2142,13 @@ namespace
             return;
         }
 
-        g_convoyCruisers.push_back({officerHandle, carHandle, formationSlot, 0, {}, false});
+        g_convoyCruisers.push_back({officerHandle, carHandle, convoyVehicleModel, formationSlot, 0, {}, false});
         ++g_convoyNextFormationSlot;
         g_convoyPendingOfficerHandles.erase(g_convoyPendingOfficerHandles.begin() + pendingIndex);
         g_convoyPoolWarning = false;
         g_convoyNextSpawnAtMs = now + 1200;
-        WriteLog("INFO", "Created escort cruiser for backup officer. officer=%d vehicle=%d formation_slot=%d total_cruisers=%zu.",
-            officerHandle, carHandle, formationSlot, g_convoyCruisers.size());
+        WriteLog("INFO", "Created agency escort vehicle for backup officer. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d total_vehicles=%zu.",
+            officerHandle, pendingPedModel, convoyVehicleModel, carHandle, formationSlot, g_convoyCruisers.size());
         Toast("Escort cruiser deployed. Officers are forming up around your vehicle.");
     }
 
