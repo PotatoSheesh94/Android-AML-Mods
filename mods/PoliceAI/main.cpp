@@ -2415,8 +2415,8 @@ namespace
             g_airSupportPending = false;
             g_airSupportLeaving = false;
             g_airSupportTargetHandle = -1;
-        g_airSupportTargetVehicleHandle = -1;
-                g_airSupportLastOrderMs = 0;
+            g_airSupportTargetVehicleHandle = -1;
+            g_airSupportLastOrderMs = 0;
             g_airSupportLastDepartureOrderMs = 0;
             WriteLog("INFO", "Police Maverick air support spawned off-screen. vehicle=%d model=%d pilot=%d spawn=(%.1f,%.1f,%.1f).",
                 vehicleHandle, kPoliceMaverickModel, pilotHandle, spawn.x, spawn.y, spawn.z);
