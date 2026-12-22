@@ -2081,8 +2081,8 @@ namespace
         int playerVehicleModel = 0;
         const bool hasPlayerVehicle = playerVehicle &&
             ScriptCommand(0x0441).I(playerVehicleHandle).Out(&playerVehicleModel).Run();
-        const bool playerIsOnBike = hasPlayerVehicle &&
-            ScriptCommand(0x04C8).I(playerVehicleModel).Run(); // IS_THIS_MODEL_A_BIKE
+        const bool playerIsOnBike = hasPlayerVehicle && playerHandle >= 0 &&
+            ScriptCommand(0x047A).I(playerHandle).Run(); // IS_CHAR_DRIVING_BIKE
         const bool playerDriving = hasPlayerVehicle && playerHandle >= 0 &&
             (GetVehicleDriverHandle(playerVehicleHandle) == playerHandle || playerIsOnBike);
         if (playerDriving && playerIsOnBike)
