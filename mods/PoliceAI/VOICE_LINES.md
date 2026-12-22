@@ -4,7 +4,7 @@ LAPD1 (ped model 280) uses the original GTA SA `VOICE_EMG_LAPD1` emergency voice
 
 The mod does not synthesize replacement dialogue. Android TextToSpeech, custom dialogue strings, and bundled Rockstar audio are not used. Backup LAPD1 pedestrians rely on the native voice group assigned by their original model definition.
 
-The local player's speech entity is not manually reinitialized and the player remains PEDTYPE_PLAYER. For the backup request phrase, the mod now resolves the native `CPed::SayScript` method (`_ZN4CPed9SayScriptEihhh`) and requests the original scripted speech event 36000 with forced audibility. This is a direct native ped-speech request, not a fabricated audio file. The symbol is optional at runtime. If it cannot be resolved, the mod retains the mission-audio-slot fallback.
+The local player's speech entity is initialized from LAPD1 model 280 while the player remains PEDTYPE_PLAYER. On GTA SA Android 2.11.311, CPed::m_pedSpeech is at +0x340 and occupies 0x130 bytes. Its initialized flag is +0xB8, voice type +0xBA, and voice ID +0xBC. These offsets match SA:COOP's native speech synchronization and player-model speech initialization implementation. The previous Police AI offsets (+0x294, size 0x100) were incorrect for this target and have been removed. For the backup request phrase, the mod now resolves the native `CPed::SayScript` method (`_ZN4CPed9SayScriptEihhh`) and requests the original scripted speech event 36000 with forced audibility. This is a direct native ped-speech request, not a fabricated audio file. The symbol is optional at runtime. If it cannot be resolved, the mod retains the mission-audio-slot fallback.
 
 No Rockstar audio files are extracted or redistributed.
 
@@ -18,6 +18,10 @@ Sources checked:
 - Decompiled original mission script: `Tornamic/CoopAndreas/scm/scripts/IMPND.txt`, which calls `Audio.LoadMissionAudio(36000, 4)`.
 
 When the player requests backup, the preferred path calls `CPed::SayScript(36000, false, true, false)` on the local player. The event is `AE_SCRIPT_SLOT_SOLO_AA`, which maps to SCRIPT Bank_171, sound 0. This uses GTA's native ped speech entity and is intended to make the line audible through the normal speech path. The native `PED/phone_talk` animation still plays for 2.2 seconds on foot. If `CPed::SayScript` cannot be resolved, the mod falls back to native mission-audio opcodes `0x03CF`, `0x03D0`, `0x03D1`, `0x03D2`, and `0x040D`.
+
+## LAPD1 relaxed patrol speech
+
+The local player uses the native global `CTX_GLOBAL_SOLO` context (199) for ambient patrol comments while walking or wandering on foot. This is intentionally separate from `CTX_GLOBAL_CHASE_FOOT` (43), which is reserved for an actual foot pursuit. Playback is throttled, and the mod does not fabricate or redistribute dialogue.
 
 ## LAPD1 pursuit and combat speech research
 
