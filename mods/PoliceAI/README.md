@@ -1,11 +1,11 @@
 ## Police AI 0.9.40: emergency driving and SA:COOP player defense
 
 - Ground backup response vehicles and player-following escort vehicles now use GTA driving style 4, which ignores traffic lights while still reacting to blocking vehicles. The emergency speed remains high, with the existing slower approach near the destination.
-- Added an SA:COOP damage observer for remote player copies. When a nearby non-player hostile pedestrian damages another player and one of the managed on-foot backup officers is close enough to intervene, the backup detail can engage that exact attacker.
-- PvP retaliation is separately gated by the host's SA:COOP Friendly fire setting. A remote player copy is considered an attacker only when the local player is the confirmed victim, SA:COOP reports Friendly fire enabled through its native no-player-targets state, and GTA confirms damage attribution against that player.
+- PvP retaliation is gated by the host's SA:COOP Friendly fire setting. A remote player copy is considered an attacker only when the local player is the victim, SA:COOP reports Friendly fire enabled through its native no-player-targets state, and GTA confirms damage attribution against that player.
 - Nearby players are not treated as hostile merely for being nearby. The PvP path does not target other players when the host has Friendly fire disabled. Managed officers and native cops are excluded from hostile NPC response.
-- The SA:COOP player-copy lookup and damage hook are optional runtime bindings. If either is unavailable, the feature fails closed and logs that remote-player protection or PvP retaliation is unavailable. Normal local-player and managed-officer protection remains active.
-- The new behavior is source-level only until tested in a live SA:COOP session with at least two players. In particular, verify the damage-hook chain, another player's NPC attacker response, PvP disabled behavior, and PvP enabled retaliation.
+- The SA:COOP player-copy lookup is an optional runtime binding. If it is unavailable, PvP retaliation fails closed. Normal local-player and managed-officer protection remains active.
+- Protection of other players from NPC attackers is not claimed in this AML-only build. SA:COOP forwards damage to a remote player's copy through its G_DAMAGE message for the owning player's game to apply. SA:COOP already hooks CWeapon::GenerateDamageEvent, and AML's Dobby-based inline hook does not support stacking a second hook on that same address. Correct shared protection needs a dedicated SA:COOP callback or protocol integration. It must not be approximated by targeting nearby pedestrians.
+- PvP retaliation still requires live two-player testing with the host's Friendly fire setting both disabled and enabled.
 
 ## Police AI 0.9.39: protection-only officers and faster backup
 
