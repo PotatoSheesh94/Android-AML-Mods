@@ -1,3 +1,11 @@
+## Police AI 0.9.9
+
+- Reworked USE CRUISER into a coordinated escort formation. Each available backup officer can drive an individual LSPD cruiser, with vehicles assigned to a rear, left-wing, or right-wing road position behind the player's vehicle.
+- RIDE WITH ME now fills available passenger seats first. Officers who cannot fit are queued for their own escort cruisers instead of being left behind.
+- Escort cars use GTA's native road-node lookup and TASK_CAR_DRIVE_TO_COORD with the native avoid-cars driving style (2), a conservative 20.0 cruise speed, and limited task refreshes to reduce traffic collisions and navigation jitter.
+- Escort vehicles are created only when the player is driving. If the player stops driving, active escort cruisers are idled instead of continuing toward stale coordinates.
+- Vehicle-pool limits and failed road-node lookups leave officers queued for retry. Native driving still requires in-game testing, especially around unusual road geometry and dense traffic.
+
 ## Police AI 0.9.8
 
 - Added a shared elite combat profile to every LAPD, FBI, and SWAT backup officer. GTA's native `SET_CHAR_ACCURACY` is set to 100, `SET_CHAR_SHOOT_RATE` is set to 100, and `SET_CHAR_WEAPON_SKILL` is set to PRO (2). Each officer selects the firearm matching their agency: Colt .45, MP5, or Micro SMG.
@@ -31,7 +39,7 @@
 
 # LAPD1 Native Police Behavior
 
-**Mod version:** 0.9.8
+**Mod version:** 0.9.9
 
 ### 0.9.3 SWAT pool-handle and deployment-count fix
 - Fix both SWAT pedestrian-pool scans to construct GTA's generation-encoded ped handle as `(slot << 8) | poolReference` before calling `CPools::GetPed`. Passing the raw pool slot to `GetPed` caused the mod to miss newly created native rappellers, leaving them without the animation fallback, weapon selection, follow registration, and protection behavior.
@@ -141,7 +149,7 @@ An AML mod for GTA San Andreas Android Classic 2.11.311. LAPD1 is model 280. The
 - **LEAVE TEAM** asks the officers to hold their current positions.
 - **EDIT BUTTONS** moves and saves the overlay controls.
 
-The overlay also includes **RIDE WITH ME** and **USE PATROL CAR** for ground backup, including the SWAT Enforcer truck. Officers immediately exit the response cruiser in a staggered sequence when it stops at the arrival point, unless Ride With Me was selected for that same response cruiser before arrival. **RIDE WITH ME** sends officers to reserved passenger seats in the player's vehicle. When the player exits that vehicle, the officers also exit in a staggered sequence and return to independent on-foot group behavior. **USE PATROL CAR** orders officers out and leaves the response cruiser parked at the arrival location. The mod no longer sends the cruiser driver away on a wander task. SWAT uses the same ground transport choices as the other backup agencies. The overlay avoids unrelated police systems and custom player-vehicle control.
+The overlay also includes **RIDE WITH ME** and **USE CRUISER** for ground backup, including the SWAT Enforcer truck. Officers immediately exit the response vehicle in a staggered sequence when it stops at the arrival point, unless Ride With Me was selected for that same response vehicle before arrival. **RIDE WITH ME** fills the player's available passenger seats first. Any officers who do not fit are assigned individual LSPD cruisers and join the escort formation. **USE CRUISER** assigns each available officer an individual cruiser. The cruisers follow the player's vehicle in rotating rear, left-wing, and right-wing positions using GTA's native road-node and vehicle-driving tasks. They are idled when the player is no longer driving. SWAT uses the same ground transport choices as the other backup agencies. The overlay avoids unrelated police systems and custom player-vehicle control.
 
 ## Native speech
 
