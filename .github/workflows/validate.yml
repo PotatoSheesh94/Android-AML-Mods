@@ -111,6 +111,31 @@ jobs:
           print("Police AI mission cutscene preservation contract passed.")
           PY
 
+      - name: Verify Police AI distant backup recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kFollowTeleportDistanceSquared = 80.0f * 80.0f' mods/PoliceAI/include/backup_teleport_policy.h
+          grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'RecoverDistantFollowOfficers(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x00A1).I(handle)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsInVehicle(officer)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsAssignedConvoyOfficer(handle)' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void RecoverDistantFollowOfficers")
+          end = source.index("void ApplyMode", start)
+          recovery = source[start:end]
+          assert "g_mode != OfficerMode::Follow" in recovery
+          assert "DistanceSquared(PedPosition(officer), playerPosition)" in recovery
+          assert "IsInVehicle(officer)" in recovery
+          assert "playerArea" in recovery
+          assert "g_rideAlongPendingHandles" in recovery
+          assert "destination.x" in recovery and "destination.y" in recovery
+          assert "g_lastFollowRecoveryMs" in recovery
+          print("Police AI distant on-foot backup recovery contract passed.")
+          PY
+
       - name: Verify Police AI emergency driving style
         shell: bash
         run: |
