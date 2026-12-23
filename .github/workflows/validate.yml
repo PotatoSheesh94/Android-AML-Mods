@@ -694,6 +694,8 @@ jobs:
           assert "ScriptCommand(0x05CA)" in ridealong
           assert "ScriptCommand(0x0633)" in ridealong
           assert "state.disembarking" in ridealong
+          assert "exitReservedSeats" in ridealong
+          assert "availablePassengerSeats" in ridealong
           assert "sharedAssignmentsChanged" in controller
           assert "FindNearestPreemptiveThreatForPlayer(" in controller
           assert "claimedThreats" in controller
