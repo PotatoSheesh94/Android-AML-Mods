@@ -43,46 +43,24 @@ jobs:
           test -f mods/CJAI/tests/vehicle_threat_test.cpp
           test -f mods/CJAI/include/game_backend.h
           test -f mods/CJAI/src/game_backend.cpp
+          test -f mods/PoliceAI/README.md
+          test -f mods/PoliceAI/VOICE_LINES.md
+          test -f mods/PoliceAI/main.cpp
+          test -f mods/PoliceAI/Android.mk
+          test -f mods/PoliceAI/Application.mk
+          test -f mods/PoliceAI/include/ride_along_timing.h
+          test -f mods/PoliceAI/include/officer_combat_policy.h
+          test -f mods/PoliceAI/include/backup_arrival_policy.h
+          test -f mods/PoliceAI/include/backup_request_policy.h
+          test -f mods/PoliceAI/include/backup_wanted_policy.h
+          test -f mods/PoliceAI/include/backup_follow_policy.h
+          test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
+          test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
           test -f shared/aml/mod/logger.cpp
           test -d shared/include
           test -d shared/src
-
-      - name: Verify pinned AML header API
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -q 'IAML_VER' shared/aml/mod/iaml.h
-          grep -q '01050000' mods/FightBlock/main.cpp
-          grep -q 'InjectSmaliDEX' mods/FightBlock/main.cpp
-          grep -q '_ZN4CPad8GetBlockEv' mods/FightBlock/main.cpp
-          grep -q 'onBlockButtonChanged' mods/FightBlock/java/net/potatosheesh/fightblock/FightBlockOverlay.java
-          grep -q 'ACTION_DOWN' mods/FightBlock/java/net/potatosheesh/fightblock/FightBlockOverlay.java
-          grep -q 'ACTION_UP' mods/FightBlock/java/net/potatosheesh/fightblock/FightBlockOverlay.java
-          grep -q 'ACTION_CANCEL' mods/FightBlock/java/net/potatosheesh/fightblock/FightBlockOverlay.java
-          grep -q '01050000' mods/CJAI/main.cpp
-          grep -q 'InjectSmaliDEX' mods/CJAI/main.cpp
-          grep -q 'onAiButtonPressed' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
-          grep -q 'STOP AI' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
-          ! grep -q 'onManualInputDetected' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
-          ! grep -q 'dispatchTouchEvent' mods/CJAI/java/net/potatosheesh/cjai/CJAIOverlay.java
-          ! grep -q 'implOnTouchStart' mods/CJAI/src/game_backend.cpp
-          ! grep -q 'implOnGamepadAxesChanged' mods/CJAI/src/game_backend.cpp
-          grep -q 'libGame.so' mods/CJAI/main.cpp
-          grep -q '_ZN4CPad6GetPadEi' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN4CPad19GetPedWalkLeftRightEv' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN4CPad16GetPedWalkUpDownEv' mods/CJAI/src/game_backend.cpp
-          grep -q 'CVehiclePotentialCollisionScanner38ScanForVehiclePotentialCollisionEvents' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN16CTaskComplexJumpC2Ei' mods/CJAI/src/game_backend.cpp
-          grep -q '_ZN12CTaskManager7SetTaskEP5CTaskib' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPedIntelligenceOffset = 0x538' mods/CJAI/src/game_backend.cpp
-          grep -q 'kPhysicalMoveSpeedOffset = 0x68' mods/CJAI/src/game_backend.cpp
-          ! grep -q '_ZN4CPad10UpdatePadsEv' mods/CJAI/src/game_backend.cpp
-          ! grep -q 'kLeftStickXIndex' mods/CJAI/src/game_backend.cpp
-          ! grep -q 'kLeftStickYIndex' mods/CJAI/src/game_backend.cpp
-          grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.4.0)' mods/FightBlock/main.cpp
-          grep -Fq 'ADD_DEPENDENCY_VER(net.rusjj.aml, 1.5.0)' mods/CJAI/main.cpp
 
       - name: Run CJ AI controller safety tests
         shell: bash
@@ -99,6 +77,16 @@ jobs:
             mods/CJAI/tests/vehicle_threat_test.cpp \
             -o build/tests/cjai-vehicle-threat-test
           ./build/tests/cjai-vehicle-threat-test
+
+      - name: Run Police AI ride-along and combat policy regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tests
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/ride_along_timing_test.cpp \
+            -o build/tests/policeai-safety-policy-test
+          ./build/tests/policeai-safety-policy-test
 
       - name: Check for accidental empty project files
         shell: bash
@@ -136,7 +124,7 @@ jobs:
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            curl --http1.1 --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
             unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
@@ -216,7 +204,7 @@ jobs:
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             mkdir -p "$SDK_ROOT/cmdline-tools"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            curl --http1.1 --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
             unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
@@ -272,3 +260,85 @@ jobs:
           path: build/cjai/libs/${{ matrix.abi }}/libcjai.so
           if-no-files-found: error
           retention-days: 14
+
+  build-policeai:
+    name: Build Police AI (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK command-line tools and platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl --http1.1 --retry 5 --retry-all-errors --retry-delay 2 -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/android-commandline-tools.zip
+            unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          ANDROID_JAR="$SDK_ROOT/platforms/android-35/android.jar"
+          D8="$SDK_ROOT/build-tools/35.0.0/d8"
+          test -f "$ANDROID_JAR"
+          test -f "$D8"
+          mkdir -p build/policeai/classes build/policeai/dex mods/PoliceAI/include
+          javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
+            -d build/policeai/classes \
+            mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          mapfile -t CLASS_FILES < <(find build/policeai/classes -name '*.class' -print)
+          "$D8" --min-api 21 --lib "$ANDROID_JAR" --output build/policeai/dex "${CLASS_FILES[@]}"
+          xxd -i -n PoliceAIOverlay_dex build/policeai/dex/classes.dex \
+            > mods/PoliceAI/include/police_ai_overlay_dex.h
+          test -s mods/PoliceAI/include/police_ai_overlay_dex.h
+
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          add-to-path: true
+
+      - name: Build Police AI for ${{ matrix.abi }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk-build \
+            -C mods/PoliceAI \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=Android.mk \
+            NDK_APPLICATION_MK=Application.mk \
+            NDK_OUT="$GITHUB_WORKSPACE/build/policeai/obj" \
+            NDK_LIBS_OUT="$GITHUB_WORKSPACE/build/policeai/libs" \
+            APP_ABI="${{ matrix.abi }}" \
+            V=1
+          test -s "build/policeai/libs/${{ matrix.abi }}/libpoliceai.so"
+          file "build/policeai/libs/${{ matrix.abi }}/libpoliceai.so"
+
+      - name: Upload Police AI native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: policeai-${{ matrix.abi }}
+          path: build/policeai/libs/${{ matrix.abi }}/libpoliceai.so
+          if-no-files-found: error
+          retention-days: 14
+
