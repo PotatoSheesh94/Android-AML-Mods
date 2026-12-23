@@ -6326,16 +6326,20 @@ namespace
             }
         }
 
-        PruneOfficers();
+        // Mission transitions and cutscenes can temporarily replace or hide
+        // the local player ped. Do not interpret that temporary state as a
+        // request to stop Police AI. In particular, never delete the managed
+        // backup team merely because the cutscene owns a different player ped.
+        static bool playerContextSuspended = false;
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         if (!player)
         {
             if (!g_lastPlayerMissingMs)
                 g_lastPlayerMissingMs = now;
-            if (now - g_lastPlayerMissingMs > 8000)
+            if (!playerContextSuspended)
             {
-                logger->Print(LogP_Warn, "Police AI disabled because the player ped remained unavailable.");
-                DisablePoliceAI(true);
+                WriteLog("INFO", "Suspending Police AI gameplay updates while the player ped is unavailable. Existing backup officers and vehicles are being preserved.");
+                playerContextSuspended = true;
             }
             return;
         }
@@ -6343,12 +6347,24 @@ namespace
         g_lastPlayerMissingMs = 0;
         if (!IsLAPD1Player(player))
         {
-            logger->Info("Police AI stopped because the player no longer uses LAPD1 model 280.");
-            DisablePoliceAI(true);
-            Toast("Police AI stopped. Switch back to LAPD1 to use it.");
+            if (!playerContextSuspended)
+            {
+                WriteLog("INFO", "Suspending Police AI gameplay updates while a mission or cutscene uses a non-LAPD1 player ped. Existing backup officers and vehicles are being preserved.");
+                playerContextSuspended = true;
+            }
             return;
         }
 
+        if (playerContextSuspended)
+        {
+            WriteLog("INFO", "Resuming Police AI after the LAPD1 player ped returned. Existing backup officers and vehicles remain assigned.");
+            playerContextSuspended = false;
+        }
+
+        // Only prune stale handles after normal gameplay has resumed. A
+        // cutscene can temporarily invalidate ped lookups without meaning the
+        // managed backup team should be dismissed.
+        PruneOfficers();
         EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
         UpdateBackupVehicle(player, now);
