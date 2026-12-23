@@ -13,6 +13,7 @@
 - This applies to local and streamed SA:COOP remote players. The protected player can occupy any seat in the vehicle. Officers already riding in that same vehicle remain passengers and use GTA's native `TASK_DRIVE_BY` task with the existing Micro SMG loadout. Officers never take the driver seat.
 - Passenger defense can begin while the vehicle is stopped or reversing. A target occupying the same vehicle is rejected to avoid ordering officers to fire inside the protected player's car.
 - ARMv7 keeps the damage-confirmed response because the read-only task layouts are verified only for ARM64.
+- SA:COOP does not replicate complete pedestrian task trees. A client can proactively detect threats against a remote player only when that NPC's native task is present in that client's local simulation. Guaranteed cross-owner remote threat alerts would require a SA:COOP network event relay, which is outside this AML-only change.
 - Important limitation: a red radar blip by itself is not treated as proof of hostility. A verified read-only relationship or mission-blip reader for this exact Android 2.11.311 target is still unavailable. The new proactive path engages NPCs that are actually aiming at or attacking the protected player, rather than risking friendly-fire against neutral or mission-friendly NPCs.
 - CI tests cover passenger-seat eligibility and the preemptive threat path. Device testing is still required for drive-by accuracy, SA:COOP replication, and crash stability.
 
