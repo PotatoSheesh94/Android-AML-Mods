@@ -2,7 +2,7 @@
 
 - Automatically switches the player's vehicle engine off after LAPD1 leaves the driver seat. The engine is left running if the player changes to a passenger seat or another driver takes over.
 - Adds the original GTA SA relaxed driver pose to LAPD1 while driving, keeping the hands visually relaxed instead of repeatedly steering with the player input.
-- Adds occasional original vehicle idle animations while stopped or moving slowly, including relaxed sitting, in-car talking, and a brief hand tap. These are issued as secondary animation tasks so the primary vehicle-control task is not intentionally replaced.
+- Adds occasional original vehicle idle animations while stopped or moving slowly, including relaxed sitting, in-car talking, and a brief hand tap. These use GTA's original in-car animation tasks while LAPD1 remains in the driver seat.
 - The presentation controller runs independently of the Police AI backup toggle and only applies while the player model is LAPD1.
 - Source-level verification does not replace in-game testing. Verify engine shutoff, passenger-seat transitions, vehicle controls, animation blending, and exit animations on GTA SA Android 2.11.311, including SA:COOP.
 

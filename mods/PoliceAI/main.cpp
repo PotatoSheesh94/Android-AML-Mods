@@ -201,6 +201,7 @@ namespace
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
     uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
+    uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
     uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
 
     alignas(16) RunningScript g_script{};
@@ -5233,6 +5234,19 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    bool EnsureLAPD1VehicleAnimationLoaded(const char* block, uint64_t now)
+    {
+        if (now < g_lapd1NextVehicleAnimationLoadCheckMs)
+            return false;
+        if (EnsureLAPD1VehicleAnimationLoaded(block, now))
+        {
+            g_lapd1NextVehicleAnimationLoadCheckMs = 0;
+            return true;
+        }
+        g_lapd1NextVehicleAnimationLoadCheckMs = now + 1000;
+        return false;
+    }
+
     void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
     {
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
@@ -5277,8 +5291,8 @@ namespace
 
             if (slowOrStopped && now >= g_lapd1NextVehicleIdleAnimationMs)
             {
-                // Pick from original GTA SA vehicle idles. The secondary task
-                // keeps the driver's vehicle-control task and steering input intact.
+                // Pick from original GTA SA vehicle idles. The animation task
+                // is used only while LAPD1 remains the active vehicle driver.
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 13;
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom >> 17;
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 5;
@@ -5312,11 +5326,11 @@ namespace
 
             // Keep the relaxed native CAR pose while driving so the LAPD1
             // model does not visibly pump its hands around the steering wheel.
-            // Reapply only when GTA has interrupted the secondary animation.
+            // Reapply only when GTA has interrupted the relaxed pose.
             const bool shouldRestoreRelaxedPose = !slowOrStopped ||
                 (!relaxedPlaying && !talkingPlaying && !tappingPlaying);
             if (shouldRestoreRelaxedPose && !relaxedPlaying &&
-                EnsureAnimationLoaded("CAR"))
+                EnsureLAPD1VehicleAnimationLoaded("CAR", now))
             {
                 ScriptCommand(0x0812)
                     .I(playerHandle)
