@@ -7,6 +7,15 @@
 - Added regression coverage for defensive task refresh timing and CI source checks for the new native task and speech flags.
 - This build is CI-validated but still requires in-game testing for shooting behavior, crash stability, and two-player voice synchronization. CI success is not a substitute for runtime testing.
 
+## Police AI 0.9.82: proactive passenger defense
+
+- Passenger backup officers now respond to both GTA-confirmed attackers and ARM64 NPCs whose verified native melee, firearm, or gang-driveby tasks are already targeting their assigned protected player. The task-target scan is read-only and uses the Android 2.11.311 native accessors and task layouts documented in 0.9.81.
+- This applies to local and streamed SA:COOP remote players. The protected player can occupy any seat in the vehicle. Officers already riding in that same vehicle remain passengers and use GTA's native `TASK_DRIVE_BY` task with the existing Micro SMG loadout. Officers never take the driver seat.
+- Passenger defense can begin while the vehicle is stopped or reversing. A target occupying the same vehicle is rejected to avoid ordering officers to fire inside the protected player's car.
+- ARMv7 keeps the damage-confirmed response because the read-only task layouts are verified only for ARM64.
+- Important limitation: a red radar blip by itself is not treated as proof of hostility. A verified read-only relationship or mission-blip reader for this exact Android 2.11.311 target is still unavailable. The new proactive path engages NPCs that are actually aiming at or attacking the protected player, rather than risking friendly-fire against neutral or mission-friendly NPCs.
+- CI tests cover passenger-seat eligibility and the preemptive threat path. Device testing is still required for drive-by accuracy, SA:COOP replication, and crash stability.
+
 ## Police AI 0.9.81: remote-player protection and permanent wanted suppression
 
 - Shared protection now detects an NPC that is actively aiming at a protected local or remote player, without waiting for damage attribution. This matters because SA:COOP applies damage on the owning client and does not replicate the full AI task tree. The ARM64-only read-only scan uses `CPedIntelligence::GetTaskFighting`, `GetTaskUseGun`, and the task manager. It checks the melee target at `CTaskSimpleFight +0x20`, the gun target/aim-point at `CTaskSimpleUseGun +0x28/+0x30`, and the gang-driveby target/aim-point at `CTaskSimpleGangDriveBy +0x48/+0x50`. These layouts are cross-checked against the Android 2.11.311 SA:COOP source, including its `CTaskSimpleFight` combo-field offsets at `+0x38/+0x39`. The mod logs whether all three native readers resolved successfully. ARMv7 retains the existing damage-confirmed path.
