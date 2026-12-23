@@ -944,7 +944,7 @@ jobs:
           assert "IsSaCoopPlayerCopy(victim)" in source
           assert "IsMirroredPoliceOfficerPed(victim)" in source
           assert "ShouldExpireSharedSquad(false, now, squad.lastSeenAtMs" in source
-          assert "kSharedSquadDisconnectGraceMs = 30000" in source
+          assert "kSharedSquadDisconnectGraceMs = 10000" in source
           assert "UpdateNeverWanted" not in source
           assert "g_neverWantedApplied" not in source
           assert "g_lastWantedProtectionMs" not in source
