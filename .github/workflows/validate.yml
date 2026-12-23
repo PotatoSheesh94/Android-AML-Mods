@@ -1003,7 +1003,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.86" in source, "Police AI version must be 0.9.86"
+          assert "0.9.87" in source, "Police AI version must be 0.9.87"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
