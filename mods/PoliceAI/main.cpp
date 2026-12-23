@@ -19,6 +19,7 @@
 #include "include/backup_request_policy.h"
 #include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
+#include "include/backup_teleport_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -348,6 +349,7 @@ namespace
     int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
+    uint64_t g_lastFollowRecoveryMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
     uint64_t g_actionHoldUntilMs = 0;
     int g_trafficGestureIndex = 0;
@@ -5099,6 +5101,59 @@ namespace
         WriteLog("INFO", "Requested COLT45 animation block for native LAPD1 COP weapon animations.");
     }
 
+    void RecoverDistantFollowOfficers(void* player, uint64_t now)
+    {
+        if (!player || g_mode != OfficerMode::Follow || g_officers.empty() ||
+            (g_lastFollowRecoveryMs && now - g_lastFollowRecoveryMs < 3000))
+            return;
+
+        const Vec3 playerPosition = PedPosition(player);
+        const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle < 0)
+            return;
+
+        bool recoveredAny = false;
+        const float twoPi = 6.2831853f;
+        const size_t count = g_officers.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            const int handle = g_officers[i];
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || officer == player ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)officer + kPedArea) != playerArea ||
+                IsInVehicle(officer) ||
+                (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
+                g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
+                std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
+                continue;
+
+            if (!policeai::ShouldTeleportDistantOfficer(
+                    DistanceSquared(PedPosition(officer), playerPosition)))
+                continue;
+
+            // Place each recovered officer around the player instead of on
+            // the exact same coordinates. Keep them on foot and in the same
+            // interior/area, and never pull a rider out of an assigned car.
+            const float angle = ((float)i / (float)std::max<size_t>(1, count)) * twoPi;
+            const Vec3 destination{
+                playerPosition.x + std::cos(angle) * 3.5f,
+                playerPosition.y + std::sin(angle) * 3.5f,
+                playerPosition.z
+            };
+            if (ScriptCommand(0x00A1).I(handle)
+                    .F(destination.x).F(destination.y).F(destination.z).Run())
+            {
+                recoveredAny = true;
+                WriteLog("INFO", "Teleported distant on-foot backup officer %d near the player after exceeding the follow recovery distance.", handle);
+            }
+        }
+
+        if (recoveredAny)
+            g_lastFollowRecoveryMs = now;
+    }
+
     void ApplyMode(void* player, uint64_t now)
     {
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
@@ -5129,6 +5184,9 @@ namespace
             return;
 
         const Vec3 playerPosition = PedPosition(player);
+
+        if (g_mode == OfficerMode::Follow)
+            RecoverDistantFollowOfficers(player, now);
 
         if (g_mode == OfficerMode::Follow)
         {
