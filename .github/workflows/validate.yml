@@ -50,6 +50,7 @@ jobs:
           test -f mods/PoliceAI/Application.mk
           test -f mods/PoliceAI/include/ride_along_timing.h
           test -f mods/PoliceAI/include/officer_combat_policy.h
+          test -f mods/PoliceAI/include/shared_protection_policy.h
           test -f mods/PoliceAI/include/backup_blip_policy.h
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/include/backup_request_policy.h
@@ -198,26 +199,45 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
-          grep -Fq 'FindNearestPreemptiveThreat(player, 60.0f)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)' mods/PoliceAI/main.cpp
+          grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
+          grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
+          grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
+          grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'Preemptive threat response activated.' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldEngagePreemptiveThreat(true, false, false, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'SharedProtectionPlayerIndex(7, 3) == 1' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsUnclaimedSharedThreatTarget(41, claimedThreats, 2)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("int FindNearestPreemptiveThreat")
-          end = source.index("int FindNearestAttacker", start)
+          start = source.index("int FindNearestPreemptiveThreatForPlayer")
+          end = source.index("std::vector<int> CollectProtectedPlayerHandles", start)
           scan = source[start:end]
           assert "IsHostilePedTypeToProtectedTeam(pedType)" in scan
           assert "IsMissionPedType" not in scan, "Ambient non-mission NPCs must also be scanned"
           assert "IsProtectedPlayerPedType" in scan
           assert "IsOfficerHandle" in scan
           assert "IsInVehicle(candidate)" not in scan, "Hostile NPCs inside vehicles must also be considered"
-          assert "protectedTargets.push_back(handle)" in scan
-          defense = source.index("const int preemptiveThreatHandle = FindNearestPreemptiveThreat")
-          damage = source.index("const int attackerHandle = FindNearestAttacker(player, 55.0f)", defense)
-          assert defense < damage, "Preemptive threat detection must run before damage-confirmed fallback"
+          assert "IsUnclaimedSharedThreatTarget" in scan, "A threat already assigned to another player squad must be skipped"
+          defense_start = source.index("void UpdateAutomaticPlayerDefense")
+          defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
+          defense_block = source[defense_start:defense_end]
+          assert "CollectProtectedPlayerHandles(player)" in defense_block
+          assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" in defense_block
+          assert "g_sharedProtectionAssignments = assignments" in defense_block
+          assert defense_block.index("if (firstThreatHandle >= 0)") < defense_block.index("FindNearestAttacker(player, 55.0f)"), "Preemptive shared protection must run before local damage-confirmed fallback"
+          follow_start = source.index("if (g_mode == OfficerMode::Follow)", source.index("void ApplyMode"))
+          follow_end = source.index("else if (g_mode == OfficerMode::Hold)", follow_start)
+          follow = source[follow_start:follow_end]
+          assert "SharedProtectionPlayerIndex" in follow and "I(targetHandle)" in follow, "Follow officers must be split across connected players"
+          protect_start = source.index("else if (g_mode == OfficerMode::Protect)", source.index("void ApplyMode"))
+          protect_end = source.index("g_lastOrderMs = now;", protect_start)
+          protect = source[protect_start:protect_end]
+          assert "g_sharedProtectionAssignments" in protect and "assignment.suspectHandle" in protect
+          print("Police AI shared player protection and squad distribution contracts passed.")
           assert "IsHostilePedTypeToPlayerType(pedType, 0)" in source
           assert "IsHostilePedTypeToPlayerType(pedType, 1)" in source
           print("Police AI mission and ambient hostile threat awareness contract passed.")
