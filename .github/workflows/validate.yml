@@ -194,7 +194,7 @@ jobs:
           set -euo pipefail
           grep -Fq 'ScriptCommand(0x0713)' mods/PoliceAI/main.cpp
           grep -Fq 'UpdatePassengerDriveBy(player, now)' mods/PoliceAI/main.cpp
-          grep -Fq 'FindNearestAimingAttacker' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestTaskTargetingPed' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam' mods/PoliceAI/main.cpp
           grep -Fq 'GetVehicleDriverHandle(vehicleHandle) != playerHandle' mods/PoliceAI/main.cpp
           grep -Fq 'kMicroSmgWeaponType' mods/PoliceAI/main.cpp
@@ -251,19 +251,21 @@ jobs:
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'including copies in a different interior' mods/PoliceAI/README.md
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
-          grep -Fq 'IsPedAimingAtTarget(candidate, protectedTarget)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsPedTaskTargetingPed(candidate, protectedTarget)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldEngagePreemptiveThreat(true, false, false, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'SharedProtectionPlayerIndex(7, 3) == 1' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget(41, claimedThreats, 2)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("int FindNearestAimingAttacker")
+          start = source.index("int FindNearestTaskTargetingPed")
           end = source.index("int FindNearestVehicleAttacker", start)
           scan = source[start:end]
           assert "IsUnclaimedSharedThreatTarget" in scan
           assert "GetAttackerByHandle" in scan
-          assert "IsPedAimingAtTarget" in scan
+          assert "IsPedTaskTargetingPed" in scan
+          assert "kTaskFightTarget = 0x20" in source
+          assert "_ZNK16CPedIntelligence15GetTaskFightingEv" in source
           assert "kTaskUseGunTarget = 0x28" in source
           assert "kTaskGangDriveByTarget = 0x48" in source
           assert "kTaskUseGunTargetAt = 0x30" in source
@@ -278,8 +280,8 @@ jobs:
           assert "ShouldClearCollisionRetaliationTasks" in defense_block
           assert "ScriptCommand(0x0687).I(officerHandle).Run()" in defense_block
           assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" not in defense_block, "Never restore a retaliatory default decision maker after protected-player damage"
-          assert "FindNearestAimingAttacker(protectedPed, 55.0f, claimedTargets)" in defense_block
-          assert "IsPedAimingAtTarget(officer, protectedPed)" in defense_block
+          assert "FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets)" in defense_block
+          assert "IsPedTaskTargetingPed(officer, protectedPed)" in defense_block
           assert "ScriptCommand(0x05D9).I(officerHandle).I(followHandle)" in defense_block, "After player-caused damage, officers must regroup with their assigned player"
           assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("ScriptCommand(0x0687).I(officerHandle).Run()")
           crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
@@ -451,8 +453,8 @@ jobs:
           assert 'ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle)' in controller, 'Vehicle attackers must be revalidated against damage attribution'
           assert 'ShouldRetainConfirmedThreat' in controller, 'A confirmed attacker must survive brief attribution loss'
           assert 'alreadyAssigned' in defense, 'Officer damage attribution must not reset the same protection assignment repeatedly'
-          assert 'FindNearestAimingAttacker(protectedPed, 55.0f, claimedTargets)' in defense, 'Connected remote players need preemptive shooter protection'
-          assert 'IsPedAimingAtTarget(officer, protectedPed)' in defense, 'Backup officers must not keep aiming at protected players'
+          assert 'FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets)' in defense, 'Connected remote players need preemptive shooter protection'
+          assert 'IsPedTaskTargetingPed(officer, protectedPed)' in defense, 'Backup officers must not keep aiming at protected players'
           assert 'ScriptCommand(0x0687).I(officerHandle).Run()' in defense, 'Player-caused retaliation must be cleared'
           assert 'RestoreDefaultDecisionMakerForHandle(officerHandle)' not in defense, 'Do not restore a retaliatory default decision maker after player-caused damage'
           assert 'ScriptCommand(0x054E).I(officerHandle).Run()' not in defense, 'Do not erase hostile damage attribution before the response is assigned'
@@ -835,7 +837,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
-          grep -Fq 'FindNearestAimingAttacker' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestTaskTargetingPed' mods/PoliceAI/main.cpp
           grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
           grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
           grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
@@ -851,12 +853,12 @@ jobs:
           grep -Fq 'SharedPlayerRideAlongState' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("int FindNearestAimingAttacker")
+          start = source.index("int FindNearestTaskTargetingPed")
           end = source.index("int FindNearestVehicleAttacker", start)
           scan = source[start:end]
           assert "IsUnclaimedSharedThreatTarget" in scan
           assert "GetAttackerByHandle" in scan
-          assert "IsPedAimingAtTarget" in scan
+          assert "IsPedTaskTargetingPed" in scan
           assert "kTaskUseGunTarget = 0x28" in source
           assert "kTaskGangDriveByTarget = 0x48" in source
           assert "_ZNK16CPedIntelligence13GetTaskUseGunEv" in source
@@ -880,8 +882,8 @@ jobs:
           assert "SharedProtectionPlayerIndex" not in controller
           assert "assignment.suspectHandle" in controller
           assert "assignment.playerHandle" in controller
-          assert "IsPedAimingAtTarget(attacker, victimPed)" in controller, "Remote-player shooter targets must remain active even without replicated damage attribution"
-          assert "FindNearestAimingAttacker(victimPed, 60.0f, claimedThreats)" in controller, "Remote player protection must discover active native shooters"
+          assert "IsPedTaskTargetingPed(attacker, victimPed)" in controller, "Remote-player shooter targets must remain active even without replicated damage attribution"
+          assert "FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats)" in controller, "Remote player protection must discover active native shooters"
           ridealong_start = source.index("void UpdateSharedPlayerRideAlong")
           ridealong_end = source.index("void OrderOfficersExitVehicles", ridealong_start)
           ridealong = source[ridealong_start:ridealong_end]
