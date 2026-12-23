@@ -314,6 +314,30 @@ int main()
     assert(!ShouldRetainConfirmedThreat(4000, 5000, kConfirmedThreatRetentionMs));
     assert(!ShouldRetainConfirmedThreat(10000, 0, kConfirmedThreatRetentionMs));
 
+    // Adaptive follow mirrors the target player's walking, running, and sprinting.
+    // It also uses temporary run/sprint catch-up only when an officer falls behind.
+    using policeai::SelectFollowMoveMode;
+    using policeai::kFollowSprintMovementSpeed;
+    using policeai::kFollowRunMovementSpeed;
+    using policeai::kFollowRunCatchUpDistance;
+    using policeai::kFollowSprintCatchUpDistance;
+    using policeai::kFollowCloseWalkDistance;
+    using policeai::kFollowBurstTaskDurationMs;
+    using policeai::kFollowTaskRefreshMs;
+    using policeai::kFollowTargetRefreshDistance;
+    assert(SelectFollowMoveMode(0.0f, 2.0f) == 4);
+    assert(SelectFollowMoveMode(0.0f, 8.0f) == 4);
+    assert(SelectFollowMoveMode(0.0f, 10.0f) == 6);
+    assert(SelectFollowMoveMode(0.0f, 19.0f) == 7);
+    assert(SelectFollowMoveMode(kFollowRunMovementSpeed, 6.0f) == 6);
+    assert(SelectFollowMoveMode(kFollowSprintMovementSpeed, 6.0f) == 7);
+    assert(SelectFollowMoveMode(kFollowSprintMovementSpeed, kFollowCloseWalkDistance) == 4);
+    assert(kFollowRunCatchUpDistance == 9.0f);
+    assert(kFollowSprintCatchUpDistance == 18.0f);
+    assert(kFollowBurstTaskDurationMs == 2500);
+    assert(kFollowTaskRefreshMs == 2200);
+    assert(kFollowTargetRefreshDistance == 4.0f);
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
