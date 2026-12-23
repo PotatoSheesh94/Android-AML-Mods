@@ -2620,12 +2620,6 @@ namespace
                     {
                         const int releasedSeat = state.exitReservedSeats[staleIndex];
                         state.exitReservedSeats.erase(state.exitReservedSeats.begin() + staleIndex);
-                        if (releasedSeat >= 0 && releasedSeat < passengerCapacity &&
-                            IsVehiclePassengerSeatFree(state.vehicleHandle, releasedSeat))
-                        {
-                            reserved[releasedSeat] = false;
-                            ++availablePassengerSeats;
-                        }
                     }
                 }
                 for (size_t seat = 0; seat < (size_t)passengerCapacity; ++seat)
