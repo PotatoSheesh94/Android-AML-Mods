@@ -1162,6 +1162,13 @@ namespace
         return squad == g_sharedOfficerSquads.end() ? std::vector<int>{} : squad->officerHandles;
     }
 
+    std::vector<int> GetLocalPlayerSquad(void* player)
+    {
+        if (!player || !g_getPedRef)
+            return {};
+        return GetSharedSquadOfficerHandles(g_getPedRef(player));
+    }
+
     int GetSharedSquadPlayerHandle(int officerHandle)
     {
         const auto squad = std::find_if(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
@@ -1828,6 +1835,7 @@ namespace
 
     void OrderRideAlong(void* player)
     {
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         void* vehicle = g_findPlayerVehicle ? g_findPlayerVehicle(-1, false) : nullptr;
         if (!player || !vehicle || !g_getVehicleRef || !g_getPedRef)
         {
@@ -1891,7 +1899,7 @@ namespace
             g_rideAlongBoardedHandles.end());
         // A new explicit Ride With Me press may retry only officers that have
         // neither boarded nor got a task currently in progress.
-        for (int handle : g_officers)
+        for (int handle : localSquad)
         {
             if (std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end() &&
                 std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) == g_rideAlongPendingHandles.end())
@@ -1913,7 +1921,7 @@ namespace
         int exitOrdered = 0;
         int alreadySeated = 0;
         int convoyQueued = 0;
-        for (int handle : g_officers)
+        for (int handle : localSquad)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(handle).Run())
@@ -2045,6 +2053,7 @@ namespace
         void* vehicle = g_findPlayerVehicle(-1, false);
         const int currentVehicleHandle = vehicle ? g_getVehicleRef(vehicle) : -1;
         const int playerHandle = g_getPedRef(player);
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         const bool playerStillDrivingRideAlong =
             vehicle && currentVehicleHandle >= 0 && playerHandle >= 0 &&
             currentVehicleHandle == g_rideAlongVehicleHandle &&
@@ -2068,7 +2077,7 @@ namespace
                 g_rideAlongNextExitTaskAtMs = now;
                 g_rideAlongExitIssuedHandles.clear();
         g_rideAlongExitIssuedAtMs.clear();
-                for (int handle : g_officers)
+                for (int handle : localSquad)
                     if (GetPedVehicleHandle(handle) == g_rideAlongVehicleHandle &&
                         std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) == g_rideAlongBoardedHandles.end())
                         g_rideAlongBoardedHandles.push_back(handle);
@@ -2243,7 +2252,7 @@ namespace
         int ordered = 0;
         int exitOrdered = 0;
         int convoyQueued = 0;
-        for (int handle : g_officers)
+        for (int handle : localSquad)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             if (!officer || officer == player ||
@@ -2805,8 +2814,9 @@ namespace
 
     void OrderOfficersExitVehicles(void* player)
     {
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         int ordered = 0;
-        for (int handle : g_officers)
+        for (int handle : localSquad)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
             if (!officer || officer == player || !IsInVehicle(officer))
@@ -3525,7 +3535,10 @@ namespace
 
     void QueueConvoyOfficer(int handle)
     {
-        if (handle < 0 || IsConvoyRider(handle) ||
+        void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const int localPlayerHandle = localPlayer && g_getPedRef ? g_getPedRef(localPlayer) : -1;
+        if (handle < 0 || localPlayerHandle < 0 ||
+            GetSharedSquadPlayerHandle(handle) != localPlayerHandle || IsConvoyRider(handle) ||
             std::find(g_convoyPendingOfficerHandles.begin(), g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())
             return;
         for (const ConvoyCruiser& unit : g_convoyCruisers)
@@ -3733,6 +3746,7 @@ namespace
         CleanupRetiredConvoyVehicles();
         if (!player)
             return;
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
 
         if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
             return;
@@ -3755,7 +3769,7 @@ namespace
         // a vehicle. On foot, officers leave their cruisers and follow normally.
         if (g_convoyForceAll && playerInVehicle)
         {
-            for (int handle : g_officers)
+            for (int handle : localSquad)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
@@ -3960,7 +3974,7 @@ namespace
                         continue;
                     if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle))
                         ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
-                    for (int handle : g_officers)
+                    for (int handle : localSquad)
                         if (GetPedVehicleHandle(handle) == unit.vehicleHandle)
                             ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
                     if (unit.ownedVehicle)
@@ -4396,7 +4410,7 @@ namespace
                 current != g_playerLastDrivenHandle)
             {
                 const int previousVehicle = g_playerLastDrivenHandle;
-                for (int handle : g_officers)
+                for (int handle : localSquad)
                 {
                     if (g_getPed && g_getPed(handle) &&
                         GetPedVehicleHandle(handle) == previousVehicle)
@@ -4424,7 +4438,7 @@ namespace
             // Only officers riding in the vehicle the local player just left
             // disembark here. Escort crews use the separate nearby-parking
             // sequence in UpdateBackupConvoy.
-            for (int handle : g_officers)
+            for (int handle : localSquad)
                 if (g_getPed && g_getPed(handle) &&
                     GetPedVehicleHandle(handle) == g_playerLastDrivenHandle)
                     g_dismountHandles.push_back(handle);
@@ -5942,8 +5956,10 @@ namespace
 
     int PlayAnimationForOfficers(const char* animation, const char* block, bool loop, int duration)
     {
+        void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const std::vector<int> localSquad = GetLocalPlayerSquad(localPlayer);
         int played = 0;
-        for (int handle : g_officers)
+        for (int handle : localSquad)
         {
             if (PlayAnimation(handle, animation, block, loop, duration))
             {
@@ -6070,6 +6086,7 @@ namespace
 
     void ApplyMode(void* player, uint64_t now)
     {
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
 
@@ -6360,7 +6377,7 @@ namespace
             bool attackerNearTeam = targetHandleStillMatches &&
                 DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
             if (targetHandleStillMatches && !attackerNearTeam)
-                for (int handle : g_officers)
+                for (int handle : localSquad)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
                     if (officer && g_getPedRef && g_getPedRef(officer) == handle &&
@@ -6378,7 +6395,7 @@ namespace
                 return;
             }
 
-            for (int handle : g_officers)
+            for (int handle : localSquad)
             {
                 if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
@@ -7359,7 +7376,7 @@ namespace
                     g_backupNextExitTaskAtMs = NowMs();
                     ScriptCommand(0x00A9).I(g_backupVehicleHandle).Run();
                 }
-                for (int handle : g_officers)
+                for (int handle : localSquad)
                 {
                     QueueConvoyOfficer(handle);
                     // Pending officers are deliberately not given TASK_STAND_STILL.
@@ -7401,7 +7418,7 @@ namespace
                     "Traffic, move along."
                 };
                 bool played = false;
-                for (int handle : g_officers)
+                for (int handle : localSquad)
                 {
                     if (PlayAnimation(handle, gestures[g_trafficGestureIndex], "POLICE", false, 2500))
                     {
