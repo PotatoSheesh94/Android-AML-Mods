@@ -7,6 +7,14 @@
 - This rule applies to on-foot attackers and vehicle drivers. The owning player's local Police AI handles that player's own damage response.
 - Regression tests cover both player ped types and non-player ped types.
 
+## Police AI: emergency vehicles ignore traffic lights
+
+- All ground backup agencies share GTA's native `DRIVING_STYLE_AVOID_CARS` value 2 through `policeai::kEmergencyDrivingStyle`.
+- LAPD1, SWAT, FBI, Soldier, and assigned escort cruisers all pass this shared value to native `TASK_CAR_DRIVE_TO_COORD` (05D1).
+- Style 2 avoids obstructing traffic and does not select the separate style 5 mode that obeys traffic lights.
+- The change does not use the plough-through style. Officers still use GTA's road navigation and traffic avoidance behavior.
+- Regression tests assert the shared emergency driving style remains 2.
+
 ## Police AI: SA:COOP multiplayer compatibility and synchronization
 
 - The Police AI game-thread update runs from the Android `OS_ApplicationTick` hook after calling the original application tick. It does not run inside SA:COOP's active `CRunningScript::Process` scope.
@@ -86,7 +94,7 @@ In-game verification is required with Police AI backups active. Test melee punch
 - Added a pedestrian-pool reserve check based on the actual vehicle occupant capacity before creating backup peds, preventing a large requested squad from exhausting the native ped pool.
 - Ride With Me overflow officers can now take nearby unoccupied civilian world vehicles. Police AI response vehicles, escort-assigned vehicles, the military truck, and air-support vehicles are excluded from borrowing.
 - Removed the automatic escort dismount cycle when the player leaves their vehicle. Assigned escort drivers remain in their own cars instead of repeatedly exiting and re-entering when the player changes between on-foot and driving.
-- Changed emergency and convoy driving to GTA's native cautious driving style 5, which still routes around traffic and pedestrians while respecting traffic lights. Increased response cruise speed to 45 so units continue to hurry without using the previous more aggressive light-ignoring style.
+- Current ground emergency response driving uses GTA's native driving style 2 for LAPD1, SWAT, FBI, Soldier, and assigned escort cruisers. This avoids obstructing traffic without using the obey-traffic-lights style. Response cruise speed remains 45.
 - This is a source-level implementation. Vehicle model capacity, military soldier seating, M4 loadout, and convoy behavior still require in-game verification on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.30
