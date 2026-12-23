@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.86, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.87, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1003,18 +1003,42 @@ namespace
         }
     }
 
-    // Never retain a CPed pointer across SCM interpreter calls. Resolve the
-    // generation-encoded handle immediately before invoking the native method.
-    void RestoreDefaultDecisionMakerForHandle(int pedHandle)
+    // Make each managed officer individually LIKE both local PLAYER1 and
+    // SA:COOP PLAYER2. Opcode 077A is per-actor, unlike 0746 which changes
+    // relationships for every ped of a type. This prevents friendly-fire
+    // retaliation without changing relationships for unrelated mission peds.
+    void SetBackupOfficerFriendlyPlayerRelationships(int pedHandle)
     {
-        if (pedHandle < 0 || !g_getPed || !g_getPedRef || !g_pedSetDefaultDecisionMaker)
+        if (pedHandle < 0 || !g_getPed || !g_getPedRef)
             return;
         void* ped = g_getPed(pedHandle);
         if (!ped || !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return;
-        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER);
-        g_pedSetDefaultDecisionMaker(ped);
+        ScriptCommand(0x077A).I(pedHandle)
+            .I(policeai::kBackupOfficerPlayerAcquaintanceLike)
+            .I(policeai::kLocalPlayerPedType).Run();
+        ScriptCommand(0x077A).I(pedHandle)
+            .I(policeai::kBackupOfficerPlayerAcquaintanceLike)
+            .I(policeai::kRemotePlayerPedType).Run();
+    }
+
+    // Never retain a CPed pointer across SCM interpreter calls. Resolve the
+    // generation-encoded handle immediately before invoking the native method.
+    void RestoreDefaultDecisionMakerForHandle(int pedHandle)
+    {
+        if (pedHandle < 0 || !g_getPed || !g_getPedRef)
+            return;
+        void* ped = g_getPed(pedHandle);
+        if (!ped || !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            return;
+        if (g_pedSetDefaultDecisionMaker)
+        {
+            PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER);
+            g_pedSetDefaultDecisionMaker(ped);
+        }
+        SetBackupOfficerFriendlyPlayerRelationships(pedHandle);
     }
 
     bool ShouldIssueProtectTaskForOfficer(int pedHandle, uint64_t now)
@@ -1198,7 +1222,32 @@ namespace
         for (int officer : g_officers)
             if (officer == handle)
                 return true;
+        for (int officer : g_backupOfficerHandles)
+            if (officer == handle)
+                return true;
+        for (const SharedOfficerSquad& squad : g_sharedOfficerSquads)
+            if (std::find(squad.officerHandles.begin(), squad.officerHandles.end(), handle) != squad.officerHandles.end())
+                return true;
         return false;
+    }
+
+    std::vector<int> CollectManagedBackupOfficerHandles()
+    {
+        std::vector<int> handles;
+        handles.reserve(g_officers.size() + g_backupOfficerHandles.size() + 8);
+        const auto appendUnique = [&handles](int handle)
+        {
+            if (handle >= 0 && std::find(handles.begin(), handles.end(), handle) == handles.end())
+                handles.push_back(handle);
+        };
+        for (int handle : g_officers)
+            appendUnique(handle);
+        for (int handle : g_backupOfficerHandles)
+            appendUnique(handle);
+        for (const SharedOfficerSquad& squad : g_sharedOfficerSquads)
+            for (int handle : squad.officerHandles)
+                appendUnique(handle);
+        return handles;
     }
 
     bool IsSaCoopPlayerCopy(void* ped)
@@ -7004,10 +7053,28 @@ namespace
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_COLLISION_SUPPRESSION);
-        if (!player || g_officers.empty())
+        if (!player)
         {
             g_collisionResponseClearedHandles.clear();
             return;
+        }
+        const std::vector<int> managedOfficers = CollectManagedBackupOfficerHandles();
+        if (managedOfficers.empty())
+        {
+            g_collisionResponseClearedHandles.clear();
+            return;
+        }
+
+        // Reassert per-officer LIKE relationships at a low rate. This covers
+        // existing local and remote squads after reloads and prevents GTA's
+        // default damage event from treating a protected player as an enemy.
+        static uint64_t lastFriendlyRelationshipRefreshMs = 0;
+        if (lastFriendlyRelationshipRefreshMs == 0 || now < lastFriendlyRelationshipRefreshMs ||
+            now - lastFriendlyRelationshipRefreshMs >= 5000)
+        {
+            for (int officerHandle : managedOfficers)
+                SetBackupOfficerFriendlyPlayerRelationships(officerHandle);
+            lastFriendlyRelationshipRefreshMs = now;
         }
 
         // Collision attribution is checked every game-thread update, but task
@@ -7017,7 +7084,7 @@ namespace
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
         std::vector<int> currentlySuppressedHandles;
         currentlySuppressedHandles.reserve(g_officers.size());
-        for (int officerHandle : g_officers)
+        for (int officerHandle : managedOfficers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || !g_getPedRef ||
@@ -7088,7 +7155,7 @@ namespace
             return;
         g_lastAutomaticDefenseScanMs = now;
 
-        for (int officerHandle : g_officers)
+        for (int officerHandle : managedOfficers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
@@ -7384,15 +7451,17 @@ namespace
     }
 
     bool FindSafeSharedSquadTeleportPosition(void* targetPlayer, size_t squadSlot,
-        size_t squadSize, Vec3& destination)
+        size_t squadSize, const std::vector<Vec3>& reservedPositions, Vec3& destination)
     {
-        // Only teleport outdoors, using a nearby GTA road node as a verified
-        // walkable landing point. Interior placement is deferred until outdoors.
-        if (!targetPlayer || *(int8_t*)((uint8_t*)targetPlayer + kPedArea) != 0)
+        // Do not warp officers to a player who is in a vehicle. On foot, use
+        // road nodes at least 12m away and no more than 24m away from the player.
+        // Interior placement is deferred until both actors are outdoors.
+        if (!targetPlayer || IsInVehicle(targetPlayer) ||
+            *(int8_t*)((uint8_t*)targetPlayer + kPedArea) != 0)
             return false;
         const Vec3 origin = PedPosition(targetPlayer);
         const float twoPi = 6.2831853f;
-        const float radii[] = {3.5f, 5.0f, 6.5f, 8.0f};
+        const float radii[] = {12.0f, 14.0f, 16.0f, 18.0f, 20.0f};
         for (size_t attempt = 0; attempt < 8; ++attempt)
         {
             const float angle = twoPi * static_cast<float>(squadSlot + attempt * std::max<size_t>(1, squadSize)) /
@@ -7405,8 +7474,20 @@ namespace
                 float heading = 0.0f;
                 if (!FindClosestBackupRoadNode(probe, roadNode, heading, 3.5f))
                     continue;
-                if (DistanceSquared(origin, roadNode) > 144.0f ||
-                    std::fabs(roadNode.z - origin.z) > 3.5f)
+                const float playerDistanceSquared = DistanceSquared(origin, roadNode);
+                if (std::fabs(roadNode.z - origin.z) > 3.5f)
+                    continue;
+                bool separatedFromSquad = true;
+                for (const Vec3& reserved : reservedPositions)
+                {
+                    if (DistanceSquared(roadNode, reserved) <
+                        policeai::kSafeTeleportSquadSpacingSquared)
+                    {
+                        separatedFromSquad = false;
+                        break;
+                    }
+                }
+                if (!policeai::IsSafeSquadTeleportLanding(playerDistanceSquared, separatedFromSquad))
                     continue;
                 destination = roadNode;
                 return true;
@@ -7417,7 +7498,8 @@ namespace
 
     void RecoverDistantSharedSquadOfficers(void* localPlayer, uint64_t now)
     {
-        if (!localPlayer || g_mode == OfficerMode::Off || !g_getPed || !g_getPedRef)
+        if (!localPlayer || g_mode == OfficerMode::Off || g_mode == OfficerMode::Protect ||
+            !g_getPed || !g_getPedRef)
             return;
         const std::vector<int> connectedPlayers = CollectProtectedPlayerHandles(localPlayer);
         for (SharedOfficerSquad& squad : g_sharedOfficerSquads)
@@ -7427,14 +7509,17 @@ namespace
                 continue;
             void* targetPlayer = g_getPed(squad.playerHandle);
             if (!targetPlayer || !policeai::IsCurrentPedHandle(squad.playerHandle, g_getPedRef(targetPlayer)) ||
+                IsInVehicle(targetPlayer) ||
                 *(int8_t*)((uint8_t*)targetPlayer + kPedArea) != 0)
                 continue;
             if (squad.lastTeleportAtMs &&
-                (now < squad.lastTeleportAtMs || now - squad.lastTeleportAtMs < 3000))
+                (now < squad.lastTeleportAtMs ||
+                    now - squad.lastTeleportAtMs < policeai::kDistantOfficerTeleportCooldownMs))
                 continue;
 
             bool recoveredAny = false;
             bool checkedDistantOfficer = false;
+            std::vector<Vec3> reservedTeleportPositions;
             const size_t squadSize = squad.officerHandles.size();
             for (size_t slot = 0; slot < squadSize; ++slot)
             {
@@ -7443,13 +7528,19 @@ namespace
                 if (!officer || officer == targetPlayer ||
                     !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                    ScriptCommand(0x0118).I(handle).Run() ||
                     *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)targetPlayer + kPedArea) ||
                     (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
-                const float distanceSquared = DistanceSquared(PedPosition(officer), PedPosition(targetPlayer));
+                const Vec3 officerPosition = PedPosition(officer);
+                const float distanceSquared = DistanceSquared(officerPosition, PedPosition(targetPlayer));
                 if (!policeai::ShouldTeleportDistantOfficer(distanceSquared))
+                {
+                    if (distanceSquared <= policeai::kSafeTeleportMaxPlayerDistanceSquared)
+                        reservedTeleportPositions.push_back(officerPosition);
                     continue;
+                }
                 checkedDistantOfficer = true;
                 const int officerVehicleHandle = GetPedVehicleHandle(handle);
                 if (officerVehicleHandle >= 0)
@@ -7472,13 +7563,16 @@ namespace
                 if (sharedRideAlongPending)
                     continue;
                 Vec3 destination{};
-                if (!FindSafeSharedSquadTeleportPosition(targetPlayer, slot, squadSize, destination))
+                if (!FindSafeSharedSquadTeleportPosition(
+                        targetPlayer, slot, squadSize, reservedTeleportPositions, destination))
                     continue;
                 if (ScriptCommand(0x00A1).I(handle).F(destination.x).F(destination.y).F(destination.z).Run())
                 {
                     recoveredAny = true;
-                    WriteLog("INFO", "Recovered distant officer %d to safe road position near assigned player %d. distance=%.1f.",
-                        handle, squad.playerHandle, std::sqrt(distanceSquared));
+                    reservedTeleportPositions.push_back(destination);
+                    WriteLog("INFO", "Recovered very distant officer %d to separated road position near assigned player %d. distance=%.1f landing_distance=%.1f.",
+                        handle, squad.playerHandle, std::sqrt(distanceSquared),
+                        std::sqrt(DistanceSquared(destination, PedPosition(targetPlayer))));
                 }
             }
             if (recoveredAny || checkedDistantOfficer)

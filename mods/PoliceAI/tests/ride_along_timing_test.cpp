@@ -100,12 +100,29 @@ int main()
     assert(!IsUsableBackupRoadNode(81.0f * 81.0f, 0.0f));
     assert(!IsUsableBackupRoadNode(50.0f * 50.0f, 14.1f));
 
-    // Only recover officers after they are more than 80 metres away.
+    // Teleport recovery is reserved for genuinely distant squads, and
+    // landing positions must be well clear of the protected player and peers.
     using policeai::ShouldTeleportDistantOfficer;
+    using policeai::IsSafeSquadTeleportLanding;
+    using policeai::kFollowTeleportDistanceSquared;
+    using policeai::kSafeTeleportMinPlayerDistanceSquared;
+    using policeai::kSafeTeleportMaxPlayerDistanceSquared;
+    using policeai::kSafeTeleportSquadSpacingSquared;
+    using policeai::kDistantOfficerTeleportCooldownMs;
+    assert(kFollowTeleportDistanceSquared == 150.0f * 150.0f);
     assert(!ShouldTeleportDistantOfficer(0.0f));
-    assert(!ShouldTeleportDistantOfficer(79.0f * 79.0f));
-    assert(!ShouldTeleportDistantOfficer(80.0f * 80.0f));
-    assert(ShouldTeleportDistantOfficer(81.0f * 81.0f));
+    assert(!ShouldTeleportDistantOfficer(149.0f * 149.0f));
+    assert(!ShouldTeleportDistantOfficer(150.0f * 150.0f));
+    assert(ShouldTeleportDistantOfficer(151.0f * 151.0f));
+    assert(IsSafeSquadTeleportLanding(12.0f * 12.0f, true));
+    assert(IsSafeSquadTeleportLanding(24.0f * 24.0f, true));
+    assert(!IsSafeSquadTeleportLanding(11.9f * 11.9f, true));
+    assert(!IsSafeSquadTeleportLanding(24.1f * 24.1f, true));
+    assert(!IsSafeSquadTeleportLanding(16.0f * 16.0f, false));
+    assert(kSafeTeleportMinPlayerDistanceSquared == 144.0f);
+    assert(kSafeTeleportMaxPlayerDistanceSquared == 576.0f);
+    assert(kSafeTeleportSquadSpacingSquared == 49.0f);
+    assert(kDistantOfficerTeleportCooldownMs == 8000);
 
     // Follow footsteps is issued once, not replaced with repeated coordinate movement.
     using policeai::ShouldIssueFollowFootsteps;
@@ -153,6 +170,17 @@ int main()
     assert(policeai::IsBackupOfficerBlipModel(286));
     assert(policeai::IsBackupOfficerBlipModel(287));
     assert(!policeai::IsBackupOfficerBlipModel(281));
+
+    // Managed backup peds are individually assigned LIKE relationships
+    // with both local PLAYER1 and remote SA:COOP PLAYER2.
+    using policeai::kBackupOfficerPlayerAcquaintanceLike;
+    using policeai::kLocalPlayerPedType;
+    using policeai::kRemotePlayerPedType;
+    assert(kBackupOfficerPlayerAcquaintanceLike == 2);
+    assert(kLocalPlayerPedType == 0);
+    assert(kRemotePlayerPedType == 1);
+    assert(policeai::IsProtectedPlayerPedType(kLocalPlayerPedType));
+    assert(policeai::IsProtectedPlayerPedType(kRemotePlayerPedType));
 
     // Collision attribution stays active, but queued task cleanup is edge-triggered.
     using policeai::ShouldClearCollisionRetaliationTasks;

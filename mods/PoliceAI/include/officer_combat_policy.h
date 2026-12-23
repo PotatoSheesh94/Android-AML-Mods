@@ -10,6 +10,11 @@ namespace policeai
     constexpr uint64_t kDefensiveShootTaskDurationMs = 10000;
     constexpr uint64_t kDefensiveShootTaskRefreshMs = 8000;
     constexpr uint64_t kConfirmedThreatRetentionMs = 15000;
+    // Per-ped SET_CHAR_ACQUAINTANCE (077A): 2 means LIKE. Backup officers
+    // must treat both local PLAYER1 (0) and SA:COOP PLAYER2 (1) as allies.
+    constexpr int kBackupOfficerPlayerAcquaintanceLike = 2;
+    constexpr int kLocalPlayerPedType = 0;
+    constexpr int kRemotePlayerPedType = 1;
 
     // Follow gait uses the target ped's GTA movement_speed value. Native
     // TASK_GO_STRAIGHT_TO_COORD modes are 4=walk, 6=run, and 7=sprint.
