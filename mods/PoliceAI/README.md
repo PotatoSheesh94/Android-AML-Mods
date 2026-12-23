@@ -357,3 +357,14 @@ This is a targeted crash mitigation based on the repeated crash immediately afte
 - This remains limited to defending a managed officer. It does not restore general criminal scanning, patrol, pursuit, or unrelated suspect hunting.
 
 ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicle damage attribution, driver targeting, and gunfire against an occupied vehicle still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+
+## Stable overflow escort vehicle assignments (Police AI 0.9.47)
+
+- Fixed escort officers repeatedly leaving and switching between nearby FBI Ranchers, LSPD cruisers, and SWAT trucks after the player's vehicle passenger seats are full.
+- Once an officer has boarded an assigned escort vehicle, the assignment remains reserved. The scheduler no longer treats a temporary GTA ped-vehicle or driver-handle mismatch as an immediate assignment failure.
+- If GTA still reports the officer inside any vehicle, Police AI keeps the existing assignment and does not issue another exit or entry task just because another eligible police vehicle is nearby.
+- A replacement vehicle can only be assigned after the officer has genuinely remained on foot for at least 8 seconds. Missing/deleted vehicles and failed initial boarding still use the existing recovery path.
+- Existing vehicle reservations continue to prevent two officers from selecting the same escort car. Player vehicle passengers remain unaffected.
+
+The CI build verifies compilation and regression contracts. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, especially when the player vehicle is full and several empty police vehicles are nearby.
