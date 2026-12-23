@@ -57,10 +57,10 @@
 ## Police AI 0.9.53: preemptive hostile threat awareness
 
 - Backup officers now scan for nearby hostile mission actors before the player or team takes damage. Mission actors are eligible only when GTA's live acquaintance table marks them as wanted or hated by the player, a SA:COOP player ped type, or the managed backup group. Friendly mission actors remain excluded.
-- Other nearby pedestrians are considered threats only when GTA's native actor-aiming condition confirms they are actively aiming at the local player, a nearby SA:COOP player copy, or a managed backup officer. Criminal or gang classification and proximity alone never trigger an attack.
+- Non-mission pedestrians still require GTA damage attribution before backup officers retaliate. Criminal or gang classification and proximity alone never trigger an attack.
 - The scan includes nearby SA:COOP remote player copies regardless of their selected pedestrian skin. Those player peds remain protected and can never become Police AI suspects.
 - Preemptive response runs before the existing damage-confirmed fallback and only interrupts Follow, Guard, or Hold behavior. The existing damage-confirmed protection path remains available for attacks that are not detected before impact.
-- This source-level implementation requires in-game testing with mission red-blip enemies, friendly story characters, hostile gang members aiming at the player, nearby SA:COOP players using different skins, and backup officers under fire. Verify that enemies are engaged while friendly mission actors and all players remain unharmed.
+- This source-level implementation requires in-game testing with mission red-blip enemies, friendly story characters, mission enemies with hostile relationships near the team, nearby SA:COOP players using different skins, and backup officers under fire. Verify that enemies are engaged while friendly mission actors and all players remain unharmed.
 
 ## Police AI 0.9.52: damage-response crash hardening
 
