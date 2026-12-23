@@ -401,6 +401,9 @@ namespace
     uint64_t g_playerLastSampleMs = 0;
     float g_playerSpeed = 0.0f;
     std::vector<int> g_convoyBlockedVehicleHandles; // cars an officer failed to enter
+    std::vector<int> g_convoyDisembarkIssuedVehicleHandles;
+    bool g_convoyDisembarkPending = false;
+    uint64_t g_convoyDisembarkDeadlineMs = 0;
     bool g_convoyPoolWarning = false;
     uint64_t g_convoyLastModelRequestMs = 0;
     uint64_t g_convoyNextSpawnAtMs = 0;
@@ -3188,6 +3191,9 @@ namespace
         g_convoyPendingOfficerHandles.clear();
         g_convoyExitStates.clear();
         g_convoyBlockedVehicleHandles.clear();
+        g_convoyDisembarkIssuedVehicleHandles.clear();
+        g_convoyDisembarkPending = false;
+        g_convoyDisembarkDeadlineMs = 0;
         g_convoyPlayerDriving = false;
         g_playerTrail.clear();
         g_playerLastSampleMs = 0;
@@ -3237,34 +3243,46 @@ namespace
             }
         }
 
-        // When the local player leaves a vehicle, park the escort cars and
-        // dismount their crews. Officers still seated in the vehicle the player
-        // just left are handled by UpdateDismountWithPlayer after its seat-
-        // transition grace period.
+        // When the local player leaves a vehicle, guide each escort cruiser
+        // to a staggered parking point just behind the player's on-foot
+        // position. The on-foot branch below orders the crews out once they
+        // arrive nearby or the short parking timeout expires.
         if (playerWasInVehicle && !playerInVehicle && g_convoyModeActive)
         {
-            for (const ConvoyCruiser& unit : g_convoyCruisers)
+            const Vec3 onFootPosition = PedPosition(player);
+            float playerHeadingDegrees = 0.0f;
+            ScriptCommand(0x0173).I(playerHandle)
+                .Out(reinterpret_cast<int32_t*>(&playerHeadingDegrees)).Run();
+            const float heading = playerHeadingDegrees * 0.0174532925f;
+            const float forwardX = -std::sin(heading);
+            const float forwardY = std::cos(heading);
+            for (ConvoyCruiser& unit : g_convoyCruisers)
             {
-                if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle))
-                    ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
-                if (unit.ownedVehicle)
-                    RetireOwnedConvoyVehicle(unit.vehicleHandle);
+                if (unit.vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(unit.vehicleHandle))
+                    continue;
+                const float backDistance = 5.0f + (float)unit.formationSlot * 4.0f;
+                const float sideDistance = (unit.formationSlot % 2 == 0) ? -2.5f : 2.5f;
+                const Vec3 parkingTarget{
+                    onFootPosition.x - forwardX * backDistance + forwardY * sideDistance,
+                    onFootPosition.y - forwardY * backDistance - forwardX * sideDistance,
+                    onFootPosition.z
+                };
+                ScriptCommand(0x05D1)
+                    .I(unit.officerHandle).I(unit.vehicleHandle)
+                    .F(parkingTarget.x).F(parkingTarget.y).F(parkingTarget.z)
+                    .F(12.0f).I(0).I(unit.vehicleModel)
+                    .I(policeai::kEmergencyDrivingStyle).Run();
+                unit.lastTarget = parkingTarget;
+                unit.taskIssued = true;
             }
-            for (int handle : g_officers)
-            {
-                const int occupiedVehicle = GetPedVehicleHandle(handle);
-                if (occupiedVehicle >= 0 && occupiedVehicle != g_playerLastDrivenHandle)
-                    ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
-            }
-            WriteLog("INFO", "Player exited the occupied vehicle. Escort cruisers parked and their crews were ordered to dismount. player_vehicle=%d.",
-                g_playerLastDrivenHandle);
-            g_convoyCruisers.clear();
-            g_convoyRiders.clear();
-            g_convoyExitStates.clear();
+            g_convoyDisembarkPending = !g_convoyCruisers.empty();
+            g_convoyDisembarkDeadlineMs = now + 12000;
             g_convoyBlockedVehicleHandles.clear();
             g_playerTrail.clear();
             g_playerLastSampleMs = 0;
             g_playerSpeed = 0.0f;
+            WriteLog("INFO", "Player exited vehicle. Escort cruisers are moving to nearby parking positions before dismounting their crews. units=%zu player_vehicle=%d.",
+                g_convoyCruisers.size(), g_playerLastDrivenHandle);
         }
 
         // Pending officers wait at their current location instead of running
@@ -3385,9 +3403,63 @@ namespace
 
         if (!playerInVehicle)
         {
-            // Escort cars have already been idled and their crews dismounted
-            // on the vehicle-to-foot transition above.
+            if (g_convoyDisembarkPending)
+            {
+                const Vec3 onFootPosition = PedPosition(player);
+                for (const ConvoyCruiser& unit : g_convoyCruisers)
+                {
+                    if (std::find(g_convoyDisembarkIssuedVehicleHandles.begin(),
+                        g_convoyDisembarkIssuedVehicleHandles.end(), unit.vehicleHandle) !=
+                        g_convoyDisembarkIssuedVehicleHandles.end())
+                        continue;
+                    Vec3 carPosition{};
+                    if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle))
+                    {
+                        ScriptCommand(0x00AA).I(unit.vehicleHandle)
+                            .Out(reinterpret_cast<int32_t*>(&carPosition.x))
+                            .Out(reinterpret_cast<int32_t*>(&carPosition.y))
+                            .Out(reinterpret_cast<int32_t*>(&carPosition.z)).Run();
+                    }
+                    const bool parkedNearby = DistanceSquared(carPosition, onFootPosition) <= 144.0f;
+                    const bool timedOut = policeai::HasTimedOut(now,
+                        g_convoyDisembarkDeadlineMs - 12000, 12000);
+                    if (!parkedNearby && !timedOut)
+                        continue;
+                    if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle))
+                        ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
+                    for (int handle : g_officers)
+                        if (GetPedVehicleHandle(handle) == unit.vehicleHandle)
+                            ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+                    if (unit.ownedVehicle)
+                        RetireOwnedConvoyVehicle(unit.vehicleHandle);
+                    g_convoyDisembarkIssuedVehicleHandles.push_back(unit.vehicleHandle);
+                    WriteLog("INFO", "Escort cruiser parked near the player and its crew was ordered to exit. vehicle=%d distance=%.1f timed_out=%d.",
+                        unit.vehicleHandle, std::sqrt(DistanceSquared(carPosition, onFootPosition)),
+                        timedOut ? 1 : 0);
+                }
+                if (g_convoyDisembarkIssuedVehicleHandles.size() >= g_convoyCruisers.size())
+                {
+                    g_convoyCruisers.clear();
+                    g_convoyRiders.clear();
+                    g_convoyExitStates.clear();
+                    g_convoyDisembarkIssuedVehicleHandles.clear();
+                    g_convoyDisembarkPending = false;
+                }
+            }
             return;
+        }
+
+        // If the player enters another vehicle before the escort parking
+        // sequence finishes, resume the convoy rather than leaving stale
+        // parking tasks active.
+        if (g_convoyDisembarkPending)
+        {
+            g_convoyDisembarkPending = false;
+            g_convoyDisembarkDeadlineMs = 0;
+            g_convoyDisembarkIssuedVehicleHandles.clear();
+            for (ConvoyCruiser& unit : g_convoyCruisers)
+                unit.taskIssued = false;
+            WriteLog("INFO", "Player entered another vehicle before escort dismount completed. Escort convoy resumed.");
         }
 
         Vec3 playerPosition{};
@@ -6476,7 +6548,7 @@ namespace
                     WriteLog(playerInVehicle ? "INFO" : "WARN",
                         "USE CRUISER button vehicle check. player=%d selected_vehicle=%d model=%d driver=%d is_bike=%d occupied=%d.",
                         playerHandle, playerVehicleHandle, playerVehicleModel,
-                        playerVehicleDriver, playerIsBike ? 1 : 0,
+                        playerVehicleDriver, playerIsOnBike ? 1 : 0,
                         playerInVehicle ? 1 : 0);
                     if (!playerInVehicle)
                     {
