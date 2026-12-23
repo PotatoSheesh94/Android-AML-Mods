@@ -1,6 +1,6 @@
 ## Police AI 0.9.78: native wanted-level pursuit
 
-- Police backup officers are constructed with GTA's native cop-ped backing, then use the managed mission ped type outside wanted episodes. When the player becomes wanted, eligible LAPD, SWAT, and FBI backup officers switch back to COP so GTA can use its original police decision maker and pursuit tasks.
+- Police backup officers are constructed with GTA's native cop-ped backing, then use the managed mission ped type outside wanted episodes. When the player becomes wanted, eligible LAPD, SWAT, and FBI backup officers switch back to COP so GTA can use its original police decision maker and `CTaskComplexPolicePursuit` behavior.
 - Native pursuit takes priority over custom follow orders and custom driving routes for backup response vehicles, escort cruisers, and the patrol cruiser. When the wanted level clears, the managed follow and driving behavior resumes.
 - Military soldiers remain mission peds and do not inherit police pursuit behavior.
 - The native pursuit handoff is based on GTA's built-in cop AI. Verify the actual chase behavior on GTA SA Android 2.11.311 with SA:COOP because automated builds cannot confirm in-game AI task selection.
