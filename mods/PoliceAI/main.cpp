@@ -442,7 +442,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.55", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.52 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.55 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -918,7 +918,7 @@ namespace
             return nullptr;
         void* ped = g_getPed(handle);
         if (!ped || ped == player || !g_getPedRef ||
-            g_getPedRef(ped) != handle ||
+            !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
             (IsInVehicle(ped) && !allowVehicle) ||
@@ -5477,7 +5477,7 @@ namespace
             void* attacker = GetAttackerByHandle(suspectHandle, player,
                 g_protectVehicleHandle >= 0);
             const bool targetHandleStillMatches = attacker && g_getPedRef &&
-                g_getPedRef(attacker) == suspectHandle;
+                policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker));
             bool attackerNearTeam = targetHandleStillMatches &&
                 DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
             if (targetHandleStillMatches && !attackerNearTeam)
@@ -5501,7 +5501,7 @@ namespace
                 if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || !g_getPedRef || g_getPedRef(officer) != handle ||
+                if (!officer || !g_getPedRef || !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
                     ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
                     std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
                     continue;
@@ -5511,7 +5511,7 @@ namespace
                 attacker = GetAttackerByHandle(suspectHandle, player,
                     g_protectVehicleHandle >= 0);
                 officer = g_getPed(handle);
-                if (!attacker || !officer || g_getPedRef(attacker) != suspectHandle ||
+                if (!attacker || !officer || !policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker)) ||
                     g_getPedRef(officer) != handle || IsInVehicle(officer))
                     continue;
 
