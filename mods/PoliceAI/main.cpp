@@ -1184,7 +1184,8 @@ namespace
             // live peds and caused every native SWAT rappeller to go untracked.
             const int pedHandle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(pedHandle);
-            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+            if (!ped || IsSaCoopPlayerCopy(ped) ||
+                *(int16_t*)((uint8_t*)ped + kPedModel) != kSwatPedModel)
                 continue;
             const int handle = g_getPedRef(ped);
             if (handle >= 0)
@@ -1194,7 +1195,7 @@ namespace
             g_swatKnownPedHandles.size());
     }
 
-    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, uint64_t now)
+    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, const Vec3& playerPosition, uint64_t now)
     {
         if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
             return;
@@ -1217,7 +1218,8 @@ namespace
             // live peds and caused every native SWAT rappeller to go untracked.
             const int pedHandle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(pedHandle);
-            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+            if (!ped || IsSaCoopPlayerCopy(ped) ||
+                *(int16_t*)((uint8_t*)ped + kPedModel) != kSwatPedModel)
                 continue;
             ++liveSwatModelPeds;
 
@@ -1233,6 +1235,16 @@ namespace
             // Do not discard a real rappeller merely because it has descended
             // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
+            // Another SA:COOP client can deploy the same model concurrently.
+            // Require this deployment's helicopter, player area, and original
+            // native abseil animation before claiming a newly-created ped.
+            void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            if (!localPlayer ||
+                DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f ||
+                DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)localPlayer + kPedArea) ||
+                !ScriptCommand(0x0611).I(handle).S("abseil").Run())
+                continue;
 
             // Do not issue weapon or animation tasks while the native rope
             // task is active. In particular, 0A1A (TASK_PLAY_ANIM) installs a
@@ -1318,7 +1330,8 @@ namespace
                 continue;
 
             void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
+            if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+                IsMirroredPoliceOfficerPed(ped) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != area)
@@ -1402,7 +1415,9 @@ namespace
                 !policeai::IsUnclaimedSharedThreatTarget(handle, claimedTargets.data(), claimedTargets.size()))
                 continue;
             void* candidate = g_getPed(handle);
-            if (!candidate || !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
+            if (!candidate || IsSaCoopPlayerCopy(candidate) ||
+                IsMirroredPoliceOfficerPed(candidate) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
                 *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
@@ -1444,7 +1459,8 @@ namespace
             const int handle = (i << 8) | (uint8_t)map[i];
             if (handle == localHandle) continue;
             void* ped = g_getPed(handle);
-            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
+            if (!ped || !IsSaCoopPlayerCopy(ped) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 *(int32_t*)((uint8_t*)ped + kPedType) != 1)
                 continue;
@@ -1654,7 +1670,8 @@ namespace
             const int handle = (i << 8) | (uint8_t)map[i];
             if (handle == victimHandle || IsOfficerHandle(handle)) continue;
             void* ped = g_getPed(handle);
-            if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+            if (!ped || IsSaCoopPlayerCopy(ped) || IsMirroredPoliceOfficerPed(ped) ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             if (policeai::IsProtectedPlayerPedType(pedType) ||
@@ -1755,8 +1772,8 @@ namespace
 
             const int driverHandle = GetVehicleDriverHandle(candidateHandle);
             void* driver = driverHandle >= 0 ? g_getPed(driverHandle) : nullptr;
-            if (!driver || driverHandle == playerHandle ||
-                driverHandle == g_airSupportPilotHandle ||
+            if (!driver || IsSaCoopPlayerCopy(driver) || IsMirroredPoliceOfficerPed(driver) ||
+                driverHandle == playerHandle || driverHandle == g_airSupportPilotHandle ||
                 IsOfficerHandle(driverHandle) ||
                 *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
                 !IsInVehicle(driver) ||
@@ -6348,7 +6365,7 @@ namespace
             // original native function enforces its own strict conditions:
             // within 50m, total 3D speed <= 0.1m/s, rope-point ground within
             // 2.5m of target height, and no water below the rope.
-            TrackNativeSwatRappellers(helicopterPosition, now);
+            TrackNativeSwatRappellers(helicopterPosition, PedPosition(player), now);
 
             if (g_swatRappellersCreated >= g_backupRequestedCount && g_backupRequestedCount > 0)
             {
@@ -7807,7 +7824,8 @@ namespace
                             continue;
 
                         void* victim = g_getPed(handle);
-                        if (!victim || *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
+                        if (!victim || IsSaCoopPlayerCopy(victim) || IsMirroredPoliceOfficerPed(victim) ||
+                            *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
                             continue;
                         if (!ScriptCommand(0x051A).I(handle).I(playerHandle).Run())
                             continue;
