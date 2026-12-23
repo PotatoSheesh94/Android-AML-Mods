@@ -322,6 +322,7 @@ namespace
     uint64_t g_backupVoiceLoadAtMs = 0;
     uint64_t g_backupVoicePlayAtMs = 0;
     int g_backupVehicleHandle = -1;
+    bool g_backupOnFootFallbackActive = false;
     int g_backupDriverHandle = -1;
     int g_backupVehicleModel = 0;
     int g_backupPedModel = kLAPD1Model;
@@ -1209,6 +1210,7 @@ namespace
             }
         }
         g_backupVehicleHandle = -1;
+        g_backupOnFootFallbackActive = false;
         g_backupDriverHandle = -1;
         g_backupVehicleModel = 0;
         g_backupPedModel = kLAPD1Model;
@@ -3759,12 +3761,14 @@ namespace
         {
             g_backupRequestedCount = 0;
             g_backupOfficerHandles.clear();
+            g_backupOnFootFallbackActive = false;
             g_backupAgency = BackupAgency::LAPD;
             WriteLog("ERROR", "Backup dispatch failed. No officers could be created at the player's current location.");
             Toast("Police AI could not create backup at this location.");
             return false;
         }
 
+        g_backupOnFootFallbackActive = true;
         SetMode(OfficerMode::Follow);
         const char* agencyName = g_backupAgency == BackupAgency::SWAT ? "SWAT" :
             g_backupAgency == BackupAgency::FBI ? "FBI" :
@@ -3781,6 +3785,26 @@ namespace
     {
         if (!player)
             return;
+        if (g_backupOnFootFallbackActive)
+        {
+            bool livingFallbackOfficer = false;
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f)
+                {
+                    livingFallbackOfficer = true;
+                    break;
+                }
+            }
+            if (livingFallbackOfficer)
+                return;
+            g_backupOnFootFallbackActive = false;
+            g_backupOfficerHandles.clear();
+            g_backupRequestedCount = 0;
+            g_backupSpawnedAtMs = 0;
+            WriteLog("INFO", "On-foot backup detail ended because no dispatched officers remain alive.");
+        }
         if (g_pendingBackup <= 0 && g_backupVehicleHandle < 0 &&
             !g_backupRequestQueue.empty())
         {
