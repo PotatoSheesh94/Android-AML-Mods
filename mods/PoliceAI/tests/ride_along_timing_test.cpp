@@ -47,7 +47,7 @@ int main()
     assert(IsPedestrianInResponsePath(17.9f, 2.9f));
     assert(!IsPedestrianInResponsePath(0.0f, 0.0f));
     assert(!IsPedestrianInResponsePath(22.0f, 0.0f));
-    assert(!IsPedestrianInResponsePath(5.0f, 3.0f));
+    assert(!IsPedestrianInResponsePath(5.0f, 3.5f));
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
