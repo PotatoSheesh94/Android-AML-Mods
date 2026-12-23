@@ -7,6 +7,7 @@
 #include "backup_follow_policy.h"
 #include "backup_teleport_policy.h"
 #include "backup_road_node_policy.h"
+#include "backup_blip_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -88,6 +89,31 @@ int main()
     assert(!IsCurrentPedHandle(12, -1));
     assert(!IsCurrentPedHandle(12, 13));
     assert(IsCurrentPedHandle(12, 12));
+
+    // Blue backup blips use the SA:COOP-synchronized no-drag marker and
+    // an agency model/weapon signature to avoid unrelated civilian peds.
+    assert(policeai::kBackupOfficerSyncMarker == (1u << 29));
+    assert(policeai::kBackupOfficerBlipColor == 2);
+    assert(policeai::kBackupOfficerBlipScale == 2);
+    assert(policeai::IsBackupOfficerBlipModel(280));
+    assert(policeai::IsBackupOfficerBlipModel(285));
+    assert(policeai::IsBackupOfficerBlipModel(286));
+    assert(policeai::IsBackupOfficerBlipModel(287));
+    assert(!policeai::IsBackupOfficerBlipModel(281));
+    assert(policeai::IsBackupOfficerBlipPedType(27));
+    assert(policeai::IsBackupOfficerBlipPedType(4));
+    assert(policeai::IsBackupOfficerBlipPedType(5));
+    assert(!policeai::IsBackupOfficerBlipPedType(0));
+    assert(!policeai::IsBackupOfficerBlipPedType(1));
+    assert(policeai::IsBackupOfficerBlipSignature(280, 4, 22));
+    assert(policeai::IsBackupOfficerBlipSignature(285, 5, 28));
+    assert(policeai::IsBackupOfficerBlipSignature(286, 4, 29));
+    assert(policeai::IsBackupOfficerBlipSignature(287, 5, 31));
+    assert(policeai::IsBackupOfficerBlipSignature(280, 27, 22));
+    assert(!policeai::IsBackupOfficerBlipSignature(280, 4, 31));
+    assert(!policeai::IsBackupOfficerBlipSignature(285, 0, 28));
+    assert(!policeai::IsBackupOfficerBlipSignature(287, 1, 31));
+    assert(!policeai::IsBackupOfficerBlipSignature(281, 4, 22));
 
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
