@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include "backup_response_policy.h"
 
 namespace policeai
 {
