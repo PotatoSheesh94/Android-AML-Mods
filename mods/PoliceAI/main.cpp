@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.72, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.73, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -75,7 +75,7 @@ namespace
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
     constexpr int kMp5WeaponModel = 353; // weapon model for WEAPONTYPE_MP5
-    constexpr float kBackupResponseCruiseSpeed = 45.0f;
+    constexpr float kBackupResponseCruiseSpeed = 32.0f;
     // All ground emergency response vehicles use native GTA driving style 2.
     // It avoids obstructing traffic without obeying red traffic lights.
     constexpr int kPedModel = 0x32;
@@ -392,6 +392,11 @@ namespace
     Vec3 g_backupArrivalNode{};
     bool g_backupArrivalNodeValid = false;
     Vec3 g_backupLastDriveTarget{};
+    Vec3 g_backupLastProgressPosition{};
+    uint64_t g_backupLastProgressSampleMs = 0;
+    uint64_t g_backupStalledSinceMs = 0;
+    int g_backupStallRecoveryCount = 0;
+    bool g_backupProgressSampleValid = false;
     bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
@@ -506,10 +511,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.72", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.73", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.72 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.73 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5964,17 +5969,48 @@ namespace
         }
 
         // Dispatch only after every officer has completed native seat entry.
+        // Driving style 4 ignores traffic lights but stays behind other cars and
+        // stops/honks for pedestrians instead of ploughing through them.
         const Vec3 target = g_backupArrivalNode;
-        if (!g_backupDriveTaskIssued ||
-            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f)
+        const float remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
+        bool stalledRecoveryDue = false;
+        if (!g_backupProgressSampleValid || now < g_backupLastProgressSampleMs ||
+            now - g_backupLastProgressSampleMs >= 1500)
         {
+            if (g_backupProgressSampleValid && remainingDistanceSquared > 625.0f)
+            {
+                const float progressSquared = DistanceSquared(vehiclePosition, g_backupLastProgressPosition);
+                if (progressSquared < 4.0f)
+                {
+                    if (!g_backupStalledSinceMs)
+                        g_backupStalledSinceMs = now;
+                    stalledRecoveryDue = g_backupStalledSinceMs && now >= g_backupStalledSinceMs &&
+                        now - g_backupStalledSinceMs >= 7000;
+                }
+                else
+                {
+                    g_backupStalledSinceMs = 0;
+                    g_backupStallRecoveryCount = 0;
+                }
+            }
+            else
+                g_backupStalledSinceMs = 0;
+            g_backupLastProgressPosition = vehiclePosition;
+            g_backupLastProgressSampleMs = now;
+            g_backupProgressSampleValid = true;
+        }
+        const bool routeChanged = !g_backupDriveTaskIssued ||
+            DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
+        if (routeChanged || stalledRecoveryDue)
+        {
+            const float taskSpeed = stalledRecoveryDue ? 22.0f : kBackupResponseCruiseSpeed;
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
                 .F(target.x)
                 .F(target.y)
                 .F(target.z)
-                .F(kBackupResponseCruiseSpeed)
+                .F(taskSpeed)
                 .I(0)
                 .I(g_backupVehicleModel)
                 .I(policeai::kEmergencyDrivingStyle)
@@ -5982,11 +6018,20 @@ namespace
             g_backupLastDriveTarget = target;
             g_backupDriveTaskIssued = true;
             g_lastBackupOrderMs = now;
+            if (stalledRecoveryDue)
+            {
+                ++g_backupStallRecoveryCount;
+                g_backupStalledSinceMs = now;
+                WriteLog("WARN", "Backup response vehicle made no progress. Reissued its native road route at reduced speed. vehicle=%d driver=%d recovery=%d remaining=%.1f.",
+                    g_backupVehicleHandle, g_backupDriverHandle, g_backupStallRecoveryCount,
+                    std::sqrt(remainingDistanceSquared));
+            }
         }
-        // Rush while far away, ease off before stopping.
-        ScriptCommand(0x00AD).I(g_backupVehicleHandle)
-            .F(DistanceSquared(vehiclePosition, target) < 1225.0f ? 14.0f : kBackupResponseCruiseSpeed)
-            .Run();
+        // Keep the siren response brisk, but reduce speed near the destination
+        // and after a stuck-route recovery to avoid high-speed impacts.
+        const float cruiseSpeed = remainingDistanceSquared < 1225.0f ? 12.0f :
+            (g_backupStallRecoveryCount > 0 ? 22.0f : kBackupResponseCruiseSpeed);
+        ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(cruiseSpeed).Run();
     }
 
     void SetMode(OfficerMode mode, int suspect)
