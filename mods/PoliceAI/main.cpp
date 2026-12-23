@@ -2328,7 +2328,9 @@ namespace
                 if (policeai::SharedProtectionPlayerIndex(i, protectedPlayers.size()) !=
                     (size_t)(std::find(protectedPlayers.begin(), protectedPlayers.end(), playerHandle) - protectedPlayers.begin()))
                     continue;
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
+                if (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                    (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
+                        g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())))
                     continue;
                 assignedOfficers.push_back(officerHandle);
             }
@@ -2370,7 +2372,9 @@ namespace
                     const int officerHandle = g_officers[i];
                     if (policeai::SharedProtectionPlayerIndex(i, protectedPlayers.size()) != playerIndex)
                         continue;
-                    if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
+                    if (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                        (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
+                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())))
                         continue;
                     currentAssignedOfficers.push_back(officerHandle);
                 }
