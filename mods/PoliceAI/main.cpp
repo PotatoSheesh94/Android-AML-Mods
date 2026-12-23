@@ -1357,6 +1357,7 @@ namespace
                 ScriptCommand(0x009B).I(handle).Run();
         }
         g_officers.clear();
+        g_sharedPlayerRideAlongStates.clear();
         g_backupOfficerHandles.clear();
         for (int handle : g_backupRappelHandles)
         {
@@ -2510,6 +2511,12 @@ namespace
                     if (std::find(state.trackedOfficerHandles.begin(),
                         state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
                         state.trackedOfficerHandles.push_back(officerHandle);
+                    g_followFootstepsIssuedHandles.erase(
+                        std::remove(g_followFootstepsIssuedHandles.begin(), g_followFootstepsIssuedHandles.end(), officerHandle),
+                        g_followFootstepsIssuedHandles.end());
+                    g_guardAnimated.erase(
+                        std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), officerHandle),
+                        g_guardAnimated.end());
                     continue;
                 }
 
@@ -2571,6 +2578,12 @@ namespace
                     if (std::find(state.trackedOfficerHandles.begin(),
                         state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
                         state.trackedOfficerHandles.push_back(officerHandle);
+                    g_followFootstepsIssuedHandles.erase(
+                        std::remove(g_followFootstepsIssuedHandles.begin(), g_followFootstepsIssuedHandles.end(), officerHandle),
+                        g_followFootstepsIssuedHandles.end());
+                    g_guardAnimated.erase(
+                        std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), officerHandle),
+                        g_guardAnimated.end());
                     WriteLog("INFO", "Shared protection passenger entry issued. officer=%d player=%d vehicle=%d seat=%d.",
                         officerHandle, state.playerHandle, state.vehicleHandle, (int)seat);
                     break;
