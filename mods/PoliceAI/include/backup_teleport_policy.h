@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace policeai
 {
     // Only recover a squad when an officer is more than 150 metres away.
