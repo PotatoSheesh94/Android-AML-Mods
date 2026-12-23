@@ -1962,16 +1962,6 @@ namespace
                 continue;
 
             // Once an officer has a reserved escort cruiser or seat, the
-            // ordinary Ride With Me passenger scheduler must not take control
-            // of that ped. Otherwise it sees the officer in a different car
-            // from the player's vehicle, issues TASK_LEAVE_ANY_CAR, and the
-            // convoy scheduler then boards the same officer again. This was
-            // the direct source of the repeated cruiser exit/re-entry loop.
-            if (IsAssignedConvoyOfficer(handle) ||
-                std::find(g_convoyPendingOfficerHandles.begin(),
-                    g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())
-                continue;
-
             const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
             if (occupiedVehicleHandle >= 0)
             {
