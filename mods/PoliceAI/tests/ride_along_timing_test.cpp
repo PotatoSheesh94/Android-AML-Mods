@@ -145,15 +145,27 @@ int main()
     assert(!IsProtectedPlayerPedType(7));
     assert(!IsProtectedPlayerPedType(27));
 
-    // Every connected player owns a separate squad with a strict three-officer cap.
+    // Squads have no fixed three-officer cap. Assignment is bounded by
+    // available live officers and fairly fills the least-populated squad.
     using policeai::kMaxSharedSquadOfficers;
     using policeai::CanAssignSharedSquadOfficer;
-    assert(kMaxSharedSquadOfficers == 3);
+    using policeai::FindLeastPopulatedSharedSquad;
+    assert(kMaxSharedSquadOfficers > 4);
     assert(CanAssignSharedSquadOfficer(0));
-    assert(CanAssignSharedSquadOfficer(1));
-    assert(CanAssignSharedSquadOfficer(2));
-    assert(!CanAssignSharedSquadOfficer(3));
-    assert(!CanAssignSharedSquadOfficer(4));
+    assert(CanAssignSharedSquadOfficer(3));
+    assert(CanAssignSharedSquadOfficer(4));
+    assert(CanAssignSharedSquadOfficer(15));
+    assert(!CanAssignSharedSquadOfficer(kMaxSharedSquadOfficers));
+
+    const std::size_t unevenSquads[] = {4, 2, 5, 3};
+    assert(FindLeastPopulatedSharedSquad(unevenSquads, 4, 0) == 1);
+    const std::size_t tiedSquads[] = {4, 4, 4, 4};
+    assert(FindLeastPopulatedSharedSquad(tiedSquads, 4, 0) == 0);
+    assert(FindLeastPopulatedSharedSquad(tiedSquads, 4, 2) == 2);
+    const std::size_t balancedAfterAssignment[] = {5, 4, 4, 4};
+    assert(FindLeastPopulatedSharedSquad(balancedAfterAssignment, 4, 0) == 1);
+    assert(FindLeastPopulatedSharedSquad(nullptr, 4, 0) == kMaxSharedSquadOfficers);
+    assert(FindLeastPopulatedSharedSquad(tiedSquads, 0, 0) == kMaxSharedSquadOfficers);
 
     // Legacy index helper remains tested but no longer controls live ownership.
     using policeai::SharedProtectionPlayerIndex;
