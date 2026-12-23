@@ -2756,33 +2756,87 @@ namespace
 
     bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
-        // Place ground response units beyond nearby visibility on an actual car
-        // path node. Reject nodes on another floor or too close to the player.
-        const float offsets[] = {-1.0f, -0.65f, -0.30f, 0.0f, 0.30f, 0.65f, 1.0f};
-        for (float offset : offsets)
+        // San Fierro and other hilly districts have sparse road nodes and
+        // larger elevation changes. Sample a full ring around the player
+        // instead of probing only seven points behind the player's heading.
+        // The native closest-car-node query is still the authority for road
+        // placement. We only widen its search and rank the returned nodes.
+        constexpr float kMinimumSpawnDistance = 90.0f;
+        constexpr float kMaximumSpawnDistance = 260.0f;
+        constexpr float kPreferredSpawnDistance = 165.0f;
+        constexpr float kRoadNodeHeightTolerance = 14.0f;
+        const float radii[] = {105.0f, 145.0f, 185.0f, 225.0f, 255.0f};
+        constexpr int kDirectionCount = 16;
+        const float twoPi = 6.2831853f;
+
+        bool foundOffScreenNode = false;
+        float bestScore = std::numeric_limits<float>::max();
+        Vec3 bestNode{};
+        float bestHeading = 0.0f;
+        int queried = 0;
+        int valid = 0;
+
+        for (float radius : radii)
         {
-            const float angle = playerHeading + 3.14159265f + offset;
-            const float candidateX = origin.x + std::cos(angle) * 180.0f;
-            const float candidateY = origin.y + std::sin(angle) * 180.0f;
-            Vec3 candidate{};
-            float heading = 0.0f;
-            if (!FindClosestBackupRoadNode({candidateX, candidateY, origin.z}, candidate, heading))
-                continue;
+            for (int direction = 0; direction < kDirectionCount; ++direction)
+            {
+                const float angle = playerHeading + twoPi *
+                    (static_cast<float>(direction) / static_cast<float>(kDirectionCount));
+                const float probeX = origin.x + std::cos(angle) * radius;
+                const float probeY = origin.y + std::sin(angle) * radius;
+                Vec3 candidate{};
+                float heading = 0.0f;
+                ++queried;
+                if (!FindClosestBackupRoadNode(
+                        {probeX, probeY, origin.z}, candidate, heading,
+                        kRoadNodeHeightTolerance))
+                    continue;
 
-            const float distance = DistanceSquared(origin, candidate);
-            if (distance < 14400.0f || distance > 48400.0f)
-                continue;
+                const float distanceSquared = DistanceSquared(origin, candidate);
+                const float minDistanceSquared = kMinimumSpawnDistance * kMinimumSpawnDistance;
+                const float maxDistanceSquared = kMaximumSpawnDistance * kMaximumSpawnDistance;
+                if (distanceSquared < minDistanceSquared || distanceSquared > maxDistanceSquared)
+                    continue;
 
-            // Do not create the backup vehicle in the player's visible view.
-            if (ScriptCommand(0x00C2)
-                .F(candidate.x).F(candidate.y).F(candidate.z).F(3.0f).Run())
-                continue;
+                ++valid;
+                // Prefer an off-screen spawn to avoid a vehicle popping into
+                // view. If every usable road node is visible, retain the
+                // best valid node rather than declaring the whole district
+                // unreachable. The greater distance still keeps it away from
+                // the player's immediate position.
+                const bool onScreen = ScriptCommand(0x00C2)
+                    .F(candidate.x).F(candidate.y).F(candidate.z).F(2.0f).Run();
+                if (onScreen && foundOffScreenNode)
+                    continue;
 
-            spawn = candidate;
-            spawnHeading = heading;
-            return true;
+                const float distance = std::sqrt(distanceSquared);
+                const float score = std::fabs(distance - kPreferredSpawnDistance) +
+                    (onScreen ? 1000.0f : 0.0f);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestNode = candidate;
+                    bestHeading = heading;
+                    foundOffScreenNode = !onScreen;
+                }
+            }
         }
-        return false;
+
+        if (bestScore == std::numeric_limits<float>::max())
+        {
+            WriteLog("WARN", "Ground backup road-node search found no usable car-path node. probes=%d valid_distance_and_height=%d origin=(%.1f,%.1f,%.1f) area=%d. Falling back to on-foot backup.",
+                queried, valid, origin.x, origin.y, origin.z,
+                *(int8_t*)((uint8_t*)g_findPlayerPed(-1) + kPedArea));
+            return false;
+        }
+
+        spawn = bestNode;
+        spawnHeading = bestHeading;
+        WriteLog("INFO", "Ground backup road-node search selected a GTA car-path node. probes=%d valid=%d off_screen=%d spawn=(%.1f,%.1f,%.1f) player_distance=%.1f.",
+            queried, valid, foundOffScreenNode ? 1 : 0,
+            spawn.x, spawn.y, spawn.z,
+            std::sqrt(DistanceSquared(origin, spawn)));
+        return true;
     }
 
     bool IsConvoyRider(int handle)
