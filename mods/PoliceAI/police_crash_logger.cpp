@@ -1,5 +1,6 @@
 #include "police_crash_logger.h"
 
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
@@ -22,7 +23,9 @@ namespace
     struct sigaction g_previousActions[NSIG]{};
     volatile sig_atomic_t g_installed[NSIG]{};
     volatile sig_atomic_t g_handlingCrash = 0;
-    volatile sig_atomic_t g_crashContext = 0;
+    std::atomic<sig_atomic_t> g_crashContext{0};
+    static_assert(std::atomic<sig_atomic_t>::is_always_lock_free,
+        "Crash context must remain lock-free for signal-handler reads.");
 
     void AppendText(char* output, size_t capacity, size_t& length, const char* value);
     void AppendUnsigned(char* output, size_t capacity, size_t& length, uint64_t value, unsigned base);
@@ -182,7 +185,7 @@ namespace
 #endif
             AppendModuleAddress(line, sizeof(line), length, pc, " pc_image=");
             AppendModuleAddress(line, sizeof(line), length, lr, " lr_image=");
-            const unsigned int crashContext = (unsigned int)g_crashContext;
+            const unsigned int crashContext = (unsigned int)g_crashContext.load(std::memory_order_relaxed);
             const unsigned int crashStage = (crashContext >> 16) & 0xFFu;
             const unsigned int scriptOpcode = crashContext & 0xFFFFu;
             AppendText(line, sizeof(line), length, " crash_stage=");
@@ -237,15 +240,14 @@ namespace
 
 int SetPoliceCrashContext(int stage, unsigned int opcode)
 {
-    const int previous = (int)g_crashContext;
-    g_crashContext = (sig_atomic_t)(((unsigned int)stage & 0xFFu) << 16) |
-        (sig_atomic_t)(opcode & 0xFFFFu);
-    return previous;
+    const sig_atomic_t encoded = (sig_atomic_t)((((unsigned int)stage & 0xFFu) << 16) |
+        (opcode & 0xFFFFu));
+    return (int)g_crashContext.exchange(encoded, std::memory_order_relaxed);
 }
 
 void RestorePoliceCrashContext(int previous)
 {
-    g_crashContext = (sig_atomic_t)previous;
+    g_crashContext.store((sig_atomic_t)previous, std::memory_order_relaxed);
 }
 
 void InitializePoliceCrashLogger()
