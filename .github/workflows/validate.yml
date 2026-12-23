@@ -262,7 +262,7 @@ jobs:
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense_block = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense_block
-          assert "Immediately suppressed collision damage" in defense_block
+          assert "ShouldClearCollisionRetaliationTasks" in defense_block
           assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
           assert defense_block.index("SuppressProtectedPlayerDamageResponse") < defense_block.index("now - g_lastAutomaticDefenseScanMs < 200"), "Collision suppression must run before the slower threat-scan throttle"
           assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" not in defense_block, "Unverified relationship scans must remain disabled"
