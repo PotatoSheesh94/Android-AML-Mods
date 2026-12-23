@@ -226,9 +226,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'g_getPedRef(ped) != handle' mods/PoliceAI/main.cpp
-          grep -Fq 'g_getPedRef(attacker) == suspectHandle' mods/PoliceAI/main.cpp
-          grep -Fq 'g_getPedRef(officer) != handle' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle(handle, g_getPedRef(ped))' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker))' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle(handle, g_getPedRef(officer))' mods/PoliceAI/main.cpp
           grep -Fq 'GetAttackerByHandle(suspectHandle, player' mods/PoliceAI/main.cpp
           grep -Fq 'IsCurrentPedHandle' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsCurrentPedHandle(12, 13)' mods/PoliceAI/tests/ride_along_timing_test.cpp
