@@ -5726,10 +5726,10 @@ namespace
                 ScriptCommand(0x054E).I(officerHandle).Run();
                 const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
                 const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
+                SetMode(OfficerMode::Protect, vehicleDriverHandle);
                 g_sharedProtectionAssignments.clear();
                 if (protectedHandle >= 0)
                     g_sharedProtectionAssignments.push_back({protectedHandle, vehicleDriverHandle});
-                SetMode(OfficerMode::Protect, vehicleDriverHandle);
                 g_protectVehicleHandle = attackingVehicleHandle;
                 WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.", officerHandle, attackingVehicleHandle, vehicleDriverHandle);
                 Toast("Police AI: officers firing at a vehicle that struck a teammate.");
@@ -5740,10 +5740,10 @@ namespace
             ScriptCommand(0x054E).I(officerHandle).Run();
             const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
             const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
+            SetMode(OfficerMode::Protect, attackerHandle);
             g_sharedProtectionAssignments.clear();
             if (protectedHandle >= 0)
                 g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle});
-            SetMode(OfficerMode::Protect, attackerHandle);
             WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Assigned squad owner=%d.", officerHandle, attackerHandle, protectedHandle);
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
