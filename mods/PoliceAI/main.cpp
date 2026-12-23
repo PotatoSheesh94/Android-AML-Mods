@@ -3868,6 +3868,22 @@ namespace
         const int current = GetPedVehicleHandle(playerHandle);
         if (current >= 0)
         {
+            // If the player briefly exits one vehicle and enters a different
+            // one before the normal grace period expires, still release backup
+            // passengers from the vehicle they just left.
+            if (g_playerOnFootSinceMs && g_playerLastDrivenHandle >= 0 &&
+                current != g_playerLastDrivenHandle)
+            {
+                const int previousVehicle = g_playerLastDrivenHandle;
+                for (int handle : g_officers)
+                {
+                    if (g_getPed && g_getPed(handle) &&
+                        GetPedVehicleHandle(handle) == previousVehicle)
+                        ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+                }
+                WriteLog("INFO", "Player entered a different vehicle before the dismount grace period ended. Releasing backup passengers from the previous vehicle. previous=%d current=%d.",
+                    previousVehicle, current);
+            }
             g_playerOnFootSinceMs = 0;
             g_dismountHandles.clear();
             // Track any occupied vehicle, not only one driven by the local
