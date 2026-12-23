@@ -432,6 +432,9 @@ jobs:
           apply_start = source.index('    void ApplyMode(void* player, uint64_t now)')
           apply_end = source.index('    bool IsLAPD1Player(void* player)', apply_start)
           controller = source[apply_start:apply_end]
+          defense_start = source.index('void UpdateAutomaticPlayerDefense')
+          defense_end = source.index('bool EnsureAnimationLoaded', defense_start)
+          defense = source[defense_start:defense_end]
           assert 'ScriptCommand(0x05E2)' not in controller, 'Defensive controller must not issue the crash-prone native kill-on-foot task'
           assert 'ScriptCommand(0x0634)' in controller, 'Confirmed attackers must receive the native TASK_SHOOT_AT_CHAR response'
           assert 'ShouldIssueProtectTaskForOfficer(handle, now)' in controller, 'Defensive shooting must be rate-limited and refreshed'
