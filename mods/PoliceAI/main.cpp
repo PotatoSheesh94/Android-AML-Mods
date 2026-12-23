@@ -2513,6 +2513,22 @@ namespace
                 if (seat >= 0 && seat < passengerCapacity)
                     reserved[seat] = true;
 
+            int availablePassengerSeats = 0;
+            for (int seat = 0; seat < passengerCapacity; ++seat)
+                if (!reserved[seat])
+                    ++availablePassengerSeats;
+            // An officer already ordered out of a previous vehicle has a
+            // temporary claim on one open seat. Do not send additional
+            // officers out of their own transport when no seats remain.
+            for (int officerHandle : state.exitIssuedHandles)
+            {
+                void* exitingOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                const int occupiedVehicle = exitingOfficer ? GetPedVehicleHandle(officerHandle) : -1;
+                if (exitingOfficer && occupiedVehicle >= 0 && occupiedVehicle != state.vehicleHandle &&
+                    availablePassengerSeats > 0)
+                    --availablePassengerSeats;
+            }
+
             for (int officerHandle : state.assignedOfficerHandles)
             {
                 void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
@@ -2543,25 +2559,19 @@ namespace
                 {
                     auto exitIt = std::find(state.exitIssuedHandles.begin(),
                         state.exitIssuedHandles.end(), officerHandle);
-                    bool issueExit = exitIt == state.exitIssuedHandles.end();
-                    size_t exitIndex = 0;
-                    if (!issueExit)
+                    if (exitIt != state.exitIssuedHandles.end() || availablePassengerSeats <= 0)
                     {
-                        exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
-                        issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
-                            policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
+                        if (std::find(state.trackedOfficerHandles.begin(),
+                            state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end() &&
+                            exitIt != state.exitIssuedHandles.end())
+                            state.trackedOfficerHandles.push_back(officerHandle);
+                        continue;
                     }
-                    if (issueExit)
-                    {
-                        ScriptCommand(0x0633).I(officerHandle).Run();
-                        if (exitIt == state.exitIssuedHandles.end())
-                        {
-                            state.exitIssuedHandles.push_back(officerHandle);
-                            state.exitIssuedAtMs.push_back(now);
-                        }
-                        else if (exitIndex < state.exitIssuedAtMs.size())
-                            state.exitIssuedAtMs[exitIndex] = now;
-                    }
+
+                    ScriptCommand(0x0633).I(officerHandle).Run();
+                    state.exitIssuedHandles.push_back(officerHandle);
+                    state.exitIssuedAtMs.push_back(now);
+                    --availablePassengerSeats;
                     if (std::find(state.trackedOfficerHandles.begin(),
                         state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
                         state.trackedOfficerHandles.push_back(officerHandle);
@@ -2576,6 +2586,7 @@ namespace
                     state.exitIssuedHandles.erase(staleExit);
                     if (staleIndex < state.exitIssuedAtMs.size())
                         state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + staleIndex);
+                    ++availablePassengerSeats;
                 }
                 for (size_t seat = 0; seat < (size_t)passengerCapacity; ++seat)
                 {
@@ -2586,6 +2597,7 @@ namespace
                     ScriptCommand(0x05CA).I(officerHandle).I(state.vehicleHandle)
                         .I(policeai::kRideAlongTaskTimeoutMs).I((int)seat).Run();
                     reserved[seat] = true;
+                    --availablePassengerSeats;
                     state.pendingHandles.push_back(officerHandle);
                     state.pendingSeats.push_back((int)seat);
                     state.pendingSinceMs.push_back(issuedAt);
