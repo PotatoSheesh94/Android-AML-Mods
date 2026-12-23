@@ -920,7 +920,11 @@ namespace
             *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
             return nullptr;
         const int type = *(int32_t*)((uint8_t*)ped + kPedType);
-        if (type <= 1 || type == kCopPedType || IsOfficerHandle(handle))
+        // Final target validation shared by Police AI protection tasks and
+        // air-support target selection. Never issue an attack task against a
+        // local or remote SA:COOP player, even if a stale suspect handle exists.
+        if (policeai::IsProtectedPlayerPedType(type) ||
+            type == kCopPedType || IsOfficerHandle(handle))
             return nullptr;
         return ped;
     }
@@ -1019,7 +1023,8 @@ namespace
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType <= 1 || pedType == kCopPedType)
+            if (policeai::IsProtectedPlayerPedType(pedType) ||
+                pedType == kCopPedType)
                 continue;
             const float distance = DistanceSquared(origin, PedPosition(ped));
             if (distance >= bestDistance) continue;
@@ -1126,7 +1131,8 @@ namespace
                 continue;
 
             const int driverType = *(int32_t*)((uint8_t*)driver + kPedType);
-            if (driverType <= 1 || driverType == kCopPedType)
+            if (policeai::IsProtectedPlayerPedType(driverType) ||
+                driverType == kCopPedType)
                 continue;
             if (policeai::IsMissionPedType(driverType) &&
                 !IsHostileMissionPedTypeToBackup(driverType))
