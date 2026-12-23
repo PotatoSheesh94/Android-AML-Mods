@@ -70,7 +70,7 @@ namespace
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
     // Their police appearance and loadout remain unchanged.
-    constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4 when native pursuit is inactive
+    constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4 outside wanted pursuits
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
@@ -5059,7 +5059,7 @@ namespace
             if (member.seat < 0)
                 ScriptCommand(0x0129).I(car).I(GetBackupOfficerCreationPedType()).I(member.model).Out(&officer).Run();
             else
-                ScriptCommand(0x01C8).I(car).I(kBackupOfficerPedType).I(member.model)
+                ScriptCommand(0x01C8).I(car).I(GetBackupOfficerCreationPedType()).I(member.model)
                     .I(member.seat).Out(&officer).Run();
             if (officer < 0 || !g_getPed(officer))
             {
@@ -5685,6 +5685,11 @@ namespace
             return;
         }
 
+        void* responseDriver = g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
+        if (!g_backupIsHelicopter && g_nativeWantedLevel > 0 &&
+            IsNativePursuitEligibleOfficer(responseDriver))
+            return; // Do not overwrite GTA's native wanted-level pursuit with a route task.
+
         if (g_swatHelicopterLeaving)
         {
             Vec3 heliPos{};
@@ -6303,10 +6308,6 @@ namespace
                 return;
             }
         }
-        void* responseDriver = g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
-        if (g_nativeWantedLevel > 0 && IsNativePursuitEligibleOfficer(responseDriver))
-            return; // GTA's native COP driver now owns the wanted-level pursuit.
-
         const bool routeChanged = !g_backupDriveTaskIssued ||
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
         if (routeChanged)
