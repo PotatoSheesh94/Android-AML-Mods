@@ -4644,11 +4644,11 @@ namespace
             const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
             const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
             const float obstacleSpeed = policeai::ResponseCruiseSpeed(10000.0f, 0, pedestrianAhead, nearestVehicleAhead);
-            const float speed = waitingForRiders ? 0.0f : obstacleSpeed < 18.0f ? obstacleSpeed :
-                policeai::EscortCruiseSpeed(g_playerSpeed,
-                    std::sqrt(DistanceSquared(carPosition, target)),
-                    std::sqrt(DistanceSquared(carPosition, playerPosition)),
-                    backDistance, carAhead);
+            const float escortSpeed = std::min(18.0f, policeai::EscortCruiseSpeed(g_playerSpeed,
+                std::sqrt(DistanceSquared(carPosition, target)),
+                std::sqrt(DistanceSquared(carPosition, playerPosition)),
+                backDistance, carAhead));
+            const float speed = waitingForRiders ? 0.0f : std::min(escortSpeed, obstacleSpeed);
 
             const bool targetMoved = !unit.taskIssued ||
                 DistanceSquared(target, unit.lastTarget) >= 16.0f;
