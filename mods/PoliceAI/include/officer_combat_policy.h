@@ -2,14 +2,60 @@
 
 namespace policeai
 {
+    // GTA reserves ped types 24 through 31 for mission actors.
+    inline bool IsMissionPedType(int pedType) noexcept
+    {
+        return pedType >= 24 && pedType <= 31;
+    }
+
+    // A combat handle is usable only when the pool resolves it back to the
+    // same handle. This rejects stale handles recycled for another ped.
+    inline bool IsCurrentPedHandle(int expectedHandle, int resolvedHandle) noexcept
+    {
+        return expectedHandle >= 0 && resolvedHandle == expectedHandle;
+    }
+
+    // Only mission actors that GTA's own acquaintance table marks as wanted
+    // or hated by the player or backup officers may be retaliation targets.
+    inline bool IsHostileMissionRelationship(int relationship) noexcept
+    {
+        return relationship == 4 || relationship == 5;
+    }
+
     // A nearby criminal, gang member, or shooter is not automatically an
     // attacker. Only native damage attribution against the actual victim qualifies.
+    // Friendly mission actors remain protected, while hostile mission actors qualify.
     inline bool ShouldRetaliateToPed(
         bool damagedVictim,
         bool isPlayer,
+        bool isManagedOfficer,
+        bool isMissionActor,
+        bool isHostileMissionActor) noexcept
+    {
+        return damagedVictim && !isPlayer && !isManagedOfficer &&
+            (!isMissionActor || isHostileMissionActor);
+    }
+
+    // Any NPC that GTA's live relationship table marks hostile can be
+    // engaged before damage. Player peds, cops, and managed officers stay safe.
+    inline bool ShouldEngagePreemptiveThreat(
+        bool isHostileActor,
+        bool isProtectedPlayer,
+        bool isCop,
         bool isManagedOfficer) noexcept
     {
-        return damagedVictim && !isPlayer && !isManagedOfficer;
+        return isHostileActor && !isProtectedPlayer && !isCop && !isManagedOfficer;
+    }
+
+    // SA:COOP remote copies are PLAYER2 CPlayerPeds (ped type 1). Their
+    // selected pedestrian skin changes the model, not their player identity
+    // or ped type. Keep this check model-independent so custom and ordinary
+    // pedestrian skins receive exactly the same protection.
+    // Player ped types are never valid Police AI suspects, regardless of
+    // damage attribution, mission state, or the selected skin.
+    inline bool IsProtectedPlayerPedType(int pedType) noexcept
+    {
+        return pedType == 0 || pedType == 1;
     }
 
     // Automatic defense may interrupt only idle team behavior, never a

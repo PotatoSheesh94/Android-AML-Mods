@@ -2,8 +2,12 @@
 #include "officer_combat_policy.h"
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
+#include "backup_driving_policy.h"
 #include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
+#include "backup_teleport_policy.h"
+#include "backup_road_node_policy.h"
+#include "backup_blip_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -12,6 +16,9 @@
 int main()
 {
     using policeai::HasTimedOut;
+
+    // LAPD1, SWAT, FBI, Soldier, and escort cruisers share GTA driving style 2.
+    assert(policeai::kEmergencyDrivingStyle == 2);
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
@@ -27,6 +34,22 @@ int main()
     assert(ShouldAutoDispatchSwat(4, false));
     assert(ShouldAutoDispatchSwat(6, false));
     assert(!ShouldAutoDispatchSwat(4, true));
+
+    // Road-node selection supports hilly districts while rejecting remote or cross-floor nodes.
+    using policeai::IsUsableBackupRoadNode;
+    assert(!IsUsableBackupRoadNode(89.0f * 89.0f, 0.0f));
+    assert(IsUsableBackupRoadNode(90.0f * 90.0f, 0.0f));
+    assert(IsUsableBackupRoadNode(165.0f * 165.0f, 14.0f));
+    assert(IsUsableBackupRoadNode(260.0f * 260.0f, 10.0f));
+    assert(!IsUsableBackupRoadNode(261.0f * 261.0f, 0.0f));
+    assert(!IsUsableBackupRoadNode(165.0f * 165.0f, 14.1f));
+
+    // Only recover officers after they are more than 80 metres away.
+    using policeai::ShouldTeleportDistantOfficer;
+    assert(!ShouldTeleportDistantOfficer(0.0f));
+    assert(!ShouldTeleportDistantOfficer(79.0f * 79.0f));
+    assert(!ShouldTeleportDistantOfficer(80.0f * 80.0f));
+    assert(ShouldTeleportDistantOfficer(81.0f * 81.0f));
 
     // Follow footsteps is issued once, not replaced with repeated coordinate movement.
     using policeai::ShouldIssueFollowFootsteps;
@@ -60,12 +83,66 @@ int main()
     assert(!ShouldDisembarkOnArrival(false, true, false));
     assert(!ShouldDisembarkOnArrival(false, false, false));
 
+    // Combat tasks may only use the exact live ped handle selected by the scan.
+    using policeai::IsCurrentPedHandle;
+    assert(!IsCurrentPedHandle(-1, -1));
+    assert(!IsCurrentPedHandle(12, -1));
+    assert(!IsCurrentPedHandle(12, 13));
+    assert(IsCurrentPedHandle(12, 12));
+
+    assert(policeai::kBackupOfficerBlipColor == 2);
+    assert(policeai::kBackupOfficerBlipScale == 2);
+    assert(policeai::IsBackupOfficerBlipModel(280));
+    assert(policeai::IsBackupOfficerBlipModel(285));
+    assert(policeai::IsBackupOfficerBlipModel(286));
+    assert(policeai::IsBackupOfficerBlipModel(287));
+    assert(!policeai::IsBackupOfficerBlipModel(281));
+
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
-    assert(!ShouldRetaliateToPed(false, false, false));
-    assert(!ShouldRetaliateToPed(true, true, false));
-    assert(!ShouldRetaliateToPed(true, false, true));
-    assert(ShouldRetaliateToPed(true, false, false));
+    assert(!ShouldRetaliateToPed(false, false, false, false, false));
+    assert(!ShouldRetaliateToPed(true, true, false, false, false));
+    assert(!ShouldRetaliateToPed(true, false, true, false, false));
+    assert(!ShouldRetaliateToPed(true, false, false, true, false));
+    assert(ShouldRetaliateToPed(true, false, false, true, true));
+    assert(ShouldRetaliateToPed(true, false, false, false, false));
+    using policeai::IsMissionPedType;
+    using policeai::IsHostileMissionRelationship;
+    assert(!IsMissionPedType(23));
+    assert(IsMissionPedType(24));
+    assert(IsMissionPedType(25));
+    assert(IsMissionPedType(26));
+    assert(IsMissionPedType(27));
+    assert(IsMissionPedType(28));
+    assert(IsMissionPedType(29));
+    assert(IsMissionPedType(30));
+    assert(IsMissionPedType(31));
+    assert(!IsMissionPedType(32));
+    assert(!IsHostileMissionRelationship(0));
+    assert(!IsHostileMissionRelationship(1));
+    assert(!IsHostileMissionRelationship(2));
+    assert(!IsHostileMissionRelationship(3));
+    assert(IsHostileMissionRelationship(4));
+    assert(IsHostileMissionRelationship(5));
+
+    // Preemptive response covers mission and ambient non-mission hostile
+    // NPCs while excluding neutral pedestrians, players, cops, and officers.
+    using policeai::ShouldEngagePreemptiveThreat;
+    assert(ShouldEngagePreemptiveThreat(true, false, false, false));
+    assert(!ShouldEngagePreemptiveThreat(false, false, false, false));
+    assert(!ShouldEngagePreemptiveThreat(true, true, false, false));
+    assert(!ShouldEngagePreemptiveThreat(true, false, true, false));
+    assert(!ShouldEngagePreemptiveThreat(true, false, false, true));
+
+    // Every Police AI attack target path rejects both local and remote players.
+    // SA:COOP skins change the model, not the remote copy's PLAYER2 ped type.
+    // Therefore every skin uses the same player-identity protection check.
+    using policeai::IsProtectedPlayerPedType;
+    assert(IsProtectedPlayerPedType(0));
+    assert(IsProtectedPlayerPedType(1));
+    assert(!IsProtectedPlayerPedType(2));
+    assert(!IsProtectedPlayerPedType(7));
+    assert(!IsProtectedPlayerPedType(27));
 
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;

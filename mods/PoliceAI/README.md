@@ -1,3 +1,109 @@
+## Police AI 0.9.58: passenger-seat multiplayer vehicle escort
+
+- The convoy controller now treats the local player's occupied vehicle as its moving anchor even when another SA:COOP player is driving. The local player can start USE CRUISER while seated as a passenger, and existing escort cruisers continue following that vehicle from behind.
+- The resolver verifies the vehicle handle against the local player's live ped vehicle pointer. It does not mistake a nearby vehicle or a stale FindPlayerVehicle result for the player's current ride.
+- When the local player exits, backup passengers in that same vehicle receive the normal GTA leave-car task after the seat-transition grace period.
+- Escort cruisers move toward staggered parking positions close behind the player's on-foot position. Once they are within the parking radius, their engines idle and their crews exit. A 12-second timeout prevents the crew from remaining trapped if road navigation cannot reach the parking point.
+- If the player enters another vehicle before the parking sequence finishes, the convoy cancels the pending dismount and resumes following the newly occupied vehicle. If the player transfers directly between two vehicles, backup passengers are still released from the previous ride instead of being left behind.
+- While the player is on foot, officers return to normal on-foot Follow behavior. They are only queued into escort cars again after the player enters a vehicle.
+- This is implemented entirely in the Police AI AML .so. It does not modify SA:COOP APK files or source code.
+
+ARM64 and ARMv7 builds plus regression checks are required. Live multiplayer testing is still needed to verify remote-driver vehicle handles, convoy road navigation, parking distance, passenger exits, and re-entry transitions on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.57: native backup officer map blips
+
+- Police AI creates small blue blips for its own active backup officers using GTA's native `ADD_BLIP_FOR_CHAR`, `CHANGE_BLIP_COLOUR`, `CHANGE_BLIP_SCALE`, and `CHANGE_BLIP_DISPLAY` commands.
+- SA:COOP already has a `G_BLIP` message and a radar-trace scanner in its story sender. That scanner can relay newly created blips while the host is replicating a story mission or a supported activity.
+- Because Police AI creates ordinary GTA character blips after backup officers spawn, those traces are eligible for SA:COOP's existing scanner when it is active. The scanner can associate a blip with the officer's network pedestrian ID or send its current coordinates.
+- This is not an always-on free-roam feature. SA:COOP gates its `G_BLIP` scan to replicated story missions, supported side activities, and its courier activity. In ordinary free roam, the existing sender does not scan or relay arbitrary new blips.
+- No SA:COOP source patch, APK modification, new packet field, or Police AI installation on receiving clients is part of this AML-only implementation.
+- Police AI does not reuse `CPed::bDontDragMeOutCar` or `F_NO_DRAG`. GTA's original vehicle behavior remains untouched.
+
+The local blue blips are created and removed by the Police AI AML `.so`. Existing SA:COOP clients may relay them only during the activities already supported by SA:COOP's native `G_BLIP` sender. Full free-roam synchronization cannot be enabled from the Police AI AML mod alone because the current SA:COOP sender does not expose a general blip-send API and does not run its blip scan in free roam.
+
+The Police AI ARM64 and ARMv7 builds and regression checks must pass. Automated checks do not replace a live two-player test. Verify the blue blips locally and verify their relay during a replicated story mission on the exact GTA SA Android 2.11.311 and SA:COOP build used on device.
+
+## Police AI 0.9.55: safer defensive combat target handling
+
+- Revalidates the selected attacker through GTA's live pedestrian pool before officers receive a combat task.
+- Confirms the resolved pedestrian still maps to the exact handle selected by the damage or hostility scan. This prevents a removed NPC's recycled handle from being treated as the original attacker.
+- Rechecks both the attacker and each officer before issuing native `TASK_KILL_CHAR_ON_FOOT`, and cancels the response if the suspect is no longer valid or has left the protected team's response area.
+- Keeps the existing defensive behavior. Officers still respond to hostile NPCs and NPCs that actually damage the player or a managed officer.
+- Added regression checks for stale, missing, and mismatched pedestrian handles.
+- Build and automated regression checks do not replace in-game combat testing on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI: never retaliate against SA:COOP players
+
+- Local and remote player ped types 0 and 1 are explicitly rejected by every Police AI suspect-selection path.
+- SA:COOP represents remote players as PLAYER2 CPlayerPeds. Changing a player's appearance to an ordinary or custom pedestrian skin changes the model, not the player ped type. The protection therefore does not depend on the skin model.
+- The final suspect-handle validation also rejects player peds before a protection task or air-support attack can be issued, including stale handles.
+- If another player accidentally or intentionally punches, shoots, or otherwise damages a managed backup officer, the backup officers do not retaliate against that player.
+- This rule applies to on-foot attackers and vehicle drivers. The owning player's local Police AI handles that player's own damage response.
+- Regression tests cover both player ped types and non-player ped types.
+
+## Police AI: emergency vehicles ignore traffic lights
+
+- All ground backup agencies share GTA's native `DRIVING_STYLE_AVOID_CARS` value 2 through `policeai::kEmergencyDrivingStyle`.
+- LAPD1, SWAT, FBI, Soldier, and assigned escort cruisers all pass this shared value to native `TASK_CAR_DRIVE_TO_COORD` (05D1).
+- Style 2 avoids obstructing traffic and does not select the separate style 5 mode that obeys traffic lights.
+- The change does not use the plough-through style. Officers still use GTA's road navigation and traffic avoidance behavior.
+- Regression tests assert the shared emergency driving style remains 2.
+
+## Police AI: SA:COOP multiplayer compatibility and synchronization
+
+- The Police AI game-thread update runs from the Android `OS_ApplicationTick` hook after calling the original application tick. It does not run inside SA:COOP's active `CRunningScript::Process` scope.
+- Backup officers are created as ordinary GTA pedestrian-pool entities through the native `CREATE_CHAR` command. Backup vehicles are created through `CREATE_CAR`. They are not registered as mission-only local entities.
+- SA:COOP's existing `Peds::Update` scans eligible local pedestrians and announces them through `G_PED_CREATE` and `G_PED_SYNC`. Its `Vehicles::Update` scans eligible vehicles and announces them through `G_VEH_CREATE` and `G_VEH_SYNC`.
+- The SA:COOP Android source audited for this compatibility check uses a 120 metre announce range for pedestrians and vehicles, with normal removal ranges of 150 metres for pedestrians and 160 metres for vehicles. SA:COOP controls the actual replication and entity lifetime.
+- Other players receive mirrored copies of the backup officers and vehicles. The client that spawned the backup remains responsible for its AI decisions. Remote clients receive replicated movement, health, weapons, aiming, firing, animation, and vehicle-seat state. They do not independently run the Police AI controller for those copies.
+- Other players do not need Police AI installed to see replicated backup units. Native blue backup blips can be relayed by SA:COOP's existing G_BLIP scanner during supported replicated activities. Free-roam blip relay is not provided by the current SA:COOP sender.
+- Player ped types 0 and 1 remain excluded from every Police AI suspect path, independent of the selected pedestrian skin.
+- SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through `G_DAMAGE`. A local GTA damage-attribution scan cannot reliably identify an attacker from damage to another player's remote copy. This build therefore does not claim that one client's backup team can reliably react to attacks on another player's remote copy.
+- The local player's protection and backup-officer self-defense remain damage-confirmed on the client that owns those entities. Automatic defense still respects Follow, Guard, and Hold modes and does not override manual orders.
+- This source audit is based on SA:COOP Android commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`. Multiplayer runtime testing is still required on the exact game and SA:COOP build used on device.
+
+
+## Police AI: protect mission characters from backup retaliation
+
+- GTA mission actors are classified using all eight mission ped types and the active GTA acquaintance relationships.
+- Friendly or neutral mission actors are excluded from retaliation, even if a mission script causes accidental damage to a managed backup officer.
+- Mission actors marked as wanted or hated by the player or backup-officer relationship group remain valid retaliation targets.
+- The same relationship check applies to drivers of vehicles that damage an officer.
+- Normal damage-confirmed protection remains active against non-mission attackers.
+- This is intended to protect story allies such as Ryder, Big Smoke, and Sweet without making hostile mission enemies immune.
+
+## Police AI: passenger vehicle escort lifecycle
+
+- The local player's current occupied vehicle is the convoy anchor, whether the local player or another SA:COOP player is driving.
+- When the player gets out, assigned escort cars move to nearby staggered parking points before their crews dismount.
+- When the player enters another vehicle, escort mode resumes and the backup team follows the new vehicle.
+- Officers on foot are not sent back into escort cars until the player is inside a vehicle.
+
+## Police AI: backup dispatch from any player location
+
+- Ground backup requests are no longer discarded when the player is inside an interior.
+- If the player is indoors or no safe off-screen road-node spawn can be found, the requested LAPD, FBI, SWAT, or military officers are created on foot around the player's current position.
+- Normal road-based vehicle dispatch remains unchanged when a valid road spawn is available.
+- On-foot fallback officers receive their agency loadout and combat profile and enter the existing follow/protection controller.
+- This avoids spawning cars inside buildings or cancelling backup just because the player is away from a road.
+- In-game verification is required in interiors, on beaches, in remote countryside, on mountain terrain, and in normal city streets. Confirm officers appear nearby, follow correctly, and defend the player without clipping or spawning inside geometry.
+
+## Police AI 0.9.54: ambient hostile NPC awareness
+
+- Preemptive threat detection now checks GTA's live acquaintance relationships for all pedestrian types, not only mission actors. Ambient non-mission gang members and criminal NPCs are eligible when GTA marks them as wanted or hated by the local player, SA:COOP player slots, or the backup officer group.
+- Neutral civilians and neutral pedestrians are not attacked just because they are nearby or carry a criminal-looking model. Player ped types, police, and managed backup officers remain excluded.
+- The scan includes hostile NPCs currently inside vehicles as well as on foot. The native combat task is responsible for engaging the selected hostile ped.
+- The existing damage-confirmed fallback remains active for attacks that do not produce a hostile relationship match.
+- In-game testing is still required for ambient gang rivalries, hostile NPCs in vehicles, mission enemies, friendly story characters, and SA:COOP player copies using different skins.
+
+## Police AI 0.9.53: preemptive hostile threat awareness
+
+- Backup officers now scan for nearby hostile mission actors before the player or team takes damage. Mission actors are eligible only when GTA's live acquaintance table marks them as wanted or hated by the player, a SA:COOP player ped type, or the managed backup group. Friendly mission actors remain excluded.
+- Non-mission pedestrians still require GTA damage attribution before backup officers retaliate. Criminal or gang classification and proximity alone never trigger an attack.
+- The scan includes nearby SA:COOP remote player copies regardless of their selected pedestrian skin. Those player peds remain protected and can never become Police AI suspects.
+- Preemptive response runs before the existing damage-confirmed fallback and only interrupts Follow, Guard, or Hold behavior. The existing damage-confirmed protection path remains available for attacks that are not detected before impact.
+- This source-level implementation requires in-game testing with mission red-blip enemies, friendly story characters, mission enemies with hostile relationships near the team, nearby SA:COOP players using different skins, and backup officers under fire. Verify that enemies are engaged while friendly mission actors and all players remain unharmed.
+
 ## Police AI 0.9.52: damage-response crash hardening
 
 - Serializes native script-command execution with an atomic re-entry guard. Each command now uses its own aligned temporary `RunningScript` context instead of sharing one global context, preventing overlapping or re-entrant command processing from corrupting script state.
@@ -38,7 +144,7 @@ In-game verification is required with Police AI backups active. Test melee punch
 - Added a pedestrian-pool reserve check based on the actual vehicle occupant capacity before creating backup peds, preventing a large requested squad from exhausting the native ped pool.
 - Ride With Me overflow officers can now take nearby unoccupied civilian world vehicles. Police AI response vehicles, escort-assigned vehicles, the military truck, and air-support vehicles are excluded from borrowing.
 - Removed the automatic escort dismount cycle when the player leaves their vehicle. Assigned escort drivers remain in their own cars instead of repeatedly exiting and re-entering when the player changes between on-foot and driving.
-- Changed emergency and convoy driving to GTA's native cautious driving style 5, which still routes around traffic and pedestrians while respecting traffic lights. Increased response cruise speed to 45 so units continue to hurry without using the previous more aggressive light-ignoring style.
+- Current ground emergency response driving uses GTA's native driving style 2 for LAPD1, SWAT, FBI, Soldier, and assigned escort cruisers. This avoids obstructing traffic without using the obey-traffic-lights style. Response cruise speed remains 45.
 - This is a source-level implementation. Vehicle model capacity, military soldier seating, M4 loadout, and convoy behavior still require in-game verification on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.30
@@ -399,3 +505,28 @@ CI checks the native walk-style opcode, the Android movement-association refresh
 - The speed threshold continues to release the custom idle-pose suppression and restore the game's normal driver animation hook.
 
 CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a finite 2.5-second duration, never uses opcode `0812`, and retains on-foot-only cleanup. In-game verification is still required for accelerating away, exiting during the idle pose, switching to a motorcycle, and immediately walking/running after exiting.
+
+## Mission cutscene backup persistence (Police AI 0.9.53)
+
+- Mission transitions and cutscenes can temporarily hide the local player ped or replace it with a non-LAPD1 cutscene ped.
+- Police AI now suspends player-dependent gameplay updates during those temporary states instead of treating them as a reason to disable the mod and delete the managed backup team.
+- Existing backup officers and vehicles remain tracked while the player ped is unavailable or uses a temporary cutscene model.
+- Normal Police AI updates and officer pruning resume after the LAPD1 player ped returns. Explicitly pressing STOP AI or disabling Police AI still performs the normal cleanup.
+- CI verifies that missing-player and non-LAPD1 branches return before officer pruning or automatic team deletion.
+
+In-game verification is still required across mission start, mission cutscenes, mission completion, and the return to free roam on GTA SA Android 2.11.311 with SA:COOP. This change preserves managed entities through Police AI's own lifecycle handling. It cannot prevent a mission script or the game engine from explicitly deleting an entity during its own cleanup.
+
+
+### Distant backup officer recovery
+
+When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from the player are moved near the player so they can rejoin the team. Recovered officers are placed around the player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
+
+
+### Ground backup road-node search in hilly districts
+
+- Ground backup spawning samples 16 directions at five distances around the player instead of checking only seven points behind the player's heading.
+- The native GTA closest-car-node query remains responsible for selecting actual road nodes. The acceptance policy allows a larger elevation difference for hilly areas such as Garcia while keeping the selected node within a safe distance of the player.
+- Off-screen road nodes are preferred to reduce visible vehicle pop-in. If all valid nearby road nodes are visible, the best valid node can still be used instead of incorrectly declaring the district unreachable.
+- If no usable car-path node exists, Police AI retains its on-foot fallback and logs the number of probes and valid candidates.
+
+CI tests the road-node distance and elevation limits and verifies the expanded multi-direction search. In-game checks are still required across Garcia, other San Fierro hills, Los Santos, countryside roads, and interior transitions.

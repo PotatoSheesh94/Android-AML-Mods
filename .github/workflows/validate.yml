@@ -50,6 +50,7 @@ jobs:
           test -f mods/PoliceAI/Application.mk
           test -f mods/PoliceAI/include/ride_along_timing.h
           test -f mods/PoliceAI/include/officer_combat_policy.h
+          test -f mods/PoliceAI/include/backup_blip_policy.h
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
@@ -88,6 +89,172 @@ jobs:
             -o build/tests/policeai-safety-policy-test
           ./build/tests/policeai-safety-policy-test
 
+      - name: Verify Police AI mission cutscene backup persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'Suspending Police AI gameplay updates while the player ped is unavailable.' mods/PoliceAI/main.cpp
+          grep -Fq 'a mission or cutscene uses a non-LAPD1 player ped' mods/PoliceAI/main.cpp
+          grep -Fq 'Existing backup officers and vehicles are being preserved.' mods/PoliceAI/main.cpp
+          grep -Fq 'if (playerContextSuspended)' mods/PoliceAI/main.cpp
+          grep -Fq 'PruneOfficers();' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void UpdatePoliceAI(uint64_t now)")
+          end = source.index("\n    // Anti team kill:", start)
+          update = source[start:end]
+          missing = update.index("if (!player)")
+          wrong_model = update.index("if (!IsLAPD1Player(player))")
+          prune = update.index("PruneOfficers();")
+          assert missing < prune, "Do not prune managed officers while the player ped is missing"
+          assert wrong_model < prune, "Do not prune managed officers during a non-LAPD1 mission cutscene"
+          assert "DisablePoliceAI(true)" not in update[missing:prune], "Do not delete the team during temporary player-ped transitions"
+          print("Police AI mission cutscene preservation contract passed.")
+          PY
+
+      - name: Verify Police AI distant backup recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kFollowTeleportDistanceSquared = 80.0f * 80.0f' mods/PoliceAI/include/backup_teleport_policy.h
+          grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'RecoverDistantFollowOfficers(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x00A1).I(handle)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsInVehicle(officer)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsAssignedConvoyOfficer(handle)' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void RecoverDistantFollowOfficers")
+          end = source.index("void ApplyMode", start)
+          recovery = source[start:end]
+          assert "g_mode != OfficerMode::Follow" in recovery
+          assert "DistanceSquared(PedPosition(officer), playerPosition)" in recovery
+          assert "IsInVehicle(officer)" in recovery
+          assert "playerArea" in recovery
+          assert "g_rideAlongPendingHandles" in recovery
+          assert "destination.x" in recovery and "destination.y" in recovery
+          assert "g_lastFollowRecoveryMs" in recovery
+          print("Police AI distant on-foot backup recovery contract passed.")
+          PY
+
+      - name: Verify Police AI hilly-district road node search
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kBackupRoadNodeMinDistanceSquared = 90.0f * 90.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMaxDistanceSquared = 260.0f * 260.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMaxHeightDifference = 14.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'IsUsableBackupRoadNode' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("bool FindBackupRoadSpawn")
+          end = source.index("bool IsConvoyRider", start)
+          search = source[start:end]
+          assert "kDirectionCount = 16" in search, "Search the full area around the player"
+          assert "105.0f, 145.0f, 185.0f, 225.0f, 255.0f" in search, "Probe several distances"
+          assert "FindClosestBackupRoadNode" in search, "Use GTA's native car-path node query"
+          assert "kRoadNodeHeightTolerance" in search
+          assert "IsUsableBackupRoadNode" in search
+          assert "foundOffScreenNode" in search, "Prefer off-screen vehicle creation"
+          assert "Ground backup road-node search found no usable car-path node" in search
+          assert "Ground backup road-node search selected a GTA car-path node" in search
+          print("Police AI expanded road-node search contract passed.")
+          PY
+
+      - name: Verify Police AI emergency driving style
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'constexpr int kEmergencyDrivingStyle = 2;' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'assert(policeai::kEmergencyDrivingStyle == 2);' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          test "$(grep -Fc 'policeai::kEmergencyDrivingStyle' mods/PoliceAI/main.cpp)" -ge 3
+          ! grep -Eq 'kBackup(Response|Convoy)DrivingStyle = 5' mods/PoliceAI/main.cpp
+          echo "All Police AI ground emergency driving tasks use GTA driving style 2."
+
+      - name: Verify Police AI SA:COOP synchronization contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          tick_start = source.index("bool HookApplicationTick(float deltaTime)")
+          tick_end = source.index("\n    }", tick_start) + 6
+          tick = source[tick_start:tick_end]
+          assert "g_originalApplicationTick(deltaTime)" in tick, "Preserve the original Android application tick"
+          assert tick.index("g_originalApplicationTick(deltaTime)") < tick.index("GameThreadTick();"), "Run Police AI after the original application tick"
+          assert "OS_ApplicationTick hook installed" in source, "Use the Android game-thread scheduler"
+          assert "ScriptCommand(0x009A)" in source, "Create backup officers as ordinary GTA pedestrians"
+          assert "ScriptCommand(0x00A5)" in source, "Create backup vehicles as ordinary GTA vehicles"
+          assert "ScriptCommand(0x0129)" in source, "Create vehicle backup drivers through the normal GTA ped pool"
+          assert "IsProtectedPlayerPedType(pedType)" in source
+          assert "IsProtectedPlayerPedType(driverType)" in source
+          assert "IsProtectedPlayerPedType(type)" in source
+          assert "FindNearestCoopPlayerAttacker" not in source, "Do not use local damage attribution on SA:COOP's damage-proof remote player copies"
+          print("Police AI SA:COOP scheduler, entity creation, and player-immunity contracts passed.")
+          PY
+
+      - name: Verify Police AI mission and ambient hostile threat awareness
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'FindNearestPreemptiveThreat(player, 60.0f)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'Preemptive threat response activated.' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldEngagePreemptiveThreat(true, false, false, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("int FindNearestPreemptiveThreat")
+          end = source.index("int FindNearestAttacker", start)
+          scan = source[start:end]
+          assert "IsHostilePedTypeToProtectedTeam(pedType)" in scan
+          assert "IsMissionPedType" not in scan, "Ambient non-mission NPCs must also be scanned"
+          assert "IsProtectedPlayerPedType" in scan
+          assert "IsOfficerHandle" in scan
+          assert "IsInVehicle(candidate)" not in scan, "Hostile NPCs inside vehicles must also be considered"
+          assert "protectedTargets.push_back(handle)" in scan
+          defense = source.index("const int preemptiveThreatHandle = FindNearestPreemptiveThreat")
+          damage = source.index("const int attackerHandle = FindNearestAttacker(player, 55.0f)", defense)
+          assert defense < damage, "Preemptive threat detection must run before damage-confirmed fallback"
+          assert "IsHostilePedTypeToPlayerType(pedType, 0)" in source
+          assert "IsHostilePedTypeToPlayerType(pedType, 1)" in source
+          print("Police AI mission and ambient hostile threat awareness contract passed.")
+          PY
+
+      - name: Verify Police AI native backup officer blips
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'ScriptCommand(0x0187).I(handle).Out(&blip).Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x018B).I(blip).I(3)' mods/PoliceAI/main.cpp
+          grep -Fq 'UpdateBackupOfficerBlips(updateNow)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0164).I(blipHandle).Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'for (int handle : g_officers)' mods/PoliceAI/main.cpp
+          grep -Fq 'for (int handle : g_backupOfficerHandles)' mods/PoliceAI/main.cpp
+          grep -Fq 'for (int handle : g_backupRappelHandles)' mods/PoliceAI/main.cpp
+          grep -Fq 'SA:COOP can relay newly created radar traces through its existing G_BLIP' mods/PoliceAI/main.cpp
+          if grep -Fq 'X_BACKUP' mods/PoliceAI/main.cpp || grep -Fq 'F_NO_DRAG' mods/PoliceAI/main.cpp; then
+            echo "Police AI must not add a custom SA:COOP protocol marker or borrow the no-drag flag."
+            exit 1
+          fi
+          echo "Police AI native local backup blip contracts passed."
+
+      - name: Verify Police AI combat target handle safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'IsCurrentPedHandle(handle, g_getPedRef(ped))' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker))' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle(handle, g_getPedRef(officer))' mods/PoliceAI/main.cpp
+          grep -Fq 'GetAttackerByHandle(suspectHandle, player' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'IsCurrentPedHandle(12, 13)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          echo "Police AI combat target handle safety contract passed."
+
       - name: Verify Police AI backup protection-only contract
         shell: bash
         run: |
@@ -100,8 +267,25 @@ jobs:
           grep -Fq 'FindNearestAttacker(player, 80.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'Fixed LAPD detail size. Never scan nearby pedestrians.' mods/PoliceAI/main.cpp
           grep -Fq 'Officer self-defense activated.' mods/PoliceAI/main.cpp
+          grep -Fq 'policeai::IsMissionPedType(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
+          grep -Fq 'return pedType >= 24 && pedType <= 31;' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ScriptCommand(0x07E8).I(5)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToBackup(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToBackup(driverType)' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldRetaliateToPed(true, false, false, true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldRetaliateToPed(true, false, false, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Officers entering defensive response. Confirmed attacker=' mods/PoliceAI/main.cpp
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
+          grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'IsProtectedPlayerPedType(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerPedType(driverType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerPedType(type)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerPedType(0)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsProtectedPlayerPedType(1)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'SA:COOP skins change the model' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'changes the model, not the player ped type' mods/PoliceAI/README.md
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x051B)' mods/PoliceAI/main.cpp
           grep -Fq 'Backup officer run-over confirmed by GTA damage attribution' mods/PoliceAI/main.cpp
@@ -119,6 +303,12 @@ jobs:
           grep -Fq 'unit.unseatedSinceMs, 8000' mods/PoliceAI/main.cpp
           grep -Fq 'if (occupiedVehicle >= 0)' mods/PoliceAI/main.cpp
           grep -Fq 'Escort assignment lost after officer remained on foot' mods/PoliceAI/main.cpp
+          grep -Fq 'SpawnBackupOfficersOnFoot(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'no reachable road spawn was available' mods/PoliceAI/main.cpp
+          if grep -Fq 'Police vehicle backup is available outdoors only.' mods/PoliceAI/main.cpp; then
+            echo "Backup dispatch must not be rejected inside interiors."
+            exit 1
+          fi
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
           start = source.index("void EnsureLAPD1WalkStyle")
@@ -147,6 +337,41 @@ jobs:
           motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
           motorcycle = vehicle[motorcycle_start:motorcycle_end]
           assert "g_lapd1VehicleIdlePoseActive = false;" in motorcycle, "Motorcycle path must release car idle animation suppression"
+          dismount_start = source.index("void UpdateDismountWithPlayer")
+          dismount_end = source.index("void EscortWithDispatchCar", dismount_start)
+          dismount = source[dismount_start:dismount_end]
+          assert "g_playerLastDrivenHandle = current;" in dismount, "Track any occupied vehicle, including a passenger ride driven by another player"
+          assert "GetPedVehicleHandle(handle) == g_playerLastDrivenHandle" in dismount, "Backup passengers in the occupied player vehicle must disembark"
+          assert "GetVehicleDriverHandle(current) != playerHandle" not in dismount, "Passenger-seat exits must not be ignored"
+          assert "current != g_playerLastDrivenHandle" in dismount, "A rapid transfer to another vehicle must still release passengers from the previous ride"
+          assert "previousVehicle" in dismount, "Preserve the previous occupied vehicle during rapid passenger transfers"
+          assert "ScriptCommand(0x0633).I(handle).Run()" in dismount, "Passengers in the player's vehicle must still disembark normally"
+          convoy_start = source.index("void UpdateBackupConvoy")
+          convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "ResolvePlayerOccupiedVehicle" in convoy, "Convoy anchor must accept a passenger in another player's vehicle"
+          assert "g_convoyDisembarkPending" in convoy, "Vehicle exit must start the escort parking and dismount sequence"
+          assert "ScriptCommand(0x05D1)" in convoy, "Escort cruisers must drive to nearby parking positions"
+          assert "now >= g_convoyDisembarkDeadlineMs" in convoy, "Escort parking must have a bounded timeout"
+          assert "ScriptCommand(0x0633).I(handle).Run()" in convoy, "Escort crews must exit after parking"
+          assert "if (g_convoyForceAll && playerInVehicle)" in convoy, "Officers must only re-enter escort cars while the player is in a vehicle"
+          print("Police AI passenger vehicle escort regression contracts passed.")
+          spawn_start = source.index("bool SpawnBackupOfficersOnFoot")
+          spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
+          fallback = source[spawn_start:spawn_end]
+          assert "ScriptCommand(0x009A)" in fallback, "Location fallback must create officers directly at the player location"
+          assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
+          assert "ApplyBackupCombatProfile(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency combat profile"
+          assert "SetMode(OfficerMode::Follow)" in fallback, "Fallback officers must enter the existing follow controller"
+          assert "g_backupOnFootFallbackActive = true" in fallback, "On-foot dispatch must hold the backup slot while officers remain alive"
+          assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
+          dispatch_start = source.index("void UpdateBackupSpawning")
+          dispatch_end = source.index("void BeginSwatHelicopterDeparture", dispatch_start)
+          dispatch = source[dispatch_start:dispatch_end]
+          assert "SpawnBackupOfficersOnFoot(player, now)" in dispatch, "Interior and failed road spawns must use the on-foot fallback"
+          assert 'g_backupRequestQueue.empty())' in dispatch, "Backup requests must be processed without an outdoor-area gate"
+          assert "Police vehicle backup is available outdoors only." not in dispatch, "Interior dispatch must not be cancelled"
+          print("Police AI location-independent backup dispatch contracts passed.")
           print("LAPD1 native SWAT and vehicle idle animation contracts passed.")
           PY
 
