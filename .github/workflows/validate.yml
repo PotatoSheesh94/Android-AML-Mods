@@ -689,6 +689,7 @@ jobs:
           ridealong = source[ridealong_start:ridealong_end]
           assert "CollectProtectedPlayerHandles(localPlayer)" in ridealong
           assert "GetVehicleDriverHandle(occupiedVehicle) == state.playerHandle" in ridealong
+          assert "threatAssignment->suspectHandle >= 0" in ridealong
           assert "ShouldBoardSharedPlayerVehicle" in ridealong
           assert "GetVehiclePassengerCapacity(state.vehicleHandle)" in ridealong
           assert "ScriptCommand(0x05CA)" in ridealong
