@@ -323,7 +323,7 @@ jobs:
           grep -Fq 'for (int handle : g_officers)' mods/PoliceAI/main.cpp
           grep -Fq 'for (int handle : g_backupOfficerHandles)' mods/PoliceAI/main.cpp
           grep -Fq 'for (int handle : g_backupRappelHandles)' mods/PoliceAI/main.cpp
-          grep -Fq 'SA:COOP can relay newly created radar traces through its existing G_BLIP' mods/PoliceAI/main.cpp
+          grep -Fq 'SA:COOP's G_BLIP story relay is host/activity scoped' mods/PoliceAI/main.cpp
           if grep -Fq 'X_BACKUP' mods/PoliceAI/main.cpp || grep -Fq 'F_NO_DRAG' mods/PoliceAI/main.cpp; then
             echo "Police AI must not add a custom SA:COOP protocol marker or borrow the no-drag flag."
             exit 1
@@ -351,7 +351,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.76' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.77' mods/PoliceAI/main.cpp
           grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
