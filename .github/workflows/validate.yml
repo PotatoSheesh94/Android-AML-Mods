@@ -192,6 +192,34 @@ jobs:
           print("Police AI SA:COOP scheduler, entity creation, and player-immunity contracts passed.")
           PY
 
+      - name: Verify Police AI preemptive hostile threat awareness
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'FindNearestPreemptiveThreat(player, 60.0f)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0457).I(handle).I(targetHandle).Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostileMissionPedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
+          grep -Fq 'Preemptive threat response activated.' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldEngagePreemptiveThreat(true, true, false' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldEngagePreemptiveThreat(false, false, true' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("int FindNearestPreemptiveThreat")
+          end = source.index("int FindNearestAttacker", start)
+          scan = source[start:end]
+          assert "IsHostileMissionPedTypeToBackup(pedType)" in scan
+          assert "IsHostileMissionPedTypeToPlayerType(pedType, 1)" in scan
+          assert "IsProtectedPlayerPedType" in scan
+          assert "IsOfficerHandle" in scan
+          assert "IsInVehicle(candidate)" in scan
+          assert "protectedTargets.push_back(handle)" in scan
+          defense = source.index("const int preemptiveThreatHandle = FindNearestPreemptiveThreat")
+          damage = source.index("const int attackerHandle = FindNearestAttacker(player, 55.0f)", defense)
+          assert defense < damage, "Preemptive threat detection must run before damage-confirmed fallback"
+          print("Police AI preemptive threat awareness and player-safety contract passed.")
+          PY
+
       - name: Verify Police AI backup protection-only contract
         shell: bash
         run: |
