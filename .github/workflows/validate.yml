@@ -144,8 +144,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'kBackupRoadNodeMinDistanceSquared = 90.0f * 90.0f' mods/PoliceAI/include/backup_road_node_policy.h
-          grep -Fq 'kBackupRoadNodeMaxDistanceSquared = 260.0f * 260.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMinDistanceSquared = 20.0f * 20.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMaxDistanceSquared = 80.0f * 80.0f' mods/PoliceAI/include/backup_road_node_policy.h
           grep -Fq 'kBackupRoadNodeMaxHeightDifference = 14.0f' mods/PoliceAI/include/backup_road_node_policy.h
           grep -Fq 'IsUsableBackupRoadNode' mods/PoliceAI/tests/ride_along_timing_test.cpp
           python3 - <<'PY'
@@ -154,7 +154,8 @@ jobs:
           end = source.index("bool IsConvoyRider", start)
           search = source[start:end]
           assert "kDirectionCount = 16" in search, "Search the full area around the player"
-          assert "105.0f, 145.0f, 185.0f, 225.0f, 255.0f" in search, "Probe several distances"
+          assert "25.0f, 35.0f, 45.0f, 55.0f, 65.0f, 75.0f" in search, "Probe only nearby streamed road distances"
+          assert "kPreferredSpawnDistance = 50.0f" in search, "Prefer a nearby response spawn"
           assert "FindClosestBackupRoadNode" in search, "Use GTA's native car-path node query"
           assert "kRoadNodeHeightTolerance" in search
           assert "IsUsableBackupRoadNode" in search
@@ -420,6 +421,9 @@ jobs:
           spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
           fallback = source[spawn_start:spawn_end]
           assert "ScriptCommand(0x009A)" in fallback, "Location fallback must create officers directly at the player location"
+          assert "const float spawnZ = origin.z;" in fallback, "On-foot backup spawns must use the player's loaded surface height"
+          assert ".F(x).F(y).F(spawnZ)" in fallback, "On-foot backup officers must not spawn below the ground"
+          assert "origin.z - 1.0f" not in fallback, "On-foot backup officers must not be placed one metre underground"
           assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
           assert "ApplyBackupCombatProfile(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency combat profile"
           assert "SetMode(OfficerMode::Follow)" in fallback, "Fallback officers must enter the existing follow controller"
@@ -792,7 +796,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.68" in source, "Police AI version must be 0.9.68"
+          assert "0.9.69" in source, "Police AI version must be 0.9.69"
           print("Police AI unlimited independent squads with fair distribution and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
