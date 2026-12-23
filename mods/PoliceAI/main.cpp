@@ -6002,7 +6002,6 @@ namespace
         if (!localPlayer || g_mode == OfficerMode::Off || !g_getPed || !g_getPedRef)
             return;
         const std::vector<int> connectedPlayers = CollectProtectedPlayerHandles(localPlayer);
-        const int localPlayerHandle = g_getPedRef(localPlayer);
         for (SharedOfficerSquad& squad : g_sharedOfficerSquads)
         {
             if (squad.playerHandle < 0 ||
