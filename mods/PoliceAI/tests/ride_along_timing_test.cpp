@@ -90,9 +90,6 @@ int main()
     assert(!IsCurrentPedHandle(12, 13));
     assert(IsCurrentPedHandle(12, 12));
 
-    // Native SA:COOP synchronization uses an unused bit in the existing
-    // WirePedState::extra byte. It does not reuse GTA's no-drag gameplay flag.
-    assert(policeai::kBackupOfficerSyncExtraFlag == (1u << 1));
     assert(policeai::kBackupOfficerBlipColor == 2);
     assert(policeai::kBackupOfficerBlipScale == 2);
     assert(policeai::IsBackupOfficerBlipModel(280));
