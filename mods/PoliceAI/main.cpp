@@ -391,6 +391,7 @@ namespace
     Vec3 g_backupArrivalNode{};
     bool g_backupArrivalNodeValid = false;
     bool g_backupAlternateRouteActive = false;
+    bool g_backupRouteBlocked = false;
     Vec3 g_backupAlternateRoutePlayerPosition{};
     Vec3 g_backupLastDriveTarget{};
     Vec3 g_backupLastProgressPosition{};
@@ -5195,6 +5196,7 @@ namespace
             g_backupArrivalHandledAtMs = 0;
             g_backupArrivalNodeValid = false;
             g_backupAlternateRouteActive = false;
+            g_backupRouteBlocked = false;
             g_backupDriveTaskIssued = false;
             g_backupProgressSampleValid = false;
             g_backupLastProgressSampleMs = 0;
@@ -6096,11 +6098,12 @@ namespace
             return;
 
         const Vec3 currentPlayerPosition = PedPosition(player);
-        if (g_backupAlternateRouteActive &&
+        if ((g_backupAlternateRouteActive || g_backupRouteBlocked) &&
             DistanceSquared(currentPlayerPosition, g_backupAlternateRoutePlayerPosition) > 400.0f)
         {
             g_backupAlternateRouteActive = false;
-            WriteLog("INFO", "Player moved more than 20 metres. Releasing the previous alternate road approach.");
+            g_backupRouteBlocked = false;
+            WriteLog("INFO", "Player moved more than 20 metres. Releasing the previous alternate or blocked road approach.");
         }
         Vec3 arrivalNode{};
         float arrivalHeading = 0.0f;
@@ -6112,6 +6115,15 @@ namespace
         }
         if (!g_backupArrivalNodeValid)
             return;
+
+        // Keep a cruiser stopped when every nearby alternate approach failed.
+        // Do not restore its cruise speed on the next 120 ms tick and resume
+        // pushing into the same wall. A substantial player move unlocks routing.
+        if (g_backupRouteBlocked)
+        {
+            ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
+            return;
+        }
 
         // Read the actual vehicle coordinates through GTA's native opcode.
         // A pedestrian memory offset is not a safe way to read CVehicle position.
@@ -6211,6 +6223,7 @@ namespace
                 target = alternateNode;
                 remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
                 g_backupStalledSinceMs = 0;
+                g_backupRouteBlocked = false;
                 g_backupProgressSampleValid = false;
                 WriteLog("WARN", "Backup cruiser stalled on its first approach. Selected a different nearby GTA road node instead of repeatedly forcing the same route. vehicle=%d old_target=(%.1f,%.1f,%.1f) alternate=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f).",
                     g_backupVehicleHandle, g_backupLastDriveTarget.x, g_backupLastDriveTarget.y,
@@ -6224,6 +6237,8 @@ namespace
                 // than reissuing the same blocked route and letting it keep
                 // pushing into a wall. A meaningful player move unlocks retry.
                 ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
+                g_backupRouteBlocked = true;
+                g_backupAlternateRoutePlayerPosition = currentPlayerPosition;
                 g_backupStalledSinceMs = now;
                 ++g_backupStallRecoveryCount;
                 WriteLog("ERROR", "Backup cruiser cannot find an alternate nearby road approach. Holding position instead of ramming the obstruction. vehicle=%d target=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) attempts=%d.",
