@@ -3919,8 +3919,6 @@ namespace
         const bool playerInVehicle = ResolvePlayerOccupiedVehicle(player,
             playerHandle, playerVehicleHandle, playerVehicleModel,
             playerVehicleDriver, playerIsOnBike);
-        g_convoyPlayerInVehicle = playerInVehicle;
-
         // Confirm a real, sustained on-foot state before dismounting an
         // escort crew. Brief vehicle-query misses and quick vehicle swaps
         // must not start the parking and exit sequence.
@@ -3935,6 +3933,9 @@ namespace
             g_convoyPlayerOutSinceMs = 0;
         const bool playerStayedOnFoot = playerPedOnFoot &&
             policeai::HasTimedOut(now, g_convoyPlayerOutSinceMs, 1800);
+        // Preserve the previous in-vehicle state through transient resolver
+        // misses until the ped itself has remained on foot for the full grace.
+        g_convoyPlayerInVehicle = playerInVehicle || !playerStayedOnFoot;
 
         // Only queue officers into escort cars while the local player is inside
         // a vehicle. On foot, officers leave their cruisers and follow normally.
