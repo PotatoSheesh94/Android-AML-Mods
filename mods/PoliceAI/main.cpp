@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.64, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.65, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -496,10 +496,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.64", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.65", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.63 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.65 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3989,19 +3989,11 @@ namespace
                 g_convoyCruisers.size(), g_playerLastDrivenHandle);
         }
 
-        // Pending officers wait at their current location instead of running
-        // after the player while the controller streams or creates a cruiser.
-        if (g_convoyModeActive && playerInVehicle && now >= g_convoyNextHoldAtMs)
-        {
-            for (int handle : g_convoyPendingOfficerHandles)
-            {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
-                    GetPedVehicleHandle(handle) < 0)
-                    ScriptCommand(0x05B9).I(handle).I(2500).Run();
-            }
-            g_convoyNextHoldAtMs = now + 1800;
-        }
+        // Do not continuously refresh TASK_STAND_STILL for queued officers.
+        // Reissuing a 2.5-second hold every 1.8 seconds continually resets
+        // their task state and can leave them frozen while waiting for a car.
+        // Their normal Follow/ambient tasks are allowed to run until a vehicle
+        // assignment is ready.
 
         const bool hasPlayerVehicle = playerVehicleHandle >= 0 &&
             g_getVehicle && g_getVehicle(playerVehicleHandle);
@@ -4041,15 +4033,14 @@ namespace
                     g_convoyExitStates.erase(state);
                 continue;
             }
-            if (state == g_convoyExitStates.end() ||
-                policeai::HasTimedOut(now, state->lastIssuedAtMs, 2600))
+            // Issue one exit task and allow GTA to finish it. Repeatedly
+            // issuing TASK_LEAVE_ANY_CAR every 2.6 seconds can interrupt the
+            // current exit animation and make officers enter/exit indefinitely.
+            if (state == g_convoyExitStates.end())
             {
                 ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
-                if (state == g_convoyExitStates.end())
-                    g_convoyExitStates.push_back({handle, now});
-                else
-                    state->lastIssuedAtMs = now;
-                WriteLog("INFO", "Escort assignment waiting for officer to exit current vehicle. officer=%d vehicle=%d.",
+                g_convoyExitStates.push_back({handle, now});
+                WriteLog("INFO", "Escort assignment issued one exit task and is waiting for GTA to complete it. officer=%d vehicle=%d.",
                     handle, occupiedVehicle);
             }
         }
@@ -4247,27 +4238,25 @@ namespace
                         ++i;
                         continue;
                     }
-                    if (policeai::HasTimedOut(now, unit.boardingStartedAtMs, 33000))
+                    if (policeai::HasTimedOut(now, unit.boardingStartedAtMs, 22000))
                     {
-                        WriteLog("WARN", "Officer could not enter the cruiser. Trying another. officer=%d vehicle=%d.",
-                            unit.officerHandle, unit.vehicleHandle);
+                        // Do not cycle the same officer through repeated
+                        // enter/exit attempts. Retire this vehicle reservation,
+                        // clear the expired task, and return the officer to
+                        // normal follow behavior so they cannot remain frozen.
                         const int releasedOfficer = unit.officerHandle;
+                        WriteLog("WARN", "Cruiser boarding timed out. Releasing the single-driver reservation and returning officer to Follow. officer=%d vehicle=%d.",
+                            releasedOfficer, unit.vehicleHandle);
                         g_convoyBlockedVehicleHandles.push_back(unit.vehicleHandle);
                         if (unit.ownedVehicle)
                             RetireOwnedConvoyVehicle(unit.vehicleHandle);
                         g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
-                        ScriptCommand(0x05E1).I(releasedOfficer).Run(); // clear the stuck task
-                        QueueConvoyOfficer(releasedOfficer);
+                        ScriptCommand(0x05E1).I(releasedOfficer).Run();
+                        SetMode(OfficerMode::Follow);
                         continue;
                     }
-                    if (!unit.lastOrderMs || now - unit.lastOrderMs >= 16000)
-                    {
-                        ScriptCommand(0x020A).I(unit.vehicleHandle).I(1).Run(); // unlock
-                        ScriptCommand(0x05CB).I(unit.officerHandle).I(unit.vehicleHandle).I(15000).Run();
-                        unit.lastOrderMs = now;
-                        WriteLog("INFO", "Issued or retried TASK_ENTER_CAR_AS_DRIVER for available police vehicle. officer=%d vehicle=%d model=%d.",
-                            unit.officerHandle, unit.vehicleHandle, unit.vehicleModel);
-                    }
+                    // The initial TASK_ENTER_CAR_AS_DRIVER is allowed to run
+                    // to completion. Never reissue it while GTA owns the task.
                     ++i;
                     continue;
                 }
