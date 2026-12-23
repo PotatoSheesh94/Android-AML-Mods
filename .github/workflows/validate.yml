@@ -832,7 +832,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
-          grep -Fq 'FindNearestPreemptiveThreatForPlayer' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestAimingAttacker' mods/PoliceAI/main.cpp
           grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
           grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
           grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
