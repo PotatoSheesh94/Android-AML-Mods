@@ -6959,9 +6959,11 @@ namespace
                 g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
 
-        // Keep independent protection for every connected player, but only
-        // select attackers that GTA's damage attribution confirms. Do not
-        // infer hostility by calling SCM 07E8, which changes relationships.
+        // Keep independent protection for every connected player. GTA
+        // damage attribution confirms completed attacks, while the verified
+        // ARM64 task reader catches active melee, gun, and gang-driveby
+        // targeting before damage is applied. Never call SCM 07E8 here because
+        // it changes relationships instead of reading them.
         std::vector<int> claimedTargets;
         std::vector<SharedProtectionAssignment> assignments;
         assignments.reserve(protectedPlayers.size());
