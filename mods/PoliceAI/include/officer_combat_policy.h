@@ -29,8 +29,12 @@ namespace policeai
             (!isMissionActor || isHostileMissionActor);
     }
 
-    // Player ped types are always protected. They must never become a
-    // Police AI suspect, regardless of damage attribution or mission state.
+    // SA:COOP remote copies are PLAYER2 CPlayerPeds (ped type 1). Their
+    // selected pedestrian skin changes the model, not their player identity
+    // or ped type. Keep this check model-independent so custom and ordinary
+    // pedestrian skins receive exactly the same protection.
+    // Player ped types are never valid Police AI suspects, regardless of
+    // damage attribution, mission state, or the selected skin.
     inline bool IsProtectedPlayerPedType(int pedType) noexcept
     {
         return pedType == 0 || pedType == 1;
