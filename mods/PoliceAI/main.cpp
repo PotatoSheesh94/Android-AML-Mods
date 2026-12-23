@@ -2134,7 +2134,8 @@ namespace
         const bool activeSprintTask = HasActiveTaskRecord(0x05D3, officer);
         const bool targetMoved = state != g_followMovementStates.end() &&
             state->targetHandle == targetHandle &&
-            DistanceSquared(state->lastTargetPosition, targetPosition) >=\n                policeai::kFollowTargetRefreshDistance * policeai::kFollowTargetRefreshDistance;
+            DistanceSquared(state->lastTargetPosition, targetPosition) >=
+                policeai::kFollowTargetRefreshDistance * policeai::kFollowTargetRefreshDistance;
         if (sameTargetAndMode && elapsed < policeai::kFollowTaskRefreshMs)
             return true;
         if (sameTargetAndMode && activeSprintTask && !targetMoved && elapsed < policeai::kFollowBurstTaskDurationMs)
