@@ -2,23 +2,31 @@
 
 namespace policeai
 {
-    // GTA mission actors must never become backup-officer retaliation targets.
-    // PEDTYPE_MISSION1 through PEDTYPE_MISSION4 are reserved for mission actors.
+    // GTA reserves ped types 24 through 31 for mission actors.
     inline bool IsMissionPedType(int pedType) noexcept
     {
-        return pedType >= 25 && pedType <= 28;
+        return pedType >= 24 && pedType <= 31;
+    }
+
+    // Only mission actors that GTA's own acquaintance table marks as wanted
+    // or hated by the player or backup officers may be retaliation targets.
+    inline bool IsHostileMissionRelationship(int relationship) noexcept
+    {
+        return relationship == 4 || relationship == 5;
     }
 
     // A nearby criminal, gang member, or shooter is not automatically an
     // attacker. Only native damage attribution against the actual victim qualifies.
-    // Mission actors are excluded even when a mission script or cutscene causes damage.
+    // Friendly mission actors remain protected, while hostile mission actors qualify.
     inline bool ShouldRetaliateToPed(
         bool damagedVictim,
         bool isPlayer,
         bool isManagedOfficer,
-        bool isMissionActor) noexcept
+        bool isMissionActor,
+        bool isHostileMissionActor) noexcept
     {
-        return damagedVictim && !isPlayer && !isManagedOfficer && !isMissionActor;
+        return damagedVictim && !isPlayer && !isManagedOfficer &&
+            (!isMissionActor || isHostileMissionActor);
     }
 
     // Automatic defense may interrupt only idle team behavior, never a
