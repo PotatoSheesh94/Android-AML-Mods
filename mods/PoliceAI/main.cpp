@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.66, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.67, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -499,7 +499,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.66", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.66 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.67 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -4122,6 +4122,16 @@ namespace
 
         if (!playerInVehicle)
         {
+            // Do not run convoy parking or crew-exit work merely because
+            // ResolvePlayerOccupiedVehicle returned false for one frame.
+            // The ped itself must remain on foot for the same grace period
+            // used to begin disembarking. Otherwise a transient SA:COOP/native
+            // vehicle-handle miss can issue TASK_LEAVE_ANY_CAR to an entire
+            // escort crew, after which the boarding scheduler reassigns them
+            // and produces the observed exit/re-enter loop.
+            if (!playerStayedOnFoot)
+                return;
+
             if (g_convoyDisembarkPending)
             {
                 const Vec3 onFootPosition = PedPosition(player);
@@ -8159,8 +8169,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.66 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.66 native backend ready.");
+    logger->Info("Police AI 0.9.67 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.67 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
