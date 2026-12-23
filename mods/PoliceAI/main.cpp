@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.81, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.82, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3034,23 +3034,30 @@ namespace
                 continue;
 
             const int vehicleHandle = GetPedVehicleHandle(playerHandle);
-            // Only the protected player driving their vehicle can activate
-            // this behavior. An officer can never take the driver seat.
-            if (vehicleHandle < 0 || GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+            // The protected player may occupy any seat. Backup officers remain
+            // passengers and never take control of the vehicle.
+            if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle))
                 continue;
 
             int32_t speedBits = 0;
             ScriptCommand(0x02E3).I(vehicleHandle).Out(&speedBits).Run();
             float speed = 0.0f;
             std::memcpy(&speed, &speedBits, sizeof(speed));
-            if (!std::isfinite(speed) || speed < 2.0f || speed > 200.0f)
+            // Passenger drive-by is also valid while stopped or reversing.
+            if (!std::isfinite(speed) || std::fabs(speed) > 200.0f)
                 continue;
 
-            // Only use GTA-confirmed damage attribution here. The old
-            // relationship scan depended on SCM 07E8, which mutates the
-            // relationship table instead of reading it.
-            const int targetHandle = FindNearestAttacker(protectedPlayer, 60.0f);
+            // First accept GTA's confirmed attacker. On ARM64, also detect an
+            // NPC whose verified native melee, gun, or gang-driveby task is
+            // already targeting this player. This starts the response before
+            // damage is applied, including against shooters in other vehicles.
+            int targetHandle = FindNearestAttacker(protectedPlayer, 60.0f);
             if (targetHandle < 0)
+                targetHandle = FindNearestTaskTargetingPed(protectedPlayer, 60.0f, {});
+            if (targetHandle < 0)
+                continue;
+            // Never order a passenger to shoot someone seated in the same car.
+            if (GetPedVehicleHandle(targetHandle) == vehicleHandle)
                 continue;
             void* target = g_getPed(targetHandle);
             if (!target || !policeai::IsCurrentPedHandle(
@@ -3091,7 +3098,7 @@ namespace
                         .I(kMicroSmgWeaponType).Run();
                     g_passengerDriveByStates.push_back(newState);
                     state = g_passengerDriveByStates.end() - 1;
-                    WriteLog("INFO", "Passenger drive-by armed. officer=%d player=%d vehicle=%d target=%d original_weapon=%d.",
+                    WriteLog("INFO", "Proactive passenger drive-by armed. officer=%d player=%d vehicle=%d target=%d original_weapon=%d.",
                         officerHandle, playerHandle, vehicleHandle, targetHandle,
                         newState.originalWeapon);
                 }
@@ -3106,7 +3113,7 @@ namespace
                         .F(90.0f).I(8).I(1).I(100).Run();
                     state->targetHandle = targetHandle;
                     state->lastOrderMs = now;
-                    WriteLog("INFO", "Passenger drive-by task issued. officer=%d player=%d vehicle=%d target=%d speed=%.2f.",
+                    WriteLog("INFO", "Passenger drive-by task issued for a confirmed or actively targeting hostile. officer=%d player=%d vehicle=%d target=%d speed=%.2f.",
                         officerHandle, playerHandle, vehicleHandle, targetHandle, speed);
                 }
             }
