@@ -1,7 +1,7 @@
 diff --git a/src/client/entities/ped/Peds.h b/src/client/entities/ped/Peds.h
 --- a/src/client/entities/ped/Peds.h
 +++ b/src/client/entities/ped/Peds.h
-@@
+@@ -33,3 +33,4 @@
      enum : uint8_t {
          X_WAVE = 1,  // a gang war's attacker (CPed::bPartOfAttackWave): on the radar
 +        X_BACKUP = 2,  // a Police AI backup officer: blue on every SA:COOP client's map
@@ -9,9 +9,9 @@ diff --git a/src/client/entities/ped/Peds.h b/src/client/entities/ped/Peds.h
 diff --git a/src/client/entities/ped/Peds.cpp b/src/client/entities/ped/Peds.cpp
 --- a/src/client/entities/ped/Peds.cpp
 +++ b/src/client/entities/ped/Peds.cpp
-@@
-     s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, 0x4D4), 0, 0xFE);  // CPed::m_nAnimGroup
-     s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
+@@ -474,1 +474,11 @@
+-    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
++    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
 +    // Match the Android client: Police AI uses PEDTYPE_MISSION4 (27) and
 +    // these model/weapon combinations for its four managed backup agencies.
 +    const int backupModel = ped->ModelIndex();
@@ -22,7 +22,7 @@ diff --git a/src/client/entities/ped/Peds.cpp b/src/client/entities/ped/Peds.cpp
 +         (backupModel == 286 && backupWeapon == 29) ||  // FBI, MP5
 +         (backupModel == 287 && backupWeapon == 31)))  // Soldier, M4
 +        s.extra |= PedSyncState::X_BACKUP;
-@@
+@@ -1083,8 +1093,11 @@
      bool wave = np.ped && IsAlive(np) && (st.extra & PedSyncState::X_WAVE) && !(st.flags & PedSyncState::F_DEAD);
 -    if (wave && !np.blip) {
 +    bool backup = np.ped && IsAlive(np) && (st.extra & PedSyncState::X_BACKUP) && !(st.flags & PedSyncState::F_DEAD);
