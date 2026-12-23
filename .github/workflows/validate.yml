@@ -679,5 +679,8 @@ jobs:
           assert "SharedProtectionPlayerIndex" in controller
           assert "assignment.suspectHandle" in controller
           assert "assignment.playerHandle" in controller
-          print("Police AI shared player distribution and distinct hostile target contracts passed.")
+          assert "protectedRosterChanged" in controller
+          assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" in controller
+          assert "g_protectTaskIssuedHandles.clear()" in controller
+          print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
