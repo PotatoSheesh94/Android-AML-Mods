@@ -641,3 +641,13 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - That included officers already assigned as drivers or passengers in their own escort cruisers. It issued `TASK_LEAVE_ANY_CAR` while the convoy scheduler was simultaneously responsible for boarding and retaining that crew.
 - The ordinary passenger scheduler now skips officers with an assigned convoy cruiser or seat, and skips officers waiting in the convoy assignment queue. Only the convoy controller can manage those officers until their assignment is released.
 - Added regression checks that enforce this controller ownership boundary. Live testing is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+
+## Police AI 0.9.73: safer emergency vehicle driving
+
+- Changed ground response and escort driving from style 2 to GTA driving style 4. This keeps emergency vehicles able to ignore traffic lights while staying behind other cars and stopping/honking for pedestrians instead of deliberately pushing through them.
+- Reduced ground backup response cruise speed from 45 to 32, with a 12 speed approach near the destination.
+- Added response-vehicle progress sampling. If a car remains effectively stationary for seven seconds while still more than 25 metres from its target, Police AI reissues the native road-route task at reduced speed and logs the recovery. Normal progress clears the recovery state.
+- Reduced escort convoy maximum speed to 35 to limit collisions while keeping pace with the player.
+- Added policy tests for pedestrian-aware driving style, speed selection, and stalled-route recovery.
+- This uses GTA's native road-path task and cannot guarantee avoidance of every wall, blocked road, or unusual map geometry. In-game testing on GTA SA Android 2.11.311 and SA:COOP is still required.
