@@ -6315,7 +6315,20 @@ namespace
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
             if (SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
-                WriteLog("INFO", "Immediately suppressed collision damage from a protected local/remote SA:COOP player or recently occupied vehicle. officer=%d.", officerHandle);
+            {
+                // GTA may already have queued a pull-out or combat response
+                // before the AML tick observes the collision event. Remove
+                // that reaction for on-foot officers, then restore the normal
+                // decision maker so their follow/guard controller can resume.
+                if (!IsInVehicle(officer))
+                {
+                    ScriptCommand(0x0687).I(officerHandle).Run();
+                    if (g_pedSetDefaultDecisionMaker)
+                        g_pedSetDefaultDecisionMaker(officer);
+                }
+                WriteLog("INFO", "Immediately suppressed collision damage and cleared any queued on-foot retaliation from a protected local/remote SA:COOP player or recently occupied vehicle. officer=%d.",
+                    officerHandle);
+            }
         }
 
         if (g_lastAutomaticDefenseScanMs && now >= g_lastAutomaticDefenseScanMs &&
