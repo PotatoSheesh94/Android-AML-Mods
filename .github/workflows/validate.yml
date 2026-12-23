@@ -303,7 +303,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'kEmergencyDrivingStyle = 4' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kEmergencyDrivingStyle = 0' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'kEmergencyResponseCruiseSpeed = 18.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'kEmergencyResponseRecoverySpeed = 22.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'ShouldRecoverStalledResponseVehicle' mods/PoliceAI/include/backup_driving_policy.h
