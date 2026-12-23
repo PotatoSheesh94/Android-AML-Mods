@@ -114,6 +114,11 @@ jobs:
           grep -Fq 'FindNearestCoopPlayerAttacker(player, 55.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldScanCoopPlayerForDefense' mods/PoliceAI/main.cpp
           grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'IsProtectedPlayerPedType(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerPedType(driverType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerPedType(type)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerPedType(0)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsProtectedPlayerPedType(1)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldScanCoopPlayerForDefense(0, true, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Nearby SA:COOP player under attack' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
