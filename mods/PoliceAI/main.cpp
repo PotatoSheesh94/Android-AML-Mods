@@ -5724,12 +5724,23 @@ namespace
             // GTA can delete or recycle a ped handle between damage attribution
             // and this controller tick. Resolve the suspect again before combat.
             const int suspectHandle = g_suspectHandle;
+            const std::vector<int> protectedPlayers = CollectNearbyProtectedPlayers(player, 90.0f);
             void* attacker = GetAttackerByHandle(suspectHandle, player,
                 g_protectVehicleHandle >= 0);
             const bool targetHandleStillMatches = attacker && g_getPedRef &&
                 policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker));
-            bool attackerNearTeam = targetHandleStillMatches &&
-                DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
+            bool attackerNearTeam = false;
+            if (targetHandleStillMatches)
+                for (int playerHandle : protectedPlayers)
+                {
+                    void* protectedPlayer = g_getPed ? g_getPed(playerHandle) : nullptr;
+                    if (protectedPlayer &&
+                        DistanceSquared(PedPosition(protectedPlayer), PedPosition(attacker)) <= 8100.0f)
+                    {
+                        attackerNearTeam = true;
+                        break;
+                    }
+                }
             if (targetHandleStillMatches && !attackerNearTeam)
                 for (int handle : g_officers)
                 {
@@ -5746,7 +5757,6 @@ namespace
                 return;
             }
 
-            const std::vector<int> protectedPlayers = CollectNearbyProtectedPlayers(player, 90.0f);
             for (int handle : g_officers)
             {
                 if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
