@@ -2591,14 +2591,25 @@ namespace
                 {
                     auto exitIt = std::find(state.exitIssuedHandles.begin(),
                         state.exitIssuedHandles.end(), officerHandle);
-                    if (exitIt != state.exitIssuedHandles.end() || availablePassengerSeats <= 0)
+                    if (exitIt != state.exitIssuedHandles.end())
                     {
+                        const size_t exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
+                        if (exitIndex >= state.exitIssuedAtMs.size() ||
+                            policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600))
+                        {
+                            ScriptCommand(0x0633).I(officerHandle).Run();
+                            if (exitIndex < state.exitIssuedAtMs.size())
+                                state.exitIssuedAtMs[exitIndex] = now;
+                            WriteLog("INFO", "Retrying shared protection officer exit from previous vehicle. officer=%d player=%d previous_vehicle=%d target_vehicle=%d.",
+                                officerHandle, state.playerHandle, occupiedVehicle, state.vehicleHandle);
+                        }
                         if (std::find(state.trackedOfficerHandles.begin(),
-                            state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end() &&
-                            exitIt != state.exitIssuedHandles.end())
+                            state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
                             state.trackedOfficerHandles.push_back(officerHandle);
                         continue;
                     }
+                    if (availablePassengerSeats <= 0)
+                        continue;
 
                     int exitReservedSeat = -1;
                     for (int seat = 0; seat < passengerCapacity; ++seat)
