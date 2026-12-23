@@ -179,7 +179,6 @@ namespace
     ProcessDrivingAnimsFn g_processDrivingAnims = nullptr;
     ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
-    bool g_playerDrivingAnimationHookInstalled = false;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
@@ -6583,7 +6582,6 @@ namespace
             aml->Hook((void*)g_processDrivingAnims, (void*)HookProcessDrivingAnims,
                       (void**)&g_originalProcessDrivingAnims))
         {
-            g_playerDrivingAnimationHookInstalled = true;
             WriteLog("INFO", "CVehicle::ProcessDrivingAnims hook installed. LAPD1 steering-arm animation is held steady while local player is driving.");
         }
         else
