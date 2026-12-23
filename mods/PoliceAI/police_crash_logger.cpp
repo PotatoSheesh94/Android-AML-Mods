@@ -14,14 +14,15 @@ namespace
 {
     constexpr int kFatalSignals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE};
     constexpr const char* kLogPaths[] = {
-        "/storage/emulated/0/Download/policeai.log",
-        "/sdcard/Download/policeai.log"
+        "/storage/emulated/0/Download/policeai_crash.log",
+        "/sdcard/Download/policeai_crash.log"
     };
 
     int g_crashLogFd = -1;
     struct sigaction g_previousActions[NSIG]{};
     volatile sig_atomic_t g_installed[NSIG]{};
     volatile sig_atomic_t g_handlingCrash = 0;
+    volatile sig_atomic_t g_crashContext = 0;
 
     void AppendText(char* output, size_t capacity, size_t& length, const char* value);
     void AppendUnsigned(char* output, size_t capacity, size_t& length, uint64_t value, unsigned base);
@@ -181,6 +182,21 @@ namespace
 #endif
             AppendModuleAddress(line, sizeof(line), length, pc, " pc_image=");
             AppendModuleAddress(line, sizeof(line), length, lr, " lr_image=");
+            const unsigned int crashContext = (unsigned int)g_crashContext;
+            const unsigned int crashStage = (crashContext >> 16) & 0xFFu;
+            const unsigned int scriptOpcode = crashContext & 0xFFFFu;
+            AppendText(line, sizeof(line), length, " crash_stage=");
+            switch (crashStage)
+            {
+                case 1: AppendText(line, sizeof(line), length, "script_opcode"); break;
+                case 2: AppendText(line, sizeof(line), length, "native_decision_maker"); break;
+                case 3: AppendText(line, sizeof(line), length, "player_enumeration"); break;
+                case 4: AppendText(line, sizeof(line), length, "shared_squads"); break;
+                case 5: AppendText(line, sizeof(line), length, "collision_suppression"); break;
+                default: AppendText(line, sizeof(line), length, "idle_or_other"); break;
+            }
+            AppendText(line, sizeof(line), length, " script_opcode=0x");
+            AppendUnsigned(line, sizeof(line), length, scriptOpcode, 16);
             AppendText(line, sizeof(line), length, " pid=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)getpid(), 10);
             AppendText(line, sizeof(line), length, " tid=");
@@ -215,6 +231,19 @@ namespace
 
         _exit(128 + signalNumber);
     }
+}
+
+int SetPoliceCrashContext(int stage, unsigned int opcode)
+{
+    const int previous = (int)g_crashContext;
+    g_crashContext = (sig_atomic_t)(((unsigned int)stage & 0xFFu) << 16) |
+        (sig_atomic_t)(opcode & 0xFFFFu);
+    return previous;
+}
+
+void RestorePoliceCrashContext(int previous)
+{
+    g_crashContext = (sig_atomic_t)previous;
 }
 
 void InitializePoliceCrashLogger()
