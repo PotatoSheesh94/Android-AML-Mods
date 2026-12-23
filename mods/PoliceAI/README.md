@@ -578,3 +578,12 @@ When Police AI is in Follow mode, living backup officers who are on foot and mor
 - If no usable car-path node exists, Police AI retains its on-foot fallback and logs the number of probes and valid candidates.
 
 CI tests the road-node distance and elevation limits and verifies the expanded multi-direction search. In-game checks are still required across Garcia, other San Fierro hills, Los Santos, countryside roads, and interior transitions.
+
+
+### Police AI 0.9.65 convoy stability
+
+- Ride With Me assigns each overflow officer a reserved escort vehicle and a single driver task. A cruiser reservation is not shared with another officer.
+- Waiting officers are no longer given a repeatedly refreshed stand-still task, which could continually reset their task state and leave them frozen.
+- Officers already inside a vehicle receive one leave-vehicle task and time to complete it instead of having the task interrupted every few seconds.
+- Escort drivers are not repeatedly ordered to enter the same cruiser. If the initial boarding task times out, the reservation is released, the expired task is cleared, and the officer returns to Follow behavior instead of entering an endless retry loop.
+- The change reduces task conflicts but still requires in-game testing on GTA SA Android 2.11.311 with SA:COOP.
