@@ -432,7 +432,7 @@ jobs:
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'Shared damage-confirmed protection activated or updated for' mods/PoliceAI/main.cpp
+          grep -Fq 'Shared hostile-threat protection activated or updated for' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           from pathlib import Path
           source = Path('mods/PoliceAI/main.cpp').read_text()
