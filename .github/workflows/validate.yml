@@ -776,6 +776,15 @@ jobs:
           prune = source[prune_start:prune_end]
           assert "if (!ped)" in prune and "return false" in prune, "Streamed-out officers must remain registered"
           assert "kPedHealth" in prune, "Only confirmed dead officers should be pruned"
+          convoy_start = source.index("void UpdateBackupConvoy(void* player")
+          convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "Do not continuously refresh TASK_STAND_STILL" in convoy, "Queued officers must not receive continuously refreshed stand-still tasks"
+          assert "issued one exit task and is waiting for GTA to complete it" in convoy, "Vehicle exits must not be repeatedly interrupted"
+          assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
+          assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
+          assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
+          assert "0.9.65" in source, "Police AI version must be 0.9.65"
           print("Police AI unlimited independent squads with fair distribution and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
