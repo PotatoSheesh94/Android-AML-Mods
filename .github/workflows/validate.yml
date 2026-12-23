@@ -127,6 +127,8 @@ jobs:
           assert "ScriptCommand(0x0605)" in vehicle, "Vehicle idle pose must use interruptible TASK_PLAY_ANIM"
           assert "ScriptCommand(0x0812)" not in vehicle, "Uninterruptible vehicle idle animation must not be used"
           assert "ScriptCommand(0x0687).I(playerHandle).Run();" in vehicle, "Clear the idle task after the player exits"
+          assert "g_lapd1VehicleIdleTaskIssued = true;" in vehicle, "Track the idle task even after the moving-state hook is released"
+          assert "if (g_lapd1VehicleIdleTaskIssued)" in vehicle, "Always clear an issued idle task after exiting, even if speed already released the hook"
           assert vehicle.index("ScriptCommand(0x0687).I(playerHandle).Run();") > vehicle.index("// The player is confirmed on foot here"), "Do not clear player tasks while still in the vehicle"
           motorcycle_start = vehicle.index("// Do not apply car sitting animations to motorcycles")
           motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
