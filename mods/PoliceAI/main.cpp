@@ -6472,7 +6472,7 @@ namespace
                     bool playerIsOnBike = false;
                     const bool playerInVehicle = ResolvePlayerOccupiedVehicle(player,
                         playerHandle, playerVehicleHandle, playerVehicleModel,
-                        playerVehicleDriver, playerIsBike);
+                        playerVehicleDriver, playerIsOnBike);
                     WriteLog(playerInVehicle ? "INFO" : "WARN",
                         "USE CRUISER button vehicle check. player=%d selected_vehicle=%d model=%d driver=%d is_bike=%d occupied=%d.",
                         playerHandle, playerVehicleHandle, playerVehicleModel,
