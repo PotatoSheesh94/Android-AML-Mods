@@ -466,7 +466,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.58", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.59", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.57 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -5588,7 +5588,6 @@ namespace
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
 
-        const Vec3 playerPosition = PedPosition(player);
 
         if (g_mode == OfficerMode::Follow)
         {
