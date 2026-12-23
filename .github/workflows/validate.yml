@@ -113,7 +113,7 @@ jobs:
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
           start = source.index("void EnsureLAPD1WalkStyle")
-          end = source.index("void EnsureLAPD1VehicleAnimationLoaded", start)
+          end = source.index("bool EnsureLAPD1VehicleAnimationLoaded", start)
           walk_style = source[start:end]
           assert 'ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();' in walk_style, "LAPD1 must use GTA's native SWAT walk-cycle group"
           assert "g_lapd1WalkStyleApplied" in walk_style, "Walk style must be applied only once per player ped"
