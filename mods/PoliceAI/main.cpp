@@ -5246,12 +5246,12 @@ namespace
         // The player is confirmed on foot here, so it is safe to remove the
         // looping idle animation task. Do not clear tasks while the player is
         // still seated because that can interfere with normal vehicle control.
-        if (g_lapd1VehicleIdleTaskIssued)
+        if (currentVehicleHandle < 0 && g_lapd1VehicleIdleTaskIssued)
         {
             ScriptCommand(0x0687).I(playerHandle).Run();
             WriteLog("INFO", "Cleared LAPD1 vehicle idle animation task after exiting the vehicle.");
+            g_lapd1VehicleIdleTaskIssued = false;
         }
-        g_lapd1VehicleIdleTaskIssued = false;
         g_lapd1NextVehicleIdleAnimationMs = 0;
         g_lapd1VehicleIdlePoseActive = false;
     }
