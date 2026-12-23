@@ -4,7 +4,7 @@
 - The resolver verifies the vehicle handle against the local player's live ped vehicle pointer. It does not mistake a nearby vehicle or a stale FindPlayerVehicle result for the player's current ride.
 - When the local player exits, backup passengers in that same vehicle receive the normal GTA leave-car task after the seat-transition grace period.
 - Escort cruisers move toward staggered parking positions close behind the player's on-foot position. Once they are within the parking radius, their engines idle and their crews exit. A 12-second timeout prevents the crew from remaining trapped if road navigation cannot reach the parking point.
-- If the player enters another vehicle before the parking sequence finishes, the convoy cancels the pending dismount and resumes following the newly occupied vehicle.
+- If the player enters another vehicle before the parking sequence finishes, the convoy cancels the pending dismount and resumes following the newly occupied vehicle. If the player transfers directly between two vehicles, backup passengers are still released from the previous ride instead of being left behind.
 - While the player is on foot, officers return to normal on-foot Follow behavior. They are only queued into escort cars again after the player enters a vehicle.
 - This is implemented entirely in the Police AI AML .so. It does not modify SA:COOP APK files or source code.
 
