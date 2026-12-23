@@ -24,18 +24,7 @@ diff --git a/src/client/entities/ped/Peds.cpp b/src/client/entities/ped/Peds.cpp
 +         (backupModel == 287 && backupWeapon == 31)))  // Soldier, M4
 +        s.extra |= PedSyncState::X_BACKUP;
  
-     // guns: shots show up by clip emptying (the gun task fires on its own schedule), on foot and out of a car
-+    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
-+    // Match the Android client: Police AI uses PEDTYPE_MISSION4 (27) and
-+    // these model/weapon combinations for its four managed backup agencies.
-+    const int backupModel = ped->ModelIndex();
-+    const int backupWeapon = ped->ActiveWeapon().type;
-+    if (ped->PedType() == 27 &&
-+        ((backupModel == 280 && backupWeapon == 22) ||  // LAPD1, Colt .45
-+         (backupModel == 285 && backupWeapon == 28) ||  // SWAT, Micro SMG
-+         (backupModel == 286 && backupWeapon == 29) ||  // FBI, MP5
-+         (backupModel == 287 && backupWeapon == 31)))  // Soldier, M4
-+        s.extra |= PedSyncState::X_BACKUP;
+     // guns: shots show up as the clip emptying (the gun task fires on its own schedule), on foot and out of a car
 @@ -1083,9 +1093,12 @@
      bool wave = np.ped && IsAlive(np) && (st.extra & PedSyncState::X_WAVE) && !(st.flags & PedSyncState::F_DEAD);
 -    if (wave && !np.blip) {
