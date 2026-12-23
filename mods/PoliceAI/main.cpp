@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.78, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.79, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -283,6 +283,7 @@ namespace
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
     uint64_t g_lapd1NextVoiceAttemptMs = 0;
+    uint64_t g_lapd1LastDiagnosticMs = 0;
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
@@ -7823,6 +7824,7 @@ namespace
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
         g_lapd1NextVoiceAttemptMs = 0;
+        g_lapd1LastDiagnosticMs = 0;
         g_lapd1PendingKillVoice = false;
         g_lapd1ReportedKillHandles.clear();
 
@@ -7873,6 +7875,7 @@ namespace
         if (g_pedGetTalking && g_pedGetTalking(player))
         {
             g_lapd1NextVoiceAttemptMs = now + 900;
+            WriteLog("DEBUG", "LAPD1 speech context %u deferred because the native speech entity reports that the player is already talking.", (unsigned)context);
             return false;
         }
 
@@ -7900,6 +7903,7 @@ namespace
                 g_lapd1SpeechPed = nullptr;
                 g_lapd1SpeechReady = false;
                 g_lapd1SpeechSampleValid = false;
+                g_lapd1LastDiagnosticMs = 0;
                 g_lapd1PendingKillVoice = false;
                 g_lapd1ReportedKillHandles.clear();
             }
@@ -7977,10 +7981,25 @@ namespace
         g_lapd1SpeechLastSampleMs = now;
         g_lapd1SpeechSampleValid = true;
 
-        if (IsInVehicle(player))
+        const bool inVehicle = IsInVehicle(player);
+        const int nearbyCriminal = inVehicle ? -1 : FindNearestPoliceVoiceSuspect(player, 40.0f);
+        const bool talking = g_pedGetTalking ? g_pedGetTalking(player) : false;
+        if (now >= g_lapd1LastDiagnosticMs + 10000)
+        {
+            const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
+            const int audioType = *(const int16_t*)(speech + kPedSpeechVoiceTypeOffset);
+            const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
+            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_type=%d voice_id=%d say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
+                (int)*(int16_t*)((uint8_t*)player + kPedModel), g_lapd1SpeechReady ? 1 : 0,
+                audioType, voiceId, g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
+                talking ? 1 : 0, inVehicle ? 1 : 0, speed, nearbyCriminal,
+                g_lapd1PendingKillVoice ? 1 : 0);
+            g_lapd1LastDiagnosticMs = now;
+        }
+
+        if (inVehicle)
             return;
 
-        const int nearbyCriminal = FindNearestPoliceVoiceSuspect(player, 40.0f);
         if (nearbyCriminal >= 0 && speed >= 0.75f &&
             now - g_lapd1LastChaseVoiceMs >= 10000)
         {
