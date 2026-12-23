@@ -4,10 +4,37 @@
 
 namespace policeai
 {
-    constexpr std::size_t kMaxSharedSquadOfficers = 3;
+    // Squad capacity is limited only by the number of live backup officers
+    // available to the mod, not by a fixed per-player cap.
+    constexpr std::size_t kMaxSharedSquadOfficers = static_cast<std::size_t>(-1);
     inline bool CanAssignSharedSquadOfficer(std::size_t currentCount) noexcept
     {
         return currentCount < kMaxSharedSquadOfficers;
+    }
+
+    // Choose the least-populated squad. startIndex rotates tie-breaking so
+    // equal-sized squads receive new officers in a fair round-robin order.
+    inline std::size_t FindLeastPopulatedSharedSquad(
+        const std::size_t* squadCounts,
+        std::size_t squadCount,
+        std::size_t startIndex) noexcept
+    {
+        if (!squadCounts || squadCount == 0)
+            return static_cast<std::size_t>(-1);
+
+        std::size_t bestIndex = static_cast<std::size_t>(-1);
+        std::size_t bestCount = static_cast<std::size_t>(-1);
+        startIndex %= squadCount;
+        for (std::size_t offset = 0; offset < squadCount; ++offset)
+        {
+            const std::size_t index = (startIndex + offset) % squadCount;
+            if (squadCounts[index] < bestCount)
+            {
+                bestCount = squadCounts[index];
+                bestIndex = index;
+            }
+        }
+        return bestIndex;
     }
 
     // Legacy index helper retained for source compatibility. Live ownership
