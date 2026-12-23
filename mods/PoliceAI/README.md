@@ -1,3 +1,15 @@
+## Police AI 0.9.58: passenger-seat multiplayer vehicle escort
+
+- The convoy controller now treats the local player's occupied vehicle as its moving anchor even when another SA:COOP player is driving. The local player can start USE CRUISER while seated as a passenger, and existing escort cruisers continue following that vehicle from behind.
+- The resolver verifies the vehicle handle against the local player's live ped vehicle pointer. It does not mistake a nearby vehicle or a stale FindPlayerVehicle result for the player's current ride.
+- When the local player exits, backup passengers in that same vehicle receive the normal GTA leave-car task after the seat-transition grace period.
+- Escort cruisers move toward staggered parking positions close behind the player's on-foot position. Once they are within the parking radius, their engines idle and their crews exit. A 12-second timeout prevents the crew from remaining trapped if road navigation cannot reach the parking point.
+- If the player enters another vehicle before the parking sequence finishes, the convoy cancels the pending dismount and resumes following the newly occupied vehicle.
+- While the player is on foot, officers return to normal on-foot Follow behavior. They are only queued into escort cars again after the player enters a vehicle.
+- This is implemented entirely in the Police AI AML .so. It does not modify SA:COOP APK files or source code.
+
+ARM64 and ARMv7 builds plus regression checks are required. Live multiplayer testing is still needed to verify remote-driver vehicle handles, convoy road navigation, parking distance, passenger exits, and re-entry transitions on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.57: native backup officer map blips
 
 - Police AI creates small blue blips for its own active backup officers using GTA's native `ADD_BLIP_FOR_CHAR`, `CHANGE_BLIP_COLOUR`, `CHANGE_BLIP_SCALE`, and `CHANGE_BLIP_DISPLAY` commands.
@@ -60,12 +72,12 @@ The Police AI ARM64 and ARMv7 builds and regression checks must pass. Automated 
 - Normal damage-confirmed protection remains active against non-mission attackers.
 - This is intended to protect story allies such as Ryder, Big Smoke, and Sweet without making hostile mission enemies immune.
 
-## Police AI: retain assigned escort drivers
+## Police AI: passenger vehicle escort lifecycle
 
-- Officers assigned to an unoccupied police vehicle keep that vehicle assignment when the player exits their own vehicle.
-- Only officers who were actually riding in the player's last driven vehicle receive the disembark task.
-- Exiting the player's vehicle no longer clears the convoy assignments or sends escort drivers out of their own cruisers, preventing repeated exit and re-entry cycles.
-- Existing empty police vehicles remain assigned to one driver each, with additional backup officers able to take separate available vehicles.
+- The local player's current occupied vehicle is the convoy anchor, whether the local player or another SA:COOP player is driving.
+- When the player gets out, assigned escort cars move to nearby staggered parking points before their crews dismount.
+- When the player enters another vehicle, escort mode resumes and the backup team follows the new vehicle.
+- Officers on foot are not sent back into escort cars until the player is inside a vehicle.
 
 ## Police AI: backup dispatch from any player location
 
