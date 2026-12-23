@@ -447,10 +447,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.56", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.57", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.56 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.57 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -6720,8 +6720,10 @@ namespace
                 candidates.push_back(handle);
         };
 
-        // Police AI creates blips only for its own backup officers. SA:COOP
-        // creates remote-player blips from the synchronized X_BACKUP marker.
+        // Create native GTA blips only for this client's managed backup officers.
+        // SA:COOP can relay newly created radar traces through its existing G_BLIP
+        // sender while a replicated story mission or supported activity is active.
+        // Free-roam blip relay is controlled by SA:COOP and is not forced here.
         for (int handle : g_officers)
             addCandidate(handle);
         for (int handle : g_backupOfficerHandles)
