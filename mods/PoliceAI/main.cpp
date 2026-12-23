@@ -113,6 +113,7 @@ namespace
         int playerHandle = -1;
         int vehicleHandle = -1;
         uint64_t lastOrderMs = 0;
+        uint64_t notDrivingSinceMs = 0;
         bool disembarking = false;
         std::vector<int> assignedOfficerHandles;
         std::vector<int> trackedOfficerHandles;
@@ -2382,6 +2383,19 @@ namespace
                 playerHandleValid, targetVehicleHandle >= 0, hasPassengerSeats))
                 targetVehicleHandle = -1;
 
+            // A transient SA:COOP seat/vehicle query mismatch must not eject
+            // the squad. Require the remote player to remain out of the driver
+            // seat briefly, matching the local Ride With Me stability guard.
+            if (state.vehicleHandle >= 0 && targetVehicleHandle < 0 && playerHandleValid)
+            {
+                if (!state.notDrivingSinceMs)
+                    state.notDrivingSinceMs = now;
+                if (!policeai::HasTimedOut(now, state.notDrivingSinceMs, 1500))
+                    targetVehicleHandle = state.vehicleHandle;
+            }
+            else if (targetVehicleHandle >= 0)
+                state.notDrivingSinceMs = 0;
+
             if (state.vehicleHandle >= 0 && targetVehicleHandle != state.vehicleHandle)
                 state.disembarking = true;
             if (state.vehicleHandle < 0 && targetVehicleHandle >= 0 && !state.disembarking)
@@ -2461,6 +2475,7 @@ namespace
                     state.vehicleHandle = -1;
                     state.disembarking = false;
                     state.lastOrderMs = 0;
+                    state.notDrivingSinceMs = 0;
                     state.trackedOfficerHandles.clear();
                     state.pendingHandles.clear();
                     state.pendingSeats.clear();
