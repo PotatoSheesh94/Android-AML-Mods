@@ -604,3 +604,11 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Convoy parking and crew exit commands now wait until the player's ped is confirmed on foot for the full grace period. A transient vehicle-query miss can no longer order assigned cruiser drivers and passengers out.
 - This prevents the exit task from being issued during a brief false on-foot result, which could cause an officer to leave and then be reassigned to a cruiser again.
 - Added a regression assertion for the sustained on-foot guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+
+### Police AI 0.9.68 Ride With Me controller ownership fix
+
+- Found the direct cause of repeated cruiser crew exits. The ordinary Ride With Me passenger scheduler treated every officer inside a vehicle other than the player's vehicle as a passenger who needed to leave that vehicle.
+- That included officers already assigned as drivers or passengers in their own escort cruisers. It issued `TASK_LEAVE_ANY_CAR` while the convoy scheduler was simultaneously responsible for boarding and retaining that crew.
+- The ordinary passenger scheduler now skips officers with an assigned convoy cruiser or seat, and skips officers waiting in the convoy assignment queue. Only the convoy controller can manage those officers until their assignment is released.
+- Added regression checks that enforce this controller ownership boundary. Live testing is still required on GTA SA Android 2.11.311 with SA:COOP.
