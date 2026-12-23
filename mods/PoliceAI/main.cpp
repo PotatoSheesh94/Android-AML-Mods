@@ -7991,6 +7991,7 @@ namespace
         // not older than the work just queued in this same frame.
         const uint64_t updateNow = NowMs();
         UpdateBackupVoiceLine(updateNow);
+        UpdateProtectedPlayerVehicleHistory(player, updateNow);
         UpdatePoliceAI(updateNow);
         UpdateBackupOfficerBlips(updateNow);
         // Air support has its own lifecycle and must continue its departure
