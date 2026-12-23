@@ -120,7 +120,19 @@ jobs:
           assert 'g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");' in source, "Resolve the Android CPlayerPed::ReApplyMoveAnims symbol"
           assert "g_lapd1WalkStyleApplied" in walk_style, "Walk style must be applied only once per player ped"
           assert "now + 500" in walk_style, "PED animation block load check must be throttled"
-          print("LAPD1 native SWAT walk-style contract passed.")
+
+          vehicle_start = source.index("void UpdateLAPD1VehiclePresentation")
+          vehicle_end = source.index("void HookProcessDrivingAnims", vehicle_start)
+          vehicle = source[vehicle_start:vehicle_end]
+          assert "ScriptCommand(0x0605)" in vehicle, "Vehicle idle pose must use interruptible TASK_PLAY_ANIM"
+          assert "ScriptCommand(0x0812)" not in vehicle, "Uninterruptible vehicle idle animation must not be used"
+          assert "ScriptCommand(0x0687).I(playerHandle).Run();" in vehicle, "Clear the idle task after the player exits"
+          assert vehicle.index("ScriptCommand(0x0687).I(playerHandle).Run();") > vehicle.index("// The player is confirmed on foot here"), "Do not clear player tasks while still in the vehicle"
+          motorcycle_start = vehicle.index("// Do not apply car sitting animations to motorcycles")
+          motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
+          motorcycle = vehicle[motorcycle_start:motorcycle_end]
+          assert "g_lapd1VehicleIdlePoseActive = false;" in motorcycle, "Motorcycle path must release car idle animation suppression"
+          print("LAPD1 native SWAT and vehicle idle animation contracts passed.")
           PY
 
       - name: Check for accidental empty project files
