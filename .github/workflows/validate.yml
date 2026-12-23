@@ -129,9 +129,9 @@ jobs:
           end = source.index("void ApplyMode", start)
           recovery = source[start:end]
           assert "g_mode != OfficerMode::Follow" in recovery
-          assert "DistanceSquared(PedPosition(officer), playerPosition)" in recovery
+          assert "DistanceSquared(PedPosition(officer), targetPosition)" in recovery
           assert "IsInVehicle(officer)" in recovery
-          assert "playerArea" in recovery
+          assert "targetPlayer" in recovery and "protectedPlayers" in recovery
           assert "g_rideAlongPendingHandles" in recovery
           assert "destination.x" in recovery and "destination.y" in recovery
           assert "g_lastFollowRecoveryMs" in recovery
@@ -207,7 +207,7 @@ jobs:
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
-          grep -Fq 'Preemptive threat response activated.' mods/PoliceAI/main.cpp
+          grep -Fq 'Shared protection activated for' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldEngagePreemptiveThreat(true, false, false, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'SharedProtectionPlayerIndex(7, 3) == 1' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget(41, claimedThreats, 2)' mods/PoliceAI/tests/ride_along_timing_test.cpp
