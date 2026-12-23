@@ -218,7 +218,8 @@ namespace
     bool g_lapd1WalkStyleApplied = false;
     uint64_t g_lapd1NextWalkStyleCheckMs = 0;
 
-    alignas(16) RunningScript g_script{};
+    std::atomic_flag g_scriptCommandActive = ATOMIC_FLAG_INIT;
+    uint64_t g_lastAutomaticDefenseScanMs = 0;
     jobject g_overlay = nullptr;
     jobject g_activity = nullptr;
 
@@ -512,20 +513,35 @@ namespace
             if (m_overflow || !g_scriptInit || !g_processOneCommand)
                 return false;
 
-            std::memset(&g_script, 0, sizeof(g_script));
-            g_scriptInit(&g_script);
-            std::memcpy(g_script.name, "policeai", 8);
-            g_script.baseIP = m_code;
-            g_script.currentIP = m_code;
-            g_script.isMission = 0;
-            g_processOneCommand(&g_script);
+            // The game has one shared script interpreter context. Never allow
+            // two Police AI calls, or a re-entrant SA:COOP callback, to process
+            // commands against overlapping script state.
+            if (g_scriptCommandActive.test_and_set(std::memory_order_acquire))
+                return false;
+            struct ActiveCommandGuard
+            {
+                ~ActiveCommandGuard()
+                {
+                    g_scriptCommandActive.clear(std::memory_order_release);
+                }
+            } activeCommandGuard;
+
+            // Keep each temporary script context local instead of reusing a
+            // global RunningScript object that can be overwritten by callbacks.
+            alignas(16) RunningScript script{};
+            g_scriptInit(&script);
+            std::memcpy(script.name, "policeai", 8);
+            script.baseIP = m_code;
+            script.currentIP = m_code;
+            script.isMission = 0;
+            g_processOneCommand(&script);
 
             for (int i = 0; i < m_outputCount; ++i)
             {
                 if (m_outputs[i])
-                    *m_outputs[i] = g_script.locals[i];
+                    *m_outputs[i] = script.locals[i];
             }
-            return g_script.condResult != 0;
+            return script.condResult != 0;
         }
 
     private:
@@ -4661,9 +4677,18 @@ namespace
         g_guardAnimated.clear();
     }
 
-    void UpdateAutomaticPlayerDefense(void* player)
+    void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         if (!player || g_officers.empty()) return;
+
+        // Damage attribution is a script-opcode query over the live ped pool.
+        // Keep it off the per-frame hot path, especially during sustained
+        // gunfire or melee damage in SA:COOP.
+        if (g_lastAutomaticDefenseScanMs &&
+            now >= g_lastAutomaticDefenseScanMs &&
+            now - g_lastAutomaticDefenseScanMs < 200)
+            return;
+        g_lastAutomaticDefenseScanMs = now;
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
@@ -4704,9 +4729,9 @@ namespace
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
         if (attackerHandle >= 0)
         {
-            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            if (playerHandle >= 0)
-                ScriptCommand(0x054E).I(playerHandle).Run();
+            // Do not clear the player's global damage state. Other game
+            // systems and SA:COOP may still be consuming that event. Protect
+            // mode itself prevents this same event from re-triggering every tick.
             SetMode(OfficerMode::Protect, attackerHandle);
             WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
             Toast("Police AI: officers responding to an attacker who damaged you.");
@@ -6145,7 +6170,7 @@ namespace
         UpdateAutomaticRideAlong(player, now);
         UpdateDismountWithPlayer(player, now);
         UpdateBackupConvoy(player, now);
-        UpdateAutomaticPlayerDefense(player);
+        UpdateAutomaticPlayerDefense(player, now);
         ApplyMode(player, now);
     }
 
