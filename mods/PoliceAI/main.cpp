@@ -1061,32 +1061,23 @@ namespace
     // 07E8 tests a specific relationship from one ped type to another.
     bool IsHostilePedTypeToBackup(int pedType)
     {
-        if (policeai::IsProtectedPlayerPedType(pedType) || pedType == kCopPedType)
-            return false;
-
-        const bool hatesBackup = ScriptCommand(0x07E8).I(5)
-            .I(pedType).I(kBackupOfficerPedType).Run();
-        const bool wantedByBackup = ScriptCommand(0x07E8).I(4)
-            .I(pedType).I(kBackupOfficerPedType).Run();
-        const bool hatesPlayer = ScriptCommand(0x07E8).I(5)
-            .I(pedType).I(0).Run();
-        const bool wantedByPlayer = ScriptCommand(0x07E8).I(4)
-            .I(pedType).I(0).Run();
-
-        return hatesBackup || wantedByBackup || hatesPlayer || wantedByPlayer;
+        // SCM 07E8 is SET_ACQUAINTANCE, not a relationship query. Calling it
+        // from a threat scan mutates global ped-type relationships and can
+        // make otherwise neutral pedestrians hostile. Until a verified
+        // read-only relationship API is bound for Android 2.11.311, mission
+        // actors are eligible only after native damage attribution confirms
+        // an actual attack.
+        (void)pedType;
+        return false;
     }
 
     bool IsHostilePedTypeToPlayerType(int pedType, int targetPedType)
     {
-        if (policeai::IsProtectedPlayerPedType(pedType) || pedType == kCopPedType ||
-            targetPedType < 0)
-            return false;
-
-        const bool hatesTarget = ScriptCommand(0x07E8).I(5)
-            .I(pedType).I(targetPedType).Run();
-        const bool wantedByTarget = ScriptCommand(0x07E8).I(4)
-            .I(pedType).I(targetPedType).Run();
-        return hatesTarget || wantedByTarget;
+        // No read-only Android 2.11.311 relationship getter is currently
+        // verified. Never use SCM 07E8 here because it changes relationships.
+        (void)pedType;
+        (void)targetPedType;
+        return false;
     }
 
     // GTA's acquaintance table applies to ambient gang, criminal, and
@@ -6202,23 +6193,31 @@ namespace
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         if (!player || g_officers.empty()) return;
-        if (g_lastAutomaticDefenseScanMs && now >= g_lastAutomaticDefenseScanMs &&
-            now - g_lastAutomaticDefenseScanMs < 200)
-            return;
-        g_lastAutomaticDefenseScanMs = now;
+
+        // Collision damage must be cleared on every Police AI game-thread
+        // update. Keeping this behind the slower threat-scan throttle allowed
+        // GTA's default decision maker time to react to a vehicle collision.
         UpdateProtectedPlayerVehicleHistory(player, now);
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
-
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
             if (SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
-            {
-                WriteLog("INFO", "Ignored collision damage from a protected local/remote SA:COOP player. officer=%d.", officerHandle);
+                WriteLog("INFO", "Immediately suppressed collision damage from a protected local/remote SA:COOP player or recently occupied vehicle. officer=%d.", officerHandle);
+        }
+
+        if (g_lastAutomaticDefenseScanMs && now >= g_lastAutomaticDefenseScanMs &&
+            now - g_lastAutomaticDefenseScanMs < 200)
+            return;
+        g_lastAutomaticDefenseScanMs = now;
+
+        for (int officerHandle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
-            }
             int attackingVehicleHandle = -1;
             const int vehicleDriverHandle = FindNearestVehicleAttacker(officer, 55.0f, attackingVehicleHandle);
             if (vehicleDriverHandle >= 0)
@@ -6253,45 +6252,9 @@ namespace
                 g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
 
-        std::vector<int> claimedThreats;
-        std::vector<SharedProtectionAssignment> assignments;
-        assignments.reserve(protectedPlayers.size());
-        int firstThreatHandle = -1;
-        for (int playerHandle : protectedPlayers)
-        {
-            void* protectedPed = g_getPed ? g_getPed(playerHandle) : nullptr;
-            if (!protectedPed || !g_getPedRef ||
-                !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed)))
-                continue;
-            const int threatHandle = FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats);
-            assignments.push_back({playerHandle, threatHandle});
-            if (threatHandle >= 0)
-            {
-                claimedThreats.push_back(threatHandle);
-                if (firstThreatHandle < 0) firstThreatHandle = threatHandle;
-            }
-        }
-        if (firstThreatHandle >= 0)
-        {
-            SetMode(OfficerMode::Protect, firstThreatHandle);
-            g_sharedProtectionAssignments = assignments;
-            WriteLog("INFO", "Shared protection activated for %zu connected player(s). %zu distinct hostile NPC target(s) assigned across backup squads. First target=%d.",
-                assignments.size(), claimedThreats.size(), firstThreatHandle);
-            Toast("Police AI: backup squads are protecting nearby players.");
-            return;
-        }
-
-        const int attackerHandle = FindNearestAttacker(player, 55.0f);
-        if (attackerHandle >= 0)
-        {
-            const int localPlayerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            g_sharedProtectionAssignments.clear();
-            if (localPlayerHandle >= 0)
-                g_sharedProtectionAssignments.push_back({localPlayerHandle, attackerHandle});
-            SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Assigned squad owner=%d.", attackerHandle, localPlayerHandle);
-            Toast("Police AI: officers responding to an attacker who damaged you.");
-        }
+        // Preemptive relationship scans are intentionally disabled until a
+        // verified read-only relationship getter is available. Damage-
+        // confirmed attacker detection above remains active.
     }
 
     bool EnsureAnimationLoaded(const char* block)
