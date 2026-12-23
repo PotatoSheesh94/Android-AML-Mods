@@ -4532,8 +4532,8 @@ namespace
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
         }
-        // Automatic threat response only interrupts idle team behavior. Damage-
-        // confirmed attacks take priority over passive criminal awareness.
+        // Automatic threat response only interrupts idle team behavior.
+        // Proximity and criminal classifications are never threat signals.
         if (!policeai::ShouldAutoDefend(
             g_mode == OfficerMode::Follow,
             g_mode == OfficerMode::Guard,
@@ -4746,8 +4746,8 @@ namespace
             }
         }
 
-        // Combat is limited to explicit player commands or the separate
-        // damage-confirmed defensive response. Never hunt by criminal ped type.
+        // Combat is limited to damage-confirmed defensive responses. Never
+        // hunt by criminal ped type or run independent suspect side tasks.
         const uint64_t interval =
             g_mode == OfficerMode::Protect ? 1800 :
             g_mode == OfficerMode::Hold ? 2600 :
