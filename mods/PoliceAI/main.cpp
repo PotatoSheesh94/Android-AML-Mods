@@ -5238,7 +5238,7 @@ namespace
     {
         if (now < g_lapd1NextVehicleAnimationLoadCheckMs)
             return false;
-        if (EnsureLAPD1VehicleAnimationLoaded(block, now))
+        if (EnsureAnimationLoaded(block))
         {
             g_lapd1NextVehicleAnimationLoadCheckMs = 0;
             return true;
