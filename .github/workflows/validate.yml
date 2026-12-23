@@ -111,6 +111,11 @@ jobs:
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Officers entering defensive response. Confirmed attacker=' mods/PoliceAI/main.cpp
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestCoopPlayerAttacker(player, 55.0f)' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldScanCoopPlayerForDefense' mods/PoliceAI/main.cpp
+          grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ShouldScanCoopPlayerForDefense(0, true, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'Nearby SA:COOP player under attack' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x051B)' mods/PoliceAI/main.cpp
           grep -Fq 'Backup officer run-over confirmed by GTA damage attribution' mods/PoliceAI/main.cpp
