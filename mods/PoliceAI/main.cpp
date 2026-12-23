@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.74, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.75, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -390,6 +390,8 @@ namespace
     int g_backupRequestedCount = 0;
     Vec3 g_backupArrivalNode{};
     bool g_backupArrivalNodeValid = false;
+    bool g_backupAlternateRouteActive = false;
+    Vec3 g_backupAlternateRoutePlayerPosition{};
     Vec3 g_backupLastDriveTarget{};
     Vec3 g_backupLastProgressPosition{};
     uint64_t g_backupLastProgressSampleMs = 0;
@@ -510,10 +512,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.73", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.75", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.74 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.75 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3206,6 +3208,56 @@ namespace
         return true;
     }
 
+    // If the nearest destination node is unreachable from the current road,
+    // probe nearby road nodes around the player's position and choose a
+    // different approach node. The car task still uses GTA's native road
+    // network for the actual route between nodes.
+    bool FindAlternateBackupRoadNode(const Vec3& vehiclePosition,
+        const Vec3& playerPosition, const Vec3& currentNode,
+        Vec3& alternateNode, float& alternateHeading)
+    {
+        const float radii[] = {8.0f, 14.0f, 20.0f, 26.0f, 32.0f};
+        constexpr int kDirectionCount = 16;
+        constexpr float kMinNodeSeparationSquared = 8.0f * 8.0f;
+        constexpr float kMaxPlayerDistanceSquared = 38.0f * 38.0f;
+        float bestScore = std::numeric_limits<float>::max();
+        bool found = false;
+        for (float radius : radii)
+        {
+            for (int direction = 0; direction < kDirectionCount; ++direction)
+            {
+                const float angle = 6.2831853f * static_cast<float>(direction) /
+                    static_cast<float>(kDirectionCount);
+                const Vec3 probe{
+                    playerPosition.x + std::cos(angle) * radius,
+                    playerPosition.y + std::sin(angle) * radius,
+                    playerPosition.z
+                };
+                Vec3 candidate{};
+                float heading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, heading, 14.0f))
+                    continue;
+                const float playerDistanceSquared = DistanceSquared(candidate, playerPosition);
+                if (playerDistanceSquared > kMaxPlayerDistanceSquared ||
+                    DistanceSquared(candidate, currentNode) < kMinNodeSeparationSquared)
+                    continue;
+                const float vehicleDistance = std::sqrt(DistanceSquared(candidate, vehiclePosition));
+                const float playerDistance = std::sqrt(playerDistanceSquared);
+                // Favor an approach node the current cruiser can reach without
+                // selecting a node excessively far from the player's position.
+                const float score = vehicleDistance + playerDistance * 0.65f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    alternateNode = candidate;
+                    alternateHeading = heading;
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
     bool FindBackupHelicopterSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
         // Aircraft do not use road nodes. Pick an off-screen aerial spawn point
@@ -5144,6 +5196,7 @@ namespace
             g_backupArrivalHandled = false;
             g_backupArrivalHandledAtMs = 0;
             g_backupArrivalNodeValid = false;
+            g_backupAlternateRouteActive = false;
             g_backupDriveTaskIssued = false;
             g_backupProgressSampleValid = false;
             g_backupLastProgressSampleMs = 0;
@@ -6044,9 +6097,17 @@ namespace
         if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
             return;
 
+        const Vec3 currentPlayerPosition = PedPosition(player);
+        if (g_backupAlternateRouteActive &&
+            DistanceSquared(currentPlayerPosition, g_backupAlternateRoutePlayerPosition) > 400.0f)
+        {
+            g_backupAlternateRouteActive = false;
+            WriteLog("INFO", "Player moved more than 20 metres. Releasing the previous alternate road approach.");
+        }
         Vec3 arrivalNode{};
         float arrivalHeading = 0.0f;
-        if (FindClosestBackupRoadNode(PedPosition(player), arrivalNode, arrivalHeading, 18.0f))
+        if (!g_backupAlternateRouteActive &&
+            FindClosestBackupRoadNode(currentPlayerPosition, arrivalNode, arrivalHeading, 18.0f))
         {
             g_backupArrivalNode = arrivalNode;
             g_backupArrivalNodeValid = true;
@@ -6110,8 +6171,8 @@ namespace
         // Dispatch only after every officer has completed native seat entry.
         // Driving style 0 is GTA's STOP_FOR_CARS mode. Emergency vehicles must
         // yield to traffic rather than using ignore-lights or plough-through.
-        const Vec3 target = g_backupArrivalNode;
-        const float remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
+        Vec3 target = g_backupArrivalNode;
+        float remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
         bool stalledRecoveryDue = false;
         if (!g_backupProgressSampleValid || now < g_backupLastProgressSampleMs ||
             now - g_backupLastProgressSampleMs >= 1500)
@@ -6138,11 +6199,47 @@ namespace
             g_backupLastProgressSampleMs = now;
             g_backupProgressSampleValid = true;
         }
+        if (stalledRecoveryDue)
+        {
+            Vec3 alternateNode{};
+            float alternateHeading = 0.0f;
+            if (FindAlternateBackupRoadNode(vehiclePosition, currentPlayerPosition,
+                    g_backupArrivalNode, alternateNode, alternateHeading))
+            {
+                g_backupArrivalNode = alternateNode;
+                g_backupAlternateRouteActive = true;
+                g_backupAlternateRoutePlayerPosition = currentPlayerPosition;
+                target = alternateNode;
+                remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
+                g_backupStalledSinceMs = 0;
+                g_backupProgressSampleValid = false;
+                WriteLog("WARN", "Backup cruiser stalled on its first approach. Selected a different nearby GTA road node instead of repeatedly forcing the same route. vehicle=%d old_target=(%.1f,%.1f,%.1f) alternate=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f).",
+                    g_backupVehicleHandle, g_backupLastDriveTarget.x, g_backupLastDriveTarget.y,
+                    g_backupLastDriveTarget.z, alternateNode.x, alternateNode.y,
+                    alternateNode.z, currentPlayerPosition.x, currentPlayerPosition.y,
+                    currentPlayerPosition.z);
+            }
+            else
+            {
+                // No alternate approach node was found. Hold the vehicle rather
+                // than reissuing the same blocked route and letting it keep
+                // pushing into a wall. A meaningful player move unlocks retry.
+                ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
+                g_backupStalledSinceMs = now;
+                ++g_backupStallRecoveryCount;
+                WriteLog("ERROR", "Backup cruiser cannot find an alternate nearby road approach. Holding position instead of ramming the obstruction. vehicle=%d target=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) attempts=%d.",
+                    g_backupVehicleHandle, target.x, target.y, target.z,
+                    currentPlayerPosition.x, currentPlayerPosition.y,
+                    currentPlayerPosition.z, g_backupStallRecoveryCount);
+                return;
+            }
+        }
         const bool routeChanged = !g_backupDriveTaskIssued ||
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
-        if (routeChanged || stalledRecoveryDue)
+        if (routeChanged)
         {
-            const float taskSpeed = stalledRecoveryDue ? policeai::kEmergencyResponseRecoverySpeed : kBackupResponseCruiseSpeed;
+            const float taskSpeed = g_backupStallRecoveryCount > 0
+                ? policeai::kEmergencyResponseRecoverySpeed : kBackupResponseCruiseSpeed;
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
