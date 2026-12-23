@@ -230,28 +230,38 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git apply --numstat mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch >/dev/null
-          git apply --numstat mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch >/dev/null
-          grep -Fq 'kBackupOfficerSyncExtraFlag = 1u << 1' mods/PoliceAI/include/backup_blip_policy.h
-          grep -Fq 'ScriptCommand(0x0187).I(handle).Out(&blip).Run()' mods/PoliceAI/main.cpp
-          grep -Fq 'ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor)' mods/PoliceAI/main.cpp
-          grep -Fq 'ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale)' mods/PoliceAI/main.cpp
-          grep -Fq 'ScriptCommand(0x018B).I(blip).I(3)' mods/PoliceAI/main.cpp
-          grep -Fq 'UpdateBackupOfficerBlips(updateNow)' mods/PoliceAI/main.cpp
-          ! grep -Fq 'kBackupOfficerSyncMarker' mods/PoliceAI/main.cpp
-          ! grep -Fq 'F_NO_DRAG' mods/PoliceAI/main.cpp
-          grep -Fq 'IsBackupOfficerBlipSignature(280, 27, 22)' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'ScriptCommand(0x0164).I(blipHandle).Run()' mods/PoliceAI/main.cpp
-          grep -Fq 'X_BACKUP = 2' mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
-          grep -Fq 'X_BACKUP = 2' mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
-          grep -Fq 'PedWireState::X_BACKUP' mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
-          grep -Fq 'PedSyncState::X_BACKUP' mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
-          grep -Fq 'CHANGE_BLIP_COLOUR: blue' mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
-          grep -Fq 'CHANGE_BLIP_COLOUR: blue' mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
-          grep -Fq 'for (int handle : g_officers)' mods/PoliceAI/main.cpp
-          grep -Fq 'for (int handle : g_backupOfficerHandles)' mods/PoliceAI/main.cpp
-          grep -Fq 'for (int handle : g_backupRappelHandles)' mods/PoliceAI/main.cpp
-          echo "Police AI local-only blip ownership and SA:COOP native integration contracts passed."
+          check() {
+            if "$@"; then
+              echo "PASS: $*"
+            else
+              echo "FAIL: $*"
+              return 1
+            fi
+          }
+          check git apply --numstat mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
+          check git apply --numstat mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
+          check grep -Fq 'kBackupOfficerSyncExtraFlag = 1u << 1' mods/PoliceAI/include/backup_blip_policy.h
+          check grep -Fq 'ScriptCommand(0x0187).I(handle).Out(&blip).Run()' mods/PoliceAI/main.cpp
+          check grep -Fq 'ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor)' mods/PoliceAI/main.cpp
+          check grep -Fq 'ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale)' mods/PoliceAI/main.cpp
+          check grep -Fq 'ScriptCommand(0x018B).I(blip).I(3)' mods/PoliceAI/main.cpp
+          check grep -Fq 'UpdateBackupOfficerBlips(updateNow)' mods/PoliceAI/main.cpp
+          check grep -Fq 'IsBackupOfficerBlipSignature(280, 27, 22)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          check grep -Fq 'ScriptCommand(0x0164).I(blipHandle).Run()' mods/PoliceAI/main.cpp
+          check grep -Fq 'X_BACKUP = 2' mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
+          check grep -Fq 'X_BACKUP = 2' mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
+          check grep -Fq 'WirePedState::X_BACKUP' mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
+          check grep -Fq 'PedSyncState::X_BACKUP' mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
+          check grep -Fq 'CHANGE_BLIP_COLOUR: blue' mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch
+          check grep -Fq 'CHANGE_BLIP_COLOUR: blue' mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch
+          check grep -Fq 'for (int handle : g_officers)' mods/PoliceAI/main.cpp
+          check grep -Fq 'for (int handle : g_backupOfficerHandles)' mods/PoliceAI/main.cpp
+          check grep -Fq 'for (int handle : g_backupRappelHandles)' mods/PoliceAI/main.cpp
+          if grep -Fq 'kBackupOfficerSyncMarker' mods/PoliceAI/main.cpp || grep -Fq 'F_NO_DRAG' mods/PoliceAI/main.cpp; then
+            echo "FAIL: Police AI must not borrow the no-drag gameplay flag"
+            exit 1
+          fi
+          echo "Police AI local-only blip ownership and native SA:COOP integration contracts passed."
 
       - name: Verify Police AI combat target handle safety
         shell: bash
