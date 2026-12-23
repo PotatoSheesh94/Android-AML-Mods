@@ -3837,31 +3837,22 @@ namespace
         }
         if (g_pendingBackup <= 0 || g_backupVehicleHandle >= 0)
             return;
-                if (!VehiclePoolHasRoom() || !PedPoolHasRoom())
+        if (!PedPoolHasRoom())
         {
             if (!g_poolWarning)
             {
-                Toast("Police AI: not enough world space for a backup vehicle and its officers.");
+                Toast("Police AI: not enough pedestrian space for backup officers.");
                 g_poolWarning = true;
             }
             return;
         }
 
-        // LAPD backup: recruit a patrolling cruiser nearby before creating one.
-        if (g_backupAgency == BackupAgency::LAPD && !g_backupIsHelicopter &&
-            AdoptPatrolCruiser(player, now))
+        const bool playerInsideInterior = *(int8_t*)((uint8_t*)player + kPedArea) != 0;
+        // LAPD backup may adopt a nearby patrol cruiser only in the exterior world.
+        if (!playerInsideInterior && g_backupAgency == BackupAgency::LAPD &&
+            !g_backupIsHelicopter && AdoptPatrolCruiser(player, now))
             return;
 
-        const int carModel = g_backupVehicleModel;
-        if (!ScriptCommand(0x0248).I(carModel).Run())
-        {
-            if (now - g_lastBackupModelRequestMs >= 1000)
-            {
-                ScriptCommand(0x0247).I(carModel).Run();
-                g_lastBackupModelRequestMs = now;
-            }
-            return;
-        }
         if (!ScriptCommand(0x0248).I(g_backupPedModel).Run())
         {
             if (now - g_lastBackupModelRequestMs >= 1000)
@@ -3887,7 +3878,7 @@ namespace
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
         // Interior coordinates do not have a usable exterior road network.
         // Spawn the team locally on foot rather than rejecting the request.
-        if (!g_backupIsHelicopter && *(int8_t*)((uint8_t*)player + kPedArea) != 0)
+        if (!g_backupIsHelicopter && playerInsideInterior)
         {
             SpawnBackupOfficersOnFoot(player, now);
             return;
@@ -3904,17 +3895,33 @@ namespace
         }
         if (!spawnFound)
         {
-            Toast(g_backupIsHelicopter
-                ? "No safe off-screen air spawn was found. Move to an open area and request SWAT again."
-                : "No off-screen road path was found. Move to an open road and call backup again.");
-            const bool failedHelicopterSpawn = g_backupIsHelicopter;
+            Toast("No safe off-screen air spawn was found. Move to an open area and request SWAT again.");
             g_pendingBackup = 0;
             g_swatDeploymentPending = false;
             g_backupIsHelicopter = false;
             g_backupAgency = BackupAgency::LAPD;
             g_backupRequestedCount = 0;
-            WriteLog("WARN", "Backup dispatch cancelled because no valid off-screen %s spawn was found.",
-                failedHelicopterSpawn ? "helicopter" : "road-node");
+            WriteLog("WARN", "Backup dispatch cancelled because no valid off-screen helicopter spawn was found.");
+            return;
+        }
+
+        const int carModel = g_backupVehicleModel;
+        if (!ScriptCommand(0x0248).I(carModel).Run())
+        {
+            if (now - g_lastBackupModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(carModel).Run();
+                g_lastBackupModelRequestMs = now;
+            }
+            return;
+        }
+        if (!VehiclePoolHasRoom())
+        {
+            if (!g_poolWarning)
+            {
+                Toast("Police AI: not enough vehicle space for a backup vehicle.");
+                g_poolWarning = true;
+            }
             return;
         }
 
