@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.46, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.47, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -111,6 +111,9 @@ namespace
         bool boarding = false;
         bool ownedVehicle = false;
         uint64_t boardingStartedAtMs = 0;
+        // A brief GTA seat/driver-handle mismatch must not release a working
+        // escort assignment and send the officer to another nearby police car.
+        uint64_t unseatedSinceMs = 0;
     };
 
 
@@ -424,10 +427,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.46", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.47", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.46 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.47 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3188,13 +3191,45 @@ namespace
                     continue;
                 }
             }
-            else if (GetPedVehicleHandle(unit.officerHandle) != unit.vehicleHandle ||
-                GetVehicleDriverHandle(unit.vehicleHandle) != unit.officerHandle)
+            else
             {
-                WriteLog("WARN", "Escort officer is no longer driving assigned cruiser. driver=%d vehicle=%d.",
-                    unit.officerHandle, unit.vehicleHandle);
-                g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
-                continue;
+                const int occupiedVehicle = GetPedVehicleHandle(unit.officerHandle);
+                const int currentDriver = GetVehicleDriverHandle(unit.vehicleHandle);
+                if (occupiedVehicle != unit.vehicleHandle || currentDriver != unit.officerHandle)
+                {
+                    if (!unit.unseatedSinceMs)
+                        unit.unseatedSinceMs = now;
+
+                    // Never switch an officer to another nearby FBI Rancher,
+                    // LSPD cruiser, or SWAT truck while GTA still reports them
+                    // inside a vehicle. This can happen during seat transitions
+                    // and is not proof that the assigned escort car was lost.
+                    if (occupiedVehicle >= 0)
+                    {
+                        ++i;
+                        continue;
+                    }
+
+                    // Require a sustained on-foot state before releasing the
+                    // reservation. This prevents a one-tick native handle
+                    // mismatch from triggering an exit/re-enter/reassign loop.
+                    if (!policeai::HasTimedOut(now, unit.unseatedSinceMs, 8000))
+                    {
+                        ++i;
+                        continue;
+                    }
+
+                    const int releasedOfficer = unit.officerHandle;
+                    WriteLog("WARN", "Escort assignment lost after officer remained on foot. Releasing old vehicle only after stability timeout. officer=%d vehicle=%d elapsed_ms=%llu.",
+                        releasedOfficer, unit.vehicleHandle,
+                        (unsigned long long)(now - unit.unseatedSinceMs));
+                    if (unit.ownedVehicle)
+                        RetireOwnedConvoyVehicle(unit.vehicleHandle);
+                    g_convoyCruisers.erase(g_convoyCruisers.begin() + i);
+                    QueueConvoyOfficer(releasedOfficer);
+                    continue;
+                }
+                unit.unseatedSinceMs = 0;
             }
 
             // Rank cars by how close they already are, so none has to overtake.
@@ -6372,8 +6407,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.46 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.46 native backend ready.");
+    logger->Info("Police AI 0.9.47 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.47 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
