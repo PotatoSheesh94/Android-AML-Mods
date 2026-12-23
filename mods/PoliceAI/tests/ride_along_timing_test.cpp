@@ -12,6 +12,7 @@
 #include "backup_blip_policy.h"
 #include "collision_suppression_policy.h"
 #include "native_crash_guard_policy.h"
+#include "shared_squad_lifecycle.h"
 
 #include <cassert>
 #include <cstdint>
@@ -20,6 +21,14 @@
 int main()
 {
     using policeai::HasTimedOut;
+
+    // Disconnected remote-player squads survive transient stream gaps, then
+    // expire so their officers can be reassigned to players still connected.
+    using policeai::ShouldExpireSharedSquad;
+    assert(!ShouldExpireSharedSquad(true, 50000, 0, 30000));
+    assert(!ShouldExpireSharedSquad(false, 20000, 0, 30000));
+    assert(ShouldExpireSharedSquad(false, 30000, 0, 30000));
+    assert(!ShouldExpireSharedSquad(false, 25000, 30000, 30000));
 
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
