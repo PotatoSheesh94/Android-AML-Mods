@@ -1795,7 +1795,7 @@ namespace
             void* ped = g_getPed(handle);
             if (!ped || IsSaCoopPlayerCopy(ped) || IsMirroredPoliceOfficerPed(ped) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             if (policeai::IsProtectedPlayerPedType(pedType) ||
                 pedType == kCopPedType)
@@ -7354,7 +7354,7 @@ namespace
                     int victimHandle = assignment.victimHandle >= 0
                         ? assignment.victimHandle : assignment.playerHandle;
                     void* victimPed = g_getPed ? g_getPed(victimHandle) : nullptr;
-                    if (!victimPed || !policeai::IsCurrentPedHandle(victimHandle, g_getPedRef(victimPed)))
+                    if (!victimPed || !g_getPedRef || !policeai::IsCurrentPedHandle(victimHandle, g_getPedRef(victimPed)))
                     {
                         victimHandle = assignment.playerHandle;
                         victimPed = protectedPed;
