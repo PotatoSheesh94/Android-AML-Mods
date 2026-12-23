@@ -410,6 +410,10 @@ jobs:
           assert "now >= g_convoyDisembarkDeadlineMs" in convoy, "Escort parking must have a bounded timeout"
           assert "ScriptCommand(0x0633).I(handle).Run()" in convoy, "Escort crews must exit after parking"
           assert "if (g_convoyForceAll && playerInVehicle)" in convoy, "Officers must only re-enter escort cars while the player is in a vehicle"
+          assert "playerStayedOnFoot" in convoy and "HasTimedOut(now, g_convoyPlayerOutSinceMs, 1800)" in convoy, "Escort crews must only disembark after a sustained on-foot state"
+          assert "g_convoyPlayerInVehicle = playerInVehicle || !playerStayedOnFoot" in convoy, "Transient vehicle-query misses must not erase the prior in-vehicle state"
+          assert "Cancelled stale crew exit tasks and resumed assigned cruisers" in convoy, "Re-entering a vehicle must cancel stale exit tasks for still-seated escort crews"
+          assert "GetPedVehicleHandle(handle) != unit.vehicleHandle" in convoy, "Only crew members still seated in their assigned cruiser may have stale exit tasks cancelled"
           print("Police AI passenger vehicle escort regression contracts passed.")
           spawn_start = source.index("bool SpawnBackupOfficersOnFoot")
           spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
