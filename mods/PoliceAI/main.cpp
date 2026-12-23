@@ -335,6 +335,7 @@ namespace
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
+    int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
@@ -881,7 +882,7 @@ namespace
 
     bool IsInVehicle(void* ped);
 
-    void* GetAttackerByHandle(int handle, void* player)
+    void* GetAttackerByHandle(int handle, void* player, bool allowVehicle = false)
     {
         if (handle < 0 || !player || !g_getPed)
             return nullptr;
@@ -889,7 +890,7 @@ namespace
         if (!ped || ped == player ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            IsInVehicle(ped) ||
+            (IsInVehicle(ped) && !allowVehicle) ||
             *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
             return nullptr;
         const int type = *(int32_t*)((uint8_t*)ped + kPedType);
@@ -986,6 +987,7 @@ namespace
 
     bool IsInVehicle(void* ped);
     int GetVehicleDriverHandle(int vehicleHandle);
+    int GetPedVehicleHandle(int pedHandle);
 
     // Return the driver of the nearest vehicle that GTA confirms damaged this
     // on-foot managed officer. Criminal classification and vehicle proximity
@@ -4611,6 +4613,7 @@ namespace
         g_protectTaskIssuedHandles.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
+        g_protectVehicleHandle = -1;
         g_lastOrderMs = 0;
         g_actionHoldUntilMs = 0;
         g_guardAnimated.clear();
@@ -4633,6 +4636,7 @@ namespace
                 // repeatedly restart the defensive task on every update tick.
                 ScriptCommand(0x054E).I(officerHandle).Run();
                 SetMode(OfficerMode::Protect, vehicleDriverHandle);
+                g_protectVehicleHandle = attackingVehicleHandle;
                 WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.",
                     officerHandle, attackingVehicleHandle, vehicleDriverHandle);
                 Toast("Police AI: officers firing at a vehicle that struck a teammate.");
@@ -4963,7 +4967,8 @@ namespace
         }
         else if (g_mode == OfficerMode::Protect)
         {
-            void* attacker = GetAttackerByHandle(g_suspectHandle, player);
+            void* attacker = GetAttackerByHandle(g_suspectHandle, player,
+                g_protectVehicleHandle >= 0);
             bool attackerNearTeam = attacker && DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
             if (attacker && !attackerNearTeam)
                 for (int handle : g_officers)
