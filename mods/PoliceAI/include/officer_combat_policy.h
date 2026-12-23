@@ -15,6 +15,16 @@ namespace policeai
         return damageConfirmed || activelyTargetingProtectedPlayer;
     }
 
+    inline bool ShouldStartPassengerDriveBy(
+        bool playerInVehicle,
+        bool officerInSameVehicle,
+        bool officerIsPassenger,
+        bool hasConfirmedOrPreemptiveThreat) noexcept
+    {
+        return playerInVehicle && officerInSameVehicle && officerIsPassenger &&
+            hasConfirmedOrPreemptiveThreat;
+    }
+
     inline bool ShouldClearWantedLevel(int wantedLevel) noexcept
     {
         return wantedLevel > 0;

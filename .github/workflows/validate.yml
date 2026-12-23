@@ -195,6 +195,7 @@ jobs:
           grep -Fq 'ScriptCommand(0x0713)' mods/PoliceAI/main.cpp
           grep -Fq 'UpdatePassengerDriveBy(player, now)' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestTaskTargetingPed' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldStartPassengerDriveBy' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsHostilePedTypeToProtectedTeam' mods/PoliceAI/main.cpp
           grep -Fq 'GetVehicleDriverHandle(vehicleHandle) != playerHandle' mods/PoliceAI/main.cpp
           grep -Fq 'kMicroSmgWeaponType' mods/PoliceAI/main.cpp
@@ -205,10 +206,16 @@ jobs:
           start = source.index("void UpdatePassengerDriveBy")
           end = source.index("void UpdateSharedPlayerRideAlong", start)
           driveby = source[start:end]
-          assert "GetVehicleDriverHandle(vehicleHandle) != playerHandle" in driveby
-          assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby
-          assert "GetVehicleDriverHandle(vehicleHandle) == officerHandle" in driveby
+          assert "FindNearestTaskTargetingPed(protectedPlayer, 60.0f, {})" in driveby
+          assert "std::fabs(speed) > 200.0f" in driveby
+          assert "GetPedVehicleHandle(targetHandle) == vehicleHandle" in driveby
+          assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby or "officerVehicleHandle == vehicleHandle" in driveby
+          assert "ShouldStartPassengerDriveBy" in driveby
+          assert "GetVehicleDriverHandle(vehicleHandle) != officerHandle" in driveby
           assert "FindNearestAttacker(protectedPlayer, 60.0f)" in driveby
+          assert "FindNearestTaskTargetingPed(protectedPlayer, 60.0f, {})" in driveby
+          assert "GetPedVehicleHandle(targetHandle) == vehicleHandle" in driveby
+          assert "speed < 2.0f" not in driveby, "Passenger defense must also work while stopped"
           assert "ScriptCommand(0x0713)" in driveby
           assert "ScriptCommand(0x01B9)" in driveby
           assert "state.originalWeapon" in driveby
@@ -360,7 +367,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.82' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.83' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -944,7 +951,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.82" in source, "Police AI version must be 0.9.82"
+          assert "0.9.83" in source, "Police AI version must be 0.9.83"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
