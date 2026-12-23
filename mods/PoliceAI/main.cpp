@@ -389,7 +389,7 @@ namespace
     std::vector<int> g_convoyRetiredVehicleHandles;
     bool g_convoyModeActive = false;
     bool g_convoyForceAll = false;
-    bool g_convoyPlayerDriving = false;
+    bool g_convoyPlayerInVehicle = false;
     bool g_convoySingleFile = false; // for one-way and narrow roads
     uint64_t g_convoyPlayerOutSinceMs = 0;
     int g_playerLastDrivenHandle = -1;
@@ -3194,7 +3194,7 @@ namespace
         g_convoyDisembarkIssuedVehicleHandles.clear();
         g_convoyDisembarkPending = false;
         g_convoyDisembarkDeadlineMs = 0;
-        g_convoyPlayerDriving = false;
+        g_convoyPlayerInVehicle = false;
         g_playerTrail.clear();
         g_playerLastSampleMs = 0;
         g_playerSpeed = 0.0f;
@@ -3219,7 +3219,7 @@ namespace
         // The action handler uses this same resolver before activating convoy
         // mode. Keep both paths identical to prevent accepted-button/frozen-team
         // mismatches after vehicle transitions.
-        const bool playerWasInVehicle = g_convoyPlayerDriving;
+        const bool playerWasInVehicle = g_convoyPlayerInVehicle;
         int playerHandle = -1;
         int playerVehicleHandle = -1;
         int playerVehicleModel = 0;
@@ -3228,7 +3228,7 @@ namespace
         const bool playerInVehicle = ResolvePlayerOccupiedVehicle(player,
             playerHandle, playerVehicleHandle, playerVehicleModel,
             playerVehicleDriver, playerIsOnBike);
-        g_convoyPlayerDriving = playerInVehicle;
+        g_convoyPlayerInVehicle = playerInVehicle;
 
         // Only queue officers into escort cars while the local player is inside
         // a vehicle. On foot, officers leave their cruisers and follow normally.
@@ -3275,6 +3275,7 @@ namespace
                 unit.lastTarget = parkingTarget;
                 unit.taskIssued = true;
             }
+            g_convoyDisembarkIssuedVehicleHandles.clear();
             g_convoyDisembarkPending = !g_convoyCruisers.empty();
             g_convoyDisembarkDeadlineMs = now + 12000;
             g_convoyBlockedVehicleHandles.clear();
@@ -3871,9 +3872,9 @@ namespace
 
         if (g_playerLastDrivenHandle >= 0)
         {
-            // Only officers who were passengers in the player's own vehicle
-            // should disembark. Escort-cruiser drivers and their passengers
-            // must remain in their assigned vehicles when the player gets out.
+            // Only officers riding in the vehicle the local player just left
+            // disembark here. Escort crews use the separate nearby-parking
+            // sequence in UpdateBackupConvoy.
             for (int handle : g_officers)
                 if (g_getPed && g_getPed(handle) &&
                     GetPedVehicleHandle(handle) == g_playerLastDrivenHandle)
@@ -5497,7 +5498,7 @@ namespace
                     if (!officer || officer == player || IsInVehicle(officer) ||
                         (g_convoyModeActive &&
                          (IsAssignedConvoyOfficer(handle) ||
-                          (g_convoyPlayerDriving && std::find(g_convoyPendingOfficerHandles.begin(),
+                          (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
                               g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
                         g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                         std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
