@@ -76,8 +76,7 @@ namespace
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
     constexpr int kMp5WeaponModel = 353; // weapon model for WEAPONTYPE_MP5
     constexpr float kBackupResponseCruiseSpeed = 32.0f;
-    // All ground emergency response vehicles use native GTA driving style 2.
-    // It avoids obstructing traffic without obeying red traffic lights.
+    // Ground emergency response vehicles use GTA's STOP_FOR_CARS_IGNORE_LIGHTS style 4.
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -6112,7 +6111,7 @@ namespace
             {
                 ++g_backupStallRecoveryCount;
                 g_backupStalledSinceMs = now;
-                WriteLog("WARN", "Backup response vehicle made no progress. Reissued its native road route at reduced speed. vehicle=%d driver=%d recovery=%d remaining=%.1f.",
+                WriteLog("WARN", "Backup response vehicle made no progress. reissued its native road route at reduced speed. vehicle=%d driver=%d recovery=%d remaining=%.1f.",
                     g_backupVehicleHandle, g_backupDriverHandle, g_backupStallRecoveryCount,
                     std::sqrt(remainingDistanceSquared));
             }
