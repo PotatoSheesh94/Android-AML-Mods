@@ -22,7 +22,7 @@ diff --git a/src/client/entities/ped/Peds.cpp b/src/client/entities/ped/Peds.cpp
 +         (backupModel == 286 && backupWeapon == 29) ||  // FBI, MP5
 +         (backupModel == 287 && backupWeapon == 31)))  // Soldier, M4
 +        s.extra |= PedSyncState::X_BACKUP;
-@@ -1083,9 +1083,12 @@
+@@ -1083,9 +1093,12 @@
      bool wave = np.ped && IsAlive(np) && (st.extra & PedSyncState::X_WAVE) && !(st.flags & PedSyncState::F_DEAD);
 -    if (wave && !np.blip) {
 +    bool backup = np.ped && IsAlive(np) && (st.extra & PedSyncState::X_BACKUP) && !(st.flags & PedSyncState::F_DEAD);
