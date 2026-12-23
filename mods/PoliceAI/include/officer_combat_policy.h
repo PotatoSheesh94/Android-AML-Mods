@@ -81,7 +81,8 @@ namespace policeai
     // Includes the alternate mission models used for Ryder and Big Smoke.
     inline bool IsProtectedMissionFriendlyModel(int modelId) noexcept
     {
-        return modelId == 269 || modelId == 270 || modelId == 271 ||
+        return (modelId >= 105 && modelId <= 107) ||
+            modelId == 269 || modelId == 270 || modelId == 271 ||
             modelId == 300 || modelId == 301 || modelId == 311;
     }
 
