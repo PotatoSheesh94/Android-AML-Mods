@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.73, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.74, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -513,7 +513,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.73", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.73 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.74 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3130,6 +3130,63 @@ namespace
         return false;
     }
 
+    float GetNearestVehicleInResponsePath(int vehicleHandle, int driverHandle)
+    {
+        if (vehicleHandle < 0 || driverHandle < 0 || !g_getVehicle || !g_vehiclePoolSlotAddress)
+            return -1.0f;
+        void* driver = g_getPed ? g_getPed(driverHandle) : nullptr;
+        if (!driver || !g_getVehicle(vehicleHandle))
+            return -1.0f;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
+        if (!pool)
+            return -1.0f;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1.0f;
+
+        Vec3 vehiclePosition{};
+        ScriptCommand(0x00AA).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z)).Run();
+        float headingDegrees = 0.0f;
+        ScriptCommand(0x0174).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
+        const float heading = headingDegrees * 0.0174532925f;
+        const float forwardX = -std::sin(heading);
+        const float forwardY = std::cos(heading);
+        float nearestAhead = -1.0f;
+
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+            const int candidateHandle = (i << 8) | (uint8_t)map[i];
+            if (candidateHandle == vehicleHandle)
+                continue;
+            void* candidate = g_getVehicle(candidateHandle);
+            if (!candidate)
+                continue;
+            Vec3 candidatePosition{};
+            ScriptCommand(0x00AA).I(candidateHandle)
+                .Out(reinterpret_cast<int32_t*>(&candidatePosition.x))
+                .Out(reinterpret_cast<int32_t*>(&candidatePosition.y))
+                .Out(reinterpret_cast<int32_t*>(&candidatePosition.z)).Run();
+            const float dx = candidatePosition.x - vehiclePosition.x;
+            const float dy = candidatePosition.y - vehiclePosition.y;
+            const float ahead = dx * forwardX + dy * forwardY;
+            const float lateral = dx * forwardY - dy * forwardX;
+            if (candidatePosition.z - vehiclePosition.z > 4.0f ||
+                vehiclePosition.z - candidatePosition.z > 4.0f ||
+                ahead <= 0.0f || ahead > 26.0f || lateral < -4.0f || lateral > 4.0f)
+                continue;
+            if (nearestAhead < 0.0f || ahead < nearestAhead)
+                nearestAhead = ahead;
+        }
+        return nearestAhead;
+    }
+
     bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
         float maxHeightDifference = 5.5f)
     {
@@ -4585,7 +4642,9 @@ namespace
                         !policeai::HasTimedOut(now, rider.startedAtMs, 12000);
                 });
             const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
-            const float speed = waitingForRiders ? 0.0f : pedestrianAhead ? 8.0f :
+            const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
+            const float obstacleSpeed = policeai::ResponseCruiseSpeed(10000.0f, 0, pedestrianAhead, nearestVehicleAhead);
+            const float speed = waitingForRiders ? 0.0f : obstacleSpeed < 18.0f ? obstacleSpeed :
                 policeai::EscortCruiseSpeed(g_playerSpeed,
                     std::sqrt(DistanceSquared(carPosition, target)),
                     std::sqrt(DistanceSquared(carPosition, playerPosition)),
@@ -6058,8 +6117,8 @@ namespace
         }
 
         // Dispatch only after every officer has completed native seat entry.
-        // Driving style 4 is GTA's STOP_FOR_CARS_IGNORE_LIGHTS mode. A separate
-        // pedestrian-path check below reduces speed before people in the road.
+        // Driving style 0 is GTA's STOP_FOR_CARS mode. Emergency vehicles must
+        // yield to traffic rather than using ignore-lights or plough-through.
         const Vec3 target = g_backupArrivalNode;
         const float remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
         bool stalledRecoveryDue = false;
@@ -6120,8 +6179,10 @@ namespace
         // and after a stuck-route recovery to avoid high-speed impacts.
         const bool pedestrianAhead = HasPedestrianInResponsePath(
             g_backupVehicleHandle, g_backupDriverHandle);
+        const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
+            g_backupVehicleHandle, g_backupDriverHandle);
         const float cruiseSpeed = policeai::ResponseCruiseSpeed(
-            remainingDistanceSquared, g_backupStallRecoveryCount, pedestrianAhead);
+            remainingDistanceSquared, g_backupStallRecoveryCount, pedestrianAhead, nearestVehicleAhead);
         ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(cruiseSpeed).Run();
     }
 
