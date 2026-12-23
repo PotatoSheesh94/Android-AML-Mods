@@ -2304,6 +2304,13 @@ namespace
                 *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
 
+            // Escort crews are exclusively controlled by the convoy scheduler.
+            // Do not treat their assigned cruiser as a previous ride-along car.
+            if (IsAssignedConvoyOfficer(handle) ||
+                std::find(g_convoyPendingOfficerHandles.begin(),
+                    g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())
+                continue;
+
             const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
             if (occupiedVehicleHandle >= 0)
             {
