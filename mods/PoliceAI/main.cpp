@@ -1283,7 +1283,8 @@ namespace
         if (handle < 0 || !player || !g_getPed)
             return nullptr;
         void* ped = g_getPed(handle);
-        if (!ped || ped == player || !g_getPedRef ||
+        if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+            IsMirroredPoliceOfficerPed(ped) || !g_getPedRef ||
             !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
