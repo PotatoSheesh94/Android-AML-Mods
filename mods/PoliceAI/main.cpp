@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.47, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.48, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -430,7 +430,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.47", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.47 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.48 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5117,7 +5117,7 @@ namespace
 
                 if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
                 {
-                    ScriptCommand(0x0812)
+                    ScriptCommand(0x0605)
                         .I(playerHandle)
                         .S(animation)
                         .S("CAR")
@@ -6407,8 +6407,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.47 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.47 native backend ready.");
+    logger->Info("Police AI 0.9.48 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.48 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
