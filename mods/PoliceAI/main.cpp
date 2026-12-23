@@ -2543,15 +2543,15 @@ namespace
             if (!std::isfinite(speed) || speed < 2.0f || speed > 200.0f)
                 continue;
 
-            const int targetHandle = FindNearestPreemptiveThreatForPlayer(
-                protectedPlayer, 60.0f, noClaimedTargets);
+            // Only use GTA-confirmed damage attribution here. The old
+            // relationship scan depended on SCM 07E8, which mutates the
+            // relationship table instead of reading it.
+            const int targetHandle = FindNearestAttacker(protectedPlayer, 60.0f);
             if (targetHandle < 0)
                 continue;
             void* target = g_getPed(targetHandle);
             if (!target || !policeai::IsCurrentPedHandle(
-                    targetHandle, g_getPedRef(target)) ||
-                !IsHostilePedTypeToProtectedTeam(
-                    *(int32_t*)((uint8_t*)target + kPedType)))
+                    targetHandle, g_getPedRef(target)))
                 continue;
 
             const std::vector<int> squad = playerHandle == localPlayerHandle
@@ -6363,9 +6363,40 @@ namespace
                 g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
 
-        // Preemptive relationship scans are intentionally disabled until a
-        // verified read-only relationship getter is available. Damage-
-        // confirmed attacker detection above remains active.
+        // Keep independent protection for every connected player, but only
+        // select attackers that GTA's damage attribution confirms. Do not
+        // infer hostility by calling SCM 07E8, which changes relationships.
+        std::vector<int> claimedTargets;
+        std::vector<SharedProtectionAssignment> assignments;
+        assignments.reserve(protectedPlayers.size());
+        int firstThreatHandle = -1;
+        for (int playerHandle : protectedPlayers)
+        {
+            void* protectedPed = g_getPed ? g_getPed(playerHandle) : nullptr;
+            if (!protectedPed || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed)))
+                continue;
+            int threatHandle = FindNearestAttacker(protectedPed, 55.0f);
+            if (threatHandle >= 0 &&
+                !policeai::IsUnclaimedSharedThreatTarget(
+                    threatHandle, claimedTargets.data(), claimedTargets.size()))
+                threatHandle = -1;
+            assignments.push_back({playerHandle, threatHandle});
+            if (threatHandle >= 0)
+            {
+                claimedTargets.push_back(threatHandle);
+                if (firstThreatHandle < 0)
+                    firstThreatHandle = threatHandle;
+            }
+        }
+        if (firstThreatHandle >= 0)
+        {
+            SetMode(OfficerMode::Protect, firstThreatHandle);
+            g_sharedProtectionAssignments = assignments;
+            WriteLog("INFO", "Shared damage-confirmed protection activated for %zu connected player(s). %zu distinct attacker(s) assigned across backup squads. First target=%d.",
+                assignments.size(), claimedTargets.size(), firstThreatHandle);
+            Toast("Police AI: backup squads are responding to confirmed attacks.");
+        }
     }
 
     bool EnsureAnimationLoaded(const char* block)
