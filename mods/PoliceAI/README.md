@@ -1,3 +1,14 @@
+## Police AI 0.9.45: backup officers stay on protection detail
+
+- Removed automatic nearby-criminal detection from backup behavior. Backup officers no longer scan the pedestrian pool, select unrelated criminals, or leave the player to start an independent fight. The "AI detected criminals" side-task is removed.
+- Removed independent Patrol, Investigate, Pursuit, and Arrest backup modes and their command handlers. Backup teams now operate in Follow, Guard, Hold, and damage-confirmed Protect modes only.
+- Officers continue following the player, holding a protective position when ordered, and guarding the player's immediate area. If a managed backup officer is attacked, nearby managed officers assist, including when the attacked officer is still seated in a vehicle. If the player is attacked, the team responds to the attacker selected by GTA damage attribution.
+- Criminal appearance, gang membership, wanted level, proximity, or being labelled a criminal ped is never sufficient to trigger backup combat. Only a confirmed attack against the player or a managed backup officer can trigger the defensive response.
+- Removed nearby-criminal counting from LAPD backup sizing. LAPD backup remains a fixed two-officer detail instead of changing squad size based on nearby pedestrians. SWAT, FBI, and Military requested squad sizes are unchanged.
+- Patrol cruiser pursuit mode and its criminal-vehicle scanner were removed. The patrol cruiser now remains an escort and follows the player. Ride With Me, convoy following, and vehicle assignments remain available.
+- Air support no longer scans nearby gang or criminal peds. Its helicopter targeting and gunfire are restricted to attackers confirmed by GTA damage attribution against the player or a managed backup officer. Otherwise, the Maverick continues following the player.
+- This is a source-level behavior change. Test following, Guard/Hold, player defense, teammate defense, vehicle escorts, and SA:COOP synchronization in GTA SA Android 2.11.311. CI cannot verify live combat or multiplayer behavior.
+
 ## Police AI 0.9.44
 
 - Removed the in-car talking animation from LAPD1's vehicle idle choices.
