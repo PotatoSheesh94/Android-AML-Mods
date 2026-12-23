@@ -1,4 +1,4 @@
-## Police AI 0.9.81: remote-player protection and permanent wanted suppression
+## Police AI 0.9.80: defensive combat and LAPD1 speech repair
 
 - Replaced the passive default-decision-maker fallback in confirmed defensive responses with GTA's native TASK_SHOOT_AT_CHAR opcode 0x0634. The previously crash-associated complex TASK_KILL_CHAR_ON_FOOT opcode 0x05E2 remains disabled.
 - Defensive shooting tasks run for 10 seconds and refresh after 8 seconds. This prevents officers from standing idle after a confirmed attack while avoiding a task command every game tick.
