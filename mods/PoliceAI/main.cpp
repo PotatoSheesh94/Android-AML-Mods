@@ -8228,7 +8228,23 @@ namespace
         // cutscene can temporarily invalidate ped lookups without meaning the
         // managed backup team should be dismissed.
         PruneOfficers();
+        const int previousWantedLevel = g_nativeWantedLevel;
         g_nativeWantedLevel = GetPlayerWantedLevel();
+        if (previousWantedLevel > 0 && g_nativeWantedLevel == 0)
+        {
+            // Release every custom controller after GTA's pursuit ends so the
+            // officers and cruisers can reacquire their normal follow targets.
+            g_followFootstepsIssuedHandles.clear();
+            g_backupDriveTaskIssued = false;
+            g_lastBackupOrderMs = 0;
+            g_lastCruiserOrderMs = 0;
+            for (ConvoyCruiser& unit : g_convoyCruisers)
+            {
+                unit.taskIssued = false;
+                unit.lastOrderMs = 0;
+            }
+            WriteLog("INFO", "Wanted level cleared. Restoring managed backup follow and escort behavior.");
+        }
         const bool nativePursuitActive = g_nativeWantedLevel > 0;
         auto updatePursuitPed = [&](int handle)
         {
