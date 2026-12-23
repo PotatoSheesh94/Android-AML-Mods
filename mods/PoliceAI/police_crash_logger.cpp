@@ -169,7 +169,11 @@ namespace
 #if defined(__aarch64__) || defined(__arm__)
             for (size_t i = 0; i < sizeof(argumentRegisters) / sizeof(argumentRegisters[0]); ++i)
             {
+#if defined(__aarch64__)
+                AppendText(line, sizeof(line), length, " x");
+#else
                 AppendText(line, sizeof(line), length, " r");
+#endif
                 AppendUnsigned(line, sizeof(line), length, (uint64_t)i, 10);
                 AppendText(line, sizeof(line), length, "=0x");
                 AppendUnsigned(line, sizeof(line), length, (uint64_t)argumentRegisters[i], 16);
