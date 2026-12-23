@@ -1,3 +1,10 @@
+## Police AI: retain assigned escort drivers
+
+- Officers assigned to an unoccupied police vehicle keep that vehicle assignment when the player exits their own vehicle.
+- Only officers who were actually riding in the player's last driven vehicle receive the disembark task.
+- Exiting the player's vehicle no longer clears the convoy assignments or sends escort drivers out of their own cruisers, preventing repeated exit and re-entry cycles.
+- Existing empty police vehicles remain assigned to one driver each, with additional backup officers able to take separate available vehicles.
+
 ## Police AI: backup dispatch from any player location
 
 - Ground backup requests are no longer discarded when the player is inside an interior.
