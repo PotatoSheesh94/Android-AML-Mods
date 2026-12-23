@@ -238,8 +238,8 @@ jobs:
           grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
           grep -Fq 'return pedType >= 24 && pedType <= 31;' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'ScriptCommand(0x07E8).I(5)' mods/PoliceAI/main.cpp
-          grep -Fq 'IsHostileMissionPedTypeToBackup(pedType)' mods/PoliceAI/main.cpp
-          grep -Fq 'IsHostileMissionPedTypeToBackup(driverType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToBackup(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToBackup(driverType)' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
