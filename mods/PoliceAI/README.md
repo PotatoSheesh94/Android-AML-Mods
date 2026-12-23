@@ -1,3 +1,15 @@
+## Police AI 0.9.76: targeted backup driving improvement
+
+- Built directly on the restored 0.9.75 implementation. This is a focused driving patch, not a replacement driving system.
+- Changed GTA's native car driving style from STOP_FOR_CARS (0) to AVOID_CARS (2). The native driver can now steer around traffic rather than only waiting in its lane or forcing the same line.
+- Raised the ground backup response cruise target from 18 to 38 and the stalled-route recovery target from 12 to 24. Arrival approach and obstacle speed reductions remain active.
+- Fixed the escort speed bottleneck. Escort cars were being capped by the response cruise policy at 18 even on clear roads. They now use a separate obstacle speed limit and can reach 55 when the road is clear.
+- Escort speed continues to track the player's measured speed, with additional catch-up when the cruiser falls behind. The cap is 55, and it drops back when an escort is too close or another unit is directly ahead.
+- Obstacle speed reductions remain active for nearby vehicles and pedestrians. The existing alternate GTA road-node recovery still holds a cruiser rather than repeatedly pushing into a blocked route.
+- Added regression tests for GTA AVOID_CARS style, faster response and recovery speeds, player-speed matching, catch-up, and obstacle speed limits.
+
+Live driving behavior still needs testing on GTA SA Android 2.11.311 with SA:COOP. GTA's native AVOID_CARS task is responsible for steering around traffic. It cannot guarantee that every static map object or unusual obstruction will be avoided.
+
 ## Police AI 0.9.75: safe collision handling and alternate road approaches
 
 - Fixed a critical misuse of SCM opcode 07E8. It sets pedestrian-type relationships and is not a read-only relationship query. Threat scans no longer call it, preventing the mod from changing global GTA relationships while checking for hostile NPCs.
