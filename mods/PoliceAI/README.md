@@ -1,3 +1,11 @@
+## Police AI 0.9.70: defensive combat crash mitigation
+
+- Removed direct `TASK_KILL_CHAR_ON_FOOT` (SCM 05E2) issuance from the automatic defensive-response controller. The crash report showed a native SIGSEGV immediately after a confirmed attacker was detected, making the complex native kill-task transition the leading suspect.
+- Defensive responses now reapply each backup officer's original GTA default decision maker and leave combat-event handling to GTA's own pedestrian AI instead of constructing the kill-on-foot task from the AML application-tick hook.
+- Kept damage-confirmed attacker selection, live ped-handle validation, player and police exclusions, per-player squad ownership, and SWAT loadout behavior.
+- Updated the session log version to 0.9.70 so future crash reports identify the running build correctly.
+- This is a targeted crash mitigation, not a confirmed runtime fix until tested in-game on GTA SA Android 2.11.311 with SA:COOP. Native crash backtraces were not available in the supplied log.
+
 ## Police AI 0.9.69: nearby backup spawns and ground-height safety
 
 - Reduced ground response vehicle spawn selection from distant road nodes to nearby road nodes within 20 to 80 metres of the player, with a 50-metre preferred distance. This keeps newly-created vehicles and their occupants inside the local streamed collision area while still preferring off-screen positions.
