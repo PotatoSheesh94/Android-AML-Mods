@@ -87,6 +87,15 @@ int main()
     assert(IsHostileMissionRelationship(4));
     assert(IsHostileMissionRelationship(5));
 
+    // SA:COOP player copies are protected only while alive, nearby, and in our area.
+    using policeai::ShouldScanCoopPlayerForDefense;
+    assert(ShouldScanCoopPlayerForDefense(0, true, true, true));
+    assert(ShouldScanCoopPlayerForDefense(1, true, true, true));
+    assert(!ShouldScanCoopPlayerForDefense(2, true, true, true));
+    assert(!ShouldScanCoopPlayerForDefense(0, false, true, true));
+    assert(!ShouldScanCoopPlayerForDefense(0, true, false, true));
+    assert(!ShouldScanCoopPlayerForDefense(0, true, true, false));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
