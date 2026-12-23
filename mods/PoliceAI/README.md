@@ -1,3 +1,11 @@
+## Police AI 0.9.72: local and remote player collision immunity
+
+- Tracks vehicles currently occupied by every connected SA:COOP player, including remote PLAYER2 ped copies. A vehicle remains protected for 10 seconds after its player is ejected or exits, covering GTA's collision-driven seat transition.
+- Before backup self-defense scans, checks GTA's native damage attribution against each protected player and their recently occupied vehicles. Friendly collision damage events are cleared instead of triggering backup retaliation.
+- Excludes protected player vehicles from the vehicle run-over attacker scan, while preserving responses to genuine hostile NPC drivers and attackers.
+- Adds policy regression tests for local/remote player vehicle identity, the ejection grace period, and protected-source damage suppression.
+- Build validation is not a substitute for in-game SA:COOP testing. Verify with both the local player and a remote player accidentally colliding with LAPD, FBI, SWAT, and military backups.
+
 ## Police AI 0.9.71: FBI MP5 weapon visibility
 
 - Added the GTA MP5 weapon model (model 353) to the FBI backup streaming requirements. Previously, the FBI agent ped and MP5 weapon type were created without explicitly requesting and waiting for the MP5 world model, which could leave the gun invisible while its firing logic still worked.
