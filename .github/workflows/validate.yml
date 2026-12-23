@@ -112,12 +112,13 @@ jobs:
           grep -Fq 'Escort assignment lost after officer remained on foot' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("void UpdateLAPD1VehiclePresentation")
-          end = source.index("void HookProcessDrivingAnims", start)
-          idle_path = source[start:end]
-          assert "ScriptCommand(0x0605)" in idle_path, "LAPD1 vehicle idle must use interruptible TASK_PLAY_ANIM"
-          assert "ScriptCommand(0x0812)" not in idle_path, "Non-interruptible vehicle idle animation can block native movement"
-          print("LAPD1 native movement animation recovery contract passed.")
+          start = source.index("void EnsureLAPD1WalkStyle")
+          end = source.index("void EnsureLAPD1VehicleAnimationLoaded", start)
+          walk_style = source[start:end]
+          assert 'ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();' in walk_style, "LAPD1 must use GTA's native SWAT walk-cycle group"
+          assert "g_lapd1WalkStyleApplied" in walk_style, "Walk style must be applied only once per player ped"
+          assert "now + 500" in walk_style, "PED animation block load check must be throttled"
+          print("LAPD1 native SWAT walk-style contract passed.")
           PY
 
       - name: Check for accidental empty project files
