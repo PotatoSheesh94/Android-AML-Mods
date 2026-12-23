@@ -932,7 +932,7 @@ jobs:
           assert "kMaxSimultaneousBackupExits = 8" in arrival_exit, "Backup arrival exits must be a bounded same-tick batch"
           assert "IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now)" in arrival_exit, "Arrival exit commands must validate live ped and vehicle handles"
           shared_start = source.index("void UpdateSharedPlayerRideAlong")
-          shared_end = source.index("void UpdatePassengerDriveBy", shared_start)
+          shared_end = source.index("void UpdatePoliceAI", shared_start)
           shared_ride = source[shared_start:shared_end]
           assert "occupiedVehicleHandle == state.vehicleHandle" in shared_ride, "Remote squads must remain seated while their player remains in the vehicle"
           assert "kMaxSimultaneousSharedExits = 8" in shared_ride, "Remote squad exits must be bounded and issued together"
