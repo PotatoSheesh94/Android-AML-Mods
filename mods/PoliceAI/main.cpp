@@ -546,6 +546,23 @@ namespace
         return reinterpret_cast<T>(aml->GetSym(g_gameBase, symbol));
     }
 
+    class PoliceCrashContextScope
+    {
+    public:
+        explicit PoliceCrashContextScope(int stage, unsigned int opcode = 0)
+            : m_previous(SetPoliceCrashContext(stage, opcode))
+        {
+        }
+
+        ~PoliceCrashContextScope()
+        {
+            RestorePoliceCrashContext(m_previous);
+        }
+
+    private:
+        int m_previous;
+    };
+
     class ScriptCommand
     {
     public:
@@ -622,7 +639,12 @@ namespace
             script.baseIP = m_code;
             script.currentIP = m_code;
             script.isMission = 0;
-            g_processOneCommand(&script);
+            uint16_t opcode = 0;
+            std::memcpy(&opcode, m_code, sizeof(opcode));
+            {
+                PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode);
+                g_processOneCommand(&script);
+            }
 
             for (int i = 0; i < m_outputCount; ++i)
             {
@@ -696,6 +718,7 @@ namespace
         if (!ped || !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return;
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER);
         g_pedSetDefaultDecisionMaker(ped);
     }
 
@@ -1170,6 +1193,7 @@ namespace
     // SA:COOP changes a remote player's model for skins, not its ped type.
     std::vector<int> CollectProtectedPlayerHandles(void* localPlayer)
     {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_PLAYER_ENUMERATION);
         std::vector<int> players;
         if (!localPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
             return players;
@@ -1181,6 +1205,11 @@ namespace
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
         if (!map || size <= 0) return players;
+        if (size > 4096)
+        {
+            WriteLog("WARN", "Ignoring invalid ped pool capacity during SA:COOP player enumeration. size=%d.", size);
+            return players;
+        }
         for (int i = 0; i < size; ++i)
         {
             if (map[i] < 0) continue;
@@ -1285,6 +1314,7 @@ namespace
 
     void ReconcileSharedOfficerSquads(void* localPlayer)
     {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SHARED_SQUADS);
         if (!localPlayer || !g_getPed || !g_getPedRef)
             return;
         const std::vector<int> connectedPlayers = CollectProtectedPlayerHandles(localPlayer);
@@ -6325,6 +6355,7 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_COLLISION_SUPPRESSION);
         if (!player || g_officers.empty())
         {
             g_collisionResponseClearedHandles.clear();
@@ -8530,6 +8561,11 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+        WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
+            g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
+            g_getPed ? (size_t)((uintptr_t)g_getPed - g_gameBase) : 0,
+            g_getPedRef ? (size_t)((uintptr_t)g_getPedRef - g_gameBase) : 0,
+            g_processOneCommand ? (size_t)((uintptr_t)g_processOneCommand - g_gameBase) : 0);
 #if defined(__aarch64__)
         // These guards use field offsets verified from the exact 2.11.311 ARM64
         // Build ID. Do not install them on ARMv7 where class layouts differ.
