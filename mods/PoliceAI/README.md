@@ -380,12 +380,12 @@ The CI build verifies compilation and regression contracts. In-game verification
 
 CI checks the native walk-style opcode, the Android movement-association refresh call, symbol resolution, and the one-time guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, including switching from CJ to LAPD1 and testing walking, running, sprinting, and direction changes.
 
-## LAPD1 vehicle idle animation cleanup (Police AI 0.9.50)
+## LAPD1 vehicle idle animation cleanup (Police AI 0.9.51)
 
-- Uses GTA opcode `0605` for the `Tap_hand` and `Sit_relaxed` car-idle poses. Unlike opcode `0812`, `0605` creates an interruptible animation task, so the game's normal driving animation can take over when the vehicle accelerates.
+- Plays the `Tap_hand` and `Sit_relaxed` car-idle poses with GTA opcode `0605` as finite, non-looping 2.5-second animations. The previous looping task could remain active after the vehicle started moving, even after the normal driving-animation hook was restored.
+- The one-shot animation ends on its own instead of looping indefinitely. Normal GTA driving and vehicle-exit tasks can take over without waiting for the player to leave the vehicle.
 - Restores the normal vehicle animation path when a motorcycle is detected, without applying car-sitting poses to bikes.
-- Tracks whether an idle animation task was issued separately from the active driving-animation suppression. This ensures the task is still cleared on exit even if vehicle speed already released the suppression.
-- When the player is confirmed on foot after leaving the vehicle, clears the leftover idle animation task with opcode `0687` only when the ped is confirmed to be on foot. Passenger and motorcycle states do not trigger an on-foot cleanup.
+- Tracks whether an idle animation task was issued separately from the active driving-animation suppression. The existing on-foot cleanup remains restricted to a confirmed on-foot state, so it does not clear tasks while the player is seated.
 - The speed threshold continues to release the custom idle-pose suppression and restore the game's normal driver animation hook.
 
-CI checks that the car-idle pose uses interruptible opcode `0605`, never uses uninterruptible opcode `0812`, and clears the idle task only in the on-foot cleanup path. In-game verification is still required for accelerating away, exiting after an idle pose, switching to a motorcycle, and immediately walking/running after exiting.
+CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a finite 2.5-second duration, never uses opcode `0812`, and retains on-foot-only cleanup. In-game verification is still required for accelerating away, exiting during the idle pose, switching to a motorcycle, and immediately walking/running after exiting.
