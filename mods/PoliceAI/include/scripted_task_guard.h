@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include "backup_response_policy.h"
 
@@ -21,5 +22,17 @@ namespace policeai
             return true;
         return nowMs >= previousIssuedAtMs &&
             nowMs - previousIssuedAtMs < minimumRetryMs;
+    }
+
+    // Keep a reserve for SA:COOP's own remote-ped tasks when the shared
+    // 128-entry GTA table is nearly full. Cleanup/exit tasks are never deferred.
+    inline bool ShouldDeferTaskRecordCommand(
+        bool isTrackedTask,
+        bool isCleanupTask,
+        std::size_t occupiedRecords,
+        std::size_t highWatermark) noexcept
+    {
+        return isTrackedTask && !isCleanupTask &&
+            highWatermark > 0 && occupiedRecords >= highWatermark;
     }
 }
