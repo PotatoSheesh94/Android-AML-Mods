@@ -70,7 +70,7 @@ namespace
     // Managed backup officers use a reserved mission ped type, not native
     // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
     // Their police appearance and loadout remain unchanged.
-    constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
+    constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4 when native pursuit is inactive
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
@@ -369,6 +369,7 @@ namespace
     };
 
     OfficerMode g_mode = OfficerMode::Off;
+    int g_nativeWantedLevel = 0;
     bool g_enabled = false;
     bool g_neverWantedApplied = false;
     void* g_lapd1LoadoutPed = nullptr;
@@ -676,6 +677,54 @@ namespace
         }
     }
 
+    int GetPlayerWantedLevel()
+    {
+        int wantedLevel = 0;
+        ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run(); // STORE_WANTED_LEVEL
+        return std::max(0, wantedLevel);
+    }
+
+    int GetBackupOfficerCreationPedType()
+    {
+        // Construct police backups as real CCopPed instances. Their ped type is
+        // changed to MISSION4 while the player is not wanted, then restored to
+        // COP during a wanted pursuit so GTA can use its original cop AI tasks.
+        return g_backupAgency == BackupAgency::Military ? kBackupOfficerPedType : kCopPedType;
+    }
+
+    bool IsNativePursuitEligibleOfficer(void* ped)
+    {
+        if (!ped)
+            return false;
+        const int model = *(int16_t*)((uint8_t*)ped + kPedModel);
+        return model == kLAPD1Model || model == kSWATEnforcerModel || model == kFBIModel;
+    }
+
+    void SetBackupOfficerPursuitMode(int pedHandle, bool active)
+    {
+        void* ped = pedHandle >= 0 && g_getPed ? g_getPed(pedHandle) : nullptr;
+        if (!ped || !IsNativePursuitEligibleOfficer(ped) ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            return;
+
+        const int desiredPedType = active ? kCopPedType : kBackupOfficerPedType;
+        int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)ped + kPedType);
+        if (*pedType == desiredPedType)
+            return;
+
+        // These officers were constructed with ped type COP, so the native
+        // CCopPed storage remains valid when switching the active ped type.
+        // Clearing the managed follow/drive task lets GTA's own cop decision
+        // maker create its police pursuit task instead of fighting our orders.
+        ScriptCommand(0x0687).I(pedHandle).Run(); // CLEAR_CHAR_TASKS
+        *pedType = desiredPedType;
+        if (g_pedSetDefaultDecisionMaker)
+            g_pedSetDefaultDecisionMaker(ped);
+        WriteLog("INFO", "Switched backup officer to %s native AI. officer=%d model=%d.",
+            active ? "GTA police pursuit" : "managed follow", pedHandle,
+            *(int16_t*)((uint8_t*)ped + kPedModel));
+    }
+
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
     {
         if (pedHandle < 0)
@@ -696,8 +745,9 @@ namespace
         const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
-        // Restore the game's standard event/decision response so managed
-        // mission peds can perceive and react to nearby world events.
+        // Police backups retain a native CCopPed instance. Keep them in the
+        // mission ped type outside wanted episodes and restore COP during one.
+        SetBackupOfficerPursuitMode(pedHandle, GetPlayerWantedLevel() > 0);
         if (g_pedSetDefaultDecisionMaker)
             g_pedSetDefaultDecisionMaker(ped);
 
@@ -3561,7 +3611,7 @@ namespace
             // ground-backup path validates the returned handle and pool
             // lookup instead of treating Run() as a boolean success value.
             const bool createPilotCondition = ScriptCommand(0x0129)
-                .I(vehicleHandle).I(kBackupOfficerPedType)
+                .I(vehicleHandle).I(GetBackupOfficerCreationPedType())
                 .I(kLAPD1Model).Out(&pilotHandle).Run();
             void* pilot = pilotHandle >= 0 && g_getPed
                 ? g_getPed(pilotHandle) : nullptr;
@@ -5007,7 +5057,7 @@ namespace
         {
             int officer = -1;
             if (member.seat < 0)
-                ScriptCommand(0x0129).I(car).I(kBackupOfficerPedType).I(member.model).Out(&officer).Run();
+                ScriptCommand(0x0129).I(car).I(GetBackupOfficerCreationPedType()).I(member.model).Out(&officer).Run();
             else
                 ScriptCommand(0x01C8).I(car).I(kBackupOfficerPedType).I(member.model)
                     .I(member.seat).Out(&officer).Run();
@@ -5080,7 +5130,7 @@ namespace
             const float y = origin.y + std::sin(angle) * radius;
             int handle = -1;
             ScriptCommand(0x009A)
-                .I(kBackupOfficerPedType)
+                .I(GetBackupOfficerCreationPedType())
                 .I(g_backupPedModel)
                 .F(x).F(y).F(spawnZ)
                 .Out(&handle).Run();
@@ -5385,7 +5435,7 @@ namespace
         int driverHandle = -1;
         ScriptCommand(0x0129)
             .I(carHandle)
-            .I(kBackupOfficerPedType)
+            .I(GetBackupOfficerCreationPedType())
             .I(g_backupPedModel)
             .Out(&driverHandle)
             .Run(); // CREATE_CHAR_INSIDE_CAR
@@ -5418,7 +5468,7 @@ namespace
             int passengerHandle = -1;
             ScriptCommand(0x01C8)
                 .I(carHandle)
-                .I(kBackupOfficerPedType)
+                .I(GetBackupOfficerCreationPedType())
                 .I(g_backupPedModel)
                 .I(seat)
                 .Out(&passengerHandle)
@@ -6253,6 +6303,10 @@ namespace
                 return;
             }
         }
+        void* responseDriver = g_getPed ? g_getPed(g_backupDriverHandle) : nullptr;
+        if (g_nativeWantedLevel > 0 && IsNativePursuitEligibleOfficer(responseDriver))
+            return; // GTA's native COP driver now owns the wanted-level pursuit.
+
         const bool routeChanged = !g_backupDriveTaskIssued ||
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
         if (routeChanged)
@@ -6740,6 +6794,7 @@ namespace
                         break;
                     }
                 if (!officer || !targetPlayer || officer == targetPlayer || IsInVehicle(officer) || sharedRideAlongPending ||
+                    (g_nativeWantedLevel > 0 && IsNativePursuitEligibleOfficer(officer)) ||
                     (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
                     (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
                         g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
@@ -8155,6 +8210,16 @@ namespace
         // cutscene can temporarily invalidate ped lookups without meaning the
         // managed backup team should be dismissed.
         PruneOfficers();
+        g_nativeWantedLevel = GetPlayerWantedLevel();
+        const bool nativePursuitActive = g_nativeWantedLevel > 0;
+        auto updatePursuitPed = [&](int handle)
+        {
+            SetBackupOfficerPursuitMode(handle, nativePursuitActive);
+        };
+        for (int handle : g_officers) updatePursuitPed(handle);
+        for (int handle : g_backupOfficerHandles) updatePursuitPed(handle);
+        for (int handle : g_backupRappelHandles) updatePursuitPed(handle);
+        for (const ConvoyCruiser& unit : g_convoyCruisers) updatePursuitPed(unit.officerHandle);
         EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
         ReconcileSharedOfficerSquads(player);
