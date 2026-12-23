@@ -145,7 +145,17 @@ int main()
     assert(!IsProtectedPlayerPedType(7));
     assert(!IsProtectedPlayerPedType(27));
 
-    // Shared protection distributes officers evenly across connected players.
+    // Every connected player owns a separate squad with a strict three-officer cap.
+    using policeai::kMaxSharedSquadOfficers;
+    using policeai::CanAssignSharedSquadOfficer;
+    assert(kMaxSharedSquadOfficers == 3);
+    assert(CanAssignSharedSquadOfficer(0));
+    assert(CanAssignSharedSquadOfficer(1));
+    assert(CanAssignSharedSquadOfficer(2));
+    assert(!CanAssignSharedSquadOfficer(3));
+    assert(!CanAssignSharedSquadOfficer(4));
+
+    // Legacy index helper remains tested but no longer controls live ownership.
     using policeai::SharedProtectionPlayerIndex;
     assert(SharedProtectionPlayerIndex(0, 0) == 0);
     assert(SharedProtectionPlayerIndex(0, 1) == 0);
