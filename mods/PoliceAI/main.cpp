@@ -6849,11 +6849,35 @@ namespace
         }
         if (firstThreatHandle >= 0)
         {
-            SetMode(OfficerMode::Protect, firstThreatHandle);
-            g_sharedProtectionAssignments = assignments;
-            WriteLog("INFO", "Shared damage-confirmed protection activated for %zu connected player(s). %zu distinct attacker(s) assigned across backup squads. First target=%d.",
-                assignments.size(), claimedTargets.size(), firstThreatHandle);
-            Toast("Police AI: backup squads are responding to confirmed attacks.");
+            // Player damage attribution can remain set for multiple scans.
+            // Do not call SetMode again for an unchanged assignment because it
+            // clears task timestamps and would restart the shooting task every
+            // 200 ms. Reset tasks only when the roster, target, or victim changes.
+            bool assignmentsMatch = g_mode == OfficerMode::Protect &&
+                g_sharedProtectionAssignments.size() == assignments.size();
+            if (assignmentsMatch)
+            {
+                for (size_t index = 0; index < assignments.size(); ++index)
+                {
+                    const SharedProtectionAssignment& current = g_sharedProtectionAssignments[index];
+                    const SharedProtectionAssignment& next = assignments[index];
+                    if (current.playerHandle != next.playerHandle ||
+                        current.suspectHandle != next.suspectHandle ||
+                        current.victimHandle != next.victimHandle)
+                    {
+                        assignmentsMatch = false;
+                        break;
+                    }
+                }
+            }
+            if (!assignmentsMatch)
+            {
+                SetMode(OfficerMode::Protect, firstThreatHandle);
+                g_sharedProtectionAssignments = assignments;
+                WriteLog("INFO", "Shared damage-confirmed protection activated or updated for %zu connected player(s). %zu distinct attacker(s) assigned across backup squads. First target=%d.",
+                    assignments.size(), claimedTargets.size(), firstThreatHandle);
+                Toast("Police AI: backup squads are responding to confirmed attacks.");
+            }
         }
     }
 
