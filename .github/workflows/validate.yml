@@ -329,7 +329,7 @@ jobs:
           follow_start = source.index("if (g_mode == OfficerMode::Follow)", source.index("void ApplyMode"))
           follow_end = source.index("else if (g_mode == OfficerMode::Hold)", follow_start)
           follow = source[follow_start:follow_end]
-          assert "GetSharedSquadOfficerHandles(targetHandle)" in follow and "I(targetHandle)" in follow, "Follow must use persistent owner-specific squads"
+          assert "GetSharedSquadOfficerHandles(targetHandle)" in follow and "IssueWalkingFollowOrder(handle, targetHandle)" in follow, "Follow must use persistent owner-specific squads and native walking escort"
           protect_start = source.index("else if (g_mode == OfficerMode::Protect)", source.index("void ApplyMode"))
           protect_end = source.index("g_lastOrderMs = now;", protect_start)
           protect = source[protect_start:protect_end]
