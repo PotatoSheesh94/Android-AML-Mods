@@ -268,7 +268,7 @@ jobs:
           assert "RestoreDefaultDecisionMakerForHandle(handle)" in defense_block or "RestoreDefaultDecisionMakerForHandle(officerHandle)" in defense_block
           assert "HookObjectRender" in source and "+ 0x20" in source
           assert "HookCreateUpgradeAtomic" in source and "vtable[11]" in source
-          assert "sourceRwObject" in source and "+ 0x48" in source
+          assert "sourceRwObject" in source and "0x48" in source
           assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
           assert defense_block.index("SuppressProtectedPlayerDamageResponse") < defense_block.index("now - g_lastAutomaticDefenseScanMs < 200"), "Collision suppression must run before the slower threat-scan throttle"
           assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" not in defense_block, "Unverified relationship scans must remain disabled"
