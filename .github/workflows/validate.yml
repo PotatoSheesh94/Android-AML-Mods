@@ -196,7 +196,7 @@ jobs:
           assert "GetVehicleDriverHandle(vehicleHandle) != playerHandle" in driveby
           assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby
           assert "GetVehicleDriverHandle(vehicleHandle) == officerHandle" in driveby
-          assert "FindNearestPreemptiveThreatForPlayer" in driveby
+          assert "FindNearestAttacker(protectedPlayer, 60.0f)" in driveby
           assert "IsHostilePedTypeToProtectedTeam" in driveby
           assert "ScriptCommand(0x0713)" in driveby
           assert "ScriptCommand(0x01B9)" in driveby
@@ -231,7 +231,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
-          grep -Fq 'Preemptive relationship scans are intentionally disabled' mods/PoliceAI/main.cpp
+          grep -Fq 'SCM 07E8 is SET_ACQUAINTANCE' mods/PoliceAI/main.cpp
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
           grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
           grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
@@ -313,6 +313,8 @@ jobs:
           grep -Fq 'pedestrianAhead, nearestVehicleAhead)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupStalledSinceMs' mods/PoliceAI/main.cpp
           grep -Fq 'Selected a different nearby GTA road node' mods/PoliceAI/main.cpp
+          grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
+          grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
           grep -Fq '0.9.75' mods/PoliceAI/main.cpp
           grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
@@ -788,7 +790,7 @@ jobs:
           roster = source[roster_start:roster_end]
           assert "kPedType" in roster and "!= 1" in roster
           assert "kPedArea" not in roster, "Connected remote players in other interiors must remain in the roster"
-          assert "claimedThreats" in defense
+          assert "claimedTargets" in defense
           assert "g_sharedProtectionAssignments = assignments" in defense
           controller_start = source.index("void ApplyMode(void* player")
           controller_end = source.index("bool IsLAPD1Player", controller_start)
@@ -814,7 +816,7 @@ jobs:
           assert "HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600)" in ridealong
           assert "availablePassengerSeats" in ridealong
           assert "sharedAssignmentsChanged" in controller
-          assert "FindNearestPreemptiveThreatForPlayer(" in controller
+          assert "FindNearestAttacker(protectedPed, 60.0f)" in controller
           assert "claimedThreats" in controller
           assert "g_protectTaskIssuedHandles.clear()" in controller
           local_ride_start = source.index("void OrderRideAlong(void* player)")
