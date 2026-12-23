@@ -6033,12 +6033,16 @@ namespace
                     (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
+                const float distanceSquared = DistanceSquared(PedPosition(officer), PedPosition(targetPlayer));
+                if (!policeai::ShouldTeleportDistantOfficer(distanceSquared))
+                    continue;
+                checkedDistantOfficer = true;
                 const int officerVehicleHandle = GetPedVehicleHandle(handle);
                 if (officerVehicleHandle >= 0)
                 {
                     const int assignedPlayerVehicle = GetPedVehicleHandle(squad.playerHandle);
-                    if (officerVehicleHandle == assignedPlayerVehicle)
-                        continue; // A passenger in the assigned player's vehicle is already with them.
+                    if (officerVehicleHandle == assignedPlayerVehicle || officerVehicleHandle == g_backupVehicleHandle)
+                        continue; // Keep assigned-player passengers and officers in the arriving backup vehicle seated.
                     ScriptCommand(0x0633).I(handle).Run();
                     continue; // Exit a separate transport before recovering the officer on foot.
                 }
@@ -6053,10 +6057,6 @@ namespace
                     }
                 if (sharedRideAlongPending)
                     continue;
-                const float distanceSquared = DistanceSquared(PedPosition(officer), PedPosition(targetPlayer));
-                if (!policeai::ShouldTeleportDistantOfficer(distanceSquared))
-                    continue;
-                checkedDistantOfficer = true;
                 Vec3 destination{};
                 if (!FindSafeSharedSquadTeleportPosition(targetPlayer, slot, squadSize, destination))
                     continue;
