@@ -811,7 +811,17 @@ jobs:
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
           dispatch_start = source.index("void UpdateBackupSpawning")
-          dispatch_end = source.index("void UpdateBackupConvoy", dispatch_start)
+          brace_start = source.index("{", dispatch_start)
+          depth = 0
+          dispatch_end = brace_start
+          for dispatch_end in range(brace_start, len(source)):
+              if source[dispatch_end] == "{":
+                  depth += 1
+              elif source[dispatch_end] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      dispatch_end += 1
+                      break
           dispatch = source[dispatch_start:dispatch_end]
           assert "g_backupAgency == BackupAgency::FBI ? kMp5WeaponModel" in dispatch, "FBI MP5 model must be included in the dispatch streaming gate"
           assert "ScriptCommand(0x0248).I(requiredWeaponModel).Run()" in dispatch, "Dispatch must wait until the FBI MP5 model is loaded before spawning armed agents"
