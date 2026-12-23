@@ -575,7 +575,6 @@ namespace
             case 0x05CD: // TASK_LEAVE_CAR
             case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
-            case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
             case 0x0859: // TASK_WALK_ALONGSIDE_CHAR
             case 0x05DE: // TASK_WANDER_STANDARD
             case 0x05E2: // TASK_KILL_CHAR_ON_FOOT
