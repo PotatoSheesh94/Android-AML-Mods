@@ -397,7 +397,7 @@ namespace
     uint64_t g_backupStalledSinceMs = 0;
     int g_backupStallRecoveryCount = 0;
     bool g_backupProgressSampleValid = false;
-    bool g_backupDriveTaskIssued = false;
+    bool g_backupDriveTaskIssued = false; g_backupProgressSampleValid = false; g_backupLastProgressSampleMs = 0; g_backupStalledSinceMs = 0; g_backupStallRecoveryCount = 0;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
@@ -4758,6 +4758,10 @@ namespace
         g_backupArrivalHandled = false;
         g_backupArrivalNodeValid = false;
         g_backupDriveTaskIssued = false;
+        g_backupProgressSampleValid = false;
+        g_backupLastProgressSampleMs = 0;
+        g_backupStalledSinceMs = 0;
+        g_backupStallRecoveryCount = 0;
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
         g_backupArrivalExitIssuedHandles.clear();
@@ -4871,6 +4875,10 @@ namespace
         float heading = 0.0f;
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, heading, 18.0f);
         g_backupDriveTaskIssued = false;
+        g_backupProgressSampleValid = false;
+        g_backupLastProgressSampleMs = 0;
+        g_backupStalledSinceMs = 0;
+        g_backupStallRecoveryCount = 0;
         g_backupLastDriveTarget = {};
         g_backupRequestedCount = (int)g_backupOfficerHandles.size();
         g_pendingBackup = 0;
@@ -4944,6 +4952,10 @@ namespace
         g_backupArrivalHandled = true;
         g_backupArrivalHandledAtMs = now;
         g_backupDriveTaskIssued = false;
+        g_backupProgressSampleValid = false;
+        g_backupLastProgressSampleMs = 0;
+        g_backupStalledSinceMs = 0;
+        g_backupStallRecoveryCount = 0;
         g_backupIsHelicopter = false;
         g_swatDeploymentPending = false;
         g_swatTeamActive = false;
@@ -5030,6 +5042,10 @@ namespace
             g_backupArrivalHandledAtMs = 0;
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
+            g_backupProgressSampleValid = false;
+            g_backupLastProgressSampleMs = 0;
+            g_backupStalledSinceMs = 0;
+            g_backupStallRecoveryCount = 0;
             g_backupTransportMode = BackupTransportMode::AwaitingChoice;
             g_backupChoiceDeadlineAtMs = 0;
             g_backupPatrolWanderIssued = false;
@@ -5285,6 +5301,10 @@ namespace
         g_swatTeamActive = g_backupAgency == BackupAgency::SWAT;
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading, 18.0f);
         g_backupDriveTaskIssued = false;
+        g_backupProgressSampleValid = false;
+        g_backupLastProgressSampleMs = 0;
+        g_backupStalledSinceMs = 0;
+        g_backupStallRecoveryCount = 0;
         g_backupLastDriveTarget = {};
         g_backupRequestedCount = created;
         g_pendingBackup = 0;
@@ -5434,6 +5454,10 @@ namespace
             g_backupArrivalHandledAtMs = 0;
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
+            g_backupProgressSampleValid = false;
+            g_backupLastProgressSampleMs = 0;
+            g_backupStalledSinceMs = 0;
+            g_backupStallRecoveryCount = 0;
             g_backupPatrolWanderIssued = false;
             for (int handle : g_backupRappelHandles)
             {
@@ -5477,6 +5501,10 @@ namespace
                 g_backupArrivalHandled = false;
                 g_backupArrivalNodeValid = false;
                 g_backupDriveTaskIssued = false;
+                g_backupProgressSampleValid = false;
+                g_backupLastProgressSampleMs = 0;
+                g_backupStalledSinceMs = 0;
+                g_backupStallRecoveryCount = 0;
                 g_backupOfficerHandles.clear();
                 g_backupRappelHandles.clear();
                 g_backupPassengerSeats.clear();
@@ -5641,6 +5669,10 @@ namespace
                     g_backupArrivalHandled = false;
                     g_backupArrivalNodeValid = false;
                     g_backupDriveTaskIssued = false;
+                    g_backupProgressSampleValid = false;
+                    g_backupLastProgressSampleMs = 0;
+                    g_backupStalledSinceMs = 0;
+                    g_backupStallRecoveryCount = 0;
                     g_backupOfficerHandles.clear();
                     g_backupPassengerSeats.clear();
                     g_backupArrivalExitIssuedHandles.clear();
@@ -5670,6 +5702,10 @@ namespace
             g_backupChoiceDeadlineAtMs = 0;
             g_backupArrivalNodeValid = false;
             g_backupDriveTaskIssued = false;
+            g_backupProgressSampleValid = false;
+            g_backupLastProgressSampleMs = 0;
+            g_backupStalledSinceMs = 0;
+            g_backupStallRecoveryCount = 0;
             g_backupLastDriveTarget = {};
             g_backupPatrolWanderIssued = false;
             if (g_backupIsHelicopter)
@@ -5984,8 +6020,8 @@ namespace
                 {
                     if (!g_backupStalledSinceMs)
                         g_backupStalledSinceMs = now;
-                    stalledRecoveryDue = g_backupStalledSinceMs && now >= g_backupStalledSinceMs &&
-                        now - g_backupStalledSinceMs >= 7000;
+                    stalledRecoveryDue = policeai::ShouldRecoverStalledResponseVehicle(
+                        now, g_backupStalledSinceMs, remainingDistanceSquared, progressSquared);
                 }
                 else
                 {
@@ -6029,8 +6065,8 @@ namespace
         }
         // Keep the siren response brisk, but reduce speed near the destination
         // and after a stuck-route recovery to avoid high-speed impacts.
-        const float cruiseSpeed = remainingDistanceSquared < 1225.0f ? 12.0f :
-            (g_backupStallRecoveryCount > 0 ? 22.0f : kBackupResponseCruiseSpeed);
+        const float cruiseSpeed = policeai::ResponseCruiseSpeed(
+            remainingDistanceSquared, g_backupStallRecoveryCount);
         ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(cruiseSpeed).Run();
     }
 
