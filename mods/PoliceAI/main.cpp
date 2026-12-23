@@ -2955,7 +2955,6 @@ namespace
                     unit.officerHandle, unit.vehicleHandle);
             }
         }
-        g_resumeEscortOnDrive = false;
         g_convoyCruisers.clear();
         g_convoyRiders.clear();
         g_convoyPendingOfficerHandles.clear();
