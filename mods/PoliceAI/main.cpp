@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.38, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.39, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -362,6 +362,11 @@ namespace
     bool g_convoyPlayerDriving = false;
     bool g_convoySingleFile = false; // for one-way and narrow roads
     uint64_t g_convoyPlayerOutSinceMs = 0;
+    int g_playerLastDrivenHandle = -1;
+    uint64_t g_playerOnFootSinceMs = 0;
+    uint64_t g_dismountNextOrderMs = 0;
+    bool g_resumeEscortOnDrive = false;
+    std::vector<int> g_dismountHandles;
     std::vector<Vec3> g_playerTrail; // where the player has driven, newest last
     Vec3 g_playerLastSample{};
     uint64_t g_playerLastSampleMs = 0;
@@ -413,10 +418,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.38", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.39", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.38 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.39 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3053,6 +3058,9 @@ namespace
                     unit.officerHandle, unit.vehicleHandle);
             }
         }
+        g_resumeEscortOnDrive = false;
+        g_dismountHandles.clear();
+        g_playerLastDrivenHandle = -1;
         g_convoyCruisers.clear();
         g_convoyRiders.clear();
         g_convoyPendingOfficerHandles.clear();
@@ -3552,6 +3560,91 @@ namespace
             officerHandle, pendingPedModel, availableVehicleModel, availableVehicleHandle,
             formationSlot, createdEscortVehicle ? 1 : 0, g_convoyPendingOfficerHandles.size());
         Toast("Found an empty police vehicle. Officer is taking the wheel.");
+    }
+
+    // Officers get out whenever the player does, whether they sit in the
+    // player's vehicle or in escort cars, and escort again on the next drive.
+    void UpdateDismountWithPlayer(void* player, uint64_t now)
+    {
+        const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
+        if (playerHandle < 0)
+            return;
+        const int current = GetPedVehicleHandle(playerHandle);
+        if (current >= 0)
+        {
+            g_playerOnFootSinceMs = 0;
+            g_dismountHandles.clear();
+            if (GetVehicleDriverHandle(current) != playerHandle)
+                return;
+            g_playerLastDrivenHandle = current;
+            if (g_resumeEscortOnDrive)
+            {
+                g_resumeEscortOnDrive = false;
+                g_convoyModeActive = true;
+                g_convoyForceAll = true;
+                g_convoyExitStates.clear();
+            }
+            return;
+        }
+
+        if (!g_playerOnFootSinceMs)
+            g_playerOnFootSinceMs = now;
+        if (!policeai::HasTimedOut(now, g_playerOnFootSinceMs, 1500))
+            return;
+
+        if (g_playerLastDrivenHandle >= 0)
+        {
+            for (int handle : g_officers)
+                if (g_getPed && g_getPed(handle) &&
+                    (GetPedVehicleHandle(handle) == g_playerLastDrivenHandle ||
+                     (g_convoyModeActive && IsAssignedConvoyOfficer(handle))))
+                    g_dismountHandles.push_back(handle);
+            g_playerLastDrivenHandle = -1;
+            g_dismountNextOrderMs = 0;
+            if (g_convoyModeActive)
+            {
+                DeleteConvoyCruisers(); // releases borrowed cars, deletes nothing
+                g_resumeEscortOnDrive = true;
+            }
+            g_lastOrderMs = 0;
+        }
+
+        if (g_dismountHandles.empty() || now < g_dismountNextOrderMs)
+            return;
+        g_dismountNextOrderMs = now + 2600;
+        for (int handle : g_dismountHandles)
+            if (g_getPed && g_getPed(handle) && GetPedVehicleHandle(handle) >= 0)
+                ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+    }
+
+    // The player is on the road when the backup catches up: keep the crew in
+    // their cruiser and escort instead of stopping and getting out.
+    void EscortWithDispatchCar(uint64_t now)
+    {
+        SetMode(OfficerMode::Follow);
+        g_convoyModeActive = true;
+        g_convoyForceAll = true;
+        g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+        g_backupChoiceDeadlineAtMs = 0;
+        g_convoyCruisers.push_back({g_backupDriverHandle, g_backupVehicleHandle,
+            g_backupVehicleModel, g_convoyNextFormationSlot++, 0, {}, false, false, false});
+        for (size_t i = 1; i < g_backupOfficerHandles.size() && i - 1 < g_backupPassengerSeats.size(); ++i)
+            g_convoyRiders.push_back({g_backupOfficerHandles[i], g_backupVehicleHandle,
+                g_backupPassengerSeats[i - 1], now, true});
+        ScriptCommand(0x0397).I(g_backupVehicleHandle).I(0).Run(); // siren off
+        g_backupVehicleHandle = -1;
+        g_backupDriverHandle = -1;
+        g_backupVehicleModel = 0;
+        g_backupRequestedCount = 0;
+        g_backupSpawnedAtMs = 0;
+        g_backupArrivalHandled = false;
+        g_backupArrivalNodeValid = false;
+        g_backupDriveTaskIssued = false;
+        g_backupOfficerHandles.clear();
+        g_backupPassengerSeats.clear();
+        g_backupArrivalExitIssuedHandles.clear();
+        g_backupAgency = BackupAgency::LAPD;
+        Toast("Backup is following your vehicle.");
     }
 
     bool AdoptPatrolCruiser(void* player, uint64_t now)
@@ -4576,6 +4669,19 @@ namespace
             .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
             .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z))
             .Run();
+        {
+            int playerHandle = -1, playerVehicle = -1, playerModel = 0, playerDriver = -1;
+            bool onBike = false;
+            if (g_backupTransportMode != BackupTransportMode::RideWithPlayer &&
+                ResolvePlayerDrivingVehicle(player, playerHandle, playerVehicle,
+                    playerModel, playerDriver, onBike) &&
+                playerVehicle != g_backupVehicleHandle &&
+                DistanceSquared(vehiclePosition, PedPosition(player)) <= 1600.0f)
+            {
+                EscortWithDispatchCar(now);
+                return;
+            }
+        }
         if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
         {
             g_backupArrivalHandled = true;
@@ -6093,6 +6199,7 @@ namespace
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
         UpdateAutomaticRideAlong(player, now);
+        UpdateDismountWithPlayer(player, now);
         UpdateBackupConvoy(player, now);
         UpdateAutomaticPlayerDefense(player);
         ApplyMode(player, now);
@@ -6404,8 +6511,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.38 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.38 native backend ready.");
+    logger->Info("Police AI 0.9.39 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.39 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
