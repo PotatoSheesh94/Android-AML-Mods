@@ -340,11 +340,20 @@ jobs:
           dismount_start = source.index("void UpdateDismountWithPlayer")
           dismount_end = source.index("void EscortWithDispatchCar", dismount_start)
           dismount = source[dismount_start:dismount_end]
-          assert "GetPedVehicleHandle(handle) == g_playerLastDrivenHandle" in dismount, "Only officers riding in the player's own vehicle should disembark"
-          assert "IsAssignedConvoyOfficer(handle)" not in dismount, "Assigned escort-cruiser drivers must not be dismounted with the player"
-          assert "DeleteConvoyCruisers()" not in dismount, "Player exit must not release working escort-cruiser assignments"
+          assert "g_playerLastDrivenHandle = current;" in dismount, "Track any occupied vehicle, including a passenger ride driven by another player"
+          assert "GetPedVehicleHandle(handle) == g_playerLastDrivenHandle" in dismount, "Backup passengers in the occupied player vehicle must disembark"
+          assert "GetVehicleDriverHandle(current) != playerHandle" not in dismount, "Passenger-seat exits must not be ignored"
           assert "ScriptCommand(0x0633).I(handle).Run()" in dismount, "Passengers in the player's vehicle must still disembark normally"
-          print("Police AI escort-driver retention regression contracts passed.")
+          convoy_start = source.index("void UpdateBackupConvoy")
+          convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "ResolvePlayerOccupiedVehicle" in convoy, "Convoy anchor must accept a passenger in another player's vehicle"
+          assert "g_convoyDisembarkPending" in convoy, "Vehicle exit must start the escort parking and dismount sequence"
+          assert "ScriptCommand(0x05D1)" in convoy, "Escort cruisers must drive to nearby parking positions"
+          assert "now >= g_convoyDisembarkDeadlineMs" in convoy, "Escort parking must have a bounded timeout"
+          assert "ScriptCommand(0x0633).I(handle).Run()" in convoy, "Escort crews must exit after parking"
+          assert "if (g_convoyForceAll && playerInVehicle)" in convoy, "Officers must only re-enter escort cars while the player is in a vehicle"
+          print("Police AI passenger vehicle escort regression contracts passed.")
           spawn_start = source.index("bool SpawnBackupOfficersOnFoot")
           spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
           fallback = source[spawn_start:spawn_end]
