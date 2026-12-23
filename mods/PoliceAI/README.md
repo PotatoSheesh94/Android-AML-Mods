@@ -465,3 +465,8 @@ CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a 
 - CI verifies that missing-player and non-LAPD1 branches return before officer pruning or automatic team deletion.
 
 In-game verification is still required across mission start, mission cutscenes, mission completion, and the return to free roam on GTA SA Android 2.11.311 with SA:COOP. This change preserves managed entities through Police AI's own lifecycle handling. It cannot prevent a mission script or the game engine from explicitly deleting an entity during its own cleanup.
+
+
+### Distant backup officer recovery
+
+When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from the player are moved near the player so they can rejoin the team. Recovered officers are placed around the player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
