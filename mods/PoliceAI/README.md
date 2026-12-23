@@ -2,7 +2,7 @@
 
 - Replaced the passive default-decision-maker fallback in confirmed defensive responses with GTA's native TASK_SHOOT_AT_CHAR opcode 0x0634. The previously crash-associated complex TASK_KILL_CHAR_ON_FOOT opcode 0x05E2 remains disabled.
 - Defensive shooting tasks run for 10 seconds and refresh after 8 seconds. This prevents officers from standing idle after a confirmed attack while avoiding a task command every game tick.
-- Shared squads validate current attacker handles before issuing the task. The response accepts a valid attacker who has entered a vehicle, instead of discarding the assignment solely because the suspect is now seated.
+- Shared squads retain the actual damage victim, whether that was the protected player or one of their backup officers. This prevents an officer-hit event from being discarded when the player themselves was not the victim. Attacker handles are revalidated against the assigned player's area before issuing the task.
 - LAPD1 speech contexts now pass native overrideSilence=true and forceAudible=true, matching the flags used by the known-working native Officer in need of backup line. Native voice contexts and SA:COOP PedSpeech synchronization are preserved.
 - Added regression coverage for defensive task refresh timing and CI source checks for the new native task and speech flags.
 - This build is CI-validated but still requires in-game testing for shooting behavior, crash stability, and two-player voice synchronization. CI success is not a substitute for runtime testing.
