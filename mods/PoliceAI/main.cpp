@@ -6959,7 +6959,7 @@ namespace
                 continue;
             int threatHandle = FindNearestAttacker(protectedPed, 55.0f);
             if (threatHandle < 0)
-                threatHandle = FindNearestAimingAttacker(protectedPed, 55.0f, claimedTargets);
+                threatHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets);
             if (threatHandle >= 0 &&
                 !policeai::IsUnclaimedSharedThreatTarget(
                     threatHandle, claimedTargets.data(), claimedTargets.size()))
@@ -7526,7 +7526,7 @@ namespace
                     // verified native gun/drive-by task actively targets the victim.
                     int threatHandle = FindNearestAttacker(victimPed, 60.0f);
                     if (threatHandle < 0)
-                        threatHandle = FindNearestAimingAttacker(victimPed, 60.0f, claimedThreats);
+                        threatHandle = FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats);
                     if (threatHandle >= 0)
                     {
                         assignment.suspectHandle = threatHandle;
