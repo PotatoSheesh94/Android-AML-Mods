@@ -351,7 +351,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.79' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.80' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -433,9 +433,13 @@ jobs:
           apply_end = source.index('    bool IsLAPD1Player(void* player)', apply_start)
           controller = source[apply_start:apply_end]
           assert 'ScriptCommand(0x05E2)' not in controller, 'Defensive controller must not issue the crash-prone native kill-on-foot task'
-          assert 'RestoreDefaultDecisionMakerForHandle(handle)' in controller, 'Defensive response must delegate through a revalidated GTA ped handle'
-          assert 'explicit_kill_task=disabled' in controller, 'Defensive response must log its safe combat fallback'
-          print('Police AI defensive combat crash mitigation contract passed.')
+          assert 'ScriptCommand(0x0634)' in controller, 'Confirmed attackers must receive the native TASK_SHOOT_AT_CHAR response'
+          assert 'ShouldIssueProtectTaskForOfficer(handle, now)' in controller, 'Defensive shooting must be rate-limited and refreshed'
+          assert 'MarkProtectTaskIssued(handle, now)' in controller, 'Defensive task refresh time must be recorded'
+          assert 'explicit_kill_task=disabled' not in controller, 'Passive fallback must not be presented as active combat'
+          voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
+          assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'LAPD1 contexts must override silence and force audible playback'
+          print('Police AI defensive shooting and LAPD1 native speech repair contract passed.')
           PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
           grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
@@ -900,7 +904,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.79" in source, "Police AI version must be 0.9.79"
+          assert "0.9.80" in source, "Police AI version must be 0.9.80"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
