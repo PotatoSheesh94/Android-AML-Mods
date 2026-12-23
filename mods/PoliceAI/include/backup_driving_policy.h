@@ -4,8 +4,8 @@
 
 namespace policeai
 {
-    // GTA SA driving style 4: ignore traffic lights, stay behind cars, and stop/honk for pedestrians.
-    // This retains emergency routing while avoiding the previous pedestrian-ploughing behavior.
+    // Plugin-SDK GTA SA enum: DRIVINGSTYLE_STOP_FOR_CARS_IGNORE_LIGHTS.
+    // It preserves emergency routing while making the driver wait for traffic.
     constexpr int kEmergencyDrivingStyle = 4;
     constexpr float kEmergencyResponseCruiseSpeed = 32.0f;
     constexpr float kEmergencyResponseRecoverySpeed = 22.0f;
@@ -24,8 +24,17 @@ namespace policeai
         return now - stalledSince >= kResponseStallTimeoutMs;
     }
 
-    inline float ResponseCruiseSpeed(float remainingDistanceSquared, int recoveryCount) noexcept
+    inline bool IsPedestrianInResponsePath(float aheadDistance, float lateralDistance) noexcept
     {
+        return aheadDistance > 0.0f && aheadDistance < 18.0f &&
+            lateralDistance > -3.0f && lateralDistance < 3.0f;
+    }
+
+    inline float ResponseCruiseSpeed(float remainingDistanceSquared, int recoveryCount,
+        bool pedestrianAhead = false) noexcept
+    {
+        if (pedestrianAhead)
+            return 8.0f;
         if (remainingDistanceSquared < 35.0f * 35.0f)
             return 12.0f;
         return recoveryCount > 0 ? kEmergencyResponseRecoverySpeed : kEmergencyResponseCruiseSpeed;
