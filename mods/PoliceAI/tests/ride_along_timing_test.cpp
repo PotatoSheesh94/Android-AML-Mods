@@ -208,6 +208,15 @@ int main()
     assert(!ShouldEngagePreemptiveThreat(true, false, true, false));
     assert(!ShouldEngagePreemptiveThreat(true, false, false, true));
 
+    // Passenger drive-by activates for officers seated beside a protected
+    // player when a confirmed attacker or verified preemptive threat is found.
+    using policeai::ShouldStartPassengerDriveBy;
+    assert(ShouldStartPassengerDriveBy(true, true, true, true));
+    assert(!ShouldStartPassengerDriveBy(false, true, true, true));
+    assert(!ShouldStartPassengerDriveBy(true, false, true, true));
+    assert(!ShouldStartPassengerDriveBy(true, true, false, true));
+    assert(!ShouldStartPassengerDriveBy(true, true, true, false));
+
     // Every Police AI attack target path rejects both local and remote players.
     // SA:COOP skins change the model, not the remote copy's PLAYER2 ped type.
     // Therefore every skin uses the same player-identity protection check.
