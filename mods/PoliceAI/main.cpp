@@ -4397,6 +4397,7 @@ namespace
     // player exits, including when another SA:COOP player was driving.
     void UpdateDismountWithPlayer(void* player, uint64_t now)
     {
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
         if (playerHandle < 0)
             return;
@@ -7217,6 +7218,7 @@ namespace
 
     void HandleAction(int action, void* player)
     {
+        const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         if (action == 0)
         {
             if (g_enabled)
