@@ -6837,8 +6837,8 @@ namespace
                         continue;
 
                     void* attacker = GetAttackerByHandle(assignment.suspectHandle, player);
-                    const bool stillHostile = attacker &&
-                        IsHostilePedTypeToProtectedTeam(*(int32_t*)((uint8_t*)attacker + kPedType));
+                    const int confirmedAttackerHandle = FindNearestAttacker(protectedPed, 60.0f);
+                    const bool stillHostile = attacker && confirmedAttackerHandle == assignment.suspectHandle;
                     if (stillHostile && g_getPedRef &&
                         policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
                         DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f)
@@ -6876,8 +6876,10 @@ namespace
                     if (!protectedPed || !g_getPedRef ||
                         !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
                         continue;
-                    const int threatHandle = FindNearestPreemptiveThreatForPlayer(
-                        protectedPed, 60.0f, claimedThreats);
+                    // Shared squad assignments use damage-confirmed attackers
+                    // only. Relationship scans are not safe until a verified
+                    // read-only Android relationship getter is available.
+                    const int threatHandle = FindNearestAttacker(protectedPed, 60.0f);
                     if (threatHandle >= 0)
                     {
                         assignment.suspectHandle = threatHandle;
