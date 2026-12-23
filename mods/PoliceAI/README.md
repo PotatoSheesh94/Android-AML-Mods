@@ -1,3 +1,12 @@
+## Police AI 0.9.61: independent three-officer squads and shared auto-recovery
+
+- Every connected player has a persistent, independent squad record with a strict maximum of three officers. New officers fill the local player's squad first, then remote squads with available capacity.
+- Officer ownership is stored by player identity and does not rotate when the connected-player list changes. Follow, Guard, Protect, and remote passenger ride-along use the assigned player's own squad only.
+- Each squad independently monitors its distance from its assigned player. Officers more than 80 metres away are recovered to nearby GTA road nodes with a per-squad cooldown. Recovery runs outside the Follow controller, including during Guard and Protect and while the assigned player is driving.
+- Officers in a different vehicle are ordered to leave before on-foot recovery. Officers already riding in their assigned player's vehicle are left aboard. Convoy-managed officers and pending passenger entries are not interrupted.
+- Recovery is deferred while the assigned player is inside an interior because a safe interior landing point cannot be verified. It resumes outdoors. A missing ped lookup is treated as streaming rather than death, and only confirmed-dead officers are removed from squad records.
+- If a player handle is recycled, the old squad is detached rather than reassigned to the new player. Disconnected players' surviving officers are not transferred to unrelated players.
+
 ## Police AI 0.9.59: shared protection for connected SA:COOP players
 
 - The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy in the same GTA area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
