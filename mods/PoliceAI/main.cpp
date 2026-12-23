@@ -24,6 +24,7 @@
 #include "include/backup_teleport_policy.h"
 #include "include/backup_road_node_policy.h"
 #include "include/backup_blip_policy.h"
+#include "include/collision_suppression_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -416,6 +417,7 @@ namespace
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
     std::vector<ProtectedPlayerVehicle> g_protectedPlayerVehicles;
+    std::vector<int> g_collisionResponseClearedHandles;
     std::vector<SharedPlayerRideAlongState> g_sharedPlayerRideAlongStates;
     std::vector<SharedOfficerSquad> g_sharedOfficerSquads;
     size_t g_sharedSquadNextAssignmentStartIndex = 0;
@@ -6301,34 +6303,57 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
-        if (!player || g_officers.empty()) return;
+        if (!player || g_officers.empty())
+        {
+            g_collisionResponseClearedHandles.clear();
+            return;
+        }
 
-        // Collision damage must be cleared on every Police AI game-thread
-        // update. Keeping this behind the slower threat-scan throttle allowed
-        // GTA's default decision maker time to react to a vehicle collision.
+        // Collision attribution is checked every game-thread update, but task
+        // cleanup is edge-triggered. Repeating 0687 and the native decision
+        // maker reset every 120 ms can continually replace an officer's tasks.
         UpdateProtectedPlayerVehicleHistory(player, now);
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+        std::vector<int> currentlySuppressedHandles;
+        currentlySuppressedHandles.reserve(g_officers.size());
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
+            if (!officer || officer == player || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+                ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
-            if (SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
+
+            if (!SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
+                continue;
+
+            currentlySuppressedHandles.push_back(officerHandle);
+            const bool alreadyCleared = std::find(
+                g_collisionResponseClearedHandles.begin(),
+                g_collisionResponseClearedHandles.end(),
+                officerHandle) != g_collisionResponseClearedHandles.end();
+            if (policeai::ShouldClearCollisionRetaliationTasks(true, alreadyCleared))
             {
-                // GTA may already have queued a pull-out or combat response
-                // before the AML tick observes the collision event. Remove
-                // that reaction for on-foot officers, then restore the normal
-                // decision maker so their follow/guard controller can resume.
-                if (!IsInVehicle(officer))
+                // Resolve the handle again after SCM commands. Never pass a
+                // pointer retained across script-interpreter calls to a native
+                // CPed method because callbacks may have changed the pool.
+                void* currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (currentOfficer && g_getPedRef &&
+                    policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) &&
+                    !IsInVehicle(currentOfficer))
                 {
                     ScriptCommand(0x0687).I(officerHandle).Run();
-                    if (g_pedSetDefaultDecisionMaker)
-                        g_pedSetDefaultDecisionMaker(officer);
+                    currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                    if (currentOfficer && g_getPedRef &&
+                        policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) &&
+                        g_pedSetDefaultDecisionMaker)
+                        g_pedSetDefaultDecisionMaker(currentOfficer);
                 }
-                WriteLog("INFO", "Immediately suppressed collision damage and cleared any queued on-foot retaliation from a protected local/remote SA:COOP player or recently occupied vehicle. officer=%d.",
+                WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once for this damage event. officer=%d.",
                     officerHandle);
             }
         }
+        g_collisionResponseClearedHandles.swap(currentlySuppressedHandles);
 
         if (g_lastAutomaticDefenseScanMs && now >= g_lastAutomaticDefenseScanMs &&
             now - g_lastAutomaticDefenseScanMs < 200)
