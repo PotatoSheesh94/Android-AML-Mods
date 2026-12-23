@@ -79,7 +79,6 @@ namespace
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
     constexpr int kPedType = 0x720;
-    constexpr int kPedFlags = 0x46C; // CPed::m_nPedFlags on GTA SA Android 2.11.311
     constexpr int kCriminalPedType = 20;
     constexpr int kFirstGangPedType = 7;
     constexpr int kLastGangPedType = 16;
