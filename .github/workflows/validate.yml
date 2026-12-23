@@ -343,6 +343,8 @@ jobs:
           assert "g_playerLastDrivenHandle = current;" in dismount, "Track any occupied vehicle, including a passenger ride driven by another player"
           assert "GetPedVehicleHandle(handle) == g_playerLastDrivenHandle" in dismount, "Backup passengers in the occupied player vehicle must disembark"
           assert "GetVehicleDriverHandle(current) != playerHandle" not in dismount, "Passenger-seat exits must not be ignored"
+          assert "current != g_playerLastDrivenHandle" in dismount, "A rapid transfer to another vehicle must still release passengers from the previous ride"
+          assert "previousVehicle" in dismount, "Preserve the previous occupied vehicle during rapid passenger transfers"
           assert "ScriptCommand(0x0633).I(handle).Run()" in dismount, "Passengers in the player's vehicle must still disembark normally"
           convoy_start = source.index("void UpdateBackupConvoy")
           convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
