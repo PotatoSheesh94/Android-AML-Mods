@@ -506,6 +506,18 @@ namespace
             std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 
+    class TaskRecordCrashContextScope
+    {
+    public:
+        TaskRecordCrashContextScope()
+            : m_previous(SetPoliceCrashContext(POLICE_CRASH_STAGE_TASK_RECORD_SCAN))
+        {
+        }
+        ~TaskRecordCrashContextScope() { RestorePoliceCrashContext(m_previous); }
+    private:
+        int m_previous;
+    };
+
     uint64_t TaskCommandFingerprint(const uint8_t* code, size_t size)
     {
         uint64_t hash = 1469598103934665603ULL;
@@ -565,6 +577,7 @@ namespace
 
     bool HasActiveTaskRecord(uint16_t opcode, void* ped)
     {
+        TaskRecordCrashContextScope crashContext;
         if (!g_scriptedTaskRecordsAddress || !ped)
             return false;
         const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
@@ -583,6 +596,7 @@ namespace
 
     std::size_t CountActiveTaskRecords()
     {
+        TaskRecordCrashContextScope crashContext;
         if (!g_scriptedTaskRecordsAddress)
             return 0;
         const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
@@ -608,6 +622,7 @@ namespace
 
     bool ShouldSuppressDuplicateTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
     {
+        TaskRecordCrashContextScope crashContext;
         if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01 ||
             !g_scriptedTaskRecordsAddress || !g_getPed)
             return false;
@@ -660,6 +675,7 @@ namespace
 
     void UpdateTaskRecordDiagnostics(uint64_t now)
     {
+        TaskRecordCrashContextScope crashContext;
         if (!g_scriptedTaskRecordsAddress ||
             (g_lastTaskRecordDiagnosticMs && now >= g_lastTaskRecordDiagnosticMs &&
              now - g_lastTaskRecordDiagnosticMs < 10000))
