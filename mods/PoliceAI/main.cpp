@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.81, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.82, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -9046,7 +9046,12 @@ namespace
         // Mission scripts can set both a wanted level and a minimum wanted
         // level. Clear both after the original game tick on every frame, before
         // SA:COOP serializes this player's wanted field.
-        if (!g_unloading && g_processOneCommand)
+        // The game can call this hook before the local CPlayerPed exists.
+        // Opcode 0x010E dereferences FindPlayerPed(player 0) internally, so
+        // never execute player wanted opcodes until the native player lookup
+        // confirms that slot 0 is live.
+        void* wantedPlayer = g_findPlayerPed ? g_findPlayerPed(0) : nullptr;
+        if (!g_unloading && g_processOneCommand && wantedPlayer)
         {
             ScriptCommand(0x010E).I(0).I(0).Run(); // SET_PLAYER_MINIMUM_WANTED_LEVEL 0
             int wantedLevel = 0;
