@@ -136,6 +136,30 @@ jobs:
           print("Police AI distant on-foot backup recovery contract passed.")
           PY
 
+      - name: Verify Police AI hilly-district road node search
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kBackupRoadNodeMinDistanceSquared = 90.0f * 90.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMaxDistanceSquared = 260.0f * 260.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMaxHeightDifference = 14.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'IsUsableBackupRoadNode' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("bool FindBackupRoadSpawn")
+          end = source.index("\\n    bool IsConvoyRider", start)
+          search = source[start:end]
+          assert "kDirectionCount = 16" in search, "Search the full area around the player"
+          assert "105.0f, 145.0f, 185.0f, 225.0f, 255.0f" in search, "Probe several distances"
+          assert "FindClosestBackupRoadNode" in search, "Use GTA's native car-path node query"
+          assert "kRoadNodeHeightTolerance" in search
+          assert "IsUsableBackupRoadNode" in search
+          assert "foundOffScreenNode" in search, "Prefer off-screen vehicle creation"
+          assert "Ground backup road-node search found no usable car-path node" in search
+          assert "Ground backup road-node search selected a GTA car-path node" in search
+          print("Police AI expanded road-node search contract passed.")
+          PY
+
       - name: Verify Police AI emergency driving style
         shell: bash
         run: |
