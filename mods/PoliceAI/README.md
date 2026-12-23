@@ -1,13 +1,15 @@
-## Police AI 0.9.56: blue backup officer map blips and multiplayer visibility
+## Police AI 0.9.57: native SA:COOP backup officer map blips
 
-- Every active backup officer receives a small blue blip attached to the pedestrian, so the marker follows the officer on foot and while seated in a vehicle.
-- The blip is created with GTA's native `ADD_BLIP_FOR_CHAR` command, set to blue, reduced to scale 2, and displayed on the radar and pause map.
-- Multiplayer visibility reuses SA:COOP's existing synchronized `CPed::bDontDragMeOutCar` state. Police AI sets this harmless flag on its own backup officers. SA:COOP transmits it as `F_NO_DRAG` in pedestrian sync, so each connected client can recognize the mirrored backup and create its own local blip.
-- Remote mirror recognition also checks the known LAPD, SWAT, FBI, and Soldier model/weapon combinations and the civilian ped types used by SA:COOP mirrors. This avoids relying on local ped handles or sending a separate network packet.
-- Blips are removed when their officer is no longer present or alive. Remote players and unrelated pedestrians are not marked by Police AI.
-- Every player who needs to see the backup blips must have Police AI installed and enabled, because each client creates its own local GTA radar blips after recognizing SA:COOP's replicated pedestrian marker. The connected SA:COOP build must support the existing `F_NO_DRAG` pedestrian sync field. No custom SA:COOP protocol modification is required.
+- Police AI creates small blue blips for its own active backup officers using GTA's native `ADD_BLIP_FOR_CHAR`, `CHANGE_BLIP_COLOUR`, `CHANGE_BLIP_SCALE`, and `CHANGE_BLIP_DISPLAY` commands.
+- Remote blips are handled by SA:COOP itself. The integration uses the existing `WirePedState::extra` byte and reserves bit 1 as `X_BACKUP`. The pedestrian packet size and message IDs do not change.
+- SA:COOP identifies managed backup officers by the existing `PEDTYPE_MISSION4` value 27 plus the exact agency model/weapon pairs: LAPD1 280/Colt .45 22, SWAT 285/Micro SMG 28, FBI 286/MP5 29, and Soldier 287/M4 31.
+- Each updated SA:COOP client creates its own blue radar and pause-map blip for a mirrored backup ped. It removes the blip when the officer dies or the mirrored ped disappears.
+- This does not reuse `CPed::bDontDragMeOutCar` or `F_NO_DRAG`. GTA's original vehicle behavior remains untouched.
+- Other players do not need Police AI. They do need the updated SA:COOP client containing the native integration. Apply the Android patch to `Karimov-Akbar/sa-coop-android`. Apply the PC patch to `Karimov-Akbar/sa-coop` for PC clients.
 
-ARM64 and ARMv7 builds and regression checks are required. In-game verification is still needed with two connected players to confirm that each client sees the same blue markers as officers move, enter vehicles, die, and are removed.
+The two SA:COOP integration patches are in `mods/PoliceAI/integrations`. They are prepared against the source revisions inspected for this change. The upstream repositories did not grant this GitHub integration write access, so the patches are supplied for application to a fork or by an upstream maintainer. The Police AI branch removes the old no-drag marker and creates blips only for its own local officers.
+
+The Police AI ARM64 and ARMv7 builds and regression checks must pass. The SA:COOP Android and PC projects must also be built from the patched sources before multiplayer use. A two-player in-game test remains necessary to confirm the map blips while officers move, enter vehicles, die, and despawn.
 
 ## Police AI 0.9.55: safer defensive combat target handling
 
@@ -42,7 +44,7 @@ ARM64 and ARMv7 builds and regression checks are required. In-game verification 
 - SA:COOP's existing `Peds::Update` scans eligible local pedestrians and announces them through `G_PED_CREATE` and `G_PED_SYNC`. Its `Vehicles::Update` scans eligible vehicles and announces them through `G_VEH_CREATE` and `G_VEH_SYNC`.
 - The SA:COOP Android source audited for this compatibility check uses a 120 metre announce range for pedestrians and vehicles, with normal removal ranges of 150 metres for pedestrians and 160 metres for vehicles. SA:COOP controls the actual replication and entity lifetime.
 - Other players receive mirrored copies of the backup officers and vehicles. The client that spawned the backup remains responsible for its AI decisions. Remote clients receive replicated movement, health, weapons, aiming, firing, animation, and vehicle-seat state. They do not independently run the Police AI controller for those copies.
-- Other players do not need Police AI installed just to see backup units that SA:COOP replicates. They need the mod installed and active on their own device to create and control their own backup team.
+- Other players do not need Police AI installed to see backup units. For blue backup blips, every client must use the SA:COOP build with the native X_BACKUP synchronization integration.
 - Player ped types 0 and 1 remain excluded from every Police AI suspect path, independent of the selected pedestrian skin.
 - SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through `G_DAMAGE`. A local GTA damage-attribution scan cannot reliably identify an attacker from damage to another player's remote copy. This build therefore does not claim that one client's backup team can reliably react to attacks on another player's remote copy.
 - The local player's protection and backup-officer self-defense remain damage-confirmed on the client that owns those entities. Automatic defense still respects Follow, Guard, and Hold modes and does not override manual orders.
