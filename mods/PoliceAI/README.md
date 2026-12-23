@@ -1,3 +1,12 @@
+## Police AI: backup dispatch from any player location
+
+- Ground backup requests are no longer discarded when the player is inside an interior.
+- If the player is indoors or no safe off-screen road-node spawn can be found, the requested LAPD, FBI, SWAT, or military officers are created on foot around the player's current position.
+- Normal road-based vehicle dispatch remains unchanged when a valid road spawn is available.
+- On-foot fallback officers receive their agency loadout and combat profile and enter the existing follow/protection controller.
+- This avoids spawning cars inside buildings or cancelling backup just because the player is away from a road.
+- In-game verification is required in interiors, on beaches, in remote countryside, on mountain terrain, and in normal city streets. Confirm officers appear nearby, follow correctly, and defend the player without clipping or spawning inside geometry.
+
 ## Police AI 0.9.52: damage-response crash hardening
 
 - Serializes native script-command execution with an atomic re-entry guard. Each command now uses its own aligned temporary `RunningScript` context instead of sharing one global context, preventing overlapping or re-entrant command processing from corrupting script state.
