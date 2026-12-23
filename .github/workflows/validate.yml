@@ -160,6 +160,8 @@ jobs:
           assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
           assert "ApplyBackupCombatProfile(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency combat profile"
           assert "SetMode(OfficerMode::Follow)" in fallback, "Fallback officers must enter the existing follow controller"
+          assert "g_backupOnFootFallbackActive = true" in fallback, "On-foot dispatch must hold the backup slot while officers remain alive"
+          assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
           dispatch_start = source.index("void UpdateBackupSpawning")
           dispatch_end = source.index("void BeginSwatHelicopterDeparture", dispatch_start)
           dispatch = source[dispatch_start:dispatch_end]
