@@ -6008,9 +6008,6 @@ namespace
             if (squad.playerHandle < 0 ||
                 std::find(connectedPlayers.begin(), connectedPlayers.end(), squad.playerHandle) == connectedPlayers.end())
                 continue;
-            if (squad.playerHandle == localPlayerHandle &&
-                g_backupTransportMode == BackupTransportMode::RideWithPlayer)
-                continue;
             void* targetPlayer = g_getPed(squad.playerHandle);
             if (!targetPlayer || !policeai::IsCurrentPedHandle(squad.playerHandle, g_getPedRef(targetPlayer)) ||
                 *(int8_t*)((uint8_t*)targetPlayer + kPedArea) != 0)
