@@ -1,4 +1,4 @@
-## Police AI 0.9.77: SA:COOP multiplayer compatibility audit
+## Police AI 0.9.78: LAPD1 voice and SA:COOP compatibility
 
 - Audited against the current `Karimov-Akbar/sa-coop-android` source and release `v0.3.6.1`, targeting GTA SA Android `2.11.311` ARM64.
 - Remote player copies are identified by both PLAYER2 ped type 1 and SA:COOP's verified `CPed::m_pPlayerData` pointer at `+0x540`. The roster does not filter by interior area, so streamed remote players in other areas remain eligible for independent squad assignment.
@@ -23,7 +23,7 @@
 | Wanted level | Included in on-foot and in-vehicle player state |
 | AI decision maker and complete task tree | Not replicated. The creating client simulates the AI and other clients see its resulting state |
 | Backup officer blips | Local in free roam. SA:COOP's host story-blip sender can relay eligible blips only during supported host activities |
-| Voice | Mission audio is host-sent. Native LAPD1 speech contexts remain local |
+| Voice | Native LAPD1 player speech can be relayed by SA:COOP PedSpeech through G_PED_SPEECH when its hooks are active |
 | Overlay buttons and mode selection | Local to the client that presses them |
 | Squad/task ownership after the creator disconnects | Not transferred by Police AI. SA:COOP may adopt or remove the entities, but not this mod's private controller |
 
@@ -31,7 +31,7 @@
 
 - A client that creates backup officers owns their AI simulation. Those officers are replicated by SA:COOP to other clients when within its entity-sharing range. Other clients do not need a second copy of the same officer or a custom Police AI network protocol to see that squad.
 - If every player should independently request and generate their own backup squads, every participating client should install the same Police AI build. Overlay actions and wanted-level dispatch are local to the client that runs them.
-- SA:COOP's mission-audio receiver accepts mission-audio packets from the host. The native LAPD1 speech contexts remain local audio. A backup request made by a non-host client is therefore not guaranteed to play its voice line for every remote player.
+- SA:COOP's mission-audio receiver accepts mission-audio packets from the host. Native speech is a separate PedSpeech system. It intercepts AddSayEvent and LoadAndPlaySpeech, then sends G_PED_SPEECH for locally owned player and ped speakers over the reliable channel. Native LAPD1 contexts should use this path when the SA:COOP hooks are installed, but two-device audibility still needs live verification.
 - Police AI's backup officer radar blips are not guaranteed to replicate. SA:COOP's story-blip sender is host/story scoped, so ordinary free-roam Police AI blips and blips created by a non-host remain local. The peds and vehicles themselves still replicate.
 - Wanted-level dispatch reads the local player's wanted level. Each player who wants their own wanted-level-based dispatch and authoritative damage-response behavior should install and run the same Police AI build on their own client. A single client's officers can still be visible to other clients through SA:COOP entity replication.
 - If the client that owns a Police AI squad disconnects, SA:COOP can hand over or remove its entities, but the Police AI plugin's private squad/task controller is not transferred by SA:COOP. Seamless AI-brain migration would require a SA:COOP network API or protocol extension, which this AML-only mod does not add.
@@ -283,9 +283,9 @@ In-game verification is required with Police AI backups active. Test melee punch
 ## Police AI 0.9.29
 
 - Added native LAPD1 player speech initialization. When the local player uses model 280, the mod rebuilds the player's speech audio entity from the model's configured emergency-police voice data instead of leaving the speech entity initialized for CJ. If the native speech symbols are unavailable or the model has no initialized voice, the previous speech entity is preserved.
-- Added contextual native LAPD1 voice reactions while walking or patrolling, pursuing nearby hostile gang members or criminal pedestrians on foot, and after a pedestrian death is confirmed as caused by the player.
-- Uses GTA's native global speech contexts and native `CPed::Say` playback. Patrol comments are throttled to 45 seconds and pursuit comments to 14 seconds to avoid repetitive chatter. Speech is local-player-skin-specific and does not change the player's ped type, movement, camera, weapon selection, or wanted-level logic.
-- Added diagnostics for native speech symbol availability, initialized voice type and ID, and each triggered speech context. Actual voice audibility and SA:COOP replication still require in-game verification on GTA SA Android 2.11.311.
+- Added contextual native LAPD1 voice reactions while walking or patrolling, pursuing nearby hostile gang members or criminal pedestrians on foot, and after a pedestrian death is confirmed as caused by the player. These use the original model-280 emergency voice context table.
+- Uses GTA's native global speech contexts and native `CPed::Say` playback. Patrol comments are attempted after 25 seconds of on-foot movement, and foot-pursuit comments after 10 seconds when a nearby criminal or gang suspect is present. Failed speech requests do not consume those cooldowns. The kill response uses `CTX_GLOBAL_SHOOT_GENERIC` (184), which maps to the emergency-services voice table. Speech remains specific to local player model 280 and does not change the player's ped type, movement, camera, weapon selection, or wanted-level logic.
+- Added diagnostics for native speech symbol availability, initialized voice type and ID, successful sound IDs, and unavailable speech contexts. SA:COOP PedSpeech packet delivery and remote audibility still require in-game verification on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.28
 
