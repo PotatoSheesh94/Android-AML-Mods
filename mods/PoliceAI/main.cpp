@@ -8530,6 +8530,9 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+#if defined(__aarch64__)
+        // These guards use field offsets verified from the exact 2.11.311 ARM64
+        // Build ID. Do not install them on ARMv7 where class layouts differ.
         const uintptr_t objectRenderAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN7CObject6RenderEv");
         const uintptr_t createUpgradeAtomicAddress = (uintptr_t)aml->GetSym(g_gameBase,
             "_ZN8CVehicle19CreateUpgradeAtomicEP14CBaseModelInfoPK15UpgradePosnDescP7RwFrameb");
@@ -8538,6 +8541,7 @@ namespace
             "_ZN22CDamageAtomicModelInfo14CreateInstanceEv");
         g_damageAtomicCreateDamagedVersion = (uint8_t*)aml->GetSym(g_gameBase,
             "_ZN22CDamageAtomicModelInfo23m_bCreateDamagedVersionE");
+#endif
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
         else
@@ -8601,10 +8605,11 @@ namespace
         {
             WriteLog("WARN", "CVehicle::ProcessDrivingAnims hook unavailable. LAPD1 keeps the game's normal driving animation.");
         }
+#if defined(__aarch64__)
         if (objectRenderAddress &&
             aml->Hook((void*)objectRenderAddress, (void*)HookObjectRender,
                       (void**)&g_originalObjectRender))
-            WriteLog("INFO", "CObject::Render null-RenderWare guard installed for Android 2.11.311.");
+            WriteLog("INFO", "CObject::Render null-RenderWare guard installed for verified Android 2.11.311 ARM64.");
         else
             WriteLog("WARN", "CObject::Render null-RenderWare guard could not be installed.");
 
@@ -8612,9 +8617,12 @@ namespace
             g_damageAtomicModelInfoCreateInstance && g_damageAtomicCreateDamagedVersion &&
             aml->Hook((void*)createUpgradeAtomicAddress, (void*)HookCreateUpgradeAtomic,
                       (void**)&g_originalCreateUpgradeAtomic))
-            WriteLog("INFO", "CVehicle::CreateUpgradeAtomic null-source guard installed for Android 2.11.311.");
+            WriteLog("INFO", "CVehicle::CreateUpgradeAtomic null-source guard installed for verified Android 2.11.311 ARM64.");
         else
             WriteLog("WARN", "CVehicle::CreateUpgradeAtomic null-source guard unavailable. The native upgrade path remains unchanged.");
+#else
+        WriteLog("WARN", "Native render and vehicle-upgrade crash guards are disabled on ARMv7 because only the exact ARM64 class offsets were verified.");
+#endif
 
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
