@@ -5,7 +5,8 @@
 - Officers continue following the player, holding a protective position when ordered, and guarding the player's immediate area. If a managed backup officer is attacked, nearby managed officers assist. If the player is attacked, the team responds to the attacker selected by GTA damage attribution.
 - Criminal appearance, gang membership, wanted level, proximity, or being labelled a criminal ped is never sufficient to trigger backup combat. Only a confirmed attack against the player or a managed backup officer can trigger the defensive response.
 - Removed nearby-criminal counting from LAPD backup sizing. LAPD backup remains a fixed two-officer detail instead of changing squad size based on nearby pedestrians. SWAT, FBI, and Military requested squad sizes are unchanged.
-- Patrol cruiser, Ride With Me, convoy following, vehicle assignments, and air support transport behavior are unchanged. Vehicle escort drivers continue to follow the player rather than pursuing unrelated suspects.
+- Patrol cruiser pursuit mode and its criminal-vehicle scanner were removed. The patrol cruiser now remains an escort and follows the player. Ride With Me, convoy following, and vehicle assignments remain available.
+- Air support no longer scans nearby gang or criminal peds. Its helicopter targeting and gunfire are restricted to attackers confirmed by GTA damage attribution against the player or a managed backup officer. Otherwise, the Maverick continues following the player.
 - This is a source-level behavior change. Test following, Guard/Hold, player defense, teammate defense, vehicle escorts, and SA:COOP synchronization in GTA SA Android 2.11.311. CI cannot verify live combat or multiplayer behavior.
 
 ## Police AI 0.9.44
