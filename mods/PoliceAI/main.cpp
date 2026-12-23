@@ -241,6 +241,8 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
+    using PedGetTaskUseGunFn = void* (*)(void*);
+    using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
     using ObjectRenderFn = void (*)(void*);
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
@@ -268,6 +270,8 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
+    TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
     ObjectRenderFn g_originalObjectRender = nullptr;
     CreateUpgradeAtomicFn g_originalCreateUpgradeAtomic = nullptr;
     uintptr_t g_atomicModelInfoCreateInstance = 0;
@@ -1822,6 +1826,102 @@ namespace
     // Return the driver of the nearest vehicle that GTA confirms damaged this
     // on-foot managed officer. Criminal classification and vehicle proximity
     // alone are never sufficient to trigger this response.
+    // Read the active native weapon task to identify NPCs already aiming at a
+    // protected player. SA:COOP's Android 2.11.311 ARM64 source verifies the
+    // intelligence pointer, GetTaskUseGun accessor, task target offset, and
+    // gang drive-by target offset. This is read-only and does not alter tasks.
+    bool IsPedAimingAtTarget(void* attacker, void* protectedTarget)
+    {
+#if defined(__aarch64__)
+        constexpr int kPedIntelligence = 0x538;
+        constexpr int kTaskUseGunTarget = 0x28;
+        constexpr int kTaskGangDriveByType = 1022;
+        constexpr int kTaskGangDriveByTarget = 0x48;
+        if (!attacker || !protectedTarget)
+            return false;
+        void* intelligence = *reinterpret_cast<void**>((uint8_t*)attacker + kPedIntelligence);
+        if (!intelligence)
+            return false;
+        if (g_pedGetTaskUseGun)
+        {
+            void* gunTask = g_pedGetTaskUseGun(intelligence);
+            if (gunTask &&
+                *reinterpret_cast<void**>((uint8_t*)gunTask + kTaskUseGunTarget) == protectedTarget)
+                return true;
+        }
+        if (g_taskManagerFindActiveTaskByType)
+        {
+            void* taskManager = (uint8_t*)intelligence + 8;
+            void* driveByTask = g_taskManagerFindActiveTaskByType(taskManager, kTaskGangDriveByType);
+            if (driveByTask &&
+                *reinterpret_cast<void**>((uint8_t*)driveByTask + kTaskGangDriveByTarget) == protectedTarget)
+                return true;
+        }
+#else
+        (void)attacker;
+        (void)protectedTarget;
+#endif
+        return false;
+    }
+
+    int FindNearestAimingAttacker(
+        void* protectedTarget,
+        float maxDistance,
+        const std::vector<int>& claimedTargets)
+    {
+#if defined(__aarch64__)
+        if (!protectedTarget || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return -1;
+        const int protectedHandle = g_getPedRef(protectedTarget);
+        if (protectedHandle < 0)
+            return -1;
+        const Vec3 origin = PedPosition(protectedTarget);
+        const int8_t area = *(int8_t*)((uint8_t*)protectedTarget + kPedArea);
+        float bestDistance = maxDistance * maxDistance;
+        int bestHandle = -1;
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int candidateHandle = (index << 8) | (uint8_t)map[index];
+            if (candidateHandle == protectedHandle || IsOfficerHandle(candidateHandle) ||
+                !policeai::IsUnclaimedSharedThreatTarget(
+                    candidateHandle, claimedTargets.data(), claimedTargets.size()))
+                continue;
+            void* candidate = g_getPed(candidateHandle);
+            if (!candidate || IsSaCoopPlayerCopy(candidate) ||
+                IsMirroredPoliceOfficerPed(candidate) ||
+                !policeai::IsCurrentPedHandle(candidateHandle, g_getPedRef(candidate)) ||
+                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
+                continue;
+            const bool allowVehicle = IsInVehicle(candidate);
+            if (!GetAttackerByHandle(candidateHandle, protectedTarget, allowVehicle) ||
+                !IsPedAimingAtTarget(candidate, protectedTarget))
+                continue;
+            const float distance = DistanceSquared(origin, PedPosition(candidate));
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestHandle = candidateHandle;
+            }
+        }
+        return bestHandle;
+#else
+        (void)protectedTarget;
+        (void)maxDistance;
+        (void)claimedTargets;
+        return -1;
+#endif
+    }
+
     int FindNearestVehicleAttacker(void* victim, float maxDistance, int& vehicleHandle)
     {
         vehicleHandle = -1;
@@ -6751,29 +6851,53 @@ namespace
                 ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
 
-            if (!SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
+            bool targetingProtectedPlayer = false;
+            for (int protectedHandle : protectedPlayers)
+            {
+                void* protectedPed = g_getPed ? g_getPed(protectedHandle) : nullptr;
+                if (protectedPed && g_getPedRef &&
+                    policeai::IsCurrentPedHandle(protectedHandle, g_getPedRef(protectedPed)) &&
+                    IsPedAimingAtTarget(officer, protectedPed))
+                {
+                    targetingProtectedPlayer = true;
+                    break;
+                }
+            }
+            const bool damagedByProtectedPlayer =
+                SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers);
+            if (!damagedByProtectedPlayer && !targetingProtectedPlayer)
                 continue;
 
+            currentlySuppressedHandles.push_back(officerHandle);
             // Resolve the handle again after SCM commands. Never pass a
             // pointer retained across script-interpreter calls to a native
             // CPed method because callbacks may have changed the pool.
             void* currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!currentOfficer || !g_getPedRef ||
-                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) ||
-                IsInVehicle(currentOfficer))
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)))
                 continue;
 
-            currentlySuppressedHandles.push_back(officerHandle);
             const bool alreadyCleared = std::find(
                 g_collisionResponseClearedHandles.begin(),
                 g_collisionResponseClearedHandles.end(),
                 officerHandle) != g_collisionResponseClearedHandles.end();
             if (policeai::ShouldClearCollisionRetaliationTasks(true, alreadyCleared))
             {
+                // Do not restore the default decision maker here. That can
+                // immediately recreate the damage retaliation we just removed.
+                // Clear the combat task and explicitly regroup with the officer's
+                // assigned player, making player safety the higher-priority order.
                 ScriptCommand(0x0687).I(officerHandle).Run();
-                RestoreDefaultDecisionMakerForHandle(officerHandle);
-                WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once for this damage event. officer=%d.",
-                    officerHandle);
+                const int assignedPlayer = GetSharedSquadPlayerHandle(officerHandle);
+                const int followHandle = assignedPlayer >= 0
+                    ? assignedPlayer : (g_getPedRef ? g_getPedRef(player) : -1);
+                currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                void* followPed = followHandle >= 0 && g_getPed ? g_getPed(followHandle) : nullptr;
+                if (currentOfficer && followPed && !IsInVehicle(currentOfficer))
+                    ScriptCommand(0x05D9).I(officerHandle).I(followHandle).I(2500).F(1.5f).Run();
+                WriteLog("WARN", "Blocked a backup officer retaliation against its protected player and reassigned it to escort. officer=%d protected_player=%d damage=%d task_target=%d.",
+                    officerHandle, followHandle, damagedByProtectedPlayer ? 1 : 0,
+                    targetingProtectedPlayer ? 1 : 0);
             }
         }
         g_collisionResponseClearedHandles.swap(currentlySuppressedHandles);
@@ -6813,7 +6937,9 @@ namespace
                 Toast("Police AI: officers firing at a vehicle that struck a teammate.");
                 return;
             }
-            const int attackerHandle = FindNearestAttacker(officer, 55.0f);
+            int attackerHandle = FindNearestAttacker(officer, 55.0f);
+            if (attackerHandle < 0)
+                attackerHandle = FindNearestAimingAttacker(officer, 55.0f, {});
             if (attackerHandle < 0) continue;
             const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
             const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
@@ -6854,6 +6980,8 @@ namespace
                 !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed)))
                 continue;
             int threatHandle = FindNearestAttacker(protectedPed, 55.0f);
+            if (threatHandle < 0)
+                threatHandle = FindNearestAimingAttacker(protectedPed, 55.0f, claimedTargets);
             if (threatHandle >= 0 &&
                 !policeai::IsUnclaimedSharedThreatTarget(
                     threatHandle, claimedTargets.data(), claimedTargets.size()))
@@ -7362,6 +7490,9 @@ namespace
                             damageStillAttributed = damageStillAttributed ||
                                 ScriptCommand(0x051B).I(victimHandle).I(g_protectVehicleHandle).Run();
                     }
+                    damageStillAttributed = damageStillAttributed ||
+                        IsPedAimingAtTarget(attacker, victimPed) ||
+                        IsPedAimingAtTarget(attacker, protectedPed);
                     if (damageStillAttributed)
                         assignment.lastConfirmedAtMs = now;
                     const bool recentConfirmedAttack = policeai::ShouldRetainConfirmedThreat(
@@ -7415,7 +7546,9 @@ namespace
                     }
                     // Shared squads only select an attacker after GTA confirms
                     // damage to the assigned player or one of that player's officers.
-                    const int threatHandle = FindNearestAttacker(victimPed, 60.0f);
+                    int threatHandle = FindNearestAttacker(victimPed, 60.0f);
+                    if (threatHandle < 0)
+                        threatHandle = FindNearestAimingAttacker(victimPed, 60.0f, claimedThreats);
                     if (threatHandle >= 0)
                     {
                         assignment.suspectHandle = threatHandle;
@@ -8905,8 +9038,8 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdateLAPD1VehiclePresentation(player, now);
 
-        // Preserve GTA's wanted level. SA:COOP transmits wanted stars in both
-        // on-foot and in-vehicle player-state packets.
+        // Wanted suppression runs every application tick before SA:COOP's
+        // on-foot and in-vehicle player-state packets are serialized.
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
@@ -8931,6 +9064,24 @@ namespace
         const bool keepRunning = g_originalApplicationTick
             ? g_originalApplicationTick(deltaTime)
             : true;
+
+        // Mission scripts can set both a wanted level and a minimum wanted
+        // level. Clear both after the original game tick on every frame, before
+        // SA:COOP serializes this player's wanted field.
+        if (!g_unloading && g_processOneCommand)
+        {
+            ScriptCommand(0x010E).I(0).I(0).Run(); // SET_PLAYER_MINIMUM_WANTED_LEVEL 0
+            int wantedLevel = 0;
+            const bool wantedRead = ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run();
+            if (!wantedRead || policeai::ShouldClearWantedLevel(wantedLevel))
+                ScriptCommand(0x0110).I(0).Run(); // CLEAR_PLAYER_WANTED_LEVEL
+            static bool wantedPolicyLogged = false;
+            if (!wantedPolicyLogged)
+            {
+                WriteLog("INFO", "Always-on wanted suppression active: player 0 minimum wanted level and current wanted stars are forced to zero, including mission scripts.");
+                wantedPolicyLogged = true;
+            }
+        }
 
         // Run outside CRunningScript::Process. SA:COOP tracks CurrentScript()
         // while a script is executing and uses it to classify script-created
@@ -9037,6 +9188,12 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+#if defined(__aarch64__)
+        // These read-only task accessors and layouts are verified against SA:COOP's
+        // GTA SA Android 2.11.311 ARM64 reference. ARMv7 deliberately stays damage-only.
+        g_pedGetTaskUseGun = Resolve<PedGetTaskUseGunFn>("_ZNK16CPedIntelligence13GetTaskUseGunEv");
+        g_taskManagerFindActiveTaskByType = Resolve<TaskManagerFindActiveTaskByTypeFn>("_ZNK12CTaskManager20FindActiveTaskByTypeEi");
+#endif
         WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
             g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
             g_getPed ? (size_t)((uintptr_t)g_getPed - g_gameBase) : 0,
