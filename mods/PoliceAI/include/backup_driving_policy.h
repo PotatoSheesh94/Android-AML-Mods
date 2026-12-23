@@ -1,14 +1,16 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 namespace policeai
 {
-    // Plugin-SDK GTA SA enum: DRIVINGSTYLE_STOP_FOR_CARS.
-    // Do not use the emergency plough-through or ignore-traffic variants.
-    constexpr int kEmergencyDrivingStyle = 0;
-    constexpr float kEmergencyResponseCruiseSpeed = 18.0f;
-    constexpr float kEmergencyResponseRecoverySpeed = 12.0f;
+    // GTA SA eCarDrivingStyle: DRIVINGSTYLE_AVOID_CARS.
+    // Lets the native driver swerve around traffic instead of ploughing through it.
+    constexpr int kEmergencyDrivingStyle = 2;
+    constexpr float kEmergencyResponseCruiseSpeed = 38.0f;
+    constexpr float kEmergencyResponseRecoverySpeed = 24.0f;
+    constexpr float kEscortMaximumSpeed = 55.0f;
     constexpr uint64_t kResponseProgressSampleMs = 1500;
     constexpr uint64_t kResponseStallTimeoutMs = 7000;
     constexpr float kResponseMinimumProgressMeters = 2.0f;
@@ -42,11 +44,11 @@ namespace policeai
 
     inline float ResponseObstacleSpeed(float aheadDistance) noexcept
     {
-        if (aheadDistance > 0.0f && aheadDistance <= 5.0f) return 0.0f;
-        if (aheadDistance > 0.0f && aheadDistance <= 10.0f) return 5.0f;
-        if (aheadDistance > 0.0f && aheadDistance <= 18.0f) return 9.0f;
-        if (aheadDistance > 0.0f && aheadDistance <= 26.0f) return 13.0f;
-        return kEmergencyResponseCruiseSpeed;
+        if (aheadDistance > 0.0f && aheadDistance <= 4.0f) return 0.0f;
+        if (aheadDistance > 0.0f && aheadDistance <= 8.0f) return 12.0f;
+        if (aheadDistance > 0.0f && aheadDistance <= 14.0f) return 22.0f;
+        if (aheadDistance > 0.0f && aheadDistance <= 22.0f) return 32.0f;
+        return kEscortMaximumSpeed;
     }
 
     inline float ResponseCruiseSpeed(float remainingDistanceSquared, int recoveryCount,
@@ -54,13 +56,24 @@ namespace policeai
     {
         float speed = recoveryCount > 0 ? kEmergencyResponseRecoverySpeed : kEmergencyResponseCruiseSpeed;
         if (remainingDistanceSquared < 35.0f * 35.0f)
-            speed = 8.0f;
+            speed = 12.0f;
         if (pedestrianAhead)
-            speed = 4.0f;
+            speed = std::min(speed, 12.0f);
         if (nearestVehicleAhead > 0.0f)
         {
             const float obstacleSpeed = ResponseObstacleSpeed(nearestVehicleAhead);
             if (obstacleSpeed < speed) speed = obstacleSpeed;
+        }
+        return speed;
+    }
+
+    inline float EscortObstacleSpeed(bool pedestrianAhead, float nearestVehicleAhead) noexcept
+    {
+        float speed = pedestrianAhead ? 12.0f : kEscortMaximumSpeed;
+        if (nearestVehicleAhead > 0.0f)
+        {
+            const float vehicleSpeed = ResponseObstacleSpeed(nearestVehicleAhead);
+            if (vehicleSpeed < speed) speed = vehicleSpeed;
         }
         return speed;
     }
