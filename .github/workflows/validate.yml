@@ -209,6 +209,7 @@ jobs:
           grep -Fq 'RecoverDistantSharedSquadOfficers' mods/PoliceAI/main.cpp
           grep -Fq 'CanAssignSharedSquadOfficer' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'including copies in a different interior' mods/PoliceAI/README.md
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
@@ -666,6 +667,7 @@ jobs:
           grep -Fq 'RecoverDistantSharedSquadOfficers' mods/PoliceAI/main.cpp
           grep -Fq 'CanAssignSharedSquadOfficer' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'including copies in a different interior' mods/PoliceAI/README.md
           grep -Fq 'IsProtectedPlayerPedType' mods/PoliceAI/main.cpp
           grep -Fq 'UpdateSharedPlayerRideAlong(player, now)' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
@@ -684,6 +686,11 @@ jobs:
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense
+          roster_start = source.index("std::vector<int> CollectProtectedPlayerHandles")
+          roster_end = source.index("std::vector<int> GetSharedSquadOfficerHandles", roster_start)
+          roster = source[roster_start:roster_end]
+          assert "kPedType" in roster and "!= 1" in roster
+          assert "kPedArea" not in roster, "Connected remote players in other interiors must remain in the roster"
           assert "claimedThreats" in defense
           assert "g_sharedProtectionAssignments = assignments" in defense
           controller_start = source.index("void ApplyMode(void* player")
