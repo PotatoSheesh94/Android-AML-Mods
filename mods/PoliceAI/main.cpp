@@ -40,7 +40,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.52, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.53, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -439,7 +439,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.52", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.53", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.52 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -1002,6 +1002,143 @@ namespace
             .I(pedType).I(0).Run();
 
         return hatesBackup || wantedByBackup || hatesPlayer || wantedByPlayer;
+    }
+
+    bool IsHostileMissionPedTypeToPlayerType(int pedType, int targetPedType)
+    {
+        if (!policeai::IsMissionPedType(pedType) ||
+            !policeai::IsProtectedPlayerPedType(targetPedType))
+            return false;
+
+        const bool hatesTarget = ScriptCommand(0x07E8).I(5)
+            .I(pedType).I(targetPedType).Run();
+        const bool wantedByTarget = ScriptCommand(0x07E8).I(4)
+            .I(pedType).I(targetPedType).Run();
+        return hatesTarget || wantedByTarget;
+    }
+
+    // Select enemies before they damage the team. Mission actors are eligible
+    // only when GTA's live acquaintance table marks them hostile to the player,
+    // a SA:COOP player ped type, or the managed backup group. Other peds qualify
+    // only when GTA confirms that they are actively aiming at a protected target.
+    // 0457 is the native ACTOR_AIMING_AT_ACTOR condition.
+    int FindNearestPreemptiveThreat(void* player, float maxDistance)
+    {
+        if (!player || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return -1;
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        const Vec3 playerPosition = PedPosition(player);
+        const float maxDistanceSquared = maxDistance * maxDistance;
+        std::vector<int> protectedTargets;
+        protectedTargets.reserve(g_officers.size() + 5);
+        protectedTargets.push_back(playerHandle);
+
+        // Include nearby SA:COOP player copies. Their model can be any skin,
+        // but their native PLAYER2 ped type remains stable and protected.
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (handle == playerHandle)
+                continue;
+            void* ped = g_getPed(handle);
+            if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area ||
+                !policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)))
+                continue;
+            if (DistanceSquared(playerPosition, PedPosition(ped)) <= 8100.0f)
+                protectedTargets.push_back(handle);
+        }
+
+        // Backup officers are protected targets too. This lets the team react
+        // when a nearby enemy is lining up a shot against an officer.
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed(handle);
+            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)officer + kPedArea) != area)
+                continue;
+            protectedTargets.push_back(handle);
+        }
+
+        float bestDistance = maxDistanceSquared;
+        int bestHandle = -1;
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (handle == playerHandle || IsOfficerHandle(handle))
+                continue;
+
+            void* candidate = g_getPed(handle);
+            if (!candidate || *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                IsInVehicle(candidate) ||
+                *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
+                continue;
+
+            const int pedType = *(int32_t*)((uint8_t*)candidate + kPedType);
+            const bool missionActor = policeai::IsMissionPedType(pedType);
+            if (policeai::IsProtectedPlayerPedType(pedType) ||
+                pedType == kCopPedType || IsOfficerHandle(handle))
+                continue;
+
+            float nearestDistance = maxDistanceSquared;
+            std::vector<int> nearbyTargets;
+            nearbyTargets.reserve(protectedTargets.size());
+            for (int targetHandle : protectedTargets)
+            {
+                void* target = g_getPed(targetHandle);
+                if (!target)
+                    continue;
+                const float distance = DistanceSquared(PedPosition(candidate), PedPosition(target));
+                if (distance < nearestDistance)
+                    nearestDistance = distance;
+                if (distance <= maxDistanceSquared)
+                    nearbyTargets.push_back(targetHandle);
+            }
+            if (nearbyTargets.empty() || nearestDistance >= bestDistance)
+                continue;
+
+            const bool hostileMissionActor = missionActor &&
+                (IsHostileMissionPedTypeToBackup(pedType) ||
+                 IsHostileMissionPedTypeToPlayerType(pedType, 1));
+            bool aimingAtProtectedTarget = false;
+            if (!hostileMissionActor)
+            {
+                for (int targetHandle : nearbyTargets)
+                {
+                    if (ScriptCommand(0x0457).I(handle).I(targetHandle).Run())
+                    {
+                        aimingAtProtectedTarget = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!policeai::ShouldEngagePreemptiveThreat(
+                    missionActor, hostileMissionActor, aimingAtProtectedTarget,
+                    policeai::IsProtectedPlayerPedType(pedType),
+                    pedType == kCopPedType, IsOfficerHandle(handle)))
+                continue;
+
+            bestDistance = nearestDistance;
+            bestHandle = handle;
+        }
+        return bestHandle;
     }
 
     int FindNearestAttacker(void* victim, float maxDistance)
@@ -4961,6 +5098,18 @@ namespace
             g_mode == OfficerMode::Guard,
             g_mode == OfficerMode::Hold))
             return;
+
+        // React to a hostile mission actor or an NPC actively aiming at
+        // the player, a nearby SA:COOP player, or a managed backup officer
+        // before the first hit lands. Friendly mission actors remain excluded.
+        const int preemptiveThreatHandle = FindNearestPreemptiveThreat(player, 60.0f);
+        if (preemptiveThreatHandle >= 0)
+        {
+            SetMode(OfficerMode::Protect, preemptiveThreatHandle);
+            WriteLog("INFO", "Preemptive threat response activated. hostile mission enemy or NPC aiming at a protected player/officer. target=%d. No damage event was required.", preemptiveThreatHandle);
+            Toast("Police AI: officers spotted a hostile threat and are engaging.");
+            return;
+        }
 
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
         if (attackerHandle >= 0)
