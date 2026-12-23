@@ -29,6 +29,22 @@ namespace policeai
             (!isMissionActor || isHostileMissionActor);
     }
 
+    // A mission enemy can be engaged before damage when GTA's relationship
+    // table marks it hostile. Other NPCs must be actively aiming at a protected
+    // player or backup officer. Player peds, cops, and managed officers are
+    // never valid suspects.
+    inline bool ShouldEngagePreemptiveThreat(
+        bool isMissionActor,
+        bool isHostileMissionActor,
+        bool isAimingAtProtectedTarget,
+        bool isProtectedPlayer,
+        bool isCop,
+        bool isManagedOfficer) noexcept
+    {
+        return !isProtectedPlayer && !isCop && !isManagedOfficer &&
+            ((isMissionActor && isHostileMissionActor) || isAimingAtProtectedTarget);
+    }
+
     // SA:COOP remote copies are PLAYER2 CPlayerPeds (ped type 1). Their
     // selected pedestrian skin changes the model, not their player identity
     // or ped type. Keep this check model-independent so custom and ordinary
