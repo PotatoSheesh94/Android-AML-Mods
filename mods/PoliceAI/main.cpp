@@ -8767,8 +8767,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.69 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.69 native backend ready.");
+    logger->Info("Police AI 0.9.76 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.76 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
