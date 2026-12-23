@@ -7,7 +7,7 @@
 - Added regression coverage for defensive task refresh timing and CI source checks for the new native task and speech flags.
 - This build is CI-validated but still requires in-game testing for shooting behavior, crash stability, and two-player voice synchronization. CI success is not a substitute for runtime testing.
 
-## Police AI 0.9.82: proactive passenger defense
+## Police AI 0.9.83: proactive passenger defense
 
 - Passenger backup officers now respond to both GTA-confirmed attackers and ARM64 NPCs whose verified native melee, firearm, or gang-driveby tasks are already targeting their assigned protected player. The task-target scan is read-only and uses the Android 2.11.311 native accessors and task layouts documented in 0.9.81.
 - This applies to local and streamed SA:COOP remote players. The protected player can occupy any seat in the vehicle. Officers already riding in that same vehicle remain passengers and use GTA's native `TASK_DRIVE_BY` task with the existing Micro SMG loadout. Officers never take the driver seat.
