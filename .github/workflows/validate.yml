@@ -337,7 +337,7 @@ jobs:
           grep -Fq 'I(targetHandle).I(-1).F(1.5f)' mods/PoliceAI/main.cpp
           ! grep -Fq 'SetBackupOfficerPursuitMode' mods/PoliceAI/main.cpp
           grep -Fq 'g_nativeWantedLevel > 0' mods/PoliceAI/main.cpp
-          grep -Fq 'CTaskComplexPolicePursuit' mods/PoliceAI/README.md
+          grep -Fq 'native COP AI' mods/PoliceAI/README.md
           echo "Police AI safer emergency driving contracts passed."
 
       - name: Verify Police AI local and remote player collision immunity
