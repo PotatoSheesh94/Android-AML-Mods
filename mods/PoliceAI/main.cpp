@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.42, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.43, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -199,6 +199,11 @@ namespace
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
+    int g_lapd1LastDrivenVehicleHandle = -1;
+    int g_lapd1VehicleAnimationHandle = -1;
+    const char* g_lapd1VehicleAnimation = nullptr;
+    uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
+    uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -419,10 +424,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.42", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.43", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.42 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.43 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5230,6 +5235,145 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
+    {
+        if (!player || !IsLAPD1Player(player) || !g_getPedRef)
+            return;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return;
+
+        const int currentVehicleHandle = GetPedVehicleHandle(playerHandle);
+        const int currentDriverHandle = currentVehicleHandle >= 0
+            ? GetVehicleDriverHandle(currentVehicleHandle) : -1;
+
+        if (currentVehicleHandle >= 0 && currentDriverHandle == playerHandle)
+        {
+            if (g_lapd1LastDrivenVehicleHandle != currentVehicleHandle)
+            {
+                g_lapd1LastDrivenVehicleHandle = currentVehicleHandle;
+                g_lapd1VehicleAnimationHandle = currentVehicleHandle;
+                g_lapd1VehicleAnimation = nullptr;
+                g_lapd1NextVehicleIdleAnimationMs = now + 3500;
+                WriteLog("INFO", "LAPD1 entered driver seat. Vehicle idle presentation started. vehicle=%d.",
+                    currentVehicleHandle);
+            }
+
+            // Do not apply car sitting animations to motorcycles.
+            if (ScriptCommand(0x047A).I(playerHandle).Run())
+                return;
+
+            int32_t speedBits = 0;
+            ScriptCommand(0x02E3).I(currentVehicleHandle).Out(&speedBits).Run();
+            float speed = 0.0f;
+            std::memcpy(&speed, &speedBits, sizeof(speed));
+            if (!std::isfinite(speed) || speed < 0.0f || speed > 200.0f)
+                speed = 0.0f;
+
+            const bool slowOrStopped = speed <= 8.0f;
+            const bool relaxedPlaying =
+                ScriptCommand(0x0611).I(playerHandle).S("Sit_relaxed").Run();
+            const bool talkingPlaying =
+                ScriptCommand(0x0611).I(playerHandle).S("car_talkm_loop").Run();
+            const bool tappingPlaying =
+                ScriptCommand(0x0611).I(playerHandle).S("Tap_hand").Run();
+
+            if (slowOrStopped && now >= g_lapd1NextVehicleIdleAnimationMs)
+            {
+                // Pick from original GTA SA vehicle idles. The secondary task
+                // keeps the driver's vehicle-control task and steering input intact.
+                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 13;
+                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom >> 17;
+                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 5;
+                const uint32_t choice = g_lapd1VehicleIdleRandom % 3;
+                const char* animation = choice == 0 ? "Sit_relaxed" :
+                    (choice == 1 ? "car_talkm_loop" : "Tap_hand");
+                const char* block = choice == 1 ? "CAR_CHAT" : "CAR";
+                const bool loop = choice != 2;
+                const int duration = loop ? -1 : 1800;
+
+                if (EnsureAnimationLoaded(block))
+                {
+                    ScriptCommand(0x0812)
+                        .I(playerHandle)
+                        .S(animation)
+                        .S(block)
+                        .F(4.0f)
+                        .I(loop ? 1 : 0)
+                        .I(0)
+                        .I(0)
+                        .I(0)
+                        .I(duration)
+                        .Run();
+                    g_lapd1VehicleAnimation = animation;
+                    g_lapd1NextVehicleIdleAnimationMs = now + 7000 +
+                        (g_lapd1VehicleIdleRandom % 7000);
+                    WriteLog("INFO", "LAPD1 original vehicle idle animation selected. animation=%s block=%s speed=%.2f.",
+                        animation, block, speed);
+                    return;
+                }
+            }
+
+            // Keep the relaxed native CAR pose while driving so the LAPD1
+            // model does not visibly pump its hands around the steering wheel.
+            // Reapply only when GTA has interrupted the secondary animation.
+            if (!relaxedPlaying && !talkingPlaying && !tappingPlaying &&
+                EnsureAnimationLoaded("CAR"))
+            {
+                ScriptCommand(0x0812)
+                    .I(playerHandle)
+                    .S("Sit_relaxed")
+                    .S("CAR")
+                    .F(4.0f)
+                    .I(1)
+                    .I(0)
+                    .I(0)
+                    .I(0)
+                    .I(-1)
+                    .Run();
+                g_lapd1VehicleAnimation = "Sit_relaxed";
+            }
+            return;
+        }
+
+        // If the player changed into a passenger seat in the same car, keep
+        // that car running. Only shut down the vehicle after the driver exits.
+        if (currentVehicleHandle >= 0 &&
+            currentVehicleHandle == g_lapd1LastDrivenVehicleHandle)
+        {
+            g_lapd1LastDrivenVehicleHandle = -1;
+        }
+        else if (g_lapd1LastDrivenVehicleHandle >= 0)
+        {
+            const int previousVehicle = g_lapd1LastDrivenVehicleHandle;
+            void* vehicle = g_getVehicle ? g_getVehicle(previousVehicle) : nullptr;
+            if (vehicle)
+            {
+                const int driverAfterExit = GetVehicleDriverHandle(previousVehicle);
+                if (driverAfterExit == playerHandle)
+                    return; // transient ped/vehicle pointer disagreement
+                if (driverAfterExit < 0)
+                {
+                    // GTA SA SCM 0918: set_car_engine_on vehicle false.
+                    ScriptCommand(0x0918).I(previousVehicle).I(0).Run();
+                    WriteLog("INFO", "LAPD1 exited the driver seat. Vehicle engine switched off. vehicle=%d.",
+                        previousVehicle);
+                }
+                else
+                {
+                    WriteLog("INFO", "LAPD1 left the vehicle but another driver took the seat. Engine state preserved. vehicle=%d driver=%d.",
+                        previousVehicle, driverAfterExit);
+                }
+            }
+            g_lapd1LastDrivenVehicleHandle = -1;
+        }
+
+        g_lapd1VehicleAnimationHandle = -1;
+        g_lapd1VehicleAnimation = nullptr;
+        g_lapd1NextVehicleIdleAnimationMs = 0;
+    }
+
     void EnsureLAPD1PlayerLoadout(void* player)
     {
         if (!player || !g_getPedRef)
@@ -6259,6 +6403,7 @@ namespace
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        UpdateLAPD1VehiclePresentation(player, now);
 
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
