@@ -59,3 +59,14 @@ On a receiving client, SA:COOP creates a native GTA blip attached to the mirrore
 ## Upstream access
 
 The upstream SA:COOP repositories were readable but this GitHub integration did not have permission to create branches or push changes there. These patches are included in the AML repository so they can be applied to a fork or submitted by a maintainer. No upstream change is claimed until the patches are actually merged and the updated SA:COOP builds are distributed.
+
+## Additional development references
+
+These repositories are also useful when maintaining Police AI for the exact Android game and loader:
+
+- [GTA SA Android 2.11.311 reference fork](https://github.com/sampzone/GTA_2.11.311/tree/bcdb741cc0ff3bdd5d90fac58d005a11c94df7d0): use for version-specific Android integration and native reference material. It is not a complete decompilation of Rockstar's pedestrian AI or task manager.
+- [AndroidModLoader source and documentation](https://github.com/AndroidModLoader/AndroidModLoader): use for AML 1.5.0 lifecycle, hooks, symbol resolution, memory patching, and ARM32/ARM64 build requirements.
+- [SA:COOP Android source](https://github.com/Karimov-Akbar/sa-coop-android): use for Android pedestrian pools, network ped state capture, mirrored peds, and native blip handling.
+- [SA:COOP PC source](https://github.com/Karimov-Akbar/sa-coop): use to keep the shared pedestrian wire state and PC mirror behavior compatible with the Android client.
+
+Police AI remains an AML plugin for GTA SA Android 2.11.311. These references do not justify borrowing addresses or object layouts from a different GTA build. Verify each target-specific address, symbol, structure offset, and calling convention against the 2.11.311 ARM64 or ARMv7 binary and the current SA:COOP source before using it.
