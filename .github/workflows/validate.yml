@@ -119,23 +119,25 @@ jobs:
           set -euo pipefail
           grep -Fq 'kFollowTeleportDistanceSquared = 80.0f * 80.0f' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'RecoverDistantFollowOfficers(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'RecoverDistantSharedSquadOfficers(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindSafeSharedSquadTeleportPosition' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x00A1).I(handle)' mods/PoliceAI/main.cpp
           grep -Fq 'IsInVehicle(officer)' mods/PoliceAI/main.cpp
           grep -Fq 'IsAssignedConvoyOfficer(handle)' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("void RecoverDistantFollowOfficers")
+          start = source.index("void RecoverDistantSharedSquadOfficers")
           end = source.index("void ApplyMode", start)
           recovery = source[start:end]
-          assert "g_mode != OfficerMode::Follow" in recovery
-          assert "DistanceSquared(PedPosition(officer), targetPosition)" in recovery
-          assert "IsInVehicle(officer)" in recovery
-          assert "targetPlayer" in recovery and "protectedPlayers" in recovery
+          assert "for (SharedOfficerSquad& squad : g_sharedOfficerSquads)" in recovery
+          assert "squad.lastTeleportAtMs" in recovery
+          assert "ShouldTeleportDistantOfficer(distanceSquared)" in recovery
+          assert "FindSafeSharedSquadTeleportPosition" in recovery
+          assert "GetPedVehicleHandle(handle)" in recovery
           assert "g_rideAlongPendingHandles" in recovery
-          assert "destination.x" in recovery and "destination.y" in recovery
-          assert "g_lastFollowRecoveryMs" in recovery
-          print("Police AI distant on-foot backup recovery contract passed.")
+          assert "connectedPlayers" in recovery
+          assert "g_mode == OfficerMode::Off" in recovery
+          print("Police AI per-player distance recovery contract passed.")
           PY
 
       - name: Verify Police AI hilly-district road node search
@@ -202,7 +204,10 @@ jobs:
           grep -Fq 'FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)' mods/PoliceAI/main.cpp
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
           grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
-          grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
+          grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
+          grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
+          grep -Fq 'RecoverDistantSharedSquadOfficers' mods/PoliceAI/main.cpp
+          grep -Fq 'CanAssignSharedSquadOfficer' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
@@ -232,7 +237,7 @@ jobs:
           follow_start = source.index("if (g_mode == OfficerMode::Follow)", source.index("void ApplyMode"))
           follow_end = source.index("else if (g_mode == OfficerMode::Hold)", follow_start)
           follow = source[follow_start:follow_end]
-          assert "SharedProtectionPlayerIndex" in follow and "I(targetHandle)" in follow, "Follow officers must be split across connected players"
+          assert "GetSharedSquadOfficerHandles(targetHandle)" in follow and "I(targetHandle)" in follow, "Follow must use persistent owner-specific squads"
           protect_start = source.index("else if (g_mode == OfficerMode::Protect)", source.index("void ApplyMode"))
           protect_end = source.index("g_lastOrderMs = now;", protect_start)
           protect = source[protect_start:protect_end]
@@ -656,7 +661,10 @@ jobs:
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestPreemptiveThreatForPlayer' mods/PoliceAI/main.cpp
           grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
-          grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
+          grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
+          grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
+          grep -Fq 'RecoverDistantSharedSquadOfficers' mods/PoliceAI/main.cpp
+          grep -Fq 'CanAssignSharedSquadOfficer' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerPedType' mods/PoliceAI/main.cpp
           grep -Fq 'UpdateSharedPlayerRideAlong(player, now)' mods/PoliceAI/main.cpp
@@ -681,7 +689,9 @@ jobs:
           controller_start = source.index("void ApplyMode(void* player")
           controller_end = source.index("bool IsLAPD1Player", controller_start)
           controller = source[controller_start:controller_end]
-          assert "SharedProtectionPlayerIndex" in controller
+          assert "GetSharedSquadOfficerHandles(targetHandle)" in controller
+          assert "GetSharedSquadOfficerHandles(assignment.playerHandle)" in controller
+          assert "SharedProtectionPlayerIndex" not in controller
           assert "assignment.suspectHandle" in controller
           assert "assignment.playerHandle" in controller
           ridealong_start = source.index("void UpdateSharedPlayerRideAlong")
@@ -703,5 +713,14 @@ jobs:
           assert "FindNearestPreemptiveThreatForPlayer(" in controller
           assert "claimedThreats" in controller
           assert "g_protectTaskIssuedHandles.clear()" in controller
+          assert "SharedOfficerSquad" in source
+          assert "CanAssignSharedSquadOfficer(squad->officerHandles.size())" in source
+          assert "squad.lastTeleportAtMs" in recovery
+          prune_start = source.index("void PruneOfficers")
+          prune_end = source.index("void UpdatePoliceAI", prune_start)
+          prune = source[prune_start:prune_end]
+          assert "if (!ped)" in prune and "return false" in prune, "Streamed-out officers must remain registered"
+          assert "kPedHealth" in prune, "Only confirmed dead officers should be pruned"
+          print("Police AI independent three-officer squads and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
