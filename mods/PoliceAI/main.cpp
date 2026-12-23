@@ -7872,38 +7872,6 @@ namespace
         }
     }
 
-    void UpdateNeverWanted(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            if (g_neverWantedApplied)
-            {
-                ScriptCommand(0x01F0).I(6).Run();
-                g_neverWantedApplied = false;
-                g_lastWantedProtectionMs = 0;
-                WriteLog("INFO", "LAPD1 never-wanted protection ended. Restored the normal six-star ceiling.");
-            }
-            return;
-        }
-
-        if (!g_neverWantedApplied)
-        {
-            g_neverWantedApplied = true;
-            WriteLog("INFO", "LAPD1 never-wanted protection active. Maximum wanted level is zero.");
-        }
-
-        const uint64_t now = NowMs();
-        if (now - g_lastWantedProtectionMs < 500)
-            return;
-        g_lastWantedProtectionMs = now;
-
-        // Reapply the zero-star ceiling in case another game script changes it.
-        // Clear both a current level and queued crime escalation every half-second.
-        ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL 0
-        ScriptCommand(0x010D).I(0).I(0).Run(); // ALTER_WANTED_LEVEL player 0 to level 0
-        ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
-    }
-
 
     void UpdateWantedLevelSwatDispatch(void* player)
     {
@@ -7920,9 +7888,7 @@ namespace
             return;
         }
 
-        // LAPD1's intentional never-wanted mode must not dispatch SWAT.
-        if (g_neverWantedApplied ||
-            !policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
+        if (!policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
             return;
 
         bool swatAlreadyQueued = g_backupAgency == BackupAgency::SWAT &&
@@ -8661,9 +8627,8 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdateLAPD1VehiclePresentation(player, now);
 
-        // Preserve the local player's selected weapon and native player type.
-        // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
-        UpdateNeverWanted(player);
+        // Preserve GTA's wanted level. SA:COOP transmits wanted stars in both
+        // on-foot and in-vehicle player-state packets.
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
@@ -9014,12 +8979,6 @@ ON_MOD_UNLOAD()
     g_unloading = true;
     ClearBackupOfficerBlips();
     g_enabled = false;
-    if (g_neverWantedApplied)
-    {
-        ScriptCommand(0x01F0).I(6).Run();
-        g_neverWantedApplied = false;
-        g_lastWantedProtectionMs = 0;
-    }
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
     if (env && g_overlay && g_activity)
     {
