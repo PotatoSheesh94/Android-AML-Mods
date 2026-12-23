@@ -119,6 +119,8 @@ jobs:
           grep -Fq 'IsProtectedPlayerPedType(type)' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerPedType(0)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsProtectedPlayerPedType(1)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'SA:COOP skins change the model' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'changes the model, not the player ped type' mods/PoliceAI/README.md
           grep -Fq 'ShouldScanCoopPlayerForDefense(0, true, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Nearby SA:COOP player under attack' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
