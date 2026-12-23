@@ -109,17 +109,15 @@ int main()
     assert(IsHostileMissionRelationship(4));
     assert(IsHostileMissionRelationship(5));
 
-    // Preemptive response covers hostile mission enemies and NPCs aiming at
-    // protected players/officers without allowing friendly actors or players.
+    // Preemptive response covers hostile mission enemies while excluding
+    // friendly mission actors, players, cops, and managed backup officers.
     using policeai::ShouldEngagePreemptiveThreat;
-    assert(ShouldEngagePreemptiveThreat(true, true, false, false, false, false));
-    assert(ShouldEngagePreemptiveThreat(false, false, true, false, false, false));
-    assert(ShouldEngagePreemptiveThreat(true, true, false, false, false, false));
-    assert(!ShouldEngagePreemptiveThreat(true, false, false, false, false, false));
-    assert(!ShouldEngagePreemptiveThreat(false, false, false, false, false, false));
-    assert(!ShouldEngagePreemptiveThreat(false, false, true, true, false, false));
-    assert(!ShouldEngagePreemptiveThreat(false, false, true, false, true, false));
-    assert(!ShouldEngagePreemptiveThreat(false, false, true, false, false, true));
+    assert(ShouldEngagePreemptiveThreat(true, true, false, false, false));
+    assert(!ShouldEngagePreemptiveThreat(true, false, false, false, false));
+    assert(!ShouldEngagePreemptiveThreat(false, false, false, false, false));
+    assert(!ShouldEngagePreemptiveThreat(true, true, true, false, false));
+    assert(!ShouldEngagePreemptiveThreat(true, true, false, true, false));
+    assert(!ShouldEngagePreemptiveThreat(true, true, false, false, true));
 
     // Every Police AI attack target path rejects both local and remote players.
     // SA:COOP skins change the model, not the remote copy's PLAYER2 ped type.
