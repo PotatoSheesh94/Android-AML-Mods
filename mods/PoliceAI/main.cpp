@@ -1021,7 +1021,6 @@ namespace
     // only when GTA's live acquaintance table marks them hostile to the player,
     // a SA:COOP player ped type, or the managed backup group. Other peds qualify
     // only when GTA confirms that they are actively aiming at a protected target.
-    // 0457 is the native ACTOR_AIMING_AT_ACTOR condition.
     int FindNearestPreemptiveThreat(void* player, float maxDistance)
     {
         if (!player || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
@@ -1063,8 +1062,8 @@ namespace
                 protectedTargets.push_back(handle);
         }
 
-        // Backup officers are protected targets too. This lets the team react
-        // when a nearby enemy is lining up a shot against an officer.
+        // Backup officers are protected targets too. A hostile mission actor
+        // near any protected team member can trigger a preemptive response.
         for (int handle : g_officers)
         {
             void* officer = g_getPed(handle);
@@ -1096,9 +1095,19 @@ namespace
                 pedType == kCopPedType || IsOfficerHandle(handle))
                 continue;
 
+            // Mission enemies are selected from GTA's live acquaintance
+            // relationships, not merely from a red-looking marker or distance.
+            // Friendly story actors and neutral mission actors stay excluded.
+            const bool hostileMissionActor = missionActor &&
+                (IsHostileMissionPedTypeToBackup(pedType) ||
+                 IsHostileMissionPedTypeToPlayerType(pedType, 1));
+            if (!policeai::ShouldEngagePreemptiveThreat(
+                    missionActor, hostileMissionActor,
+                    policeai::IsProtectedPlayerPedType(pedType),
+                    pedType == kCopPedType, IsOfficerHandle(handle)))
+                continue;
+
             float nearestDistance = maxDistanceSquared;
-            std::vector<int> nearbyTargets;
-            nearbyTargets.reserve(protectedTargets.size());
             for (int targetHandle : protectedTargets)
             {
                 void* target = g_getPed(targetHandle);
@@ -1107,32 +1116,8 @@ namespace
                 const float distance = DistanceSquared(PedPosition(candidate), PedPosition(target));
                 if (distance < nearestDistance)
                     nearestDistance = distance;
-                if (distance <= maxDistanceSquared)
-                    nearbyTargets.push_back(targetHandle);
             }
-            if (nearbyTargets.empty() || nearestDistance >= bestDistance)
-                continue;
-
-            const bool hostileMissionActor = missionActor &&
-                (IsHostileMissionPedTypeToBackup(pedType) ||
-                 IsHostileMissionPedTypeToPlayerType(pedType, 1));
-            bool aimingAtProtectedTarget = false;
-            if (!hostileMissionActor)
-            {
-                for (int targetHandle : nearbyTargets)
-                {
-                    if (ScriptCommand(0x0457).I(handle).I(targetHandle).Run())
-                    {
-                        aimingAtProtectedTarget = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!policeai::ShouldEngagePreemptiveThreat(
-                    missionActor, hostileMissionActor, aimingAtProtectedTarget,
-                    policeai::IsProtectedPlayerPedType(pedType),
-                    pedType == kCopPedType, IsOfficerHandle(handle)))
+            if (nearestDistance >= bestDistance)
                 continue;
 
             bestDistance = nearestDistance;
@@ -5099,14 +5084,14 @@ namespace
             g_mode == OfficerMode::Hold))
             return;
 
-        // React to a hostile mission actor or an NPC actively aiming at
-        // the player, a nearby SA:COOP player, or a managed backup officer
-        // before the first hit lands. Friendly mission actors remain excluded.
+        // React to hostile mission actors near the player, nearby SA:COOP
+        // players, or managed backup officers before the first hit lands.
+        // Other NPCs still require GTA damage attribution below.
         const int preemptiveThreatHandle = FindNearestPreemptiveThreat(player, 60.0f);
         if (preemptiveThreatHandle >= 0)
         {
             SetMode(OfficerMode::Protect, preemptiveThreatHandle);
-            WriteLog("INFO", "Preemptive threat response activated. hostile mission enemy or NPC aiming at a protected player/officer. target=%d. No damage event was required.", preemptiveThreatHandle);
+            WriteLog("INFO", "Preemptive threat response activated. hostile mission enemy near a protected player/officer. target=%d. No damage event was required.", preemptiveThreatHandle);
             Toast("Police AI: officers spotted a hostile threat and are engaging.");
             return;
         }
