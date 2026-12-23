@@ -3075,7 +3075,7 @@ namespace
     {
         if (vehicleHandle < 0 || driverHandle < 0 || !g_getPed || !g_getPedRef ||
             !g_pedPoolSlotAddress || !g_getVehicle)
-            return nearestAhead;
+            return -1.0f;
         void* driver = g_getPed(driverHandle);
         if (!driver || !g_getVehicle(vehicleHandle))
             return -1.0f;
@@ -3122,7 +3122,7 @@ namespace
                 (nearestAhead < 0.0f || ahead < nearestAhead))
                 nearestAhead = ahead;
         }
-        return -1.0f;
+        return nearestAhead;
     }
 
     bool HasPedestrianInResponsePath(int vehicleHandle, int driverHandle)
