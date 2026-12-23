@@ -193,6 +193,8 @@ namespace
                 case 3: AppendText(line, sizeof(line), length, "player_enumeration"); break;
                 case 4: AppendText(line, sizeof(line), length, "shared_squads"); break;
                 case 5: AppendText(line, sizeof(line), length, "collision_suppression"); break;
+                case 6: AppendText(line, sizeof(line), length, "object_render"); break;
+                case 7: AppendText(line, sizeof(line), length, "vehicle_upgrade"); break;
                 default: AppendText(line, sizeof(line), length, "idle_or_other"); break;
             }
             AppendText(line, sizeof(line), length, " script_opcode=0x");
