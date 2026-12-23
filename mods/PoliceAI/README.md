@@ -1,4 +1,4 @@
-## Police AI 0.9.80: defensive combat and LAPD1 speech repair
+## Police AI 0.9.81: remote-player protection and permanent wanted suppression
 
 - Replaced the passive default-decision-maker fallback in confirmed defensive responses with GTA's native TASK_SHOOT_AT_CHAR opcode 0x0634. The previously crash-associated complex TASK_KILL_CHAR_ON_FOOT opcode 0x05E2 remains disabled.
 - Defensive shooting tasks run for 10 seconds and refresh after 8 seconds. This prevents officers from standing idle after a confirmed attack while avoiding a task command every game tick.
@@ -6,6 +6,15 @@
 - LAPD1 speech contexts now pass native overrideSilence=true and forceAudible=true, matching the flags used by the known-working native Officer in need of backup line. Native voice contexts and SA:COOP PedSpeech synchronization are preserved.
 - Added regression coverage for defensive task refresh timing and CI source checks for the new native task and speech flags.
 - This build is CI-validated but still requires in-game testing for shooting behavior, crash stability, and two-player voice synchronization. CI success is not a substitute for runtime testing.
+
+## Police AI 0.9.81: remote-player protection and permanent wanted suppression
+
+- Shared protection now detects an NPC that is actively aiming at a protected local or remote player, without waiting for damage attribution. This matters because SA:COOP applies damage on the owning client and does not replicate the full AI task tree. The ARM64-only read-only scan uses `CPedIntelligence::GetTaskUseGun`, the `CTaskSimpleUseGun` target at `+0x28`, and the `CTaskSimpleGangDriveBy` target at `+0x48`, verified against SA:COOP's GTA SA Android 2.11.311 source. ARMv7 retains the existing damage-confirmed path.
+- Active gun and gang-driveby tasks aimed at any protected player are treated as a safety violation. The officer's task is cleared and the officer is ordered to regroup with its assigned player. When a protected player or their tracked vehicle damages an officer, the damage attribution is cleared and the officer is explicitly returned to escort behavior instead of restoring the default decision maker and risking another retaliation.
+- Final attack-target validation continues to reject local and remote player peds, including skin-changed SA:COOP copies. Player peds and player-driven vehicles are never valid Police AI suspects.
+- The local player's minimum wanted level is set to zero and the current wanted level is cleared on every post-game application tick, including while missions are running. This occurs before SA:COOP's next on-foot or in-vehicle player-state synchronization. Wanted-level-based SWAT dispatch will therefore not trigger.
+- The wanted policy is always active even when the Police AI overlay is stopped. It applies to local player slot 0 on the client running this mod. Other players need the same mod on their own clients for their own wanted levels to remain zero.
+- This is build-validated source behavior, not yet a substitute for in-game two-player verification. Test remote-player gunfire, NPC drive-bys, accidental player-on-officer collisions, and mission wanted-level scripts.
 
 ### Reference repositories used
 
@@ -21,7 +30,7 @@
 - Each connected player keeps an independent backup squad. A missing remote copy gets a 10-second grace period for short network/streaming gaps. After that, the stale squad is removed and its surviving officers are fairly redistributed to players still connected.
 - Mirrored LAPD1, SWAT, FBI, and military backup models are excluded from local hostile-ped, vehicle-driver retaliation, and LAPD1 voice/kill scans. This prevents another client's synchronized officers from being mistaken for ordinary hostile pedestrians.
 - SWAT rappeller discovery now requires a newly-created SWAT ped to be inside this deployment's helicopter/player bounds, in the same area, and playing the original `abseil` animation. Remote player copies and pre-existing SWAT peds are excluded.
-- Removed the LAPD1 zero-wanted override. Police AI leaves GTA's wanted level untouched. SA:COOP includes wanted stars in both on-foot and in-vehicle player-state synchronization.
+- The 0.9.77 compatibility audit initially removed the earlier zero-wanted override to preserve SA:COOP wanted-state synchronization. Police AI 0.9.81 deliberately restores a local zero-wanted policy, clearing the wanted level before SA:COOP synchronizes it.
 - Added monitoring and duplicate-command suppression for GTA's 128-entry scripted task-record table. Repeated active tasks are not reissued every game tick, reducing task-record pressure that can affect SA:COOP's own remote-ped tasks.
 - Police AI-created mission peds and vehicles continue to use SA:COOP's existing entity replication. The creator client simulates their AI. Other clients receive position, movement, health, weapon, animation, vehicle, and seat-state snapshots. SA:COOP mirrors Police AI's type-27 officers as ordinary remote ped copies, not as a second locally-running cop AI. The complete GTA task tree is not transmitted, so this is owner-authoritative AI with synchronized entity state, not deterministic multi-client AI.
 - Police AI's game-tick hook runs inside SA:COOP's saved original tick call, before SA:COOP runs its network, vehicle, and ped update passes. Its newly created peds and vehicles can therefore be picked up by the same frame's entity scan. The mod calls `ProcessOneCommand` outside `CRunningScript::Process`, so SA:COOP does not classify these entities as objects held by the currently running mission script.
@@ -36,7 +45,7 @@
 | Ped position, movement, health, armour, weapon, animation, and vehicle seat | Replicated as ped-state snapshots |
 | Backup cars and helicopters | Replicated as vehicle entities |
 | Sirens, lights, horn, helicopter searchlight, and occupants | Included in vehicle/occupant state synchronization |
-| Wanted level | Included in on-foot and in-vehicle player state |
+| Wanted level | Included in on-foot and in-vehicle player state, but Police AI forces the local player's value to zero before synchronization |
 | AI decision maker and complete task tree | Not replicated. The creating client simulates the AI and other clients see its resulting state |
 | Backup officer blips | Local in free roam. SA:COOP's host story-blip sender can relay eligible blips only during supported host activities |
 | Voice | Native LAPD1 player speech can be relayed by SA:COOP PedSpeech through G_PED_SPEECH when its hooks are active |
@@ -49,7 +58,7 @@
 - If every player should independently request and generate their own backup squads, every participating client should install the same Police AI build. Overlay actions and wanted-level dispatch are local to the client that runs them.
 - SA:COOP's mission-audio receiver accepts mission-audio packets from the host. Native speech is a separate PedSpeech system. It intercepts AddSayEvent and LoadAndPlaySpeech, then sends G_PED_SPEECH for locally owned player and ped speakers over the reliable channel. Native LAPD1 contexts should use this path when the SA:COOP hooks are installed, but two-device audibility still needs live verification.
 - Police AI's backup officer radar blips are not guaranteed to replicate. SA:COOP's story-blip sender is host/story scoped, so ordinary free-roam Police AI blips and blips created by a non-host remain local. The peds and vehicles themselves still replicate.
-- Wanted-level dispatch reads the local player's wanted level. Each player who wants their own wanted-level-based dispatch and authoritative damage-response behavior should install and run the same Police AI build on their own client. A single client's officers can still be visible to other clients through SA:COOP entity replication.
+- Wanted-level-based SWAT dispatch reads the local player's wanted level but cannot trigger while the 0.9.81 always-on suppression keeps that value at zero. Each client enforces its own local player's wanted policy. A single client's officers can still be visible to other clients through SA:COOP entity replication.
 - If the client that owns a Police AI squad disconnects, SA:COOP can hand over or remove its entities, but the Police AI plugin's private squad/task controller is not transferred by SA:COOP. Seamless AI-brain migration would require a SA:COOP network API or protocol extension, which this AML-only mod does not add.
 - CI can verify the AML builds and source safeguards. It cannot prove live multiplayer ownership, hit routing, vehicle seats, disconnect handover, or visual synchronization. Those still require a two-device SA:COOP test on the target game build.
 
