@@ -5558,6 +5558,30 @@ namespace
         {
             if (!g_sharedProtectionAssignments.empty())
             {
+                // Reconcile the protected-player roster while combat is active.
+                // A disconnect or stream-out removes that assignment, while a
+                // newly visible player receives a squad slot without restarting
+                // the entire defensive response.
+                const std::vector<int> currentPlayers = CollectProtectedPlayerHandles(player);
+                g_sharedProtectionAssignments.erase(
+                    std::remove_if(g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
+                        [&](const SharedProtectionAssignment& assignment)
+                        {
+                            return std::find(currentPlayers.begin(), currentPlayers.end(), assignment.playerHandle) == currentPlayers.end();
+                        }),
+                    g_sharedProtectionAssignments.end());
+                for (int playerHandle : currentPlayers)
+                {
+                    const auto existing = std::find_if(
+                        g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
+                        [playerHandle](const SharedProtectionAssignment& assignment)
+                        {
+                            return assignment.playerHandle == playerHandle;
+                        });
+                    if (existing == g_sharedProtectionAssignments.end())
+                        g_sharedProtectionAssignments.push_back({playerHandle, -1});
+                }
+
                 bool hasActiveThreat = false;
                 for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
                 {
