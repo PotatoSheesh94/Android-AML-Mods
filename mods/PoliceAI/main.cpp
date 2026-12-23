@@ -8675,7 +8675,7 @@ namespace
         };
 
         // Create native GTA blips only for this client's managed backup officers.
-        // SA:COOP's G_BLIP story relay is host/activity scoped. In ordinary free roam
+        // The SA:COOP G_BLIP story relay is host/activity scoped. In ordinary free roam
         // these backup officer traces stay local, while the peds themselves sync.
         for (int handle : g_officers)
             addCandidate(handle);
