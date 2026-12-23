@@ -211,6 +211,7 @@ namespace
     uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
     uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
     bool g_lapd1VehicleIdlePoseActive = false;
+    bool g_lapd1VehicleIdleTaskIssued = false;
     uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
     void* g_lapd1WalkStylePed = nullptr;
     int g_lapd1WalkStyleHandle = -1;
@@ -5197,6 +5198,7 @@ namespace
                         .I(-1)
                         .Run();
                     g_lapd1VehicleIdlePoseActive = true;
+                    g_lapd1VehicleIdleTaskIssued = true;
                     g_lapd1NextVehicleIdleAnimationMs = now + 9000 +
                         (g_lapd1VehicleIdleRandom % 9000);
                     WriteLog("INFO", "LAPD1 looping vehicle idle selected. animation=%s speed=%.2f.",
@@ -5244,11 +5246,12 @@ namespace
         // The player is confirmed on foot here, so it is safe to remove the
         // looping idle animation task. Do not clear tasks while the player is
         // still seated because that can interfere with normal vehicle control.
-        if (g_lapd1VehicleIdlePoseActive)
+        if (g_lapd1VehicleIdleTaskIssued)
         {
             ScriptCommand(0x0687).I(playerHandle).Run();
             WriteLog("INFO", "Cleared LAPD1 vehicle idle animation task after exiting the vehicle.");
         }
+        g_lapd1VehicleIdleTaskIssued = false;
         g_lapd1NextVehicleIdleAnimationMs = 0;
         g_lapd1VehicleIdlePoseActive = false;
     }
