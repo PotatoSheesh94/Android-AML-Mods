@@ -1,3 +1,14 @@
+## Police AI 0.9.59: shared protection for connected SA:COOP players
+
+- The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy in the same GTA area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
+- Follow and Guard modes distribute managed officers across those players in a stable round-robin assignment. Officers no longer all follow or guard only the local player.
+- Automatic hostile-NPC awareness evaluates each protected player's nearby area independently using GTA's live acquaintance relationships. Ambient gang members, criminals, and hostile mission actors remain eligible when GTA marks them hostile.
+- Each hostile NPC can be claimed by only one player squad during a scan. If several squads are protecting different players, they select distinct nearby hostile targets instead of all chasing the same NPC. Squads without a nearby hostile continue following their assigned player.
+- Every suspect is revalidated against the live ped pool before a combat task is issued. Local and remote player ped types 0 and 1, police, and managed officers remain excluded from attack targets.
+- Remote-player damage events are not fabricated or inferred from health changes. SA:COOP routes authoritative remote damage through its own owner-side G_DAMAGE handling. This AML-only feature adds shared proximity-based hostile-NPC protection without changing that protocol.
+- The player list is limited to connected player copies currently streamed into this client's GTA ped pool and the same interior/area. Players outside the game's streamed entity range cannot be protected by this client until SA:COOP streams their ped copy.
+- No SA:COOP APK, launcher, client, or protocol changes are made. Both ARM64 and ARMv7 builds and automated regression checks are required. Live multiplayer testing with at least two connected players remains necessary.
+
 ## Police AI 0.9.58: passenger-seat multiplayer vehicle escort
 
 - The convoy controller now treats the local player's occupied vehicle as its moving anchor even when another SA:COOP player is driving. The local player can start USE CRUISER while seated as a passenger, and existing escort cruisers continue following that vehicle from behind.
@@ -58,7 +69,7 @@ The Police AI ARM64 and ARMv7 builds and regression checks must pass. Automated 
 - Other players receive mirrored copies of the backup officers and vehicles. The client that spawned the backup remains responsible for its AI decisions. Remote clients receive replicated movement, health, weapons, aiming, firing, animation, and vehicle-seat state. They do not independently run the Police AI controller for those copies.
 - Other players do not need Police AI installed to see replicated backup units. Native blue backup blips can be relayed by SA:COOP's existing G_BLIP scanner during supported replicated activities. Free-roam blip relay is not provided by the current SA:COOP sender.
 - Player ped types 0 and 1 remain excluded from every Police AI suspect path, independent of the selected pedestrian skin.
-- SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through `G_DAMAGE`. A local GTA damage-attribution scan cannot reliably identify an attacker from damage to another player's remote copy. This build therefore does not claim that one client's backup team can reliably react to attacks on another player's remote copy.
+- SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through G_DAMAGE, so this client still cannot use a remote player's damage event as authoritative attacker attribution. Police AI 0.9.59 adds separate proximity-based hostile-NPC detection and squad assignment for every currently streamed remote player copy, without changing the SA:COOP protocol.
 - The local player's protection and backup-officer self-defense remain damage-confirmed on the client that owns those entities. Automatic defense still respects Follow, Guard, and Hold modes and does not override manual orders.
 - This source audit is based on SA:COOP Android commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`. Multiplayer runtime testing is still required on the exact game and SA:COOP build used on device.
 
