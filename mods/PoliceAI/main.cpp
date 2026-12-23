@@ -3256,12 +3256,24 @@ namespace
             const float heading = playerHeadingDegrees * 0.0174532925f;
             const float forwardX = -std::sin(heading);
             const float forwardY = std::cos(heading);
+            int parkingIndex = 0;
             for (ConvoyCruiser& unit : g_convoyCruisers)
             {
                 if (unit.vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(unit.vehicleHandle))
+                {
+                    g_convoyDisembarkIssuedVehicleHandles.push_back(unit.vehicleHandle);
                     continue;
-                const float backDistance = 5.0f + (float)unit.formationSlot * 4.0f;
-                const float sideDistance = (unit.formationSlot % 2 == 0) ? -2.5f : 2.5f;
+                }
+                if (unit.boarding || GetPedVehicleHandle(unit.officerHandle) != unit.vehicleHandle)
+                {
+                    // An officer who has not boarded yet can simply return to
+                    // on-foot Follow mode. Do not send an empty car to park.
+                    g_convoyDisembarkIssuedVehicleHandles.push_back(unit.vehicleHandle);
+                    continue;
+                }
+                const int parkingSlot = parkingIndex++;
+                const float backDistance = 5.0f + (float)(parkingSlot / 2) * 4.0f;
+                const float sideDistance = (parkingSlot % 2 == 0) ? -2.5f : 2.5f;
                 const Vec3 parkingTarget{
                     onFootPosition.x - forwardX * backDistance + forwardY * sideDistance,
                     onFootPosition.y - forwardY * backDistance - forwardX * sideDistance,
