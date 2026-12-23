@@ -41,7 +41,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.57, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.58, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -447,7 +447,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.57", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.58", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.57 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -1548,11 +1548,10 @@ namespace
         return driverHandle;
     }
 
-    // Resolve the player's actual vehicle using both GTA's player-vehicle
-    // helper and the vehicle pointer stored on the player ped. The action
-    // handler and the recurring convoy controller must share this exact
-    // resolver or the button can reject a vehicle that the update loop accepts.
-    bool ResolvePlayerDrivingVehicle(void* player, int& playerHandle,
+    // Resolve the vehicle occupied by the local player, regardless of who is
+    // driving it. In SA:COOP another player may be the driver while Police AI
+    // still needs to use this vehicle as the moving convoy anchor.
+    bool ResolvePlayerOccupiedVehicle(void* player, int& playerHandle,
         int& vehicleHandle, int& vehicleModel, int& driverHandle, bool& isBike)
     {
         playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
@@ -1601,8 +1600,11 @@ namespace
         if (vehicleHandle >= 0 && g_getVehicle && g_getVehicle(vehicleHandle))
             ScriptCommand(0x0441).I(vehicleHandle).Out(&vehicleModel).Run();
 
-        return vehicleHandle >= 0 &&
-            (driverHandle == playerHandle || isBike);
+        // The player must actually be seated in this vehicle. Do not require
+        // the local player to be the driver because SA:COOP can replicate a
+        // different player as the driver of the same vehicle.
+        return vehicleHandle >= 0 && g_getVehicle && g_getVehicle(vehicleHandle) &&
+            pedVehicleHandle == vehicleHandle;
     }
 
     int GetVehiclePassengerCapacity(int vehicleHandle)
@@ -3205,7 +3207,26 @@ namespace
         if (!player)
             return;
 
-        if (g_convoyForceAll)
+        if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
+            return;
+
+        // The action handler uses this same resolver before activating convoy
+        // mode. Keep both paths identical to prevent accepted-button/frozen-team
+        // mismatches after vehicle transitions.
+        const bool playerWasInVehicle = g_convoyPlayerDriving;
+        int playerHandle = -1;
+        int playerVehicleHandle = -1;
+        int playerVehicleModel = 0;
+        int playerVehicleDriver = -1;
+        bool playerIsOnBike = false;
+        const bool playerInVehicle = ResolvePlayerOccupiedVehicle(player,
+            playerHandle, playerVehicleHandle, playerVehicleModel,
+            playerVehicleDriver, playerIsOnBike);
+        g_convoyPlayerDriving = playerInVehicle;
+
+        // Only queue officers into escort cars while the local player is inside
+        // a vehicle. On foot, officers leave their cruisers and follow normally.
+        if (g_convoyForceAll && playerInVehicle)
         {
             for (int handle : g_officers)
             {
@@ -3216,24 +3237,39 @@ namespace
             }
         }
 
-        if (!g_convoyModeActive && g_convoyPendingOfficerHandles.empty() && g_convoyCruisers.empty())
-            return;
+        // When the local player leaves a vehicle, park the escort cars and
+        // dismount their crews. Officers still seated in the vehicle the player
+        // just left are handled by UpdateDismountWithPlayer after its seat-
+        // transition grace period.
+        if (playerWasInVehicle && !playerInVehicle && g_convoyModeActive)
+        {
+            for (const ConvoyCruiser& unit : g_convoyCruisers)
+            {
+                if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle))
+                    ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
+                if (unit.ownedVehicle)
+                    RetireOwnedConvoyVehicle(unit.vehicleHandle);
+            }
+            for (int handle : g_officers)
+            {
+                const int occupiedVehicle = GetPedVehicleHandle(handle);
+                if (occupiedVehicle >= 0 && occupiedVehicle != g_playerLastDrivenHandle)
+                    ScriptCommand(0x0633).I(handle).Run(); // TASK_LEAVE_ANY_CAR
+            }
+            WriteLog("INFO", "Player exited the occupied vehicle. Escort cruisers parked and their crews were ordered to dismount. player_vehicle=%d.",
+                g_playerLastDrivenHandle);
+            g_convoyCruisers.clear();
+            g_convoyRiders.clear();
+            g_convoyExitStates.clear();
+            g_convoyBlockedVehicleHandles.clear();
+            g_playerTrail.clear();
+            g_playerLastSampleMs = 0;
+            g_playerSpeed = 0.0f;
+        }
 
-        // The action handler uses this same resolver before activating convoy
-        // mode. Keep both paths identical to prevent accepted-button/frozen-team
-        // mismatches after vehicle transitions.
-        int playerHandle = -1;
-        int playerVehicleHandle = -1;
-        int playerVehicleModel = 0;
-        int playerVehicleDriver = -1;
-        bool playerIsOnBike = false;
-        const bool playerDriving = ResolvePlayerDrivingVehicle(player,
-            playerHandle, playerVehicleHandle, playerVehicleModel,
-            playerVehicleDriver, playerIsOnBike);
-        g_convoyPlayerDriving = playerDriving;
         // Pending officers wait at their current location instead of running
         // after the player while the controller streams or creates a cruiser.
-        if (g_convoyModeActive && playerDriving && now >= g_convoyNextHoldAtMs)
+        if (g_convoyModeActive && playerInVehicle && now >= g_convoyNextHoldAtMs)
         {
             for (int handle : g_convoyPendingOfficerHandles)
             {
@@ -3252,11 +3288,11 @@ namespace
             policeai::HasTimedOut(now, lastPlayerVehicleDiagnosticMs, 5000))
         {
             lastPlayerVehicleDiagnosticMs = now;
-            WriteLog(playerDriving ? "INFO" : "WARN",
-                "USE CRUISER vehicle-anchor diagnostic. player=%d ped_vehicle=%d selected_vehicle=%d vehicle_valid=%d model=%d driver=%d is_bike=%d driving=%d pending=%zu assigned=%zu pool_symbol=%d.",
+            WriteLog(playerInVehicle ? "INFO" : "WARN",
+                "USE CRUISER vehicle-anchor diagnostic. player=%d ped_vehicle=%d selected_vehicle=%d vehicle_valid=%d model=%d driver=%d is_bike=%d occupied=%d pending=%zu assigned=%zu pool_symbol=%d.",
                 playerHandle, playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1,
                 playerVehicleHandle, hasPlayerVehicle ? 1 : 0, playerVehicleModel,
-                playerVehicleDriver, playerIsOnBike ? 1 : 0, playerDriving ? 1 : 0,
+                playerVehicleDriver, playerIsOnBike ? 1 : 0, playerInVehicle ? 1 : 0,
                 g_convoyPendingOfficerHandles.size(), g_convoyCruisers.size(),
                 g_vehiclePoolSlotAddress ? 1 : 0);
         }
@@ -3347,21 +3383,10 @@ namespace
             }
         }
 
-        if (!playerDriving)
+        if (!playerInVehicle)
         {
-            // Park the escort units rather than letting stale coordinate tasks
-            // drive them toward the player's last known position.
-            for (ConvoyCruiser& unit : g_convoyCruisers)
-            {
-                if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle) &&
-                    unit.taskIssued)
-                {
-                    ScriptCommand(0x00A9).I(unit.vehicleHandle).Run(); // CAR_SET_IDLE
-                    unit.taskIssued = false;
-                    WriteLog("INFO", "Escort cruiser idled because the player is not driving. vehicle=%d driver=%d.",
-                        unit.vehicleHandle, unit.officerHandle);
-                }
-            }
+            // Escort cars have already been idled and their crews dismounted
+            // on the vehicle-to-foot transition above.
             return;
         }
 
@@ -3761,8 +3786,9 @@ namespace
         {
             g_playerOnFootSinceMs = 0;
             g_dismountHandles.clear();
-            if (GetVehicleDriverHandle(current) != playerHandle)
-                return;
+            // Track any occupied vehicle, not only one driven by the local
+            // player. This lets backup passengers leave when another SA:COOP
+            // player was driving the vehicle.
             g_playerLastDrivenHandle = current;
             return;
         }
@@ -4973,7 +4999,7 @@ namespace
             int playerHandle = -1, playerVehicle = -1, playerModel = 0, playerDriver = -1;
             bool onBike = false;
             if (g_backupTransportMode != BackupTransportMode::RideWithPlayer &&
-                ResolvePlayerDrivingVehicle(player, playerHandle, playerVehicle,
+                ResolvePlayerOccupiedVehicle(player, playerHandle, playerVehicle,
                     playerModel, playerDriver, onBike) &&
                 playerVehicle != g_backupVehicleHandle &&
                 DistanceSquared(vehiclePosition, PedPosition(player)) <= 1600.0f)
@@ -6444,17 +6470,17 @@ namespace
                     int playerVehicleModel = 0;
                     int playerVehicleDriver = -1;
                     bool playerIsOnBike = false;
-                    const bool playerDriving = ResolvePlayerDrivingVehicle(player,
+                    const bool playerInVehicle = ResolvePlayerOccupiedVehicle(player,
                         playerHandle, playerVehicleHandle, playerVehicleModel,
-                        playerVehicleDriver, playerIsOnBike);
-                    WriteLog(playerDriving ? "INFO" : "WARN",
-                        "USE CRUISER button vehicle check. player=%d selected_vehicle=%d model=%d driver=%d is_bike=%d driving=%d.",
+                        playerVehicleDriver, playerIsBike);
+                    WriteLog(playerInVehicle ? "INFO" : "WARN",
+                        "USE CRUISER button vehicle check. player=%d selected_vehicle=%d model=%d driver=%d is_bike=%d occupied=%d.",
                         playerHandle, playerVehicleHandle, playerVehicleModel,
-                        playerVehicleDriver, playerIsOnBike ? 1 : 0,
-                        playerDriving ? 1 : 0);
-                    if (!playerDriving)
+                        playerVehicleDriver, playerIsBike ? 1 : 0,
+                        playerInVehicle ? 1 : 0);
+                    if (!playerInVehicle)
                     {
-                        Toast("Police AI could not confirm you as the driver. Check policeai.log for vehicle details.");
+                        Toast("Police AI could not confirm that you are inside a vehicle. Check policeai.log for vehicle details.");
                         break;
                     }
                 }
