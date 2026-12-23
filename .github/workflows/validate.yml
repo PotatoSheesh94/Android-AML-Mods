@@ -100,6 +100,10 @@ jobs:
           grep -Fq 'FindNearestAttacker(player, 80.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'Fixed LAPD detail size. Never scan nearby pedestrians.' mods/PoliceAI/main.cpp
           grep -Fq 'Officer self-defense activated.' mods/PoliceAI/main.cpp
+          grep -Fq 'policeai::IsMissionPedType(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
+          grep -Fq 'return pedType >= 25 && pedType <= 28;' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ShouldRetaliateToPed(true, false, false, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Officers entering defensive response. Confirmed attacker=' mods/PoliceAI/main.cpp
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
