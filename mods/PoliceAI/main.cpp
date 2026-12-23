@@ -2539,6 +2539,15 @@ namespace
                 const int occupiedVehicle = GetPedVehicleHandle(officerHandle);
                 if (occupiedVehicle == state.vehicleHandle)
                 {
+                    const auto completedExit = std::find(state.exitIssuedHandles.begin(),
+                        state.exitIssuedHandles.end(), officerHandle);
+                    if (completedExit != state.exitIssuedHandles.end())
+                    {
+                        const size_t completedIndex = (size_t)(completedExit - state.exitIssuedHandles.begin());
+                        state.exitIssuedHandles.erase(completedExit);
+                        if (completedIndex < state.exitIssuedAtMs.size())
+                            state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + completedIndex);
+                    }
                     if (std::find(state.trackedOfficerHandles.begin(),
                         state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
                         state.trackedOfficerHandles.push_back(officerHandle);
@@ -2586,7 +2595,6 @@ namespace
                     state.exitIssuedHandles.erase(staleExit);
                     if (staleIndex < state.exitIssuedAtMs.size())
                         state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + staleIndex);
-                    ++availablePassengerSeats;
                 }
                 for (size_t seat = 0; seat < (size_t)passengerCapacity; ++seat)
                 {
