@@ -2,6 +2,7 @@
 #include "officer_combat_policy.h"
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
+#include "backup_driving_policy.h"
 #include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
 
@@ -12,6 +13,9 @@
 int main()
 {
     using policeai::HasTimedOut;
+
+    // LAPD1, SWAT, FBI, Soldier, and escort cruisers share GTA driving style 2.
+    assert(policeai::kEmergencyDrivingStyle == 2);
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
