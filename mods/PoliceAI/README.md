@@ -1,3 +1,15 @@
+## Police AI 0.9.77: intelligent emergency driving
+
+- Preserves the existing dispatch and convoy controllers. This is a targeted driving-safety and awareness update, not a replacement driving engine.
+- Keeps GTA's native AVOID_CARS driving style active during emergency response and escort driving so native road navigation remains responsible for steering around traffic.
+- Raises clear-road response targets to 42, stalled-route recovery to 28, and escort catch-up ceiling to 65. Obstacle-aware speed limits override these targets whenever traffic or pedestrians are detected.
+- Expands forward vehicle awareness to 38 metres and the lateral detection corridor to 5 metres. Officers begin reducing speed earlier rather than waiting until they are almost touching the vehicle ahead.
+- Changes pedestrian awareness from a yes/no flag to nearest-pedestrian distance. Emergency drivers use graduated braking, including a full stop at close range, instead of applying one abrupt speed cap to every pedestrian in the scan area.
+- Uses the same distance-aware pedestrian braking for escort cruisers. Existing convoy spacing, road-node recovery, and blocked-route holding remain intact.
+- Adds regression coverage for pedestrian and vehicle braking bands, faster clear-road response, and the higher escort ceiling.
+
+GTA's native AVOID_CARS task remains responsible for steering. The mod does not force unsafe custom steering or claim every static object can be avoided. Verify live behavior on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.76: targeted backup driving improvement
 
 - Built directly on the restored 0.9.75 implementation. This is a focused driving patch, not a replacement driving system.
