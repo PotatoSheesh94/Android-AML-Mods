@@ -2435,7 +2435,16 @@ namespace
 
                     auto exitIt = std::find(state.exitIssuedHandles.begin(),
                         state.exitIssuedHandles.end(), officerHandle);
-                    bool issueExit = exitIt == state.exitIssuedHandles.end();
+                    if (exitIt != state.exitIssuedHandles.end())
+                    {
+                        const size_t oldExitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
+                        state.exitIssuedHandles.erase(exitIt);
+                        if (oldExitIndex < state.exitIssuedAtMs.size())
+                            state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + oldExitIndex);
+                        if (oldExitIndex < state.exitReservedSeats.size())
+                            state.exitReservedSeats.erase(state.exitReservedSeats.begin() + oldExitIndex);
+                    }
+                    bool issueExit = true;
                     size_t exitIndex = 0;
                     if (!issueExit)
                     {
