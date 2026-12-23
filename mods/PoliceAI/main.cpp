@@ -6056,7 +6056,6 @@ namespace
                 g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
 
-        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
         std::vector<int> claimedThreats;
         std::vector<SharedProtectionAssignment> assignments;
         assignments.reserve(protectedPlayers.size());
