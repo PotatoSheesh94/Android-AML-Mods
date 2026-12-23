@@ -200,8 +200,6 @@ namespace
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
-    int g_lapd1VehicleAnimationHandle = -1;
-    const char* g_lapd1VehicleAnimation = nullptr;
     uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
     uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
 
@@ -5253,8 +5251,6 @@ namespace
             if (g_lapd1LastDrivenVehicleHandle != currentVehicleHandle)
             {
                 g_lapd1LastDrivenVehicleHandle = currentVehicleHandle;
-                g_lapd1VehicleAnimationHandle = currentVehicleHandle;
-                g_lapd1VehicleAnimation = nullptr;
                 g_lapd1NextVehicleIdleAnimationMs = now + 3500;
                 WriteLog("INFO", "LAPD1 entered driver seat. Vehicle idle presentation started. vehicle=%d.",
                     currentVehicleHandle);
@@ -5306,7 +5302,6 @@ namespace
                         .I(0)
                         .I(duration)
                         .Run();
-                    g_lapd1VehicleAnimation = animation;
                     g_lapd1NextVehicleIdleAnimationMs = now + 7000 +
                         (g_lapd1VehicleIdleRandom % 7000);
                     WriteLog("INFO", "LAPD1 original vehicle idle animation selected. animation=%s block=%s speed=%.2f.",
@@ -5318,7 +5313,9 @@ namespace
             // Keep the relaxed native CAR pose while driving so the LAPD1
             // model does not visibly pump its hands around the steering wheel.
             // Reapply only when GTA has interrupted the secondary animation.
-            if (!relaxedPlaying && !talkingPlaying && !tappingPlaying &&
+            const bool shouldRestoreRelaxedPose = !slowOrStopped ||
+                (!relaxedPlaying && !talkingPlaying && !tappingPlaying);
+            if (shouldRestoreRelaxedPose && !relaxedPlaying &&
                 EnsureAnimationLoaded("CAR"))
             {
                 ScriptCommand(0x0812)
@@ -5332,7 +5329,6 @@ namespace
                     .I(0)
                     .I(-1)
                     .Run();
-                g_lapd1VehicleAnimation = "Sit_relaxed";
             }
             return;
         }
@@ -5369,8 +5365,6 @@ namespace
             g_lapd1LastDrivenVehicleHandle = -1;
         }
 
-        g_lapd1VehicleAnimationHandle = -1;
-        g_lapd1VehicleAnimation = nullptr;
         g_lapd1NextVehicleIdleAnimationMs = 0;
     }
 
@@ -6685,8 +6679,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.42 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.42 native backend ready.");
+    logger->Info("Police AI 0.9.43 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.43 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
