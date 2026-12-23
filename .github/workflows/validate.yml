@@ -368,7 +368,7 @@ jobs:
             echo "Independent criminal detection or side-task behavior was reintroduced."
             exit 1
           fi
-          grep -Fq 'FindNearestAttacker(player, 55.0f)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestAttacker(protectedPed, 55.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestAttacker(player, 80.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'Fixed LAPD detail size. Never scan nearby pedestrians.' mods/PoliceAI/main.cpp
           grep -Fq 'Officer self-defense activated.' mods/PoliceAI/main.cpp
