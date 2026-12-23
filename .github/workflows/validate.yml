@@ -339,6 +339,7 @@ jobs:
           grep -Fq 'CollectProtectedPlayerHandles(localPlayer)' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerVehicle(candidateHandle)' mods/PoliceAI/main.cpp
           grep -Fq 'SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0687).I(officerHandle).Run()' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x051A).I(officerHandle).I(playerHandle)' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x051B).I(officerHandle).I(item.vehicleHandle)' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x054E).I(officerHandle)' mods/PoliceAI/main.cpp
