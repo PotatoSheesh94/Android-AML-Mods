@@ -195,6 +195,7 @@ jobs:
           grep -Fq 'ScriptCommand(0x0713)' mods/PoliceAI/main.cpp
           grep -Fq 'UpdatePassengerDriveBy(player, now)' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestTaskTargetingPed' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldStartPassengerDriveBy' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsHostilePedTypeToProtectedTeam' mods/PoliceAI/main.cpp
           grep -Fq 'GetVehicleDriverHandle(vehicleHandle) != playerHandle' mods/PoliceAI/main.cpp
           grep -Fq 'kMicroSmgWeaponType' mods/PoliceAI/main.cpp
@@ -205,7 +206,9 @@ jobs:
           start = source.index("void UpdatePassengerDriveBy")
           end = source.index("void UpdateSharedPlayerRideAlong", start)
           driveby = source[start:end]
-          assert "GetVehicleDriverHandle(vehicleHandle) != playerHandle" in driveby
+          assert "FindNearestTaskTargetingPed(protectedPlayer, 60.0f, {})" in driveby
+          assert "std::fabs(speed) > 200.0f" in driveby
+          assert "GetPedVehicleHandle(targetHandle) == vehicleHandle" in driveby
           assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby
           assert "GetVehicleDriverHandle(vehicleHandle) == officerHandle" in driveby
           assert "FindNearestAttacker(protectedPlayer, 60.0f)" in driveby
@@ -360,7 +363,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.81' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.82' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
