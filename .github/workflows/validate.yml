@@ -105,6 +105,7 @@ jobs:
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x051B)' mods/PoliceAI/main.cpp
           grep -Fq 'Backup officer run-over confirmed by GTA damage attribution' mods/PoliceAI/main.cpp
+          grep -Fq 'g_protectVehicleHandle >= 0' mods/PoliceAI/main.cpp
 
       - name: Check for accidental empty project files
         shell: bash
