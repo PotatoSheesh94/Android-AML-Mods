@@ -1950,6 +1950,9 @@ namespace
                 ScriptCommand(0x009B).I(handle).Run();
         }
         g_officers.clear();
+        g_taskCommandStamps.clear();
+        g_suppressedTaskCommandCount = 0;
+        g_lastTaskRecordDiagnosticMs = 0;
         g_sharedPlayerRideAlongStates.clear();
         g_passengerDriveByStates.clear();
         g_sharedOfficerSquads.clear();
