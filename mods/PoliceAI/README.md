@@ -1,3 +1,22 @@
+## Police AI 0.9.77: SA:COOP multiplayer compatibility audit
+
+- Audited against the current `Karimov-Akbar/sa-coop-android` source and release `v0.3.6.1`, targeting GTA SA Android `2.11.311` ARM64.
+- Remote player copies are identified by both PLAYER2 ped type 1 and SA:COOP's verified `CPed::m_pPlayerData` pointer at `+0x540`. The roster does not filter by interior area, so streamed remote players in other areas remain eligible for independent squad assignment.
+- Each connected player keeps an independent backup squad. A missing remote copy gets a 30-second grace period for short network/streaming gaps. After that, the stale squad is removed and its surviving officers are fairly redistributed to players still connected.
+- Mirrored LAPD1, SWAT, FBI, and military backup models are excluded from local hostile-ped, vehicle-driver retaliation, and LAPD1 voice/kill scans. This prevents another client's synchronized officers from being mistaken for ordinary hostile pedestrians.
+- SWAT rappeller discovery now requires a newly-created SWAT ped to be inside this deployment's helicopter/player bounds, in the same area, and playing the original `abseil` animation. Remote player copies and pre-existing SWAT peds are excluded.
+- Removed the LAPD1 zero-wanted override. Police AI leaves GTA's wanted level untouched. SA:COOP includes wanted stars in both on-foot and in-vehicle player-state synchronization.
+- Added monitoring and duplicate-command suppression for GTA's 128-entry scripted task-record table. Repeated active tasks are not reissued every game tick, reducing task-record pressure that can affect SA:COOP's own remote-ped tasks.
+- Police AI-created mission peds and vehicles continue to use SA:COOP's existing entity replication. The creator client simulates their AI. Other clients receive position, movement, health, weapon, animation, vehicle, and seat-state snapshots. The complete GTA task tree is not transmitted, so this is owner-authoritative AI with synchronized entity state, not deterministic multi-client AI.
+- No SA:COOP protocol fields, APK code, or launcher code are changed.
+
+### Multiplayer requirements and known limits
+
+- A client that creates backup officers owns their AI simulation. Those officers are replicated by SA:COOP to other clients when within its entity-sharing range. Other clients do not need a second copy of the same officer or a custom Police AI network protocol to see that squad.
+- If every player should independently request and generate their own backup squads, every participating client should install the same Police AI build. Overlay actions and wanted-level dispatch are local to the client that runs them.
+- SA:COOP's mission-audio receiver accepts mission-audio packets from the host. The native LAPD1 speech contexts remain local audio. A backup request made by a non-host client is therefore not guaranteed to play its voice line for every remote player.
+- CI can verify the AML builds and source safeguards. It cannot prove live multiplayer ownership, hit routing, vehicle seats, disconnect handover, or visual synchronization. Those still require a two-device SA:COOP test on the target game build.
+
 ## Police AI 0.9.76: targeted backup driving improvement
 
 - Built directly on the restored 0.9.75 implementation. This is a focused driving patch, not a replacement driving system.
