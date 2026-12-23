@@ -9,8 +9,22 @@ diff --git a/src/client/entities/ped/Peds.h b/src/client/entities/ped/Peds.h
 diff --git a/src/client/entities/ped/Peds.cpp b/src/client/entities/ped/Peds.cpp
 --- a/src/client/entities/ped/Peds.cpp
 +++ b/src/client/entities/ped/Peds.cpp
-@@ -474,1 +474,11 @@
+@@ -473,3 +473,13 @@
+     s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, 0x4D4), 0, 0xFE);  // CPed::m_nAnimGroup
 -    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
++    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
++    // Match the Android client: Police AI uses PEDTYPE_MISSION4 (27) and
++    // these model/weapon combinations for its four managed backup agencies.
++    const int backupModel = ped->ModelIndex();
++    const int backupWeapon = ped->ActiveWeapon().type;
++    if (ped->PedType() == 27 &&
++        ((backupModel == 280 && backupWeapon == 22) ||  // LAPD1, Colt .45
++         (backupModel == 285 && backupWeapon == 28) ||  // SWAT, Micro SMG
++         (backupModel == 286 && backupWeapon == 29) ||  // FBI, MP5
++         (backupModel == 287 && backupWeapon == 31)))  // Soldier, M4
++        s.extra |= PedSyncState::X_BACKUP;
+ 
+     // guns: shots show up by clip emptying (the gun task fires on its own schedule), on foot and out of a car
 +    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
 +    // Match the Android client: Police AI uses PEDTYPE_MISSION4 (27) and
 +    // these model/weapon combinations for its four managed backup agencies.
