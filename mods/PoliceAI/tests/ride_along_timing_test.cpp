@@ -5,6 +5,7 @@
 #include "backup_driving_policy.h"
 #include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
+#include "backup_teleport_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -31,6 +32,13 @@ int main()
     assert(ShouldAutoDispatchSwat(4, false));
     assert(ShouldAutoDispatchSwat(6, false));
     assert(!ShouldAutoDispatchSwat(4, true));
+
+    // Only recover officers after they are more than 80 metres away.
+    using policeai::ShouldTeleportDistantOfficer;
+    assert(!ShouldTeleportDistantOfficer(0.0f));
+    assert(!ShouldTeleportDistantOfficer(79.0f * 79.0f));
+    assert(!ShouldTeleportDistantOfficer(80.0f * 80.0f));
+    assert(ShouldTeleportDistantOfficer(81.0f * 81.0f));
 
     // Follow footsteps is issued once, not replaced with repeated coordinate movement.
     using policeai::ShouldIssueFollowFootsteps;
