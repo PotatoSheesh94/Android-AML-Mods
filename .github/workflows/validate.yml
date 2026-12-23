@@ -88,6 +88,28 @@ jobs:
             -o build/tests/policeai-safety-policy-test
           ./build/tests/policeai-safety-policy-test
 
+      - name: Verify Police AI SA:COOP synchronization contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          tick_start = source.index("bool HookApplicationTick(float deltaTime)")
+          tick_end = source.index("\n    }", tick_start) + 6
+          tick = source[tick_start:tick_end]
+          assert "g_originalApplicationTick(deltaTime)" in tick, "Preserve the original Android application tick"
+          assert tick.index("g_originalApplicationTick(deltaTime)") < tick.index("GameThreadTick();"), "Run Police AI after the original application tick"
+          assert "OS_ApplicationTick hook installed" in source, "Use the Android game-thread scheduler"
+          assert "ScriptCommand(0x009A)" in source, "Create backup officers as ordinary GTA pedestrians"
+          assert "ScriptCommand(0x00A5)" in source, "Create backup vehicles as ordinary GTA vehicles"
+          assert "ScriptCommand(0x0129)" in source, "Create vehicle backup drivers through the normal GTA ped pool"
+          assert "IsProtectedPlayerPedType(pedType)" in source
+          assert "IsProtectedPlayerPedType(driverType)" in source
+          assert "IsProtectedPlayerPedType(type)" in source
+          assert "FindNearestCoopPlayerAttacker" not in source, "Do not use local damage attribution on SA:COOP's damage-proof remote player copies"
+          print("Police AI SA:COOP scheduler, entity creation, and player-immunity contracts passed.")
+          PY
+
       - name: Verify Police AI backup protection-only contract
         shell: bash
         run: |
@@ -111,8 +133,6 @@ jobs:
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Officers entering defensive response. Confirmed attacker=' mods/PoliceAI/main.cpp
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
-          grep -Fq 'FindNearestCoopPlayerAttacker(player, 55.0f)' mods/PoliceAI/main.cpp
-          grep -Fq 'ShouldScanCoopPlayerForDefense' mods/PoliceAI/main.cpp
           grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsProtectedPlayerPedType(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerPedType(driverType)' mods/PoliceAI/main.cpp
@@ -121,8 +141,6 @@ jobs:
           grep -Fq 'IsProtectedPlayerPedType(1)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'SA:COOP skins change the model' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'changes the model, not the player ped type' mods/PoliceAI/README.md
-          grep -Fq 'ShouldScanCoopPlayerForDefense(0, true, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'Nearby SA:COOP player under attack' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x051B)' mods/PoliceAI/main.cpp
           grep -Fq 'Backup officer run-over confirmed by GTA damage attribution' mods/PoliceAI/main.cpp
