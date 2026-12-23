@@ -687,9 +687,10 @@ namespace
 
     int GetBackupOfficerCreationPedType()
     {
-        // Construct police backups as real CCopPed instances. Their ped type is
-        // changed to MISSION4 while the player is not wanted, then restored to
-        // COP during a wanted pursuit so GTA can use its original cop AI tasks.
+        // Keep police backups as native COP peds for their entire lifetime.
+        // GTA's own cop AI can then select its original on-foot and in-car
+        // pursuit tasks without runtime ped-type mutation or task replacement.
+        // Military backup remains a normal mission ped.
         return g_backupAgency == BackupAgency::Military ? kBackupOfficerPedType : kCopPedType;
     }
 
@@ -699,31 +700,6 @@ namespace
             return false;
         const int model = *(int16_t*)((uint8_t*)ped + kPedModel);
         return model == kLAPD1Model || model == kSWATOfficerModel || model == kFBIModel;
-    }
-
-    void SetBackupOfficerPursuitMode(int pedHandle, bool active)
-    {
-        void* ped = pedHandle >= 0 && g_getPed ? g_getPed(pedHandle) : nullptr;
-        if (!ped || !IsNativePursuitEligibleOfficer(ped) ||
-            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
-            return;
-
-        const int desiredPedType = active ? kCopPedType : kBackupOfficerPedType;
-        int32_t* pedType = reinterpret_cast<int32_t*>((uint8_t*)ped + kPedType);
-        if (*pedType == desiredPedType)
-            return;
-
-        // These officers were constructed with ped type COP, so the native
-        // CCopPed storage remains valid when switching the active ped type.
-        // Clearing the managed follow/drive task lets GTA's own cop decision
-        // maker create its police pursuit task instead of fighting our orders.
-        ScriptCommand(0x0687).I(pedHandle).Run(); // CLEAR_CHAR_TASKS
-        *pedType = desiredPedType;
-        if (g_pedSetDefaultDecisionMaker)
-            g_pedSetDefaultDecisionMaker(ped);
-        WriteLog("INFO", "Switched backup officer to %s native AI. officer=%d model=%d.",
-            active ? "GTA police pursuit" : "managed follow", pedHandle,
-            *(int16_t*)((uint8_t*)ped + kPedModel));
     }
 
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
@@ -746,9 +722,8 @@ namespace
         const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
-        // Police backups retain a native CCopPed instance. Keep them in the
-        // mission ped type outside wanted episodes and restore COP during one.
-        SetBackupOfficerPursuitMode(pedHandle, GetPlayerWantedLevel() > 0);
+        // Restore GTA's native decision maker. Police backups are created as
+        // COP peds and retain that native identity for automatic pursuit.
         if (g_pedSetDefaultDecisionMaker)
             g_pedSetDefaultDecisionMaker(ped);
 
@@ -6764,7 +6739,7 @@ namespace
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
         if (g_nativeWantedLevel > 0)
-            return; // Native COP pursuit owns police backup behavior until wanted level clears.
+            return; // Yield custom follow orders to GTA's native COP AI.
 
         // Do not replace a vehicle-exit task while an officer is still seated
         // in the arriving response cruiser. Once each living officer is on foot,
@@ -6823,12 +6798,14 @@ namespace
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                if (DistanceSquared(PedPosition(officer), PedPosition(targetPlayer)) > 3.24f)
-                    ScriptCommand(0x05D9).I(handle).I(targetHandle).I(2500).F(1.5f).Run();
-                if (!followTaskAlreadyIssued)
+                if (!followTaskAlreadyIssued &&
+                    DistanceSquared(PedPosition(officer), PedPosition(targetPlayer)) > 3.24f)
                 {
+                    // Native TASK_GOTO_CHAR. A single untimed task tracks the
+                    // assigned player without being restarted every AI tick.
+                    ScriptCommand(0x05D9).I(handle).I(targetHandle).I(-1).F(1.5f).Run();
                     g_followFootstepsIssuedHandles.push_back(handle);
-                    WriteLog("INFO", "Assigned backup officer %d to follow connected player %d.", handle, targetHandle);
+                    WriteLog("INFO", "Assigned native follow task to backup officer %d for connected player %d.", handle, targetHandle);
                 }
                 }
             }
@@ -7036,14 +7013,13 @@ namespace
                             ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                             ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                         }
-                        // Avoid constructing GTA's complex kill-on-foot task from the
-                        // AML application-tick hook. The native task constructor is the
-                        // suspected crash point on Android 2.11.311. Reapply the ped's
-                        // original decision maker and let GTA's own combat AI react.
-                        if (g_pedSetDefaultDecisionMaker)
-                            g_pedSetDefaultDecisionMaker(officer);
+                        // Use the original GTA SCM combat task instead of
+                        // constructing CTask objects or relying on ambient AI.
+                        // The attacker handle was revalidated above and is not a
+                        // protected local/remote player.
+                        ScriptCommand(0x05E2).I(handle).I(assignment.suspectHandle).Run();
                         g_protectTaskIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker for connected player %d. hostile=%d explicit_kill_task=disabled.",
+                        WriteLog("INFO", "Issued native TASK_KILL_CHAR_ON_FOOT to officer %d for connected player %d. hostile=%d.",
                             handle, assignment.playerHandle, assignment.suspectHandle);
                     }
                 }
@@ -7102,13 +7078,11 @@ namespace
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                // Avoid the native TASK_KILL_CHAR_ON_FOOT constructor here.
-                // GTA's default decision maker is restored instead so its own
-                // combat event system can handle the confirmed attacker.
-                if (g_pedSetDefaultDecisionMaker)
-                    g_pedSetDefaultDecisionMaker(officer);
+                // Issue GTA's original SCM kill-on-foot task. This invokes
+                // the game's own combat task through the script command layer.
+                ScriptCommand(0x05E2).I(handle).I(suspectHandle).Run();
                 g_protectTaskIssuedHandles.push_back(handle);
-                WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker. hostile=%d explicit_kill_task=disabled.",
+                WriteLog("INFO", "Issued native TASK_KILL_CHAR_ON_FOOT to backup officer %d. hostile=%d.",
                     handle, suspectHandle);
             }
         }
@@ -8245,16 +8219,8 @@ namespace
             }
             WriteLog("INFO", "Wanted level cleared. Restoring managed backup follow and escort behavior.");
         }
-        const bool nativePursuitActive = g_nativeWantedLevel > 0;
-        auto updatePursuitPed = [&](int handle)
-        {
-            SetBackupOfficerPursuitMode(handle, nativePursuitActive);
-        };
-        for (int handle : g_officers) updatePursuitPed(handle);
-        for (int handle : g_backupOfficerHandles) updatePursuitPed(handle);
-        for (int handle : g_backupRappelHandles) updatePursuitPed(handle);
-        for (const ConvoyCruiser& unit : g_convoyCruisers) updatePursuitPed(unit.officerHandle);
-        updatePursuitPed(g_cruiserDriverHandle);
+        // Police backup peds retain native COP identity from creation. Do not
+        // mutate CPed type fields or clear tasks to force a wanted-level mode.
         EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
         ReconcileSharedOfficerSquads(player);
