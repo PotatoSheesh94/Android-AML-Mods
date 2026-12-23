@@ -1,7 +1,7 @@
 ## Police AI 0.9.61: independent three-officer squads and shared auto-recovery
 
 - Every connected player has a persistent, independent squad record with a strict maximum of three officers. New officers fill the local player's squad first, then remote squads with available capacity.
-- Officer ownership is stored by player identity and does not rotate when the connected-player list changes. Follow, Guard, Protect, and remote passenger ride-along use the assigned player's own squad only.
+- Officer ownership is stored by the connected player's live ped handle and does not rotate when the connected-player list changes. Follow, Guard, Protect, and remote passenger ride-along use the assigned player's own squad only.
 - Each squad independently monitors its distance from its assigned player. Officers more than 80 metres away are recovered to nearby GTA road nodes with a per-squad cooldown. Recovery runs outside the Follow controller, including during Guard and Protect and while the assigned player is driving.
 - Officers in a different vehicle are ordered to leave before on-foot recovery. Officers already riding in their assigned player's vehicle are left aboard. Convoy-managed officers and pending passenger entries are not interrupted.
 - Recovery is deferred while the assigned player is inside an interior because a safe interior landing point cannot be verified. It resumes outdoors. A missing ped lookup is treated as streaming rather than death, and only confirmed-dead officers are removed from squad records.
@@ -15,7 +15,7 @@
 - Each hostile NPC can be claimed by only one player squad during a scan. If several squads are protecting different players, they select distinct nearby hostile targets instead of all chasing the same NPC. Squads without a nearby hostile continue following their assigned player.
 - Every suspect is revalidated against the live ped pool before a combat task is issued. Local and remote player ped types 0 and 1, police, and managed officers remain excluded from attack targets.
 - Remote-player damage events are not fabricated or inferred from health changes. SA:COOP routes authoritative remote damage through its own owner-side G_DAMAGE handling. This AML-only feature adds shared proximity-based hostile-NPC protection without changing that protocol.
-- The player list is limited to connected player copies currently streamed into this client's GTA ped pool and the same interior/area. Players outside the game's streamed entity range cannot be protected by this client until SA:COOP streams their ped copy.
+- The player list includes every live remote PLAYER2 ped copy currently streamed into this client's GTA ped pool, including copies in a different interior. Players outside the game's streamed entity range cannot be protected by this client until SA:COOP streams their ped copy.
 - No SA:COOP APK, launcher, client, or protocol changes are made. Both ARM64 and ARMv7 builds and automated regression checks are required. Live multiplayer testing with at least two connected players remains necessary.
 
 ## Police AI 0.9.58: passenger-seat multiplayer vehicle escort
