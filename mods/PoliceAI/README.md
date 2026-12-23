@@ -1,3 +1,17 @@
+## Police AI 0.9.79: reference-audited LAPD1 voice diagnostics
+
+- Added a low-frequency runtime diagnostic for LAPD1 speech. It records the initialized model-derived audio type and voice ID, native CPed::Say availability, whether GTA reports the player as already talking, on-foot/vehicle state, measured movement speed, nearby criminal handle, and pending kill-response state.
+- Added explicit logging when a requested context is deferred because the player is already talking. Existing native sound-resolution failure logs remain in place.
+- Corrected the speech documentation after comparing the code with SA:COOP's player-skin initialization and GTA's speech-context lookup tables. PEDTYPE_PLAYER and the speech entity's model-derived audio type are separate values. Model 280 initialization is intended to select the emergency voice table without changing the player's network identity.
+- This is a diagnostic build, not a claim that the silent LAPD1 voice is fixed. Use the runtime log to determine whether initialization, context lookup, movement detection, suspect detection, or speech occupancy is blocking playback.
+
+### Reference repositories used
+
+- [GTA Android 2.11.311 integration reference at pinned revision](https://github.com/sampzone/GTA_2.11.311/tree/bcdb741cc0ff3bdd5d90fac58d005a11c94df7d0). Used for target-build integration context only. It is not treated as a full Rockstar gameplay decompilation.
+- [Android Mod Loader](https://github.com/AndroidModLoader/AndroidModLoader). Used for AML lifecycle, hooks, mod API, and template conventions.
+- [SA:COOP Android](https://github.com/Karimov-Akbar/sa-coop-android). Used for player-copy identity, player-skin speech initialization, native PedSpeech synchronization, and multiplayer ownership.
+- [GTA reverse-engineering speech context definitions](https://github.com/gta-reversed/gta-reversed/tree/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio). Used only for speech-context semantics. No PC executable addresses or layouts are copied into the Android mod.
+
 ## Police AI 0.9.78: LAPD1 voice and SA:COOP compatibility
 
 - Audited against the current `Karimov-Akbar/sa-coop-android` source and release `v0.3.6.1`, targeting GTA SA Android `2.11.311` ARM64.
