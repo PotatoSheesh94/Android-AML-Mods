@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.62, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.63, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -391,6 +391,7 @@ namespace
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
     std::vector<SharedPlayerRideAlongState> g_sharedPlayerRideAlongStates;
     std::vector<SharedOfficerSquad> g_sharedOfficerSquads;
+    size_t g_sharedSquadNextAssignmentStartIndex = 0;
     int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
@@ -485,10 +486,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.62", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.63", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.62 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.63 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -1222,7 +1223,28 @@ namespace
             }
         }
 
-        // Fill the local squad first, then remote squads. No player can exceed 3.
+        // Build the currently connected squads in player-list order. New
+        // officers always go to the smallest squad, with rotating tie breaks.
+        // Existing officers never change owners merely because players join,
+        // leave, or the squad sizes change.
+        std::vector<SharedOfficerSquad*> connectedSquads;
+        std::vector<size_t> squadCounts;
+        connectedSquads.reserve(connectedPlayers.size());
+        squadCounts.reserve(connectedPlayers.size());
+        for (int playerHandle : connectedPlayers)
+        {
+            auto squad = std::find_if(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
+                [playerHandle](const SharedOfficerSquad& entry) { return entry.playerHandle == playerHandle; });
+            if (squad == g_sharedOfficerSquads.end())
+                continue;
+            connectedSquads.push_back(&(*squad));
+            squadCounts.push_back(squad->officerHandles.size());
+        }
+
+        if (connectedSquads.empty())
+            return;
+        g_sharedSquadNextAssignmentStartIndex %= connectedSquads.size();
+
         for (int officerHandle : g_officers)
         {
             const bool alreadyAssigned = std::any_of(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
@@ -1235,18 +1257,19 @@ namespace
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
-            for (int playerHandle : connectedPlayers)
-            {
-                auto squad = std::find_if(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
-                    [playerHandle](const SharedOfficerSquad& entry) { return entry.playerHandle == playerHandle; });
-                if (squad == g_sharedOfficerSquads.end() ||
-                    !policeai::CanAssignSharedSquadOfficer(squad->officerHandles.size()))
-                    continue;
-                squad->officerHandles.push_back(officerHandle);
-                WriteLog("INFO", "Assigned officer %d to player %d squad. squad_size=%zu/%zu.",
-                    officerHandle, playerHandle, squad->officerHandles.size(), policeai::kMaxSharedSquadOfficers);
-                break;
-            }
+
+            const size_t squadIndex = policeai::FindLeastPopulatedSharedSquad(
+                squadCounts.data(), squadCounts.size(), g_sharedSquadNextAssignmentStartIndex);
+            if (squadIndex >= connectedSquads.size() ||
+                !policeai::CanAssignSharedSquadOfficer(squadCounts[squadIndex]))
+                continue;
+
+            SharedOfficerSquad* squad = connectedSquads[squadIndex];
+            squad->officerHandles.push_back(officerHandle);
+            ++squadCounts[squadIndex];
+            g_sharedSquadNextAssignmentStartIndex = (squadIndex + 1) % connectedSquads.size();
+            WriteLog("INFO", "Fairly assigned officer %d to player %d squad. squad_size=%zu connected_players=%zu.",
+                officerHandle, squad->playerHandle, squad->officerHandles.size(), connectedSquads.size());
         }
     }
 
@@ -7974,8 +7997,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.62 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.62 native backend ready.");
+    logger->Info("Police AI 0.9.63 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.63 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
