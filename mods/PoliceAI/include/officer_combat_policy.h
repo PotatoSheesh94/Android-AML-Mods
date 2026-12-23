@@ -9,6 +9,15 @@ namespace policeai
     // a new task every game tick.
     constexpr uint64_t kDefensiveShootTaskDurationMs = 10000;
     constexpr uint64_t kDefensiveShootTaskRefreshMs = 8000;
+    constexpr uint64_t kConfirmedThreatRetentionMs = 15000;
+    inline bool ShouldRetainConfirmedThreat(
+        uint64_t now,
+        uint64_t lastConfirmedAt,
+        uint64_t retentionMs) noexcept
+    {
+        return lastConfirmedAt != 0 && now >= lastConfirmedAt &&
+            now - lastConfirmedAt <= retentionMs;
+    }
     inline bool ShouldIssueDefensiveShootTask(
         bool alreadyIssued,
         uint64_t now,
