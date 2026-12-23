@@ -4,14 +4,14 @@ LAPD1 (ped model 280) uses the original GTA SA `VOICE_EMG_LAPD1` emergency voice
 
 The mod does not synthesize replacement dialogue. Android TextToSpeech, custom dialogue strings, and bundled Rockstar audio are not used. Backup LAPD1 pedestrians rely on the native voice group assigned by their original model definition.
 
-The local player remains PEDTYPE_PLAYER, but the speech entity has its own audio-ped-type field. GTA initializes that field from the active model's ped model information, not directly from CPed::m_nPedType. Police AI currently rebuilds the local player's speech entity from LAPD1 model 280 using the same native StopCurrentSpeech/Initialise pattern used by SA:COOP's player-skin implementation. This should select the model's emergency voice type while preserving the player's network identity and PEDTYPE_PLAYER classification.
+The local player remains PEDTYPE_PLAYER, but the speech entity has its own audio-ped-type field. GTA initializes that field from the active model's ped model information, not directly from CPed::m_nPedType. Police AI rebuilds the local player's speech entity from LAPD1 model 280 using the same native StopCurrentSpeech/Initialise pattern used by SA:COOP's player-skin implementation. Context playback now sets both native override-silence and force-audible flags, matching the known-working backup request speech path, while preserving the player's network identity and PEDTYPE_PLAYER classification.
 
 The global contexts used by the mod are:
 - 180, CTX_GLOBAL_SEARCH, which maps to CTX_EMG_SEARCH for emergency audio entities.
 - 43, CTX_GLOBAL_CHASE_FOOT, which maps to CTX_EMG_CHASE_FOOT for emergency audio entities.
 - 184, CTX_GLOBAL_SHOOT_GENERIC, which maps to CTX_EMG_SHOOT_GENERIC for emergency audio entities.
 
-The speech-context lookup table explicitly maps these contexts to unknown entries for PED_TYPE_PLAYER and to emergency-specific entries for PED_TYPE_EMG. This is why checking the runtime audio type after initialization is essential. The 0.9.79 diagnostic build logs the model ID, initialized state, audio type, voice ID, native Say symbol availability, talking state, vehicle state, measured movement speed, nearby suspect handle, and pending kill response every ten seconds. It also logs when a context is deferred because the player is already talking or when GTA returns no playable sound.
+The speech-context lookup table explicitly maps these contexts to unknown entries for PED_TYPE_PLAYER and to emergency-specific entries for PED_TYPE_EMG. This is why checking the runtime audio type after initialization is essential. The 0.9.80 build logs the model ID, initialized state, audio type, voice ID, native Say symbol availability, talking state, vehicle state, measured movement speed, nearby suspect handle, and pending kill response every ten seconds. It also logs when a context is deferred because the player is already talking or when GTA returns no playable sound.
 
 The context IDs and lookup-table behavior are documented in the GTA reverse-engineering reference below. That project is used only to understand the native speech semantics. Its PC addresses and structure offsets are not used for the Android 2.11.311 AML build.
 
