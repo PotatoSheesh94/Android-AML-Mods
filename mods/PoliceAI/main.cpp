@@ -122,6 +122,9 @@ namespace
     {
         int playerHandle = -1;
         int suspectHandle = -1;
+        // The NPC may have attacked a backup officer rather than the player.
+        // Preserve the actual victim so damage attribution can be revalidated.
+        int victimHandle = -1;
     };
 
     struct SharedOfficerSquad
@@ -6186,8 +6189,8 @@ namespace
                 g_mode = OfficerMode::Follow;
                 g_suspectHandle = -1;
                 g_followFootstepsIssuedHandles.clear();
-                g_protectTaskIssuedHandles.clear();
-        g_protectTaskIssuedAtMs.clear();
+                        g_protectTaskIssuedHandles.clear();
+                g_protectTaskIssuedAtMs.clear();
                 g_lastOrderMs = 0;
 
                 BeginSwatHelicopterDeparture(player, now);
@@ -6794,7 +6797,7 @@ namespace
                 SetMode(OfficerMode::Protect, vehicleDriverHandle);
                 g_sharedProtectionAssignments.clear();
                 if (protectedHandle >= 0)
-                    g_sharedProtectionAssignments.push_back({protectedHandle, vehicleDriverHandle});
+                    g_sharedProtectionAssignments.push_back({protectedHandle, vehicleDriverHandle, officerHandle});
                 g_protectVehicleHandle = attackingVehicleHandle;
                 WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.", officerHandle, attackingVehicleHandle, vehicleDriverHandle);
                 Toast("Police AI: officers firing at a vehicle that struck a teammate.");
@@ -6808,7 +6811,7 @@ namespace
             SetMode(OfficerMode::Protect, attackerHandle);
             g_sharedProtectionAssignments.clear();
             if (protectedHandle >= 0)
-                g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle});
+                g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle, officerHandle});
             WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Assigned squad owner=%d.", officerHandle, attackerHandle, protectedHandle);
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
@@ -6836,7 +6839,7 @@ namespace
                 !policeai::IsUnclaimedSharedThreatTarget(
                     threatHandle, claimedTargets.data(), claimedTargets.size()))
                 threatHandle = -1;
-            assignments.push_back({playerHandle, threatHandle});
+            assignments.push_back({playerHandle, threatHandle, playerHandle});
             if (threatHandle >= 0)
             {
                 claimedTargets.push_back(threatHandle);
@@ -7291,11 +7294,26 @@ namespace
                     if (assignment.suspectHandle < 0)
                         continue;
 
+                    int victimHandle = assignment.victimHandle >= 0
+                        ? assignment.victimHandle : assignment.playerHandle;
+                    void* victimPed = g_getPed ? g_getPed(victimHandle) : nullptr;
+                    if (!victimPed || !g_getPedRef ||
+                        !policeai::IsCurrentPedHandle(victimHandle, g_getPedRef(victimPed)) ||
+                        *(float*)((uint8_t*)victimPed + kPedHealth) <= 0.0f)
+                    {
+                        victimHandle = assignment.playerHandle;
+                        victimPed = protectedPed;
+                        assignment.victimHandle = victimHandle;
+                        sharedAssignmentsChanged = true;
+                    }
                     void* rawAttacker = g_getPed ? g_getPed(assignment.suspectHandle) : nullptr;
                     const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
-                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, player, allowVehicleAttacker);
-                    const int confirmedAttackerHandle = FindNearestAttacker(protectedPed, 60.0f);
-                    const bool stillHostile = attacker && confirmedAttackerHandle == assignment.suspectHandle;
+                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, protectedPed, allowVehicleAttacker);
+                    const int confirmedAttackerHandle = FindNearestAttacker(victimPed, 60.0f);
+                    const bool damageStillAttributed = allowVehicleAttacker
+                        ? ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle).Run()
+                        : confirmedAttackerHandle == assignment.suspectHandle;
+                    const bool stillHostile = attacker && damageStillAttributed;
                     if (stillHostile && g_getPedRef &&
                         policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
                         DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f)
@@ -7321,7 +7339,7 @@ namespace
                         });
                     if (existing != g_sharedProtectionAssignments.end())
                         continue;
-                    g_sharedProtectionAssignments.push_back({playerHandle, -1});
+                    g_sharedProtectionAssignments.push_back({playerHandle, -1, playerHandle});
                     sharedAssignmentsChanged = true;
                 }
 
@@ -7333,13 +7351,22 @@ namespace
                     if (!protectedPed || !g_getPedRef ||
                         !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
                         continue;
-                    // Shared squad assignments use damage-confirmed attackers
-                    // only. Relationship scans are not safe until a verified
-                    // read-only Android relationship getter is available.
-                    const int threatHandle = FindNearestAttacker(protectedPed, 60.0f);
+                    int victimHandle = assignment.victimHandle >= 0
+                        ? assignment.victimHandle : assignment.playerHandle;
+                    void* victimPed = g_getPed ? g_getPed(victimHandle) : nullptr;
+                    if (!victimPed || !policeai::IsCurrentPedHandle(victimHandle, g_getPedRef(victimPed)))
+                    {
+                        victimHandle = assignment.playerHandle;
+                        victimPed = protectedPed;
+                        assignment.victimHandle = victimHandle;
+                    }
+                    // Shared squads only select an attacker after GTA confirms
+                    // damage to the assigned player or one of that player's officers.
+                    const int threatHandle = FindNearestAttacker(victimPed, 60.0f);
                     if (threatHandle >= 0)
                     {
                         assignment.suspectHandle = threatHandle;
+                        assignment.victimHandle = victimHandle;
                         claimedThreats.push_back(threatHandle);
                         sharedAssignmentsChanged = true;
                     }
@@ -7392,7 +7419,7 @@ namespace
                             ? g_getPed(assignment.suspectHandle) : nullptr;
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = assignment.suspectHandle >= 0
-                            ? GetAttackerByHandle(assignment.suspectHandle, player, allowVehicleAttacker) : nullptr;
+                            ? GetAttackerByHandle(assignment.suspectHandle, protectedPed, allowVehicleAttacker) : nullptr;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
