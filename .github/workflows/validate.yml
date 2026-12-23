@@ -351,7 +351,12 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.77' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.78' mods/PoliceAI/main.cpp
+          grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
+          grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
+          grep -Fq 'speed >= 0.25f' mods/PoliceAI/main.cpp
+          grep -Fq 'now - g_lapd1LastWalkVoiceMs >= 25000' mods/PoliceAI/main.cpp
+          grep -Fq 'now - g_lapd1LastChaseVoiceMs >= 10000' mods/PoliceAI/main.cpp
           grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
@@ -893,7 +898,18 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.77" in source, "Police AI version must be 0.9.77"
+          assert "0.9.78" in source, "Police AI version must be 0.9.78"
+          voice_start = source.index("bool SayLAPD1PoliceContext")
+          voice_end = source.index("void UpdateLAPD1Voice", voice_start)
+          voice = source[voice_start:voice_end]
+          assert "g_lapd1NextVoiceAttemptMs" in voice, "Failed speech attempts must be retried without consuming event cooldowns"
+          assert "soundId < 0" in voice, "Native voice playback failures must be diagnosed"
+          lapd1_voice_start = source.index("void UpdateLAPD1Voice")
+          lapd1_voice_end = source.index("void UpdateWantedLevelSwatDispatch", lapd1_voice_start)
+          lapd1_voice = source[lapd1_voice_start:lapd1_voice_end]
+          assert "kSpeechContextShootGeneric" in lapd1_voice, "LAPD1 kill response must use the EMG shoot-generic context"
+          assert "speed >= 0.25f" in lapd1_voice, "Normal walking must be eligible for patrol speech"
+          assert "speed >= 0.75f" in lapd1_voice, "Foot pursuit speech must work at normal running speeds"
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
           dispatch_start = source.index("void UpdateBackupSpawning")
