@@ -145,6 +145,20 @@ int main()
     assert(!IsProtectedPlayerPedType(7));
     assert(!IsProtectedPlayerPedType(27));
 
+    // Shared protection distributes officers evenly across connected players.
+    using policeai::SharedProtectionPlayerIndex;
+    assert(SharedProtectionPlayerIndex(0, 0) == 0);
+    assert(SharedProtectionPlayerIndex(0, 1) == 0);
+    assert(SharedProtectionPlayerIndex(1, 2) == 1);
+    assert(SharedProtectionPlayerIndex(2, 2) == 0);
+    assert(SharedProtectionPlayerIndex(7, 3) == 1);
+    using policeai::IsUnclaimedSharedThreatTarget;
+    const int claimedThreats[] = {41, 52};
+    assert(IsUnclaimedSharedThreatTarget(63, claimedThreats, 2));
+    assert(!IsUnclaimedSharedThreatTarget(41, claimedThreats, 2));
+    assert(!IsUnclaimedSharedThreatTarget(52, claimedThreats, 2));
+    assert(!IsUnclaimedSharedThreatTarget(-1, claimedThreats, 2));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
