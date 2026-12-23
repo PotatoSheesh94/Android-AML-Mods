@@ -6742,8 +6742,7 @@ namespace
             if (!localManaged)
             {
                 int weapon = -1;
-                if (!ScriptCommand(0x0470).I(handle).Out(&weapon).Run())
-                    return;
+                ScriptCommand(0x0470).I(handle).Out(&weapon).Run(); // GET_CHAR_CURRENT_WEAPON
                 if (!policeai::IsBackupOfficerBlipSignature(model, pedType, weapon))
                     return;
             }
