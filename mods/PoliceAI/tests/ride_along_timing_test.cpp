@@ -64,8 +64,16 @@ int main()
     using policeai::ShouldRetaliateToPed;
     assert(!ShouldRetaliateToPed(false, false, false));
     assert(!ShouldRetaliateToPed(true, true, false));
-    assert(!ShouldRetaliateToPed(true, false, true));
-    assert(ShouldRetaliateToPed(true, false, false));
+    assert(!ShouldRetaliateToPed(true, false, true, false));
+    assert(!ShouldRetaliateToPed(true, false, false, true));
+    assert(ShouldRetaliateToPed(true, false, false, false));
+    using policeai::IsMissionPedType;
+    assert(!IsMissionPedType(20));
+    assert(IsMissionPedType(25));
+    assert(IsMissionPedType(26));
+    assert(IsMissionPedType(27));
+    assert(IsMissionPedType(28));
+    assert(!IsMissionPedType(29));
 
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
