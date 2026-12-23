@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.79, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.80, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -437,6 +437,7 @@ namespace
     uint64_t g_rideAlongNotDrivingSinceMs = 0;
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<int> g_protectTaskIssuedHandles;
+    std::vector<uint64_t> g_protectTaskIssuedAtMs;
     std::vector<TaskCommandStamp> g_taskCommandStamps;
     uint64_t g_lastTaskRecordDiagnosticMs = 0;
     uint64_t g_suppressedTaskCommandCount = 0;
@@ -985,6 +986,36 @@ namespace
             return;
         PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER);
         g_pedSetDefaultDecisionMaker(ped);
+    }
+
+    bool ShouldIssueProtectTaskForOfficer(int pedHandle, uint64_t now)
+    {
+        const auto found = std::find(g_protectTaskIssuedHandles.begin(),
+            g_protectTaskIssuedHandles.end(), pedHandle);
+        if (found == g_protectTaskIssuedHandles.end())
+            return true;
+        const size_t index = static_cast<size_t>(found - g_protectTaskIssuedHandles.begin());
+        const uint64_t lastIssuedAt = index < g_protectTaskIssuedAtMs.size()
+            ? g_protectTaskIssuedAtMs[index] : 0;
+        return policeai::ShouldIssueDefensiveShootTask(true, now, lastIssuedAt,
+            policeai::kDefensiveShootTaskRefreshMs);
+    }
+
+    void MarkProtectTaskIssued(int pedHandle, uint64_t now)
+    {
+        const auto found = std::find(g_protectTaskIssuedHandles.begin(),
+            g_protectTaskIssuedHandles.end(), pedHandle);
+        if (found == g_protectTaskIssuedHandles.end())
+        {
+            g_protectTaskIssuedHandles.push_back(pedHandle);
+            g_protectTaskIssuedAtMs.push_back(now);
+            return;
+        }
+        const size_t index = static_cast<size_t>(found - g_protectTaskIssuedHandles.begin());
+        if (index < g_protectTaskIssuedAtMs.size())
+            g_protectTaskIssuedAtMs[index] = now;
+        else
+            g_protectTaskIssuedAtMs.resize(g_protectTaskIssuedHandles.size(), now);
     }
 
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
@@ -6156,6 +6187,7 @@ namespace
                 g_suspectHandle = -1;
                 g_followFootstepsIssuedHandles.clear();
                 g_protectTaskIssuedHandles.clear();
+        g_protectTaskIssuedAtMs.clear();
                 g_lastOrderMs = 0;
 
                 BeginSwatHelicopterDeparture(player, now);
@@ -6681,6 +6713,7 @@ namespace
     {
         g_followFootstepsIssuedHandles.clear();
         g_protectTaskIssuedHandles.clear();
+        g_protectTaskIssuedAtMs.clear();
         g_sharedProtectionAssignments.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
@@ -7258,7 +7291,9 @@ namespace
                     if (assignment.suspectHandle < 0)
                         continue;
 
-                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, player);
+                    void* rawAttacker = g_getPed ? g_getPed(assignment.suspectHandle) : nullptr;
+                    const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
+                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, player, allowVehicleAttacker);
                     const int confirmedAttackerHandle = FindNearestAttacker(protectedPed, 60.0f);
                     const bool stillHostile = attacker && confirmedAttackerHandle == assignment.suspectHandle;
                     if (stillHostile && g_getPedRef &&
@@ -7322,6 +7357,7 @@ namespace
                             ScriptCommand(0x0687).I(handle).Run();
                     }
                     g_protectTaskIssuedHandles.clear();
+        g_protectTaskIssuedAtMs.clear();
                 }
 
                 bool hasActiveThreat = false;
@@ -7352,8 +7388,11 @@ namespace
                             ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) || sharedRideAlongPending ||
                             (g_convoyModeActive && IsAssignedConvoyOfficer(handle)))
                             continue;
+                        void* rawAttacker = assignment.suspectHandle >= 0 && g_getPed
+                            ? g_getPed(assignment.suspectHandle) : nullptr;
+                        const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = assignment.suspectHandle >= 0
-                            ? GetAttackerByHandle(assignment.suspectHandle, player) : nullptr;
+                            ? GetAttackerByHandle(assignment.suspectHandle, player, allowVehicleAttacker) : nullptr;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
@@ -7363,7 +7402,7 @@ namespace
                                 ScriptCommand(0x05D9).I(handle).I(assignment.playerHandle).I(2500).F(1.5f).Run();
                             continue;
                         }
-                        if (std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
+                        if (!ShouldIssueProtectTaskForOfficer(handle, now))
                             continue;
                         if (g_swatTeamActive)
                         {
@@ -7371,14 +7410,16 @@ namespace
                             ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                             ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                         }
-                        // Avoid constructing GTA's complex kill-on-foot task from the
-                        // AML application-tick hook. The native task constructor is the
-                        // suspected crash point on Android 2.11.311. Reapply the ped's
-                        // original decision maker and let GTA's own combat AI react.
-                        RestoreDefaultDecisionMakerForHandle(handle);
-                        g_protectTaskIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker for connected player %d. hostile=%d explicit_kill_task=disabled.",
-                            handle, assignment.playerHandle, assignment.suspectHandle);
+                        // Use GTA's standard bounded TASK_SHOOT_AT_CHAR command.
+                        // This avoids the complex TASK_KILL_CHAR_ON_FOOT constructor
+                        // that previously crashed on Android 2.11.311. The task is
+                        // refreshed before expiry, not every game tick.
+                        ScriptCommand(0x0634).I(handle).I(assignment.suspectHandle)
+                            .I(static_cast<int>(policeai::kDefensiveShootTaskDurationMs)).Run();
+                        MarkProtectTaskIssued(handle, now);
+                        WriteLog("INFO", "Backup officer %d issued native TASK_SHOOT_AT_CHAR against confirmed attacker %d for connected player %d. duration_ms=%llu.",
+                            handle, assignment.suspectHandle, assignment.playerHandle,
+                            static_cast<unsigned long long>(policeai::kDefensiveShootTaskDurationMs));
                     }
                 }
                 g_lastOrderMs = now;
@@ -7420,7 +7461,7 @@ namespace
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 if (!officer || !g_getPedRef || !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
                     ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
-                    std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
+                    !ShouldIssueProtectTaskForOfficer(handle, now))
                     continue;
 
                 attacker = GetAttackerByHandle(suspectHandle, player,
@@ -7436,13 +7477,14 @@ namespace
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                // Avoid the native TASK_KILL_CHAR_ON_FOOT constructor here.
-                // GTA's default decision maker is restored instead so its own
-                // combat event system can handle the confirmed attacker.
-                RestoreDefaultDecisionMakerForHandle(handle);
-                g_protectTaskIssuedHandles.push_back(handle);
-                WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker. hostile=%d explicit_kill_task=disabled.",
-                    handle, suspectHandle);
+                // Use GTA's standard bounded shooting task instead of the
+                // crash-prone complex kill-on-foot task.
+                ScriptCommand(0x0634).I(handle).I(suspectHandle)
+                    .I(static_cast<int>(policeai::kDefensiveShootTaskDurationMs)).Run();
+                MarkProtectTaskIssued(handle, now);
+                WriteLog("INFO", "Backup officer %d issued native TASK_SHOOT_AT_CHAR against confirmed attacker %d. duration_ms=%llu.",
+                    handle, suspectHandle,
+                    static_cast<unsigned long long>(policeai::kDefensiveShootTaskDurationMs));
             }
         }
         g_lastOrderMs = now;
@@ -7879,7 +7921,9 @@ namespace
             return false;
         }
 
-        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
+        // The working backup-request phrase uses both flags. Apply the same
+        // native override-silence and force-audible behavior to LAPD1 contexts.
+        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, true, true, false);
         if (soundId < 0)
         {
             // A missing/temporarily unavailable phrase must not consume the
@@ -7890,7 +7934,7 @@ namespace
         }
 
         g_lapd1NextVoiceAttemptMs = now + 1200;
-        WriteLog("DEBUG", "LAPD1 native speech context %u started with sound ID %d.", (unsigned)context, (int)soundId);
+        WriteLog("DEBUG", "LAPD1 native speech context %u started with sound ID %d. override_silence=1 force_audible=1.", (unsigned)context, (int)soundId);
         return true;
     }
 
