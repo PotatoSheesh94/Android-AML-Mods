@@ -2,9 +2,6 @@
 
 namespace policeai
 {
-    // SA:COOP uses the existing WirePedState::extra byte. X_BACKUP is a
-    // separate bit from X_WAVE and does not alter the network packet layout.
-    constexpr unsigned char kBackupOfficerSyncExtraFlag = 1u << 1;
     constexpr int kBackupOfficerBlipColor = 2; // BLIP_COLOUR_BLUE
     constexpr int kBackupOfficerBlipScale = 2;
     constexpr unsigned long long kBackupOfficerBlipScanIntervalMs = 500;
