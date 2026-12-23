@@ -16,6 +16,7 @@
 #include "include/convoy_driving_policy.h"
 #include "include/officer_combat_policy.h"
 #include "include/shared_protection_policy.h"
+#include "include/shared_protection_policy.h"
 #include "include/backup_arrival_policy.h"
 #include "include/backup_driving_policy.h"
 #include "include/backup_request_policy.h"
@@ -106,6 +107,12 @@ namespace
     {
         int officerHandle = -1;
         uint64_t lastIssuedAtMs = 0;
+    };
+
+    struct SharedProtectionAssignment
+    {
+        int playerHandle = -1;
+        int suspectHandle = -1;
     };
 
     struct ConvoyCruiser
@@ -364,6 +371,7 @@ namespace
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
+    std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
     int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
@@ -1053,104 +1061,79 @@ namespace
     // only when GTA's live acquaintance table marks them hostile to the player,
     // a SA:COOP player ped type, or the managed backup group. Other peds qualify
     // only when GTA confirms that they are actively aiming at a protected target.
-    int FindNearestPreemptiveThreat(void* player, float maxDistance)
+    int FindNearestPreemptiveThreatForPlayer(void* protectedPlayer, float maxDistance, const std::vector<int>& claimedTargets)
     {
-        if (!player || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+        if (!protectedPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
             return -1;
-
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
+        if (!pool) return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0)
-            return -1;
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        const Vec3 playerPosition = PedPosition(player);
-        const float maxDistanceSquared = maxDistance * maxDistance;
-        std::vector<int> protectedTargets;
-        protectedTargets.reserve(g_officers.size() + 5);
-        protectedTargets.push_back(playerHandle);
-
-        // Include nearby SA:COOP player copies. Their model can be any skin,
-        // but their native PLAYER2 ped type remains stable and protected.
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == playerHandle)
-                continue;
-            void* ped = g_getPed(handle);
-            if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area ||
-                !policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)))
-                continue;
-            if (DistanceSquared(playerPosition, PedPosition(ped)) <= 8100.0f)
-                protectedTargets.push_back(handle);
-        }
-
-        // Backup officers are protected targets too. A hostile mission actor
-        // near any protected team member can trigger a preemptive response.
-        for (int handle : g_officers)
-        {
-            void* officer = g_getPed(handle);
-            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)officer + kPedArea) != area)
-                continue;
-            protectedTargets.push_back(handle);
-        }
-
-        float bestDistance = maxDistanceSquared;
+        if (!map || size <= 0) return -1;
+        const int playerHandle = g_getPedRef(protectedPlayer);
+        if (playerHandle < 0) return -1;
+        const int8_t area = *(int8_t*)((uint8_t*)protectedPlayer + kPedArea);
+        const Vec3 origin = PedPosition(protectedPlayer);
+        float bestDistance = maxDistance * maxDistance;
         int bestHandle = -1;
         for (int i = 0; i < size; ++i)
         {
-            if (map[i] < 0)
-                continue;
+            if (map[i] < 0) continue;
             const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == playerHandle || IsOfficerHandle(handle))
+            if (handle == playerHandle || IsOfficerHandle(handle) ||
+                !policeai::IsUnclaimedSharedThreatTarget(handle, claimedTargets.data(), claimedTargets.size()))
                 continue;
-
             void* candidate = g_getPed(handle);
-            if (!candidate || *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+            if (!candidate || !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
+                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
-
             const int pedType = *(int32_t*)((uint8_t*)candidate + kPedType);
-            if (policeai::IsProtectedPlayerPedType(pedType) ||
-                pedType == kCopPedType || IsOfficerHandle(handle))
-                continue;
-
-            // This deliberately checks live GTA relationships for every ped
-            // type, not only mission actors. Neutral pedestrians stay ignored.
-            const bool hostileActor = IsHostilePedTypeToProtectedTeam(pedType);
             if (!policeai::ShouldEngagePreemptiveThreat(
-                    hostileActor,
+                    IsHostilePedTypeToProtectedTeam(pedType),
                     policeai::IsProtectedPlayerPedType(pedType),
                     pedType == kCopPedType, IsOfficerHandle(handle)))
                 continue;
-
-            float nearestDistance = maxDistanceSquared;
-            for (int targetHandle : protectedTargets)
+            const float distance = DistanceSquared(origin, PedPosition(candidate));
+            if (distance < bestDistance)
             {
-                void* target = g_getPed(targetHandle);
-                if (!target)
-                    continue;
-                const float distance = DistanceSquared(PedPosition(candidate), PedPosition(target));
-                if (distance < nearestDistance)
-                    nearestDistance = distance;
+                bestDistance = distance;
+                bestHandle = handle;
             }
-            if (nearestDistance >= bestDistance)
-                continue;
-
-            bestDistance = nearestDistance;
-            bestHandle = handle;
         }
         return bestHandle;
+    }
+
+    // The local player is first, followed by every live streamed PLAYER2 copy.
+    // SA:COOP changes a remote player's model for skins, not its ped type.
+    std::vector<int> CollectProtectedPlayerHandles(void* localPlayer)
+    {
+        std::vector<int> players;
+        if (!localPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return players;
+        const int localHandle = g_getPedRef(localPlayer);
+        if (localHandle < 0) return players;
+        players.push_back(localHandle);
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool) return players;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0) return players;
+        const int8_t area = *(int8_t*)((uint8_t*)localPlayer + kPedArea);
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0) continue;
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (handle == localHandle) continue;
+            void* ped = g_getPed(handle);
+            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area ||
+                *(int32_t*)((uint8_t*)ped + kPedType) != 1)
+                continue;
+            players.push_back(handle);
+        }
+        return players;
     }
 
     // Collect the local player and nearby SA:COOP player copies currently
@@ -5282,6 +5265,7 @@ namespace
     {
         g_followFootstepsIssuedHandles.clear();
         g_protectTaskIssuedHandles.clear();
+        g_sharedProtectionAssignments.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
         g_protectVehicleHandle = -1;
@@ -5293,36 +5277,27 @@ namespace
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         if (!player || g_officers.empty()) return;
-
-        // Damage attribution is a script-opcode query over the live ped pool.
-        // Keep it off the per-frame hot path, especially during sustained
-        // gunfire or melee damage in SA:COOP.
-        if (g_lastAutomaticDefenseScanMs &&
-            now >= g_lastAutomaticDefenseScanMs &&
+        if (g_lastAutomaticDefenseScanMs && now >= g_lastAutomaticDefenseScanMs &&
             now - g_lastAutomaticDefenseScanMs < 200)
             return;
         g_lastAutomaticDefenseScanMs = now;
+
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
             int attackingVehicleHandle = -1;
-            const int vehicleDriverHandle =
-                FindNearestVehicleAttacker(officer, 55.0f, attackingVehicleHandle);
+            const int vehicleDriverHandle = FindNearestVehicleAttacker(officer, 55.0f, attackingVehicleHandle);
             if (vehicleDriverHandle >= 0)
             {
-                // Clear the one-shot damage event so the same impact cannot
-                // repeatedly restart the defensive task on every update tick.
                 ScriptCommand(0x054E).I(officerHandle).Run();
                 SetMode(OfficerMode::Protect, vehicleDriverHandle);
                 g_protectVehicleHandle = attackingVehicleHandle;
-                WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.",
-                    officerHandle, attackingVehicleHandle, vehicleDriverHandle);
+                WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.", officerHandle, attackingVehicleHandle, vehicleDriverHandle);
                 Toast("Police AI: officers firing at a vehicle that struck a teammate.");
                 return;
             }
-
             const int attackerHandle = FindNearestAttacker(officer, 55.0f);
             if (attackerHandle < 0) continue;
             ScriptCommand(0x054E).I(officerHandle).Run();
@@ -5331,44 +5306,47 @@ namespace
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
         }
-        // Automatic threat response only interrupts idle team behavior.
-        // Proximity and criminal classifications are never threat signals.
-        if (!policeai::ShouldAutoDefend(
-            g_mode == OfficerMode::Follow,
-            g_mode == OfficerMode::Guard,
-            g_mode == OfficerMode::Hold))
+
+        if (!policeai::ShouldAutoDefend(g_mode == OfficerMode::Follow,
+                g_mode == OfficerMode::Guard, g_mode == OfficerMode::Hold))
             return;
 
-        // React to any NPC GTA currently classifies as hostile to the player
-        // or backup group, including ambient non-mission gang and criminal peds.
-        const int preemptiveThreatHandle = FindNearestPreemptiveThreat(player, 60.0f);
-        if (preemptiveThreatHandle >= 0)
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+        std::vector<int> claimedThreats;
+        std::vector<SharedProtectionAssignment> assignments;
+        assignments.reserve(protectedPlayers.size());
+        int firstThreatHandle = -1;
+        for (int playerHandle : protectedPlayers)
         {
-            SetMode(OfficerMode::Protect, preemptiveThreatHandle);
-            WriteLog("INFO", "Preemptive threat response activated. hostile mission or ambient NPC near a protected player/officer. target=%d. No damage event was required.", preemptiveThreatHandle);
-            Toast("Police AI: officers spotted a hostile threat and are engaging.");
+            void* protectedPed = g_getPed ? g_getPed(playerHandle) : nullptr;
+            if (!protectedPed || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed)))
+                continue;
+            const int threatHandle = FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats);
+            assignments.push_back({playerHandle, threatHandle});
+            if (threatHandle >= 0)
+            {
+                claimedThreats.push_back(threatHandle);
+                if (firstThreatHandle < 0) firstThreatHandle = threatHandle;
+            }
+        }
+        if (firstThreatHandle >= 0)
+        {
+            SetMode(OfficerMode::Protect, firstThreatHandle);
+            g_sharedProtectionAssignments = assignments;
+            WriteLog("INFO", "Shared protection activated for %zu connected player(s). %zu distinct hostile NPC target(s) assigned across backup squads. First target=%d.",
+                assignments.size(), claimedThreats.size(), firstThreatHandle);
+            Toast("Police AI: backup squads are protecting nearby players.");
             return;
         }
 
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
         if (attackerHandle >= 0)
         {
-            // Do not clear the player's global damage state. Other game
-            // systems and SA:COOP may still be consuming that event. Protect
-            // mode itself prevents this same event from re-triggering every tick.
             SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
+            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by local-player damage attribution.", attackerHandle);
             Toast("Police AI: officers responding to an attacker who damaged you.");
-            return;
         }
-
-
-
-        // Backups only defend the local player and managed officers here.
-        // SA:COOP remote player copies are damage-proof on this client and
-        // route authoritative damage through G_DAMAGE to their owner. A local
-        // 051A scan cannot reliably attribute hits on those remote copies.
-        // Never treat a remote copy's health update as a local damage event.
     }
 
     bool EnsureAnimationLoaded(const char* block)
@@ -5546,52 +5524,39 @@ namespace
         if (!player || g_mode != OfficerMode::Follow || g_officers.empty() ||
             (g_lastFollowRecoveryMs && now - g_lastFollowRecoveryMs < 3000))
             return;
-
-        const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
-        const std::vector<int> protectedPlayers = CollectNearbyProtectedPlayers(player, 90.0f);
-        if (protectedPlayers.empty())
-            return;
-
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+        if (protectedPlayers.empty()) return;
         bool recoveredAny = false;
-        const float twoPi = 6.2831853f;
-        const size_t count = g_officers.size();
-        for (size_t i = 0; i < count; ++i)
+        const size_t playersCount = protectedPlayers.size();
+        const size_t perPlayerCount = std::max<size_t>(1, (g_officers.size() + playersCount - 1) / playersCount);
+        for (size_t i = 0; i < g_officers.size(); ++i)
         {
             const int handle = g_officers[i];
+            const size_t playerIndex = policeai::SharedProtectionPlayerIndex(i, playersCount);
+            const int targetHandle = protectedPlayers[playerIndex];
+            void* targetPlayer = g_getPed ? g_getPed(targetHandle) : nullptr;
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || officer == player ||
+            if (!officer || !targetPlayer || officer == targetPlayer ||
                 *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)officer + kPedArea) != playerArea ||
-                IsInVehicle(officer) ||
-                (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
+                *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)targetPlayer + kPedArea) ||
+                IsInVehicle(officer) || (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                 g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
                 std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                 continue;
-
-            const int assignedPlayerHandle = ResolveSharedProtectionTarget(handle, officer, protectedPlayers);
-            void* assignedPlayer = assignedPlayerHandle >= 0 && g_getPed ? g_getPed(assignedPlayerHandle) : nullptr;
-            if (!assignedPlayer || !policeai::ShouldTeleportDistantOfficer(
-                    DistanceSquared(PedPosition(officer), PedPosition(assignedPlayer))))
+            const Vec3 targetPosition = PedPosition(targetPlayer);
+            if (!policeai::ShouldTeleportDistantOfficer(DistanceSquared(PedPosition(officer), targetPosition)))
                 continue;
-
-            // Recover each officer beside their assigned connected player.
-            const float angle = ((float)i / (float)std::max<size_t>(1, count)) * twoPi;
-            const Vec3 assignedPosition = PedPosition(assignedPlayer);
-            const Vec3 destination{
-                assignedPosition.x + std::cos(angle) * 3.5f,
-                assignedPosition.y + std::sin(angle) * 3.5f,
-                assignedPosition.z
-            };
-            if (ScriptCommand(0x00A1).I(handle)
-                    .F(destination.x).F(destination.y).F(destination.z).Run())
+            const size_t squadSlot = i / playersCount;
+            const float angle = ((float)squadSlot / (float)perPlayerCount) * 6.2831853f;
+            const Vec3 destination{targetPosition.x + std::cos(angle) * 3.5f,
+                targetPosition.y + std::sin(angle) * 3.5f, targetPosition.z};
+            if (ScriptCommand(0x00A1).I(handle).F(destination.x).F(destination.y).F(destination.z).Run())
             {
                 recoveredAny = true;
-                WriteLog("INFO", "Teleported distant on-foot backup officer %d near the player after exceeding the follow recovery distance.", handle);
+                WriteLog("INFO", "Recovered distant backup officer %d near assigned connected player %d.", handle, targetHandle);
             }
         }
-
-        if (recoveredAny)
-            g_lastFollowRecoveryMs = now;
+        if (recoveredAny) g_lastFollowRecoveryMs = now;
     }
 
     void ApplyMode(void* player, uint64_t now)
@@ -5626,54 +5591,37 @@ namespace
         const Vec3 playerPosition = PedPosition(player);
 
         if (g_mode == OfficerMode::Follow)
-            RecoverDistantFollowOfficers(player, now);
-
-        if (g_mode == OfficerMode::Follow)
         {
-            const std::vector<int> protectedPlayers = CollectNearbyProtectedPlayers(player, 90.0f);
-            for (int handle : g_officers)
+            const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+            const size_t playersCount = protectedPlayers.size();
+            for (size_t officerIndex = 0; officerIndex < g_officers.size() && playersCount > 0; ++officerIndex)
             {
-                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (!officer || IsInVehicle(officer) ||
-                        (g_convoyModeActive &&
-                         (IsAssignedConvoyOfficer(handle) ||
-                          (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                              g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
-                        g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
-                        std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
-                        continue;
-                    const int targetPlayerHandle = ResolveSharedProtectionTarget(handle, officer, protectedPlayers);
-                    void* targetPlayer = targetPlayerHandle >= 0 && g_getPed ? g_getPed(targetPlayerHandle) : nullptr;
-                    if (!targetPlayer || !g_getPedRef ||
-                        !policeai::IsCurrentPedHandle(targetPlayerHandle, g_getPedRef(targetPlayer)))
-                        continue;
-                    const Vec3 targetPosition = PedPosition(targetPlayer);
-                    const bool followTaskAlreadyIssued =
-                        std::find(g_followFootstepsIssuedHandles.begin(),
-                                  g_followFootstepsIssuedHandles.end(), handle) !=
-                        g_followFootstepsIssuedHandles.end();
-                    // Reassert the SWAT loadout on the ground because native
-                    // cop AI may have changed the selected slot before the
-                    // mission-type conversion. This is not issued during rappel.
-                    if (g_swatTeamActive)
-                    {
-                        GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
-                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                    }
-                    // TASK_FOLLOW_FOOTSTEPS follows a trail, not the player as
-                    // a live moving target. Use GTA's native GOTO_CHAR_ON_FOOT
-                    // task so officers actively close distance to the player.
-                    // Refresh the finite goto task frequently enough to follow
-                    // a moving player. Keep the arrival radius tight so officers
-                    // do not stop several metres behind, and avoid restarting a
-                    // task when already close enough to the player.
-                    if (DistanceSquared(PedPosition(officer), targetPosition) > 3.24f)
-                        ScriptCommand(0x05D9).I(handle).I(targetPlayerHandle).I(2500).F(1.5f).Run();
-                    if (!followTaskAlreadyIssued)
-                    {
-                        g_followFootstepsIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Assigned native TASK_GOTO_CHAR_ON_FOOT to backup officer %d for protected player %d.", handle, targetPlayerHandle);
-                    }
+                const int handle = g_officers[officerIndex];
+                const size_t playerIndex = policeai::SharedProtectionPlayerIndex(officerIndex, playersCount);
+                const int targetHandle = protectedPlayers[playerIndex];
+                void* targetPlayer = g_getPed ? g_getPed(targetHandle) : nullptr;
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer || !targetPlayer || officer == targetPlayer || IsInVehicle(officer) ||
+                    (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
+                    (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
+                        g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
+                    g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
+                    std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
+                    continue;
+                const bool followTaskAlreadyIssued =
+                    std::find(g_followFootstepsIssuedHandles.begin(), g_followFootstepsIssuedHandles.end(), handle) != g_followFootstepsIssuedHandles.end();
+                if (g_swatTeamActive)
+                {
+                    GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                    ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                }
+                if (DistanceSquared(PedPosition(officer), PedPosition(targetPlayer)) > 3.24f)
+                    ScriptCommand(0x05D9).I(handle).I(targetHandle).I(2500).F(1.5f).Run();
+                if (!followTaskAlreadyIssued)
+                {
+                    g_followFootstepsIssuedHandles.push_back(handle);
+                    WriteLog("INFO", "Assigned backup officer %d to follow connected player %d.", handle, targetHandle);
+                }
             }
         }
         else if (g_mode == OfficerMode::Hold)
@@ -5689,21 +5637,23 @@ namespace
         }
         else if (g_mode == OfficerMode::Guard)
         {
-            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            const float count = (float)std::max<size_t>(1, g_officers.size());
-            for (size_t i = 0; i < g_officers.size(); ++i)
+            const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+            const size_t playersCount = protectedPlayers.size();
+            const size_t perPlayerCount = playersCount > 0
+                ? std::max<size_t>(1, (g_officers.size() + playersCount - 1) / playersCount) : 1;
+            for (size_t i = 0; i < g_officers.size() && playersCount > 0; ++i)
             {
-                const float angle = ((float)i / count) * 6.2831853f;
-                Vec3 target{
-                    playerPosition.x + std::cos(angle) * 4.5f,
-                    playerPosition.y + std::sin(angle) * 4.5f,
-                    playerPosition.z
-                };
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i]))
-                    continue;
+                const size_t playerIndex = policeai::SharedProtectionPlayerIndex(i, playersCount);
+                const int targetHandle = protectedPlayers[playerIndex];
+                void* targetPlayer = g_getPed ? g_getPed(targetHandle) : nullptr;
+                const size_t squadSlot = i / playersCount;
+                const float angle = ((float)squadSlot / (float)perPlayerCount) * 6.2831853f;
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i])) continue;
                 void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
-                if (!officer || IsInVehicle(officer))
-                    continue;
+                if (!officer || !targetPlayer || IsInVehicle(officer)) continue;
+                const Vec3 anchor = PedPosition(targetPlayer);
+                const Vec3 target{anchor.x + std::cos(angle) * 4.5f,
+                    anchor.y + std::sin(angle) * 4.5f, anchor.z};
                 if (DistanceSquared(PedPosition(officer), target) > 2.25f)
                 {
                     GoTo(g_officers[i], target, 4, 2200);
@@ -5714,13 +5664,82 @@ namespace
                     if (PlayAnimation(g_officers[i], "Coplook_loop", "COP_AMBIENT", true, -1))
                         g_guardAnimated.push_back(g_officers[i]);
                 }
-                if (playerHandle >= 0 &&
-                    std::find(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]) == g_guardAnimated.end())
-                    LookAt(g_officers[i], playerHandle);
+                if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]) == g_guardAnimated.end())
+                    LookAt(g_officers[i], targetHandle);
             }
         }
         else if (g_mode == OfficerMode::Protect)
         {
+            if (!g_sharedProtectionAssignments.empty())
+            {
+                bool hasActiveThreat = false;
+                for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
+                {
+                    void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
+                    if (!protectedPed || !g_getPedRef ||
+                        !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
+                    {
+                        assignment.suspectHandle = -1;
+                        continue;
+                    }
+                    if (assignment.suspectHandle < 0) continue;
+                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, player);
+                    if (attacker && g_getPedRef &&
+                        policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
+                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f)
+                        hasActiveThreat = true;
+                    else
+                        assignment.suspectHandle = -1;
+                }
+                if (!hasActiveThreat)
+                {
+                    WriteLog("INFO", "Shared protection threats cleared or left their assigned player areas. Returning squads to their assigned connected players.");
+                    SetMode(OfficerMode::Follow);
+                    return;
+                }
+                for (size_t officerIndex = 0; officerIndex < g_officers.size(); ++officerIndex)
+                {
+                    const int handle = g_officers[officerIndex];
+                    const size_t assignmentIndex = policeai::SharedProtectionPlayerIndex(
+                        officerIndex, g_sharedProtectionAssignments.size());
+                    const SharedProtectionAssignment& assignment = g_sharedProtectionAssignments[assignmentIndex];
+                    void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    if (!officer || !protectedPed || officer == protectedPed || !g_getPedRef ||
+                        !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
+                        ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
+                        (g_convoyModeActive && IsAssignedConvoyOfficer(handle)))
+                        continue;
+                    void* attacker = assignment.suspectHandle >= 0
+                        ? GetAttackerByHandle(assignment.suspectHandle, player) : nullptr;
+                    const bool validAssignedThreat = attacker && g_getPedRef &&
+                        policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
+                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
+                    if (!validAssignedThreat)
+                    {
+                        if (DistanceSquared(PedPosition(officer), PedPosition(protectedPed)) > 3.24f)
+                            ScriptCommand(0x05D9).I(handle).I(assignment.playerHandle).I(2500).F(1.5f).Run();
+                        continue;
+                    }
+                    if (std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
+                        continue;
+                    if (g_swatTeamActive)
+                    {
+                        GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                        ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
+                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                    }
+                    ScriptCommand(0x05E2).I(handle).I(assignment.suspectHandle).Run();
+                    g_protectTaskIssuedHandles.push_back(handle);
+                    WriteLog("INFO", "Backup officer %d assigned to protect connected player %d from hostile NPC %d.",
+                        handle, assignment.playerHandle, assignment.suspectHandle);
+                }
+                g_lastOrderMs = now;
+                return;
+            }
+
+            // Legacy single-suspect response remains for confirmed local-player
+            // damage and damage to managed backup officers.
             // GTA can delete or recycle a ped handle between damage attribution
             // and this controller tick. Resolve the suspect again before combat.
             const int suspectHandle = g_suspectHandle;
