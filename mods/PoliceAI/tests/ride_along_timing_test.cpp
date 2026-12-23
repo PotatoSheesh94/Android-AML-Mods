@@ -288,6 +288,15 @@ int main()
     assert(ShouldIssueDefensiveShootTask(true, 9000, 1000, kDefensiveShootTaskRefreshMs));
     assert(ShouldIssueDefensiveShootTask(true, 999, 1000, kDefensiveShootTaskRefreshMs));
 
+    using policeai::kConfirmedThreatRetentionMs;
+    using policeai::ShouldRetainConfirmedThreat;
+    assert(kConfirmedThreatRetentionMs == 15000);
+    assert(ShouldRetainConfirmedThreat(10000, 5000, kConfirmedThreatRetentionMs));
+    assert(ShouldRetainConfirmedThreat(20000, 5000, kConfirmedThreatRetentionMs));
+    assert(!ShouldRetainConfirmedThreat(20001, 5000, kConfirmedThreatRetentionMs));
+    assert(!ShouldRetainConfirmedThreat(4000, 5000, kConfirmedThreatRetentionMs));
+    assert(!ShouldRetainConfirmedThreat(10000, 0, kConfirmedThreatRetentionMs));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
