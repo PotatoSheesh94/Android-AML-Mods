@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.80, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.81, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1476,57 +1476,6 @@ namespace
             IsHostilePedTypeToPlayerType(pedType, 1);
     }
 
-    // Select all nearby NPCs that GTA's live acquaintance table marks as
-    // hostile to the local player, SA:COOP player copies, or backup officers.
-    // This includes ambient non-mission gang and criminal pedestrians.
-    // only when GTA's live acquaintance table marks them hostile to the player,
-    // a SA:COOP player ped type, or the managed backup group. Other peds qualify
-    // only when GTA confirms that they are actively aiming at a protected target.
-    int FindNearestPreemptiveThreatForPlayer(void* protectedPlayer, float maxDistance, const std::vector<int>& claimedTargets)
-    {
-        if (!protectedPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
-            return -1;
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool) return -1;
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return -1;
-        const int playerHandle = g_getPedRef(protectedPlayer);
-        if (playerHandle < 0) return -1;
-        const int8_t area = *(int8_t*)((uint8_t*)protectedPlayer + kPedArea);
-        const Vec3 origin = PedPosition(protectedPlayer);
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0) continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == playerHandle || IsOfficerHandle(handle) ||
-                !policeai::IsUnclaimedSharedThreatTarget(handle, claimedTargets.data(), claimedTargets.size()))
-                continue;
-            void* candidate = g_getPed(handle);
-            if (!candidate || IsSaCoopPlayerCopy(candidate) ||
-                IsMirroredPoliceOfficerPed(candidate) ||
-                !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
-                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
-                continue;
-            const int pedType = *(int32_t*)((uint8_t*)candidate + kPedType);
-            if (!policeai::ShouldEngagePreemptiveThreat(
-                    IsHostilePedTypeToProtectedTeam(pedType),
-                    policeai::IsProtectedPlayerPedType(pedType),
-                    pedType == kCopPedType, IsOfficerHandle(handle)))
-                continue;
-            const float distance = DistanceSquared(origin, PedPosition(candidate));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestHandle = handle;
-            }
-        }
-        return bestHandle;
-    }
-
     // The local player is first, followed by every live streamed PLAYER2 copy.
     // SA:COOP changes a remote player's model for skins, not its ped type.
     std::vector<int> CollectProtectedPlayerHandles(void* localPlayer)
@@ -1903,8 +1852,9 @@ namespace
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
             const bool allowVehicle = IsInVehicle(candidate);
+            const bool activelyTargeting = IsPedAimingAtTarget(candidate, protectedTarget);
             if (!GetAttackerByHandle(candidateHandle, protectedTarget, allowVehicle) ||
-                !IsPedAimingAtTarget(candidate, protectedTarget))
+                !policeai::ShouldEngagePreemptiveThreat(false, activelyTargeting))
                 continue;
             const float distance = DistanceSquared(origin, PedPosition(candidate));
             if (distance < bestDistance)
