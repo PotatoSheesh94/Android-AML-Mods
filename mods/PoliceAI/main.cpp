@@ -383,7 +383,6 @@ namespace
     int g_playerLastDrivenHandle = -1;
     uint64_t g_playerOnFootSinceMs = 0;
     uint64_t g_dismountNextOrderMs = 0;
-    bool g_resumeEscortOnDrive = false;
     std::vector<int> g_dismountHandles;
     std::vector<Vec3> g_playerTrail; // where the player has driven, newest last
     Vec3 g_playerLastSample{};
@@ -3505,13 +3504,6 @@ namespace
             if (GetVehicleDriverHandle(current) != playerHandle)
                 return;
             g_playerLastDrivenHandle = current;
-            if (g_resumeEscortOnDrive)
-            {
-                g_resumeEscortOnDrive = false;
-                g_convoyModeActive = true;
-                g_convoyForceAll = true;
-                g_convoyExitStates.clear();
-            }
             return;
         }
 
@@ -3522,18 +3514,15 @@ namespace
 
         if (g_playerLastDrivenHandle >= 0)
         {
+            // Only officers who were passengers in the player's own vehicle
+            // should disembark. Escort-cruiser drivers and their passengers
+            // must remain in their assigned vehicles when the player gets out.
             for (int handle : g_officers)
                 if (g_getPed && g_getPed(handle) &&
-                    (GetPedVehicleHandle(handle) == g_playerLastDrivenHandle ||
-                     (g_convoyModeActive && IsAssignedConvoyOfficer(handle))))
+                    GetPedVehicleHandle(handle) == g_playerLastDrivenHandle)
                     g_dismountHandles.push_back(handle);
             g_playerLastDrivenHandle = -1;
             g_dismountNextOrderMs = 0;
-            if (g_convoyModeActive)
-            {
-                DeleteConvoyCruisers(); // releases borrowed cars, deletes nothing
-                g_resumeEscortOnDrive = true;
-            }
             g_lastOrderMs = 0;
         }
 
