@@ -1148,51 +1148,6 @@ namespace
     }
 
 
-    // SA:COOP remote players are player-type CPed copies (ped type 0 or 1)
-    // in the normal GTA pedestrian pool. Player-type peds are excluded as
-    // attackers by FindNearestAttacker, so backups cannot target teammates.
-    int FindNearestCoopPlayerAttacker(void* localPlayer, float maxDistance)
-    {
-        if (!localPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
-            return -1;
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool) return -1;
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return -1;
-        const int localHandle = g_getPedRef(localPlayer);
-        if (localHandle < 0) return -1;
-        const Vec3 origin = PedPosition(localPlayer);
-        const int8_t area = *(int8_t*)((uint8_t*)localPlayer + kPedArea);
-        float bestVictimDistance = maxDistance * maxDistance;
-        int bestAttacker = -1;
-        int bestVictim = -1;
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0) continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == localHandle || IsOfficerHandle(handle)) continue;
-            void* remotePlayer = g_getPed(handle);
-            if (!remotePlayer) continue;
-            const int pedType = *(int32_t*)((uint8_t*)remotePlayer + kPedType);
-            const bool alive = *(float*)((uint8_t*)remotePlayer + kPedHealth) > 0.0f;
-            const bool sameArea = *(int8_t*)((uint8_t*)remotePlayer + kPedArea) == area;
-            const float distance = DistanceSquared(origin, PedPosition(remotePlayer));
-            if (!policeai::ShouldScanCoopPlayerForDefense(
-                    pedType, alive, sameArea, distance < bestVictimDistance))
-                continue;
-            const int attacker = FindNearestAttacker(remotePlayer, 55.0f);
-            if (attacker < 0) continue;
-            bestVictimDistance = distance;
-            bestAttacker = attacker;
-            bestVictim = handle;
-        }
-        if (bestAttacker >= 0)
-            WriteLog("INFO", "Nearby SA:COOP player under attack. victim_player=%d attacker=%d. Backup officers are providing protection.",
-                bestVictim, bestAttacker);
-        return bestAttacker;
-    }
-
     void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
     {
         if (officer < 0 || !g_getPed)
@@ -4930,19 +4885,13 @@ namespace
             return;
         }
 
-        const int coopPlayerAttackerHandle =
-            FindNearestCoopPlayerAttacker(player, 55.0f);
-        if (coopPlayerAttackerHandle >= 0)
-        {
-            SetMode(OfficerMode::Protect, coopPlayerAttackerHandle);
-            WriteLog("INFO", "Officers entering defensive response for a nearby SA:COOP player. attacker=%d.",
-                coopPlayerAttackerHandle);
-            return;
-        }
 
-        // Backups never scan for or pursue unrelated criminals. They only
-        // enter combat when damage attribution confirms an attack on the
-        // player or one of the managed backup officers.
+
+        // Backups only defend the local player and managed officers here.
+        // SA:COOP remote player copies are damage-proof on this client and
+        // route authoritative damage through G_DAMAGE to their owner. A local
+        // 051A scan cannot reliably attribute hits on those remote copies.
+        // Never treat a remote copy's health update as a local damage event.
     }
 
     bool EnsureAnimationLoaded(const char* block)
