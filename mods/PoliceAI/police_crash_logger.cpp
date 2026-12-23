@@ -263,7 +263,7 @@ void InitializePoliceCrashLogger()
 
     dl_iterate_phdr(CollectModuleRanges, nullptr);
 
-    static const char ready[] = "INFO: native crash signal logger installed.\n";
+    static const char ready[] = "INFO: native crash signal logger installed. Fatal reports append to Download/policeai_crash.log.\n";
     WriteAll(g_crashLogFd, ready, sizeof(ready) - 1);
 
     struct sigaction action{};
