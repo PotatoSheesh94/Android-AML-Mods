@@ -1,0 +1,46 @@
+diff --git a/src/common/api/protocol/PedWire.h b/src/common/api/protocol/PedWire.h
+--- a/src/common/api/protocol/PedWire.h
++++ b/src/common/api/protocol/PedWire.h
+@@
+-    enum : uint8_t { X_WAVE = 1 };
++    enum : uint8_t {
++        X_WAVE = 1,
++        X_BACKUP = 2,  // a Police AI backup officer, shown on every SA:COOP client's map
++    };
+diff --git a/src/android/entities/ped/Peds.cpp b/src/android/entities/ped/Peds.cpp
+--- a/src/android/entities/ped/Peds.cpp
++++ b/src/android/entities/ped/Peds.cpp
+@@
+-    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
++    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
++    // Police AI creates its managed backup officers as PEDTYPE_MISSION4 (27).
++    // Identify them from their native model and active weapon, without borrowing
++    // CPed::bDontDragMeOutCar or changing any GTA vehicle behavior.
++    const int backupModel = Field<int16_t>(ped, kModel);
++    const int backupType = Field<int32_t>(ped, kPedType);
++    if (backupType == 27 &&
++        ((backupModel == 280 && s.weapon == 22) ||  // LAPD1, Colt .45
++         (backupModel == 285 && s.weapon == 28) ||  // SWAT, Micro SMG
++         (backupModel == 286 && s.weapon == 29) ||  // FBI, MP5
++         (backupModel == 287 && s.weapon == 31)))  // Soldier, M4
++        s.extra |= WirePedState::X_BACKUP;
+@@
+-    bool wave = (st.extra & WirePedState::X_WAVE) && !(st.flags & WirePedState::F_DEAD);
+-    if (wave && !np.blip) {
++    bool wave = (st.extra & WirePedState::X_WAVE) && !(st.flags & WirePedState::F_DEAD);
++    bool backup = ped && (st.extra & WirePedState::X_BACKUP) && !(st.flags & WirePedState::F_DEAD);
++    bool showBlip = wave || backup;
++    if (showBlip && !np.blip) {
+         Cmd(0x0187).I(np.handle).Out(&np.blip).Run();  // ADD_BLIP_FOR_CHAR
+-        if (np.blip) {
+-            Cmd(0x018B).I(np.blip).I(2).Run();
++        if (np.blip) {
++            if (backup) Cmd(0x0165).I(np.blip).I(2).Run();  // CHANGE_BLIP_COLOUR: blue
++            Cmd(0x018B).I(np.blip).I(backup ? 3 : 2).Run();  // map + radar for backups, radar for gang-war wave
+             Cmd(0x0168).I(np.blip).I(2).Run();
+         }
+-    } else if (!wave && np.blip) {
++    } else if (!showBlip && np.blip) {
+         Cmd(0x0164).I(np.blip).Run();
+         np.blip = 0;
+     }
