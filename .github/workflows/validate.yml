@@ -425,7 +425,7 @@ jobs:
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'Shared damage-confirmed protection activated for' mods/PoliceAI/main.cpp
+          grep -Fq 'Shared damage-confirmed protection activated or updated for' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           from pathlib import Path
           source = Path('mods/PoliceAI/main.cpp').read_text()
@@ -440,7 +440,7 @@ jobs:
           assert 'assignment.victimHandle' in controller, 'Shared defense must preserve the actual damage victim'
           assert 'ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle)' in controller, 'Vehicle attackers must be revalidated against damage attribution'
           assert 'ShouldRetainConfirmedThreat' in controller, 'A confirmed attacker must survive brief attribution loss'
-          assert 'alreadyAssigned' in defense_block, 'Officer damage attribution must not reset the same protection assignment repeatedly'
+          assert 'alreadyAssigned' in defense, 'Officer damage attribution must not reset the same protection assignment repeatedly'
           attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
           attacker_end = source.index('bool IsInVehicle(void* ped);', attacker_start)
           attacker_scan = source[attacker_start:attacker_end]
