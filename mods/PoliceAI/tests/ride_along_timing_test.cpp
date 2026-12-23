@@ -32,6 +32,13 @@ int main()
     assert(ResponseCruiseSpeed(10000.0f, 0) == 32.0f);
     assert(ResponseCruiseSpeed(10000.0f, 1) == 22.0f);
     assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, true) == 8.0f);
+    using policeai::IsPedestrianInResponsePath;
+    assert(IsPedestrianInResponsePath(1.0f, 0.0f));
+    assert(IsPedestrianInResponsePath(17.9f, 2.9f));
+    assert(!IsPedestrianInResponsePath(0.0f, 0.0f));
+    assert(!IsPedestrianInResponsePath(18.0f, 0.0f));
+    assert(!IsPedestrianInResponsePath(5.0f, 3.0f));
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
