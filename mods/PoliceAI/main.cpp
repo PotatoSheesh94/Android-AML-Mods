@@ -496,7 +496,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.66", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.70", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.69 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -6564,9 +6564,14 @@ namespace
                             ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                             ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                         }
-                        ScriptCommand(0x05E2).I(handle).I(assignment.suspectHandle).Run();
+                        // Avoid constructing GTA's complex kill-on-foot task from the
+                        // AML application-tick hook. The native task constructor is the
+                        // suspected crash point on Android 2.11.311. Reapply the ped's
+                        // original decision maker and let GTA's own combat AI react.
+                        if (g_pedSetDefaultDecisionMaker)
+                            g_pedSetDefaultDecisionMaker(officer);
                         g_protectTaskIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Backup officer %d assigned to protect connected player %d from hostile NPC %d.",
+                        WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker for connected player %d. hostile=%d explicit_kill_task=disabled.",
                             handle, assignment.playerHandle, assignment.suspectHandle);
                     }
                 }
@@ -6625,8 +6630,14 @@ namespace
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                ScriptCommand(0x05E2).I(handle).I(suspectHandle).Run();
+                // Avoid the native TASK_KILL_CHAR_ON_FOOT constructor here.
+                // GTA's default decision maker is restored instead so its own
+                // combat event system can handle the confirmed attacker.
+                if (g_pedSetDefaultDecisionMaker)
+                    g_pedSetDefaultDecisionMaker(officer);
                 g_protectTaskIssuedHandles.push_back(handle);
+                WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker. hostile=%d explicit_kill_task=disabled.",
+                    handle, suspectHandle);
             }
         }
         g_lastOrderMs = now;
