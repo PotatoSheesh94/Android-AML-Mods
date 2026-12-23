@@ -1138,7 +1138,6 @@ namespace
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
         if (!map || size <= 0) return players;
-        const int8_t area = *(int8_t*)((uint8_t*)localPlayer + kPedArea);
         for (int i = 0; i < size; ++i)
         {
             if (map[i] < 0) continue;
@@ -1147,9 +1146,10 @@ namespace
             void* ped = g_getPed(handle);
             if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area ||
                 *(int32_t*)((uint8_t*)ped + kPedType) != 1)
                 continue;
+            // Connected remote players remain eligible even when they are in
+            // a different GTA interior. Threat scans still use their own area.
             players.push_back(handle);
         }
         return players;
