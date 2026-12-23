@@ -25,6 +25,7 @@
 #include "include/backup_road_node_policy.h"
 #include "include/backup_blip_policy.h"
 #include "include/collision_suppression_policy.h"
+#include "include/native_crash_guard_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -221,6 +222,8 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
+    using ObjectRenderFn = void (*)(void*);
+    using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -245,6 +248,11 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    ObjectRenderFn g_originalObjectRender = nullptr;
+    CreateUpgradeAtomicFn g_originalCreateUpgradeAtomic = nullptr;
+    uintptr_t g_atomicModelInfoCreateInstance = 0;
+    uintptr_t g_damageAtomicModelInfoCreateInstance = 0;
+    uint8_t* g_damageAtomicCreateDamagedVersion = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -7278,6 +7286,73 @@ namespace
         g_lapd1VehicleIdlePoseActive = false;
     }
 
+    void HookObjectRender(void* object)
+    {
+        if (!object)
+            return;
+        void* rwObject = *reinterpret_cast<void**>((uint8_t*)object + 0x20);
+        if (!policeai::ShouldRenderObjectWithRwInstance(true, rwObject != nullptr))
+        {
+            static bool warningLogged = false;
+            if (!warningLogged)
+            {
+                WriteLog("WARN", "Skipped CObject::Render because the object's RenderWare instance is null. object=%p.",
+                    object);
+                warningLogged = true;
+            }
+            return;
+        }
+        if (g_originalObjectRender)
+            g_originalObjectRender(object);
+    }
+
+    void* HookCreateUpgradeAtomic(void* vehicle, void* modelInfo, const void* upgradePosn,
+        void* parentComponent, bool isDamaged)
+    {
+        if (!vehicle || !modelInfo)
+            return nullptr;
+
+        // The exact 2.11.311 CreateUpgradeAtomic implementation calls the
+        // model-info virtual CreateInstance() and immediately dereferences its
+        // result at +0x08 without checking for null. Atomic model info stores
+        // its source RenderWare object at +0x40. Damage-atomic model info uses
+        // +0x40 normally and +0x48 while the damaged-version flag is active.
+        void** vtable = *reinterpret_cast<void***>(modelInfo);
+        void* createInstanceMethod = vtable ? vtable[11] : nullptr;
+        void* sourceRwObject = nullptr;
+        bool recognizedModelInfo = false;
+        if ((uintptr_t)createInstanceMethod == g_atomicModelInfoCreateInstance)
+        {
+            recognizedModelInfo = true;
+            sourceRwObject = *reinterpret_cast<void**>((uint8_t*)modelInfo + 0x40);
+        }
+        else if ((uintptr_t)createInstanceMethod == g_damageAtomicModelInfoCreateInstance)
+        {
+            recognizedModelInfo = true;
+            const bool createDamagedVersion = g_damageAtomicCreateDamagedVersion &&
+                *g_damageAtomicCreateDamagedVersion != 0;
+            const size_t sourceOffset = createDamagedVersion ? 0x48 : 0x40;
+            sourceRwObject = *reinterpret_cast<void**>((uint8_t*)modelInfo + sourceOffset);
+        }
+
+        if (recognizedModelInfo &&
+            !policeai::ShouldCreateVehicleUpgradeAtomic(true, true, sourceRwObject != nullptr))
+        {
+            static bool warningLogged = false;
+            if (!warningLogged)
+            {
+                WriteLog("WARN", "Skipped CVehicle::CreateUpgradeAtomic because the upgrade model's source RenderWare instance is not loaded. vehicle=%p model_info=%p damaged=%d.",
+                    vehicle, modelInfo, isDamaged ? 1 : 0);
+                warningLogged = true;
+            }
+            return nullptr;
+        }
+
+        return g_originalCreateUpgradeAtomic
+            ? g_originalCreateUpgradeAtomic(vehicle, modelInfo, upgradePosn, parentComponent, isDamaged)
+            : nullptr;
+    }
+
     void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
     {
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
@@ -8455,6 +8530,14 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+        const uintptr_t objectRenderAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN7CObject6RenderEv");
+        const uintptr_t createUpgradeAtomicAddress = (uintptr_t)aml->GetSym(g_gameBase,
+            "_ZN8CVehicle19CreateUpgradeAtomicEP14CBaseModelInfoPK15UpgradePosnDescP7RwFrameb");
+        g_atomicModelInfoCreateInstance = (uintptr_t)aml->GetSym(g_gameBase, "_ZN16CAtomicModelInfo14CreateInstanceEv");
+        g_damageAtomicModelInfoCreateInstance = (uintptr_t)aml->GetSym(g_gameBase,
+            "_ZN22CDamageAtomicModelInfo14CreateInstanceEv");
+        g_damageAtomicCreateDamagedVersion = (uint8_t*)aml->GetSym(g_gameBase,
+            "_ZN22CDamageAtomicModelInfo23m_bCreateDamagedVersionE");
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
         else
@@ -8518,6 +8601,21 @@ namespace
         {
             WriteLog("WARN", "CVehicle::ProcessDrivingAnims hook unavailable. LAPD1 keeps the game's normal driving animation.");
         }
+        if (objectRenderAddress &&
+            aml->Hook((void*)objectRenderAddress, (void*)HookObjectRender,
+                      (void**)&g_originalObjectRender))
+            WriteLog("INFO", "CObject::Render null-RenderWare guard installed for Android 2.11.311.");
+        else
+            WriteLog("WARN", "CObject::Render null-RenderWare guard could not be installed.");
+
+        if (createUpgradeAtomicAddress && g_atomicModelInfoCreateInstance &&
+            g_damageAtomicModelInfoCreateInstance && g_damageAtomicCreateDamagedVersion &&
+            aml->Hook((void*)createUpgradeAtomicAddress, (void*)HookCreateUpgradeAtomic,
+                      (void**)&g_originalCreateUpgradeAtomic))
+            WriteLog("INFO", "CVehicle::CreateUpgradeAtomic null-source guard installed for Android 2.11.311.");
+        else
+            WriteLog("WARN", "CVehicle::CreateUpgradeAtomic null-source guard unavailable. The native upgrade path remains unchanged.");
+
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
