@@ -111,7 +111,6 @@ namespace
     struct SharedOfficerSquad
     {
         int playerHandle = -1;
-        uintptr_t playerIdentity = 0;
         uint64_t lastTeleportAtMs = 0;
         std::vector<int> officerHandles;
     };
@@ -1178,15 +1177,6 @@ namespace
             if (squad.playerHandle < 0 ||
                 std::find(connectedPlayers.begin(), connectedPlayers.end(), squad.playerHandle) == connectedPlayers.end())
                 continue;
-            void* currentPlayer = g_getPed(squad.playerHandle);
-            if (currentPlayer && squad.playerIdentity != 0 &&
-                squad.playerIdentity != reinterpret_cast<uintptr_t>(currentPlayer))
-            {
-                WriteLog("WARN", "Detached stale squad owner after player handle reuse. old_player=%d officers=%zu.",
-                    squad.playerHandle, squad.officerHandles.size());
-                squad.playerHandle = -1;
-                squad.playerIdentity = 0;
-            }
         }
 
         // A null lookup can mean the officer is streamed out. Only confirmed
@@ -1215,7 +1205,6 @@ namespace
             {
                 SharedOfficerSquad entry;
                 entry.playerHandle = playerHandle;
-                entry.playerIdentity = reinterpret_cast<uintptr_t>(playerPed);
                 g_sharedOfficerSquads.push_back(entry);
                 WriteLog("INFO", "Created independent backup squad for connected player %d.", playerHandle);
             }
