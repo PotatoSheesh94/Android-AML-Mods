@@ -88,6 +88,16 @@ jobs:
             -o build/tests/policeai-safety-policy-test
           ./build/tests/policeai-safety-policy-test
 
+      - name: Verify Police AI emergency driving style
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'constexpr int kEmergencyDrivingStyle = 2;' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'assert(policeai::kEmergencyDrivingStyle == 2);' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          test "$(grep -Fc 'policeai::kEmergencyDrivingStyle' mods/PoliceAI/main.cpp)" -ge 3
+          ! grep -Eq 'kBackup(Response|Convoy)DrivingStyle = 5' mods/PoliceAI/main.cpp
+          echo "All Police AI ground emergency driving tasks use GTA driving style 2."
+
       - name: Verify Police AI SA:COOP synchronization contract
         shell: bash
         run: |
