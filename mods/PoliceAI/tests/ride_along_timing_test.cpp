@@ -230,6 +230,9 @@ int main()
     assert(!IsHostileMissionRelationship(1));
     assert(!IsHostileMissionRelationship(2));
     assert(!IsHostileMissionRelationship(3));
+    assert(policeai::IsProtectedMissionFriendlyModel(105)); // Grove Street
+    assert(policeai::IsProtectedMissionFriendlyModel(106)); // Grove Street
+    assert(policeai::IsProtectedMissionFriendlyModel(107)); // Grove Street
     assert(policeai::IsProtectedMissionFriendlyModel(269)); // Big Smoke
     assert(policeai::IsProtectedMissionFriendlyModel(270)); // Sweet
     assert(policeai::IsProtectedMissionFriendlyModel(271)); // Ryder
