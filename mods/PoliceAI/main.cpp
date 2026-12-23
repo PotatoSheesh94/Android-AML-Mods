@@ -1176,6 +1176,8 @@ namespace
         return players;
     }
 
+    int GetPedVehicleHandle(int pedHandle);
+
     // Remember vehicles occupied by every local and remote SA:COOP player.
     // GTA can eject a driver before the next damage-response scan.
     void UpdateProtectedPlayerVehicleHistory(void* localPlayer, uint64_t now)
