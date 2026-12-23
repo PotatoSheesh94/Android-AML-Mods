@@ -3694,12 +3694,95 @@ namespace
         return true;
     }
 
+    // If the player is inside an interior or too far from usable roads, dispatch
+    // the requested officers on foot around the player instead of cancelling.
+    // GTA cannot route a ground vehicle through interiors or across every off-road area.
+    bool SpawnBackupOfficersOnFoot(void* player, uint64_t now)
+    {
+        if (!player || !g_getPed)
+            return false;
+
+        const Vec3 origin = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const float offsets[] = {0.0f, 1.5707963f, 3.1415927f, 4.7123890f,
+            0.7853982f, 2.3561945f, 3.9269908f, 5.4977871f};
+        const int requested = std::max(1, g_backupRequestedCount);
+        int created = 0;
+
+        for (int i = 0; i < requested && i < 8; ++i)
+        {
+            const float radius = i < 4 ? 3.0f : 4.5f;
+            const float angle = heading + offsets[i];
+            const float x = origin.x + std::cos(angle) * radius;
+            const float y = origin.y + std::sin(angle) * radius;
+            int handle = -1;
+            ScriptCommand(0x009A)
+                .I(kBackupOfficerPedType)
+                .I(g_backupPedModel)
+                .F(x).F(y).F(origin.z - 1.0f)
+                .Out(&handle).Run();
+
+            void* officer = handle >= 0 ? g_getPed(handle) : nullptr;
+            if (!officer)
+            {
+                if (handle >= 0)
+                    ScriptCommand(0x009B).I(handle).Run();
+                WriteLog("WARN", "On-foot backup officer creation failed. agency=%d slot=%d position=(%.1f,%.1f,%.1f).",
+                    (int)g_backupAgency, i, x, y, origin.z);
+                continue;
+            }
+
+            GrantBackupAgencyLoadout(handle, g_backupAgency);
+            ApplyBackupCombatProfile(handle, g_backupAgency);
+            g_officers.push_back(handle);
+            g_backupOfficerHandles.push_back(handle);
+            ++created;
+        }
+
+        g_pendingBackup = 0;
+        g_backupSpawnedAtMs = now;
+        g_backupRequestedCount = created;
+        g_backupVehicleHandle = -1;
+        g_backupDriverHandle = -1;
+        g_backupVehicleModel = 0;
+        g_backupArrivalNodeValid = false;
+        g_backupArrivalHandled = true;
+        g_backupArrivalHandledAtMs = now;
+        g_backupDriveTaskIssued = false;
+        g_backupIsHelicopter = false;
+        g_swatDeploymentPending = false;
+        g_swatTeamActive = false;
+        g_backupChoiceDeadlineAtMs = 0;
+        g_backupTransportMode = BackupTransportMode::AwaitingChoice;
+
+        if (created <= 0)
+        {
+            g_backupRequestedCount = 0;
+            g_backupOfficerHandles.clear();
+            g_backupAgency = BackupAgency::LAPD;
+            WriteLog("ERROR", "Backup dispatch failed. No officers could be created at the player's current location.");
+            Toast("Police AI could not create backup at this location.");
+            return false;
+        }
+
+        SetMode(OfficerMode::Follow);
+        const char* agencyName = g_backupAgency == BackupAgency::SWAT ? "SWAT" :
+            g_backupAgency == BackupAgency::FBI ? "FBI" :
+            g_backupAgency == BackupAgency::Military ? "Military" : "LAPD";
+        WriteLog("INFO", "%s backup dispatched on foot because no reachable road spawn was available. officers=%d interior=%d origin=(%.1f,%.1f,%.1f).",
+            agencyName, created, *(int8_t*)((uint8_t*)player + kPedArea) != 0 ? 1 : 0,
+            origin.x, origin.y, origin.z);
+        Toast("Backup arrived on foot because no suitable road route was available.");
+        g_backupAgency = BackupAgency::LAPD;
+        return true;
+    }
+
     void UpdateBackupSpawning(void* player, uint64_t now)
     {
         if (!player)
             return;
         if (g_pendingBackup <= 0 && g_backupVehicleHandle < 0 &&
-            !g_backupRequestQueue.empty() && *(int8_t*)((uint8_t*)player + kPedArea) == 0)
+            !g_backupRequestQueue.empty())
         {
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();
@@ -3754,13 +3837,7 @@ namespace
         }
         if (g_pendingBackup <= 0 || g_backupVehicleHandle >= 0)
             return;
-        if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
-        {
-            Toast("Police vehicle backup is available outdoors only.");
-            g_pendingBackup = 0;
-            return;
-        }
-        if (!VehiclePoolHasRoom() || !PedPoolHasRoom())
+                if (!VehiclePoolHasRoom() || !PedPoolHasRoom())
         {
             if (!g_poolWarning)
             {
@@ -3808,11 +3885,23 @@ namespace
 
         const Vec3 origin = PedPosition(player);
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
+        // Interior coordinates do not have a usable exterior road network.
+        // Spawn the team locally on foot rather than rejecting the request.
+        if (!g_backupIsHelicopter && *(int8_t*)((uint8_t*)player + kPedArea) != 0)
+        {
+            SpawnBackupOfficersOnFoot(player, now);
+            return;
+        }
         Vec3 spawn{};
         float spawnHeading = 0.0f;
         const bool spawnFound = g_backupIsHelicopter
             ? FindBackupHelicopterSpawn(origin, playerHeading, spawn, spawnHeading)
             : FindBackupRoadSpawn(origin, playerHeading, spawn, spawnHeading);
+        if (!spawnFound && !g_backupIsHelicopter)
+        {
+            SpawnBackupOfficersOnFoot(player, now);
+            return;
+        }
         if (!spawnFound)
         {
             Toast(g_backupIsHelicopter
