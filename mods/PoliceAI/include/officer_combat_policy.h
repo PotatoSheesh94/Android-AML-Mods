@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace policeai
 {
     // GTA reserves ped types 24 through 31 for mission actors.
@@ -56,6 +58,22 @@ namespace policeai
     inline bool IsProtectedPlayerPedType(int pedType) noexcept
     {
         return pedType == 0 || pedType == 1;
+    }
+
+    // Protected local and remote SA:COOP player vehicles are never hostile.
+    inline bool IsProtectedPlayerVehicleHandle(int candidateHandle, const int* protectedHandles, int count) noexcept
+    {
+        if (candidateHandle < 0 || !protectedHandles || count <= 0) return false;
+        for (int i = 0; i < count; ++i) if (protectedHandles[i] == candidateHandle) return true;
+        return false;
+    }
+    inline bool ShouldRetainProtectedVehicle(uint64_t now, uint64_t lastSeen, uint64_t graceMs) noexcept
+    {
+        return lastSeen != 0 && (now < lastSeen || now - lastSeen <= graceMs);
+    }
+    inline bool ShouldSuppressPlayerDamageResponse(bool damagedByProtectedPlayer, bool damagedByProtectedVehicle) noexcept
+    {
+        return damagedByProtectedPlayer || damagedByProtectedVehicle;
     }
 
     // Automatic defense may interrupt only idle team behavior, never a

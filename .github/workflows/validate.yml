@@ -119,31 +119,33 @@ jobs:
           set -euo pipefail
           grep -Fq 'kFollowTeleportDistanceSquared = 80.0f * 80.0f' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'RecoverDistantFollowOfficers(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'RecoverDistantSharedSquadOfficers(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindSafeSharedSquadTeleportPosition' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x00A1).I(handle)' mods/PoliceAI/main.cpp
           grep -Fq 'IsInVehicle(officer)' mods/PoliceAI/main.cpp
           grep -Fq 'IsAssignedConvoyOfficer(handle)' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("void RecoverDistantFollowOfficers")
+          start = source.index("void RecoverDistantSharedSquadOfficers")
           end = source.index("void ApplyMode", start)
           recovery = source[start:end]
-          assert "g_mode != OfficerMode::Follow" in recovery
-          assert "DistanceSquared(PedPosition(officer), targetPosition)" in recovery
-          assert "IsInVehicle(officer)" in recovery
-          assert "targetPlayer" in recovery and "protectedPlayers" in recovery
+          assert "for (SharedOfficerSquad& squad : g_sharedOfficerSquads)" in recovery
+          assert "squad.lastTeleportAtMs" in recovery
+          assert "ShouldTeleportDistantOfficer(distanceSquared)" in recovery
+          assert "FindSafeSharedSquadTeleportPosition" in recovery
+          assert "GetPedVehicleHandle(handle)" in recovery
           assert "g_rideAlongPendingHandles" in recovery
-          assert "destination.x" in recovery and "destination.y" in recovery
-          assert "g_lastFollowRecoveryMs" in recovery
-          print("Police AI distant on-foot backup recovery contract passed.")
+          assert "connectedPlayers" in recovery
+          assert "g_mode == OfficerMode::Off" in recovery
+          print("Police AI per-player distance recovery contract passed.")
           PY
 
       - name: Verify Police AI hilly-district road node search
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'kBackupRoadNodeMinDistanceSquared = 90.0f * 90.0f' mods/PoliceAI/include/backup_road_node_policy.h
-          grep -Fq 'kBackupRoadNodeMaxDistanceSquared = 260.0f * 260.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMinDistanceSquared = 20.0f * 20.0f' mods/PoliceAI/include/backup_road_node_policy.h
+          grep -Fq 'kBackupRoadNodeMaxDistanceSquared = 80.0f * 80.0f' mods/PoliceAI/include/backup_road_node_policy.h
           grep -Fq 'kBackupRoadNodeMaxHeightDifference = 14.0f' mods/PoliceAI/include/backup_road_node_policy.h
           grep -Fq 'IsUsableBackupRoadNode' mods/PoliceAI/tests/ride_along_timing_test.cpp
           python3 - <<'PY'
@@ -152,7 +154,8 @@ jobs:
           end = source.index("bool IsConvoyRider", start)
           search = source[start:end]
           assert "kDirectionCount = 16" in search, "Search the full area around the player"
-          assert "105.0f, 145.0f, 185.0f, 225.0f, 255.0f" in search, "Probe several distances"
+          assert "25.0f, 35.0f, 45.0f, 55.0f, 65.0f, 75.0f" in search, "Probe only nearby streamed road distances"
+          assert "kPreferredSpawnDistance = 50.0f" in search, "Prefer a nearby response spawn"
           assert "FindClosestBackupRoadNode" in search, "Use GTA's native car-path node query"
           assert "kRoadNodeHeightTolerance" in search
           assert "IsUsableBackupRoadNode" in search
@@ -168,9 +171,40 @@ jobs:
           set -euo pipefail
           grep -Fq 'constexpr int kEmergencyDrivingStyle = 2;' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'assert(policeai::kEmergencyDrivingStyle == 2);' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'kEscortMaximumSpeed = 55.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'EscortObstacleSpeed' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'std::min(policeai::kEscortMaximumSpeed' mods/PoliceAI/main.cpp
           test "$(grep -Fc 'policeai::kEmergencyDrivingStyle' mods/PoliceAI/main.cpp)" -ge 3
           ! grep -Eq 'kBackup(Response|Convoy)DrivingStyle = 5' mods/PoliceAI/main.cpp
-          echo "All Police AI ground emergency driving tasks use GTA driving style 2."
+          echo "All Police AI ground emergency driving tasks use GTA AVOID_CARS style 2."
+
+
+      - name: Verify Police AI passenger drive-by protection
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'ScriptCommand(0x0713)' mods/PoliceAI/main.cpp
+          grep -Fq 'UpdatePassengerDriveBy(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestPreemptiveThreatForPlayer' mods/PoliceAI/main.cpp
+          grep -Fq 'IsHostilePedTypeToProtectedTeam' mods/PoliceAI/main.cpp
+          grep -Fq 'GetVehicleDriverHandle(vehicleHandle) != playerHandle' mods/PoliceAI/main.cpp
+          grep -Fq 'kMicroSmgWeaponType' mods/PoliceAI/main.cpp
+          grep -Fq 'originalWeapon' mods/PoliceAI/main.cpp
+          grep -Fq 'armed passenger escorts' mods/PoliceAI/README.md
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void UpdatePassengerDriveBy")
+          end = source.index("void UpdateSharedPlayerRideAlong", start)
+          driveby = source[start:end]
+          assert "GetVehicleDriverHandle(vehicleHandle) != playerHandle" in driveby
+          assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby
+          assert "GetVehicleDriverHandle(vehicleHandle) == officerHandle" in driveby
+          assert "FindNearestAttacker(protectedPlayer, 60.0f)" in driveby
+          assert "ScriptCommand(0x0713)" in driveby
+          assert "ScriptCommand(0x01B9)" in driveby
+          assert "state.originalWeapon" in driveby
+          print("Police AI passenger drive-by safety contract passed.")
+          PY
 
       - name: Verify Police AI SA:COOP synchronization contract
         shell: bash
@@ -194,20 +228,22 @@ jobs:
           print("Police AI SA:COOP scheduler, entity creation, and player-immunity contracts passed.")
           PY
 
-      - name: Verify Police AI mission and ambient hostile threat awareness
+      - name: Verify Police AI safe relationship handling
         shell: bash
         run: |
           set -euo pipefail
           grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
-          grep -Fq 'FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)' mods/PoliceAI/main.cpp
+          grep -Fq 'SCM 07E8 is SET_ACQUAINTANCE' mods/PoliceAI/main.cpp
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
-          grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
-          grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
+          grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
+          grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
+          grep -Fq 'RecoverDistantSharedSquadOfficers' mods/PoliceAI/main.cpp
+          grep -Fq 'CanAssignSharedSquadOfficer' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'including copies in a different interior' mods/PoliceAI/README.md
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
-          grep -Fq 'Shared protection activated for' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldEngagePreemptiveThreat(true, false, false, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'SharedProtectionPlayerIndex(7, 3) == 1' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget(41, claimedThreats, 2)' mods/PoliceAI/tests/ride_along_timing_test.cpp
@@ -226,21 +262,22 @@ jobs:
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense_block = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense_block
-          assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" in defense_block
-          assert "g_sharedProtectionAssignments = assignments" in defense_block
-          assert defense_block.index("if (firstThreatHandle >= 0)") < defense_block.index("FindNearestAttacker(player, 55.0f)"), "Preemptive shared protection must run before local damage-confirmed fallback"
+          assert "Immediately suppressed collision damage" in defense_block
+          assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
+          assert defense_block.index("SuppressProtectedPlayerDamageResponse") < defense_block.index("now - g_lastAutomaticDefenseScanMs < 200"), "Collision suppression must run before the slower threat-scan throttle"
+          assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" not in defense_block, "Unverified relationship scans must remain disabled"
           follow_start = source.index("if (g_mode == OfficerMode::Follow)", source.index("void ApplyMode"))
           follow_end = source.index("else if (g_mode == OfficerMode::Hold)", follow_start)
           follow = source[follow_start:follow_end]
-          assert "SharedProtectionPlayerIndex" in follow and "I(targetHandle)" in follow, "Follow officers must be split across connected players"
+          assert "GetSharedSquadOfficerHandles(targetHandle)" in follow and "I(targetHandle)" in follow, "Follow must use persistent owner-specific squads"
           protect_start = source.index("else if (g_mode == OfficerMode::Protect)", source.index("void ApplyMode"))
           protect_end = source.index("g_lastOrderMs = now;", protect_start)
           protect = source[protect_start:protect_end]
           assert "g_sharedProtectionAssignments" in protect and "assignment.suspectHandle" in protect
           print("Police AI shared player protection and squad distribution contracts passed.")
-          assert "IsHostilePedTypeToPlayerType(pedType, 0)" in source
-          assert "IsHostilePedTypeToPlayerType(pedType, 1)" in source
-          print("Police AI mission and ambient hostile threat awareness contract passed.")
+          assert "SCM 07E8 is SET_ACQUAINTANCE" in source
+          assert "return false;" in source[source.index("bool IsHostilePedTypeToBackup"):source.index("bool IsHostilePedTypeToPlayerType")]
+          print("Police AI relationship-scan safety contract passed.")
           PY
 
       - name: Verify Police AI native backup officer blips
@@ -263,6 +300,61 @@ jobs:
           fi
           echo "Police AI native local backup blip contracts passed."
 
+      - name: Verify Police AI safer emergency driving
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kEmergencyDrivingStyle = 2' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kEmergencyResponseCruiseSpeed = 38.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kEmergencyResponseRecoverySpeed = 24.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kEscortMaximumSpeed = 55.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'EscortObstacleSpeed' mods/PoliceAI/main.cpp
+          grep -Fq 'std::min(policeai::kEscortMaximumSpeed' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldRecoverStalledResponseVehicle' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'ResponseCruiseSpeed' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsPedestrianInResponsePath' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'HasPedestrianInResponsePath' mods/PoliceAI/main.cpp
+          grep -Fq 'ResponseCruiseSpeed(' mods/PoliceAI/main.cpp
+          grep -Fq 'pedestrianAhead, nearestVehicleAhead)' mods/PoliceAI/main.cpp
+          grep -Fq 'g_backupStalledSinceMs' mods/PoliceAI/main.cpp
+          grep -Fq 'Selected a different nearby GTA road node' mods/PoliceAI/main.cpp
+          grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
+          grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
+          grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.76' mods/PoliceAI/main.cpp
+          grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsPedestrianInResponsePath(17.9f, 2.9f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ResponseCruiseSpeed(10000.0f, 0, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'GetNearestVehicleInResponsePath' mods/PoliceAI/main.cpp
+          grep -Fq 'ResponseObstacleSpeed' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'ResponseObstacleSpeed(4.0f) == 0.0f' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'DRIVINGSTYLE_AVOID_CARS' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'safer emergency vehicle driving' mods/PoliceAI/README.md
+          echo "Police AI safer emergency driving contracts passed."
+
+      - name: Verify Police AI local and remote player collision immunity
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'IsProtectedPlayerVehicleHandle' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ShouldRetainProtectedVehicle' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ShouldSuppressPlayerDamageResponse' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'UpdateProtectedPlayerVehicleHistory(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'CollectProtectedPlayerHandles(localPlayer)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerVehicle(candidateHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0687).I(officerHandle).Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x051A).I(officerHandle).I(playerHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x051B).I(officerHandle).I(item.vehicleHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x054E).I(officerHandle)' mods/PoliceAI/main.cpp
+          grep -Fq '10 seconds after its player is ejected' mods/PoliceAI/README.md
+          grep -Fq 'IsProtectedPlayerVehicleHandle(2202, protectedVehicles, 3)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldRetainProtectedVehicle(15000, 10000, 10000)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldSuppressPlayerDamageResponse(true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          echo "Police AI local and remote SA:COOP collision-immunity contracts passed."
+
       - name: Verify Police AI combat target handle safety
         shell: bash
         run: |
@@ -283,20 +375,31 @@ jobs:
             echo "Independent criminal detection or side-task behavior was reintroduced."
             exit 1
           fi
-          grep -Fq 'FindNearestAttacker(player, 55.0f)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestAttacker(protectedPed, 55.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestAttacker(player, 80.0f)' mods/PoliceAI/main.cpp
           grep -Fq 'Fixed LAPD detail size. Never scan nearby pedestrians.' mods/PoliceAI/main.cpp
           grep -Fq 'Officer self-defense activated.' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
           grep -Fq 'return pedType >= 24 && pedType <= 31;' mods/PoliceAI/include/officer_combat_policy.h
-          grep -Fq 'ScriptCommand(0x07E8).I(5)' mods/PoliceAI/main.cpp
+          if grep -Fq 'ScriptCommand(0x07E8)' mods/PoliceAI/main.cpp; then echo 'SCM 07E8 must not be used as a relationship query.'; exit 1; fi
           grep -Fq 'IsHostilePedTypeToBackup(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(driverType)' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'Officers entering defensive response. Confirmed attacker=' mods/PoliceAI/main.cpp
+          grep -Fq 'Shared damage-confirmed protection activated for' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path('mods/PoliceAI/main.cpp').read_text()
+          apply_start = source.index('    void ApplyMode(void* player, uint64_t now)')
+          apply_end = source.index('    bool IsLAPD1Player(void* player)', apply_start)
+          controller = source[apply_start:apply_end]
+          assert 'ScriptCommand(0x05E2)' not in controller, 'Defensive controller must not issue the crash-prone native kill-on-foot task'
+          assert 'g_pedSetDefaultDecisionMaker(officer)' in controller, 'Defensive response must delegate to GTA default pedestrian decision maker'
+          assert 'explicit_kill_task=disabled' in controller, 'Defensive response must log its safe combat fallback'
+          print('Police AI defensive combat crash mitigation contract passed.')
+          PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
           grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsProtectedPlayerPedType(pedType)' mods/PoliceAI/main.cpp
@@ -375,11 +478,19 @@ jobs:
           assert "now >= g_convoyDisembarkDeadlineMs" in convoy, "Escort parking must have a bounded timeout"
           assert "ScriptCommand(0x0633).I(handle).Run()" in convoy, "Escort crews must exit after parking"
           assert "if (g_convoyForceAll && playerInVehicle)" in convoy, "Officers must only re-enter escort cars while the player is in a vehicle"
+          assert "playerStayedOnFoot" in convoy and "HasTimedOut(now, g_convoyPlayerOutSinceMs, 1800)" in convoy, "Escort crews must only disembark after a sustained on-foot state"
+          assert "g_convoyPlayerInVehicle = playerInVehicle || !playerStayedOnFoot" in convoy, "Transient vehicle-query misses must not erase the prior in-vehicle state"
+          assert "if (!playerStayedOnFoot)\n                return;" in convoy, "Convoy disembark processing must wait for confirmed sustained on-foot state"
+          assert "Cancelled stale crew exit tasks and resumed assigned cruisers" in convoy, "Re-entering a vehicle must cancel stale exit tasks for still-seated escort crews"
+          assert "GetPedVehicleHandle(handle) != unit.vehicleHandle" in convoy, "Only crew members still seated in their assigned cruiser may have stale exit tasks cancelled"
           print("Police AI passenger vehicle escort regression contracts passed.")
           spawn_start = source.index("bool SpawnBackupOfficersOnFoot")
           spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
           fallback = source[spawn_start:spawn_end]
           assert "ScriptCommand(0x009A)" in fallback, "Location fallback must create officers directly at the player location"
+          assert "const float spawnZ = origin.z;" in fallback, "On-foot backup spawns must use the player's loaded surface height"
+          assert ".F(x).F(y).F(spawnZ)" in fallback, "On-foot backup officers must not spawn below the ground"
+          assert "origin.z - 1.0f" not in fallback, "On-foot backup officers must not be placed one metre underground"
           assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
           assert "ApplyBackupCombatProfile(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency combat profile"
           assert "SetMode(OfficerMode::Follow)" in fallback, "Fallback officers must enter the existing follow controller"
@@ -656,8 +767,12 @@ jobs:
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
           grep -Fq 'FindNearestPreemptiveThreatForPlayer' mods/PoliceAI/main.cpp
           grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
-          grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
+          grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
+          grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
+          grep -Fq 'RecoverDistantSharedSquadOfficers' mods/PoliceAI/main.cpp
+          grep -Fq 'CanAssignSharedSquadOfficer' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'including copies in a different interior' mods/PoliceAI/README.md
           grep -Fq 'IsProtectedPlayerPedType' mods/PoliceAI/main.cpp
           grep -Fq 'UpdateSharedPlayerRideAlong(player, now)' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
@@ -676,12 +791,19 @@ jobs:
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense
-          assert "claimedThreats" in defense
+          roster_start = source.index("std::vector<int> CollectProtectedPlayerHandles")
+          roster_end = source.index("std::vector<int> GetSharedSquadOfficerHandles", roster_start)
+          roster = source[roster_start:roster_end]
+          assert "kPedType" in roster and "!= 1" in roster
+          assert "kPedArea" not in roster, "Connected remote players in other interiors must remain in the roster"
+          assert "claimedTargets" in defense
           assert "g_sharedProtectionAssignments = assignments" in defense
           controller_start = source.index("void ApplyMode(void* player")
           controller_end = source.index("bool IsLAPD1Player", controller_start)
           controller = source[controller_start:controller_end]
-          assert "SharedProtectionPlayerIndex" in controller
+          assert "GetSharedSquadOfficerHandles(targetHandle)" in controller
+          assert "GetSharedSquadOfficerHandles(assignment.playerHandle)" in controller
+          assert "SharedProtectionPlayerIndex" not in controller
           assert "assignment.suspectHandle" in controller
           assert "assignment.playerHandle" in controller
           ridealong_start = source.index("void UpdateSharedPlayerRideAlong")
@@ -700,8 +822,66 @@ jobs:
           assert "HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600)" in ridealong
           assert "availablePassengerSeats" in ridealong
           assert "sharedAssignmentsChanged" in controller
-          assert "FindNearestPreemptiveThreatForPlayer(" in controller
+          assert "FindNearestAttacker(protectedPed, 60.0f)" in controller
           assert "claimedThreats" in controller
           assert "g_protectTaskIssuedHandles.clear()" in controller
+          local_ride_start = source.index("void OrderRideAlong(void* player)")
+          local_ride_end = source.index("void UpdateAutomaticRideAlong", local_ride_start)
+          assert "GetLocalPlayerSquad(player)" in source[local_ride_start:local_ride_end]
+          assert "for (int handle : g_officers)" not in source[local_ride_start:local_ride_end], "Local ride-along must not board remote squads"
+          auto_ride_end = source.index("void UpdateSharedPlayerRideAlong", source.index("void UpdateAutomaticRideAlong"))
+          auto_ride = source[source.index("void UpdateAutomaticRideAlong"):auto_ride_end]
+          assert "for (int handle : localSquad)" in auto_ride
+          assert "if (IsAssignedConvoyOfficer(handle) ||" in auto_ride, "Ordinary Ride With Me scheduler must not eject assigned convoy crew"
+          assert "g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())" in auto_ride, "Pending escort officers must remain controlled by convoy scheduler"
+          assert "for (int handle : g_officers)" not in auto_ride
+          convoy_start = source.index("void UpdateBackupConvoy")
+          convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "for (int handle : localSquad)" in convoy
+          assert "for (int handle : g_officers)" not in convoy, "Local convoy must not take remote squad officers"
+          queue_start = source.index("void QueueConvoyOfficer(int handle)\n    {")
+          queue_end = source.index("void UpdateBackupConvoy", queue_start)
+          queue = source[queue_start:queue_end]
+          assert "GetSharedSquadPlayerHandle(handle) != localPlayerHandle" in queue
+          assert "SharedOfficerSquad" in source
+          assert "CanAssignSharedSquadOfficer(squadCounts[squadIndex])" in source
+          assert "FindLeastPopulatedSharedSquad" in source
+          assert "g_sharedSquadNextAssignmentStartIndex" in source
+          assert "squad.lastTeleportAtMs" in source
+          prune_start = source.index("void PruneOfficers")
+          prune_end = source.index("void UpdatePoliceAI", prune_start)
+          prune = source[prune_start:prune_end]
+          assert "if (!ped)" in prune and "return false" in prune, "Streamed-out officers must remain registered"
+          assert "kPedHealth" in prune, "Only confirmed dead officers should be pruned"
+          convoy_start = source.index("void UpdateBackupConvoy(void* player")
+          convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "Do not continuously refresh TASK_STAND_STILL" in convoy, "Queued officers must not receive continuously refreshed stand-still tasks"
+          assert "issued one exit task and is waiting for GTA to complete it" in convoy, "Vehicle exits must not be repeatedly interrupted"
+          assert "Escort vehicle exit timed out. Releasing pending driver assignment" in convoy, "Failed exits must not leave officers stuck in the pending queue"
+          assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
+          assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
+          assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
+          assert "0.9.76" in source, "Police AI version must be 0.9.75"
+          assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
+          assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
+          dispatch_start = source.index("void UpdateBackupSpawning")
+          brace_start = source.index("{", dispatch_start)
+          depth = 0
+          dispatch_end = brace_start
+          for dispatch_end in range(brace_start, len(source)):
+              if source[dispatch_end] == "{":
+                  depth += 1
+              elif source[dispatch_end] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      dispatch_end += 1
+                      break
+          dispatch = source[dispatch_start:dispatch_end]
+          assert "g_backupAgency == BackupAgency::FBI ? kMp5WeaponModel" in dispatch, "FBI MP5 model must be included in the dispatch streaming gate"
+          assert "ScriptCommand(0x0248).I(requiredWeaponModel).Run()" in dispatch, "Dispatch must wait until the FBI MP5 model is loaded before spawning armed agents"
+          assert "ScriptCommand(0x0247).I(requiredWeaponModel).Run()" in dispatch, "Dispatch must request the FBI MP5 model when it is not loaded"
+          print("Police AI unlimited independent squads with fair distribution and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY

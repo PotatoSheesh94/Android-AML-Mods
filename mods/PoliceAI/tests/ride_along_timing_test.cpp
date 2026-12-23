@@ -4,6 +4,7 @@
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
 #include "backup_driving_policy.h"
+#include "convoy_driving_policy.h"
 #include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
 #include "backup_teleport_policy.h"
@@ -18,8 +19,51 @@ int main()
 {
     using policeai::HasTimedOut;
 
-    // LAPD1, SWAT, FBI, Soldier, and escort cruisers share GTA driving style 2.
+    // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
+    assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);
+    assert(policeai::kEmergencyResponseRecoverySpeed == 24.0f);
+    assert(policeai::kEscortMaximumSpeed == 55.0f);
+    using policeai::ShouldRecoverStalledResponseVehicle;
+    assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
+    assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
+    assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 400.0f, 0.0f));
+    assert(!ShouldRecoverStalledResponseVehicle(7999, 1000, 10000.0f, 0.0f));
+    assert(ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f));
+    using policeai::ResponseCruiseSpeed;
+    assert(ResponseCruiseSpeed(10000.0f, 0) == 38.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 1) == 24.0f);
+    assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, true) == 12.0f);
+    using policeai::IsUsableAlternateResponseNode;
+    assert(!IsUsableAlternateResponseNode(39.0f * 39.0f, 20.0f * 20.0f));
+    assert(!IsUsableAlternateResponseNode(20.0f * 20.0f, 7.0f * 7.0f));
+    assert(IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f));
+    using policeai::ResponseObstacleSpeed;
+    assert(ResponseObstacleSpeed(4.0f) == 0.0f);
+    assert(ResponseObstacleSpeed(8.0f) == 12.0f);
+    assert(ResponseObstacleSpeed(14.0f) == 22.0f);
+    assert(ResponseObstacleSpeed(22.0f) == 32.0f);
+    assert(ResponseObstacleSpeed(30.0f) == 55.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 4.0f) == 0.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 8.0f) == 12.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 14.0f) == 22.0f);
+    assert(policeai::EscortObstacleSpeed(false, -1.0f) == 55.0f);
+    assert(policeai::EscortObstacleSpeed(true, -1.0f) == 12.0f);
+    assert(policeai::EscortObstacleSpeed(false, 8.0f) == 12.0f);
+    assert(policeai::EscortObstacleSpeed(false, 14.0f) == 22.0f);
+    // Escort speed follows the player's speed and adds catch-up when behind.
+    assert(policeai::EscortCruiseSpeed(10.0f, 2.0f, 20.0f, 12.0f, false) == 10.0f);
+    assert(policeai::EscortCruiseSpeed(28.0f, 30.0f, 40.0f, 12.0f, false) == 48.0f);
+    assert(policeai::EscortCruiseSpeed(45.0f, 30.0f, 40.0f, 12.0f, false) == 55.0f);
+    assert(policeai::EscortCruiseSpeed(30.0f, 30.0f, 40.0f, 12.0f, true) == 28.0f);
+
+    using policeai::IsPedestrianInResponsePath;
+    assert(IsPedestrianInResponsePath(1.0f, 0.0f));
+    assert(IsPedestrianInResponsePath(17.9f, 2.9f));
+    assert(!IsPedestrianInResponsePath(0.0f, 0.0f));
+    assert(!IsPedestrianInResponsePath(22.0f, 0.0f));
+    assert(!IsPedestrianInResponsePath(5.0f, 3.5f));
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
@@ -36,14 +80,14 @@ int main()
     assert(ShouldAutoDispatchSwat(6, false));
     assert(!ShouldAutoDispatchSwat(4, true));
 
-    // Road-node selection supports hilly districts while rejecting remote or cross-floor nodes.
+    // Response vehicles must spawn inside the nearby streamed area.
     using policeai::IsUsableBackupRoadNode;
-    assert(!IsUsableBackupRoadNode(89.0f * 89.0f, 0.0f));
-    assert(IsUsableBackupRoadNode(90.0f * 90.0f, 0.0f));
-    assert(IsUsableBackupRoadNode(165.0f * 165.0f, 14.0f));
-    assert(IsUsableBackupRoadNode(260.0f * 260.0f, 10.0f));
-    assert(!IsUsableBackupRoadNode(261.0f * 261.0f, 0.0f));
-    assert(!IsUsableBackupRoadNode(165.0f * 165.0f, 14.1f));
+    assert(!IsUsableBackupRoadNode(19.0f * 19.0f, 0.0f));
+    assert(IsUsableBackupRoadNode(20.0f * 20.0f, 0.0f));
+    assert(IsUsableBackupRoadNode(50.0f * 50.0f, 14.0f));
+    assert(IsUsableBackupRoadNode(80.0f * 80.0f, 10.0f));
+    assert(!IsUsableBackupRoadNode(81.0f * 81.0f, 0.0f));
+    assert(!IsUsableBackupRoadNode(50.0f * 50.0f, 14.1f));
 
     // Only recover officers after they are more than 80 metres away.
     using policeai::ShouldTeleportDistantOfficer;
@@ -145,7 +189,29 @@ int main()
     assert(!IsProtectedPlayerPedType(7));
     assert(!IsProtectedPlayerPedType(27));
 
-    // Shared protection distributes officers evenly across connected players.
+    // Squads have no fixed three-officer cap. Assignment is bounded by
+    // available live officers and fairly fills the least-populated squad.
+    using policeai::kMaxSharedSquadOfficers;
+    using policeai::CanAssignSharedSquadOfficer;
+    using policeai::FindLeastPopulatedSharedSquad;
+    assert(kMaxSharedSquadOfficers > 4);
+    assert(CanAssignSharedSquadOfficer(0));
+    assert(CanAssignSharedSquadOfficer(3));
+    assert(CanAssignSharedSquadOfficer(4));
+    assert(CanAssignSharedSquadOfficer(15));
+    assert(!CanAssignSharedSquadOfficer(kMaxSharedSquadOfficers));
+
+    const std::size_t unevenSquads[] = {4, 2, 5, 3};
+    assert(FindLeastPopulatedSharedSquad(unevenSquads, 4, 0) == 1);
+    const std::size_t tiedSquads[] = {4, 4, 4, 4};
+    assert(FindLeastPopulatedSharedSquad(tiedSquads, 4, 0) == 0);
+    assert(FindLeastPopulatedSharedSquad(tiedSquads, 4, 2) == 2);
+    const std::size_t balancedAfterAssignment[] = {5, 4, 4, 4};
+    assert(FindLeastPopulatedSharedSquad(balancedAfterAssignment, 4, 0) == 1);
+    assert(FindLeastPopulatedSharedSquad(nullptr, 4, 0) == kMaxSharedSquadOfficers);
+    assert(FindLeastPopulatedSharedSquad(tiedSquads, 0, 0) == kMaxSharedSquadOfficers);
+
+    // Legacy index helper remains tested but no longer controls live ownership.
     using policeai::SharedProtectionPlayerIndex;
     assert(SharedProtectionPlayerIndex(0, 0) == 0);
     assert(SharedProtectionPlayerIndex(0, 1) == 0);
@@ -166,6 +232,20 @@ int main()
     assert(!ShouldBoardSharedPlayerVehicle(true, false, true));
     assert(!ShouldBoardSharedPlayerVehicle(true, true, false));
     assert(!ShouldBoardSharedPlayerVehicle(false, false, false));
+
+    // Collision immunity covers local/remote player vehicles and ejection grace.
+    const int protectedVehicles[] = {1201, 2202, 3303};
+    assert(policeai::IsProtectedPlayerVehicleHandle(1201, protectedVehicles, 3));
+    assert(policeai::IsProtectedPlayerVehicleHandle(2202, protectedVehicles, 3));
+    assert(!policeai::IsProtectedPlayerVehicleHandle(4404, protectedVehicles, 3));
+    assert(!policeai::IsProtectedPlayerVehicleHandle(-1, protectedVehicles, 3));
+    assert(!policeai::IsProtectedPlayerVehicleHandle(1201, nullptr, 3));
+    assert(policeai::ShouldRetainProtectedVehicle(15000, 10000, 10000));
+    assert(!policeai::ShouldRetainProtectedVehicle(20001, 10000, 10000));
+    assert(policeai::ShouldRetainProtectedVehicle(9000, 10000, 10000));
+    assert(policeai::ShouldSuppressPlayerDamageResponse(true, false));
+    assert(policeai::ShouldSuppressPlayerDamageResponse(false, true));
+    assert(!policeai::ShouldSuppressPlayerDamageResponse(false, false));
 
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;

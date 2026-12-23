@@ -1,12 +1,86 @@
+## Police AI 0.9.76: targeted backup driving improvement
+
+- Built directly on the restored 0.9.75 implementation. This is a focused driving patch, not a replacement driving system.
+- Changed GTA's native car driving style from STOP_FOR_CARS (0) to AVOID_CARS (2). The native driver can now steer around traffic rather than only waiting in its lane or forcing the same line.
+- Raised the ground backup response cruise target from 18 to 38 and the stalled-route recovery target from 12 to 24. Arrival approach and obstacle speed reductions remain active.
+- Fixed the escort speed bottleneck. Escort cars were being capped by the response cruise policy at 18 even on clear roads. They now use a separate obstacle speed limit and can reach 55 when the road is clear.
+- Escort speed continues to track the player's measured speed, with additional catch-up when the cruiser falls behind. The cap is 55, and it drops back when an escort is too close or another unit is directly ahead.
+- Obstacle speed reductions remain active for nearby vehicles and pedestrians. The existing alternate GTA road-node recovery still holds a cruiser rather than repeatedly pushing into a blocked route.
+- Added regression tests for GTA AVOID_CARS style, faster response and recovery speeds, player-speed matching, catch-up, and obstacle speed limits.
+
+Live driving behavior still needs testing on GTA SA Android 2.11.311 with SA:COOP. GTA's native AVOID_CARS task is responsible for steering around traffic. It cannot guarantee that every static map object or unusual obstruction will be avoided.
+
+## Police AI 0.9.75: safe collision handling and alternate road approaches
+
+- Fixed a critical misuse of SCM opcode 07E8. It sets pedestrian-type relationships and is not a read-only relationship query. Threat scans no longer call it, preventing the mod from changing global GTA relationships while checking for hostile NPCs.
+- Disabled unverified preemptive relationship-based threat selection until a read-only relationship getter is verified for GTA SA Android 2.11.311. Local and remote player squads, including passenger drive-by, now select attackers only after GTA confirms damage attribution. This preserves independent squad defense without changing global ped relationships.
+- Moved protected local and remote player collision-event suppression ahead of the slower 200 ms threat-scan throttle so accidental collisions are cleared on every Police AI game-thread update.
+- If GTA has already queued an on-foot pull-out or combat reaction before the AML update sees the collision, the mod clears that officer task and restores the normal decision maker so the follow or guard controller can resume.
+- When a ground backup cruiser makes no progress, it now searches nearby GTA road nodes for a different approach instead of repeatedly issuing the same blocked route. If no safe alternate node is available, it stays stopped rather than restoring cruise speed on the next tick. A player move of more than 20 metres allows a fresh approach search.
+- Added regression checks for alternate-node distance bounds, collision suppression timing, and the absence of mutating 07E8 calls.
+- Automated tests and native builds cannot prove live pathfinding behavior. Verify on GTA SA Android 2.11.311 with SA:COOP, especially FBI collision behavior and backup cars approaching from blocked streets.
+
+## Police AI 0.9.72: local and remote player collision immunity
+
+- Tracks vehicles currently occupied by every connected SA:COOP player, including remote PLAYER2 ped copies. A vehicle remains protected for 10 seconds after its player is ejected or exits, covering GTA's collision-driven seat transition.
+- Before backup self-defense scans, checks GTA's native damage attribution against each protected player and their recently occupied vehicles. Friendly collision damage events are cleared instead of triggering backup retaliation.
+- Excludes protected player vehicles from the vehicle run-over attacker scan, while preserving responses to genuine hostile NPC drivers and attackers.
+- Adds policy regression tests for local/remote player vehicle identity, the ejection grace period, and protected-source damage suppression.
+- Build validation is not a substitute for in-game SA:COOP testing. Verify with both the local player and a remote player accidentally colliding with LAPD, FBI, SWAT, and military backups.
+
+## Police AI 0.9.71: FBI MP5 weapon visibility
+
+- Added the GTA MP5 weapon model (model 353) to the FBI backup streaming requirements. Previously, the FBI agent ped and MP5 weapon type were created without explicitly requesting and waiting for the MP5 world model, which could leave the gun invisible while its firing logic still worked.
+- FBI dispatch now requests model 353 and waits for GTA to report it loaded before spawning and equipping the agents. Existing FBI weapon type 29, ammunition, accuracy, and combat skill are preserved.
+- Added CI source-contract checks for the MP5 weapon type, model ID, and dispatch streaming gate.
+
+## Police AI 0.9.70: defensive combat crash mitigation
+
+- Removed direct `TASK_KILL_CHAR_ON_FOOT` (SCM 05E2) issuance from the automatic defensive-response controller. The crash report showed a native SIGSEGV immediately after a confirmed attacker was detected, making the complex native kill-task transition the leading suspect.
+- Defensive responses now reapply each backup officer's original GTA default decision maker and leave combat-event handling to GTA's own pedestrian AI instead of constructing the kill-on-foot task from the AML application-tick hook.
+- Kept damage-confirmed attacker selection, live ped-handle validation, player and police exclusions, per-player squad ownership, and SWAT loadout behavior.
+- Updated the session log version to 0.9.70 so future crash reports identify the running build correctly.
+- This is a targeted crash mitigation, not a confirmed runtime fix until tested in-game on GTA SA Android 2.11.311 with SA:COOP. Native crash backtraces were not available in the supplied log.
+
+## Police AI 0.9.69: nearby backup spawns and ground-height safety
+
+- Reduced ground response vehicle spawn selection from distant road nodes to nearby road nodes within 20 to 80 metres of the player, with a 50-metre preferred distance. This keeps newly-created vehicles and their occupants inside the local streamed collision area while still preferring off-screen positions.
+- Kept the full 16-direction road-node search and hilly-district elevation tolerance, but removed the distant 105 to 255 metre probe ring that could select roads whose collision had not loaded.
+- Fixed on-foot fallback creation to use the player's current surface Z coordinate instead of spawning officers one metre below it.
+- Added regression checks for the new road-node distance bounds and the on-foot spawn height. Build checks cannot replace in-game verification on GTA SA Android 2.11.311.
+
+## Police AI 0.9.64: armed passenger escorts
+
+- Assigned backup officers riding as passengers in their own connected player's vehicle can detect nearby hostile NPCs and rival gang members using GTA's live acquaintance relationships. This includes ambient Ballas and other gangs when GTA marks them hostile to the protected player or backup team.
+- While the protected player is driving and the vehicle is moving, seated backup passengers use GTA's native `TASK_DRIVE_BY` (0713) with a Micro SMG, native aiming, and line-of-sight checks. They never take the driver seat.
+- The behavior applies to the local player's assigned squad and each streamed remote player's independently assigned squad. It does not make one player's officers defend or board another player's vehicle.
+- Players, police, friendly pedestrians, and managed backup officers remain excluded as targets. When no valid hostile remains or an officer leaves the vehicle, the drive-by task is stopped and the officer's previously selected weapon is restored.
+- Automated builds verify compilation and source contracts. Live testing is still required for passenger animations, weapon behavior, moving-vehicle targeting, and SA:COOP synchronization on GTA SA Android 2.11.311.
+
+## Police AI 0.9.63: unlimited per-player squads and fair officer distribution
+
+- Removed the fixed three-officer squad limit. Every connected player, including the local player and every streamed remote player, can receive four or more officers when that many backup officers are available.
+- Newly available officers are assigned to the currently smallest connected-player squad. Ties rotate across players, so officers are distributed as evenly as possible instead of filling the local squad first.
+- Existing officers retain their player ownership when squad sizes change or players join and leave. A connected player's officers are not transferred to another player just to rebalance counts.
+- All existing per-player Follow, Guard, Protect, passenger ride-along, and independent distance-recovery behavior remains in place. Only confirmed-dead officers are removed from their squads.
+
+
+- Every connected player has a persistent, independent squad record with a strict maximum of three officers. New officers fill the local player's squad first, then remote squads with available capacity.
+- Officer ownership is stored by the connected player's live ped handle and does not rotate when the connected-player list changes. Follow, Guard, Protect, and remote passenger ride-along use the assigned player's own squad only.
+- Each squad independently monitors its distance from its assigned player. Officers more than 80 metres away are recovered to nearby GTA road nodes with a per-squad cooldown. Recovery runs outside the Follow controller, including during Guard and Protect and while the assigned player is driving.
+- Officers in a different vehicle are ordered to leave before on-foot recovery. Officers already riding in their assigned player's vehicle are left aboard. Convoy-managed officers and pending passenger entries are not interrupted.
+- Recovery is deferred while the assigned player is inside an interior because a safe interior landing point cannot be verified. It resumes outdoors. A missing ped lookup is treated as streaming rather than death, and only confirmed-dead officers are removed from squad records.
+- If a player disconnects and later reconnects with a new ped handle, the old squad remains attached to its original handle and the new connection receives a separate squad. Surviving officers are never transferred to unrelated players.
+
 ## Police AI 0.9.59: shared protection for connected SA:COOP players
 
-- The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy in the same GTA area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
+- The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy regardless of interior area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
 - Follow and Guard modes distribute managed officers across those players in a stable round-robin assignment. Officers no longer all follow or guard only the local player.
 - Automatic hostile-NPC awareness evaluates each protected player's nearby area independently using GTA's live acquaintance relationships. Ambient gang members, criminals, and hostile mission actors remain eligible when GTA marks them hostile.
 - Each hostile NPC can be claimed by only one player squad during a scan. If several squads are protecting different players, they select distinct nearby hostile targets instead of all chasing the same NPC. Squads without a nearby hostile continue following their assigned player.
 - Every suspect is revalidated against the live ped pool before a combat task is issued. Local and remote player ped types 0 and 1, police, and managed officers remain excluded from attack targets.
 - Remote-player damage events are not fabricated or inferred from health changes. SA:COOP routes authoritative remote damage through its own owner-side G_DAMAGE handling. This AML-only feature adds shared proximity-based hostile-NPC protection without changing that protocol.
-- The player list is limited to connected player copies currently streamed into this client's GTA ped pool and the same interior/area. Players outside the game's streamed entity range cannot be protected by this client until SA:COOP streams their ped copy.
+- The player list includes every live remote PLAYER2 ped copy currently streamed into this client's GTA ped pool, including copies in a different interior. Players outside the game's streamed entity range cannot be protected by this client until SA:COOP streams their ped copy.
 - No SA:COOP APK, launcher, client, or protocol changes are made. Both ARM64 and ARMv7 builds and automated regression checks are required. Live multiplayer testing with at least two connected players remains necessary.
 
 ## Police AI 0.9.58: passenger-seat multiplayer vehicle escort
@@ -555,3 +629,58 @@ When Police AI is in Follow mode, living backup officers who are on foot and mor
 - If no usable car-path node exists, Police AI retains its on-foot fallback and logs the number of probes and valid candidates.
 
 CI tests the road-node distance and elevation limits and verifies the expanded multi-direction search. In-game checks are still required across Garcia, other San Fierro hills, Los Santos, countryside roads, and interior transitions.
+
+
+### Police AI 0.9.65 convoy stability
+
+- Ride With Me assigns each overflow officer a reserved escort vehicle and a single driver task. A cruiser reservation is not shared with another officer.
+- Waiting officers are no longer given a repeatedly refreshed stand-still task, which could continually reset their task state and leave them frozen.
+- Officers already inside a vehicle receive one leave-vehicle task and time to complete it instead of having the task interrupted every few seconds.
+- Escort drivers are not repeatedly ordered to enter the same cruiser. If the initial boarding task times out, the reservation is released, the expired task is cleared, and the officer returns to Follow behavior instead of entering an endless retry loop.
+- The change reduces task conflicts but still requires in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+
+### Police AI 0.9.66 escort crew stability
+
+- Escort crews are not ordered out when a single vehicle query briefly reports the player as on foot. The player's ped must remain on foot for 1.8 seconds before the dismount sequence begins.
+- The convoy retains its previous in-vehicle state through transient query misses, so a short false result cannot lose the actual exit transition.
+- If the player enters another vehicle while escort disembarking is in progress, Police AI clears stale exit tasks only for crew members still seated in their assigned cruiser, then resumes the same driver and passenger assignments.
+- Regression checks cover the sustained on-foot grace, occupancy-state retention, and cancellation of stale exit tasks.
+- Live testing is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+
+### Police AI 0.9.67 Ride With Me dismount-loop fix
+
+- Fixed a remaining gap in the 0.9.66 transition guard. The convoy disembark branch previously ran whenever the vehicle resolver returned false, even if the player's ped was still in a vehicle or had not yet passed the 1.8-second on-foot confirmation.
+- Convoy parking and crew exit commands now wait until the player's ped is confirmed on foot for the full grace period. A transient vehicle-query miss can no longer order assigned cruiser drivers and passengers out.
+- This prevents the exit task from being issued during a brief false on-foot result, which could cause an officer to leave and then be reassigned to a cruiser again.
+- Added a regression assertion for the sustained on-foot guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+
+### Police AI 0.9.68 Ride With Me controller ownership fix
+
+- Found the direct cause of repeated cruiser crew exits. The ordinary Ride With Me passenger scheduler treated every officer inside a vehicle other than the player's vehicle as a passenger who needed to leave that vehicle.
+- That included officers already assigned as drivers or passengers in their own escort cruisers. It issued `TASK_LEAVE_ANY_CAR` while the convoy scheduler was simultaneously responsible for boarding and retaining that crew.
+- The ordinary passenger scheduler now skips officers with an assigned convoy cruiser or seat, and skips officers waiting in the convoy assignment queue. Only the convoy controller can manage those officers until their assignment is released.
+- Added regression checks that enforce this controller ownership boundary. Live testing is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+
+## Police AI 0.9.73: safer emergency vehicle driving
+
+- Changed ground response and escort driving from style 2 to GTA driving style 4. This uses GTA's `DRIVINGSTYLE_STOP_FOR_CARS_IGNORE_LIGHTS` mode, so response vehicles can ignore traffic lights while waiting for traffic instead of using the more aggressive avoid-cars mode.
+- Reduced ground backup response cruise speed from 45 to 32, with a 12 speed approach near the destination.
+- Added a forward pedestrian scan for response and escort cars. A living pedestrian within the vehicle's forward corridor causes cruise speed to drop to 8 until the path clears. Player copies are included so local and remote players are not treated as obstacles to ram.
+- Added response-vehicle progress sampling. If a car remains effectively stationary for seven seconds while still more than 25 metres from its target, Police AI reissues the native road-route task at reduced speed and logs the recovery. Normal progress clears the recovery state.
+- Reduced escort convoy maximum speed to 35 to limit collisions while keeping pace with the player.
+- Added policy tests for pedestrian corridor detection, speed selection, and stalled-route recovery.
+- This uses GTA's native road-path task and cannot guarantee avoidance of every wall, blocked road, or unusual map geometry. In-game testing on GTA SA Android 2.11.311 and SA:COOP is still required.
+
+
+## Police AI 0.9.74: defensive emergency driving
+
+- Replaced the previous ignore-traffic-lights driving style with GTA's `DRIVINGSTYLE_STOP_FOR_CARS`. Officers now yield to traffic and traffic lights rather than being told to ignore signals.
+- Reduced ground response speed to 18 and route-recovery speed to 12. Near the destination the response speed is limited to 8.
+- Added a vehicle-pool scan for traffic and other vehicles directly ahead of each backup or escort cruiser. Cruisers progressively slow at 26, 18, 10, and 5 metres, stopping when an obstacle is within 5 metres.
+- Pedestrians in the forward path now reduce the cruiser speed to 4. The obstacle checks run continuously, so speed is restored only after the path clears.
+- Added regression tests for traffic obstacle distances, stop thresholds, pedestrian slowdown, and conservative response speeds.
+- This is a defensive driving policy layered over GTA's native road route. In-game verification remains necessary for traffic, intersections, narrow roads, and unusual map geometry.

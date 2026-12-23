@@ -2,8 +2,9 @@
 
 namespace policeai
 {
-    constexpr float kBackupRoadNodeMinDistanceSquared = 90.0f * 90.0f;
-    constexpr float kBackupRoadNodeMaxDistanceSquared = 260.0f * 260.0f;
+    // Keep response vehicles within the local streamed collision area.
+    constexpr float kBackupRoadNodeMinDistanceSquared = 20.0f * 20.0f;
+    constexpr float kBackupRoadNodeMaxDistanceSquared = 80.0f * 80.0f;
     constexpr float kBackupRoadNodeMaxHeightDifference = 14.0f;
 
     inline bool IsUsableBackupRoadNode(float distanceSquared, float heightDifference) noexcept
