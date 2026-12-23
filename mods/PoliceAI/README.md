@@ -767,3 +767,12 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - The same immediate disembarkation behavior applies to squads assigned to SA:COOP remote players. A squad stays in the vehicle if its protected player is still inside, including as a passenger.
 - Every exit command validates the live vehicle pool entry, current ped handle identity, ped health, death state, and actual vehicle occupancy. Each batch is capped at eight officers, and only officers still seated in the expected vehicle receive the command. Failed or stale checks safely skip that officer.
 - This is a source and CI change. Actual in-game crash stability and multiplayer timing still require device testing.
+
+
+## Police AI 0.9.85: natural walking escort and follow correction
+
+- Replaced the native `05D9` run-to-actor command with GTA's `0859` walk-alongside-actor task for ordinary backup follow, SWAT rappel release, remote-player protection regrouping, and protected-player anti-retaliation recovery.
+- The previous follow controller reissued the run-to-actor task on a short cycle even when it had already recorded that the officer had a follow order. That repeatedly restarted movement and made officers sprint toward the player, then circle or overshoot.
+- The new helper validates both live ped handles, health, death state, on-foot status, and matching area/interior before issuing the walking task. It does not issue a follow task when the officer is already within three metres of the player.
+- Native walking follow tasks are tracked by the task-record safety guard and are not repeatedly replaced while the squad remains in Follow mode.
+- This change addresses the forced sprinting and repeated task-reset behavior in source. Device testing is still needed to confirm the walk-alongside task behaves correctly with all SA:COOP remote-player copies and in every interior.
