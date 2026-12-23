@@ -2522,7 +2522,6 @@ namespace
 
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
         std::vector<int> activeOfficers;
-        const std::vector<int> noClaimedTargets;
         for (int playerHandle : protectedPlayers)
         {
             void* protectedPlayer = g_getPed(playerHandle);
