@@ -5565,23 +5565,52 @@ namespace
                 // newly visible player receives a squad slot without restarting
                 // the entire defensive response.
                 const std::vector<int> currentPlayers = CollectProtectedPlayerHandles(player);
-                bool protectedRosterChanged = false;
+                bool sharedAssignmentsChanged = false;
                 g_sharedProtectionAssignments.erase(
                     std::remove_if(g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
                         [&](const SharedProtectionAssignment& assignment)
                         {
                             const bool disconnectedOrStreamedOut =
                                 std::find(currentPlayers.begin(), currentPlayers.end(), assignment.playerHandle) == currentPlayers.end();
-                            protectedRosterChanged = protectedRosterChanged || disconnectedOrStreamedOut;
+                            sharedAssignmentsChanged = sharedAssignmentsChanged || disconnectedOrStreamedOut;
                             return disconnectedOrStreamedOut;
                         }),
                     g_sharedProtectionAssignments.end());
 
+                // Keep only live, still-hostile targets and reserve them so
+                // another player's squad cannot claim the same NPC.
                 std::vector<int> claimedThreats;
-                for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
-                    if (assignment.suspectHandle >= 0)
-                        claimedThreats.push_back(assignment.suspectHandle);
+                for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
+                {
+                    void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
+                    if (!protectedPed || !g_getPedRef ||
+                        !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
+                    {
+                        assignment.suspectHandle = -1;
+                        sharedAssignmentsChanged = true;
+                        continue;
+                    }
+                    if (assignment.suspectHandle < 0)
+                        continue;
 
+                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, player);
+                    const bool stillHostile = attacker &&
+                        IsHostilePedTypeToProtectedTeam(*(int32_t*)((uint8_t*)attacker + kPedType));
+                    if (stillHostile && g_getPedRef &&
+                        policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
+                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f)
+                    {
+                        claimedThreats.push_back(assignment.suspectHandle);
+                    }
+                    else
+                    {
+                        assignment.suspectHandle = -1;
+                        sharedAssignmentsChanged = true;
+                    }
+                }
+
+                // Add newly streamed players and continually look for a fresh
+                // hostile around any player whose previous target was cleared.
                 for (int playerHandle : currentPlayers)
                 {
                     const auto existing = std::find_if(
@@ -5592,22 +5621,33 @@ namespace
                         });
                     if (existing != g_sharedProtectionAssignments.end())
                         continue;
-
-                    void* protectedPed = g_getPed ? g_getPed(playerHandle) : nullptr;
-                    const int threatHandle = protectedPed
-                        ? FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)
-                        : -1;
-                    g_sharedProtectionAssignments.push_back({playerHandle, threatHandle});
-                    if (threatHandle >= 0)
-                        claimedThreats.push_back(threatHandle);
-                    protectedRosterChanged = true;
+                    g_sharedProtectionAssignments.push_back({playerHandle, -1});
+                    sharedAssignmentsChanged = true;
                 }
 
-                if (protectedRosterChanged)
+                for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
                 {
-                    // The modulo squad allocation can change when a player
-                    // joins or leaves the streamed roster. Clear old on-foot
-                    // combat tasks so every officer can receive its new task.
+                    if (assignment.suspectHandle >= 0)
+                        continue;
+                    void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
+                    if (!protectedPed || !g_getPedRef ||
+                        !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
+                        continue;
+                    const int threatHandle = FindNearestPreemptiveThreatForPlayer(
+                        protectedPed, 60.0f, claimedThreats);
+                    if (threatHandle >= 0)
+                    {
+                        assignment.suspectHandle = threatHandle;
+                        claimedThreats.push_back(threatHandle);
+                        sharedAssignmentsChanged = true;
+                    }
+                }
+
+                if (sharedAssignmentsChanged)
+                {
+                    // A player roster or suspect change can alter the squad
+                    // allocation. Clear old on-foot combat tasks before the
+                    // controller issues the new per-player assignments.
                     for (int handle : g_protectTaskIssuedHandles)
                     {
                         void* officer = g_getPed ? g_getPed(handle) : nullptr;
@@ -5618,24 +5658,8 @@ namespace
                 }
 
                 bool hasActiveThreat = false;
-                for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
-                {
-                    void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
-                    if (!protectedPed || !g_getPedRef ||
-                        !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
-                    {
-                        assignment.suspectHandle = -1;
-                        continue;
-                    }
-                    if (assignment.suspectHandle < 0) continue;
-                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, player);
-                    if (attacker && g_getPedRef &&
-                        policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
-                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f)
-                        hasActiveThreat = true;
-                    else
-                        assignment.suspectHandle = -1;
-                }
+                for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
+                    hasActiveThreat = hasActiveThreat || assignment.suspectHandle >= 0;
                 if (!hasActiveThreat)
                 {
                     WriteLog("INFO", "Shared protection threats cleared or left their assigned player areas. Returning squads to their assigned connected players.");
