@@ -558,6 +558,7 @@ namespace
             case 0x05CD: // TASK_LEAVE_CAR
             case 0x05D3: // TASK_GO_TO_COORD_ANY_MEANS
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
+            case 0x0859: // TASK_WALK_ALONGSIDE_CHAR
             case 0x05DE: // TASK_WANDER_STANDARD
             case 0x05E2: // TASK_KILL_CHAR_ON_FOOT
             case 0x0633: // TASK_LEAVE_ANY_CAR
@@ -582,6 +583,7 @@ namespace
             case 0x05CD: return 3000;
             case 0x05D3: return 2200;
             case 0x05D9: return 2500;
+            case 0x0859: return 5000;
             case 0x05DE: return 15000;
             case 0x05E2: return 8000;
             case 0x0633: return 3000;
@@ -2019,6 +2021,43 @@ namespace
             .I(movement)
             .I(duration)
             .Run();
+    }
+
+    // Use GTA's native walk-alongside task for squad movement. Opcode 05D9
+    // explicitly runs toward the target and was being reissued by the 900 ms
+    // follow controller, which made officers sprint and repeatedly reset their
+    // movement path. 0859 is the native walk-alongside behavior and is persistent.
+    bool IssueWalkingFollowOrder(int officerHandle, int targetHandle)
+    {
+        if (officerHandle < 0 || targetHandle < 0 || !g_getPed || !g_getPedRef)
+            return false;
+        void* officer = g_getPed(officerHandle);
+        void* target = g_getPed(targetHandle);
+        if (!officer || !target || officer == target ||
+            !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+            !policeai::IsCurrentPedHandle(targetHandle, g_getPedRef(target)) ||
+            *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+            *(float*)((uint8_t*)target + kPedHealth) <= 0.0f ||
+            ScriptCommand(0x0118).I(officerHandle).Run() ||
+            ScriptCommand(0x0118).I(targetHandle).Run() ||
+            IsInVehicle(officer) || IsInVehicle(target) ||
+            *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)target + kPedArea))
+            return false;
+
+        if (DistanceSquared(PedPosition(officer), PedPosition(target)) <= 9.0f)
+            return true;
+
+        if (std::find(g_followFootstepsIssuedHandles.begin(),
+            g_followFootstepsIssuedHandles.end(), officerHandle) != g_followFootstepsIssuedHandles.end())
+            return true;
+
+        if (!ScriptCommand(0x0859).I(officerHandle).I(targetHandle).Run())
+            return false;
+
+        g_followFootstepsIssuedHandles.push_back(officerHandle);
+        WriteLog("INFO", "Issued native WALK_ALONGSIDE_CHAR follow task. officer=%d target=%d.",
+            officerHandle, targetHandle);
+        return true;
     }
 
     void LookAt(int officer, int target)
@@ -6297,9 +6336,8 @@ namespace
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                    ScriptCommand(0x05D9).I(handle).I(playerHandle).I(2500).F(1.5f).Run();
-                    g_followFootstepsIssuedHandles.push_back(handle);
-                    WriteLog("INFO", "Released fully landed SWAT officer %d to follow the player. Micro SMG selected.", handle);
+                    IssueWalkingFollowOrder(handle, playerHandle);
+                    WriteLog("INFO", "Released fully landed SWAT officer %d to walk alongside the player. Micro SMG selected.", handle);
                 }
             }
 
@@ -6840,7 +6878,8 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect)
     {
-        g_followFootstepsIssuedHandles.clear();
+        if (mode != g_mode)
+            g_followFootstepsIssuedHandles.clear();
         g_protectTaskIssuedHandles.clear();
         g_protectTaskIssuedAtMs.clear();
         g_sharedProtectionAssignments.clear();
@@ -6919,7 +6958,13 @@ namespace
                 currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
                 void* followPed = followHandle >= 0 && g_getPed ? g_getPed(followHandle) : nullptr;
                 if (currentOfficer && followPed && !IsInVehicle(currentOfficer))
-                    ScriptCommand(0x05D9).I(officerHandle).I(followHandle).I(2500).F(1.5f).Run();
+                {
+                    g_followFootstepsIssuedHandles.erase(
+                        std::remove(g_followFootstepsIssuedHandles.begin(),
+                            g_followFootstepsIssuedHandles.end(), officerHandle),
+                        g_followFootstepsIssuedHandles.end());
+                    IssueWalkingFollowOrder(officerHandle, followHandle);
+                }
                 WriteLog("WARN", "Blocked a backup officer retaliation against its protected player and reassigned it to escort. officer=%d protected_player=%d damage=%d task_target=%d.",
                     officerHandle, followHandle, damagedByProtectedPlayer ? 1 : 0,
                     targetingProtectedPlayer ? 1 : 0);
@@ -7385,20 +7430,12 @@ namespace
                         targetHandle == (g_getPedRef ? g_getPedRef(player) : -1)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
-                const bool followTaskAlreadyIssued =
-                    std::find(g_followFootstepsIssuedHandles.begin(), g_followFootstepsIssuedHandles.end(), handle) != g_followFootstepsIssuedHandles.end();
                 if (g_swatTeamActive)
                 {
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                if (DistanceSquared(PedPosition(officer), PedPosition(targetPlayer)) > 3.24f)
-                    ScriptCommand(0x05D9).I(handle).I(targetHandle).I(2500).F(1.5f).Run();
-                if (!followTaskAlreadyIssued)
-                {
-                    g_followFootstepsIssuedHandles.push_back(handle);
-                    WriteLog("INFO", "Assigned backup officer %d to follow connected player %d.", handle, targetHandle);
-                }
+                IssueWalkingFollowOrder(handle, targetHandle);
                 }
             }
         }
@@ -7639,8 +7676,7 @@ namespace
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
                         if (!validAssignedThreat)
                         {
-                            if (DistanceSquared(PedPosition(officer), PedPosition(protectedPed)) > 3.24f)
-                                ScriptCommand(0x05D9).I(handle).I(assignment.playerHandle).I(2500).F(1.5f).Run();
+                            IssueWalkingFollowOrder(handle, assignment.playerHandle);
                             continue;
                         }
                         if (!ShouldIssueProtectTaskForOfficer(handle, now))
