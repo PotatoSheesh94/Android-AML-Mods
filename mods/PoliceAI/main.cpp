@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.63, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.64, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -132,6 +132,16 @@ namespace
         std::vector<uint64_t> exitIssuedAtMs;
         std::vector<int> exitReservedSeats;
     };
+
+
+    struct PassengerDriveByState
+    {
+        int officerHandle = -1;
+        int targetHandle = -1;
+        int originalWeapon = -1;
+        uint64_t lastOrderMs = 0;
+    };
+    std::vector<PassengerDriveByState> g_passengerDriveByStates;
 
     struct ConvoyCruiser
     {
@@ -486,7 +496,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.63", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.64", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.63 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -2419,6 +2429,128 @@ namespace
     std::vector<int> GetSharedSquadOfficerHandles(int playerHandle);
     void ReconcileSharedOfficerSquads(void* localPlayer);
     void RecoverDistantSharedSquadOfficers(void* localPlayer, uint64_t now);
+
+
+    // Assigned backup passengers use GTA's native TASK_DRIVE_BY (0713).
+    // Only officers seated as passengers in their own protected player's
+    // vehicle may fire. GTA's live acquaintance table selects hostile NPCs.
+    void UpdatePassengerDriveBy(void* localPlayer, uint64_t now)
+    {
+        if (!g_enabled || !localPlayer || !g_getPed || !g_getPedRef)
+            return;
+        const int localPlayerHandle = g_getPedRef(localPlayer);
+        if (localPlayerHandle < 0)
+            return;
+
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
+        std::vector<int> activeOfficers;
+        const std::vector<int> noClaimedTargets;
+        for (int playerHandle : protectedPlayers)
+        {
+            void* protectedPlayer = g_getPed(playerHandle);
+            if (!protectedPlayer || !policeai::IsCurrentPedHandle(
+                    playerHandle, g_getPedRef(protectedPlayer)))
+                continue;
+
+            const int vehicleHandle = GetPedVehicleHandle(playerHandle);
+            // Only the protected player driving their vehicle can activate
+            // this behavior. An officer can never take the driver seat.
+            if (vehicleHandle < 0 || GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+                continue;
+
+            int32_t speedBits = 0;
+            ScriptCommand(0x02E3).I(vehicleHandle).Out(&speedBits).Run();
+            float speed = 0.0f;
+            std::memcpy(&speed, &speedBits, sizeof(speed));
+            if (!std::isfinite(speed) || speed < 2.0f || speed > 200.0f)
+                continue;
+
+            const int targetHandle = FindNearestPreemptiveThreatForPlayer(
+                protectedPlayer, 60.0f, noClaimedTargets);
+            if (targetHandle < 0)
+                continue;
+            void* target = g_getPed(targetHandle);
+            if (!target || !policeai::IsCurrentPedHandle(
+                    targetHandle, g_getPedRef(target)) ||
+                !IsHostilePedTypeToProtectedTeam(
+                    *(int32_t*)((uint8_t*)target + kPedType)))
+                continue;
+
+            const std::vector<int> squad = playerHandle == localPlayerHandle
+                ? GetLocalPlayerSquad(localPlayer)
+                : GetSharedSquadOfficerHandles(playerHandle);
+            for (int officerHandle : squad)
+            {
+                void* officer = g_getPed(officerHandle);
+                if (!officer || officer == protectedPlayer ||
+                    !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+                    *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                    ScriptCommand(0x0118).I(officerHandle).Run() ||
+                    GetPedVehicleHandle(officerHandle) != vehicleHandle ||
+                    GetVehicleDriverHandle(vehicleHandle) == officerHandle)
+                    continue;
+
+                activeOfficers.push_back(officerHandle);
+                auto state = std::find_if(g_passengerDriveByStates.begin(),
+                    g_passengerDriveByStates.end(),
+                    [officerHandle](const PassengerDriveByState& item)
+                    {
+                        return item.officerHandle == officerHandle;
+                    });
+                if (state == g_passengerDriveByStates.end())
+                {
+                    PassengerDriveByState newState;
+                    newState.officerHandle = officerHandle;
+                    newState.targetHandle = targetHandle;
+                    ScriptCommand(0x0470).I(officerHandle).Out(&newState.originalWeapon).Run();
+                    // GTA's native passenger drive-by uses an SMG-class weapon.
+                    ScriptCommand(0x01B2).I(officerHandle)
+                        .I(kMicroSmgWeaponType).I(9999).Run();
+                    ScriptCommand(0x01B9).I(officerHandle)
+                        .I(kMicroSmgWeaponType).Run();
+                    g_passengerDriveByStates.push_back(newState);
+                    state = g_passengerDriveByStates.end() - 1;
+                    WriteLog("INFO", "Passenger drive-by armed. officer=%d player=%d vehicle=%d target=%d original_weapon=%d.",
+                        officerHandle, playerHandle, vehicleHandle, targetHandle,
+                        newState.originalWeapon);
+                }
+
+                if (state->targetHandle != targetHandle ||
+                    !state->lastOrderMs || now < state->lastOrderMs ||
+                    now - state->lastOrderMs >= 3500)
+                {
+                    // 0713 TASK_DRIVE_BY, style 8 = AI_ALL_DIRN.
+                    ScriptCommand(0x0713).I(officerHandle).I(targetHandle).I(-1)
+                        .F(0.0f).F(0.0f).F(0.0f)
+                        .F(90.0f).I(8).I(1).I(100).Run();
+                    state->targetHandle = targetHandle;
+                    state->lastOrderMs = now;
+                    WriteLog("INFO", "Passenger drive-by task issued. officer=%d player=%d vehicle=%d target=%d speed=%.2f.",
+                        officerHandle, playerHandle, vehicleHandle, targetHandle, speed);
+                }
+            }
+        }
+
+        for (size_t i = g_passengerDriveByStates.size(); i-- > 0;)
+        {
+            PassengerDriveByState& state = g_passengerDriveByStates[i];
+            if (std::find(activeOfficers.begin(), activeOfficers.end(),
+                    state.officerHandle) != activeOfficers.end())
+                continue;
+            void* officer = g_getPed(state.officerHandle);
+            if (officer)
+            {
+                const int occupiedVehicle = GetPedVehicleHandle(state.officerHandle);
+                if (occupiedVehicle >= 0 &&
+                    GetVehicleDriverHandle(occupiedVehicle) != state.officerHandle)
+                    ScriptCommand(0x0687).I(state.officerHandle).Run();
+                if (state.originalWeapon >= 0)
+                    ScriptCommand(0x01B9).I(state.officerHandle)
+                        .I(state.originalWeapon).Run();
+            }
+            g_passengerDriveByStates.erase(g_passengerDriveByStates.begin() + i);
+        }
+    }
 
     void UpdateSharedPlayerRideAlong(void* localPlayer, uint64_t now)
     {
@@ -7566,6 +7698,7 @@ namespace
         UpdateCruiser(player, now);
         UpdateAutomaticRideAlong(player, now);
         UpdateSharedPlayerRideAlong(player, now);
+        UpdatePassengerDriveBy(player, now);
         UpdateDismountWithPlayer(player, now);
         UpdateBackupConvoy(player, now);
         UpdateAutomaticPlayerDefense(player, now);
