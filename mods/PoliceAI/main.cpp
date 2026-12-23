@@ -5565,13 +5565,23 @@ namespace
                 // newly visible player receives a squad slot without restarting
                 // the entire defensive response.
                 const std::vector<int> currentPlayers = CollectProtectedPlayerHandles(player);
+                bool protectedRosterChanged = false;
                 g_sharedProtectionAssignments.erase(
                     std::remove_if(g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
                         [&](const SharedProtectionAssignment& assignment)
                         {
-                            return std::find(currentPlayers.begin(), currentPlayers.end(), assignment.playerHandle) == currentPlayers.end();
+                            const bool disconnectedOrStreamedOut =
+                                std::find(currentPlayers.begin(), currentPlayers.end(), assignment.playerHandle) == currentPlayers.end();
+                            protectedRosterChanged = protectedRosterChanged || disconnectedOrStreamedOut;
+                            return disconnectedOrStreamedOut;
                         }),
                     g_sharedProtectionAssignments.end());
+
+                std::vector<int> claimedThreats;
+                for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
+                    if (assignment.suspectHandle >= 0)
+                        claimedThreats.push_back(assignment.suspectHandle);
+
                 for (int playerHandle : currentPlayers)
                 {
                     const auto existing = std::find_if(
@@ -5580,8 +5590,31 @@ namespace
                         {
                             return assignment.playerHandle == playerHandle;
                         });
-                    if (existing == g_sharedProtectionAssignments.end())
-                        g_sharedProtectionAssignments.push_back({playerHandle, -1});
+                    if (existing != g_sharedProtectionAssignments.end())
+                        continue;
+
+                    void* protectedPed = g_getPed ? g_getPed(playerHandle) : nullptr;
+                    const int threatHandle = protectedPed
+                        ? FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)
+                        : -1;
+                    g_sharedProtectionAssignments.push_back({playerHandle, threatHandle});
+                    if (threatHandle >= 0)
+                        claimedThreats.push_back(threatHandle);
+                    protectedRosterChanged = true;
+                }
+
+                if (protectedRosterChanged)
+                {
+                    // The modulo squad allocation can change when a player
+                    // joins or leaves the streamed roster. Clear old on-foot
+                    // combat tasks so every officer can receive its new task.
+                    for (int handle : g_protectTaskIssuedHandles)
+                    {
+                        void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                        if (officer && !IsInVehicle(officer))
+                            ScriptCommand(0x0687).I(handle).Run();
+                    }
+                    g_protectTaskIssuedHandles.clear();
                 }
 
                 bool hasActiveThreat = false;
