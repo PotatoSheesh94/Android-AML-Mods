@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.48, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.49, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -159,6 +159,7 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
+    using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
@@ -180,6 +181,7 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     ProcessDrivingAnimsFn g_processDrivingAnims = nullptr;
+    ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
     ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
@@ -431,7 +433,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.47", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.49", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.48 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -5054,11 +5056,11 @@ namespace
     }
 
     // Model 280 (LAPD1) is defined in peds.ide with the native SWAT
-    // walk-cycle group. Player model changes do not always apply that model
-    // walk style to the local CPlayerPed, so apply GTA's native walk-style
-    // opcode once after the PED animation block is ready. Never reissue this
-    // while moving because resetting the group during a movement cycle causes
-    // the visible walk/run animation to snap.
+    // walk-cycle group. Apply GTA's native walk-style opcode once, then call
+    // CPlayerPed::ReApplyMoveAnims so existing walk/run/sprint/idle associations
+    // are replaced with the selected group's associations using GTA's blend-out
+    // path. Changing only m_nAnimGroup leaves old movement associations active
+    // and can make the first movement transition visibly snap.
     void EnsureLAPD1WalkStyle(void* player, uint64_t now)
     {
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
@@ -5087,11 +5089,19 @@ namespace
         }
 
         ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();
+        if (g_reApplyMoveAnims)
+        {
+            g_reApplyMoveAnims(player);
+            WriteLog("INFO", "Applied native SWAT walk-cycle group and refreshed LAPD1 movement associations through CPlayerPed::ReApplyMoveAnims.");
+        }
+        else
+        {
+            WriteLog("WARN", "Applied native SWAT walk-cycle group, but CPlayerPed::ReApplyMoveAnims is unavailable. Existing movement associations could not be refreshed.");
+        }
         g_lapd1WalkStylePed = player;
         g_lapd1WalkStyleHandle = playerHandle;
         g_lapd1WalkStyleApplied = true;
         g_lapd1NextWalkStyleCheckMs = 0;
-        WriteLog("INFO", "Applied native SWAT walk-cycle group once to LAPD1 player model 280. Native walking, running, and sprinting animations remain game-controlled.");
     }
 
     bool EnsureLAPD1VehicleAnimationLoaded(const char* block, uint64_t now)
@@ -6318,6 +6328,7 @@ namespace
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
         g_processDrivingAnims = Resolve<ProcessDrivingAnimsFn>("_ZN8CVehicle19ProcessDrivingAnimsEP4CPedh");
+        g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
