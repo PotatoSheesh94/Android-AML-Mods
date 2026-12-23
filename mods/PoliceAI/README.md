@@ -652,3 +652,13 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Reduced escort convoy maximum speed to 35 to limit collisions while keeping pace with the player.
 - Added policy tests for pedestrian corridor detection, speed selection, and stalled-route recovery.
 - This uses GTA's native road-path task and cannot guarantee avoidance of every wall, blocked road, or unusual map geometry. In-game testing on GTA SA Android 2.11.311 and SA:COOP is still required.
+
+
+## Police AI 0.9.74: defensive emergency driving
+
+- Replaced the previous ignore-traffic-lights driving style with GTA's `DRIVINGSTYLE_STOP_FOR_CARS`. Officers now yield to traffic and traffic lights rather than being told to ignore signals.
+- Reduced ground response speed to 18 and route-recovery speed to 12. Near the destination the response speed is limited to 8.
+- Added a vehicle-pool scan for traffic and other vehicles directly ahead of each backup or escort cruiser. Cruisers progressively slow at 26, 18, 10, and 5 metres, stopping when an obstacle is within 5 metres.
+- Pedestrians in the forward path now reduce the cruiser speed to 4. The obstacle checks run continuously, so speed is restored only after the path clears.
+- Added regression tests for traffic obstacle distances, stop thresholds, pedestrian slowdown, and conservative response speeds.
+- This is a defensive driving policy layered over GTA's native road route. In-game verification remains necessary for traffic, intersections, narrow roads, and unusual map geometry.
