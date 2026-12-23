@@ -88,6 +88,29 @@ jobs:
             -o build/tests/policeai-safety-policy-test
           ./build/tests/policeai-safety-policy-test
 
+      - name: Verify Police AI mission cutscene backup persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'Suspending Police AI gameplay updates while the player ped is unavailable.' mods/PoliceAI/main.cpp
+          grep -Fq 'a mission or cutscene uses a non-LAPD1 player ped' mods/PoliceAI/main.cpp
+          grep -Fq 'Existing backup officers and vehicles are being preserved.' mods/PoliceAI/main.cpp
+          grep -Fq 'if (playerContextSuspended)' mods/PoliceAI/main.cpp
+          grep -Fq 'PruneOfficers();' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void UpdatePoliceAI(uint64_t now)")
+          end = source.index("\n    // Anti team kill:", start)
+          update = source[start:end]
+          missing = update.index("if (!player)")
+          wrong_model = update.index("if (!IsLAPD1Player(player))")
+          prune = update.index("PruneOfficers();")
+          assert missing < prune, "Do not prune managed officers while the player ped is missing"
+          assert wrong_model < prune, "Do not prune managed officers during a non-LAPD1 mission cutscene"
+          assert "DisablePoliceAI(true)" not in update[missing:prune], "Do not delete the team during temporary player-ped transitions"
+          print("Police AI mission cutscene preservation contract passed.")
+          PY
+
       - name: Verify Police AI emergency driving style
         shell: bash
         run: |
