@@ -369,7 +369,7 @@ ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicl
 
 The CI build verifies compilation and regression contracts. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, especially when the player vehicle is full and several empty police vehicles are nearby.
 
-## LAPD1 native SWAT movement animation refresh (Police AI 0.9.49)
+## LAPD1 native SWAT movement animation refresh (Police AI 0.9.50)
 
 - Model 280 (`LAPD1`) is defined by the original GTA SA pedestrian data with the `SWAT` walk-cycle group.
 - Applies GTA's native `SET_CHAR_WALK_STYLE` opcode (`0245`) once after the base `PED` animation block is available.
@@ -379,3 +379,12 @@ The CI build verifies compilation and regression contracts. In-game verification
 - The existing LAPD1 vehicle idle and driving-animation behavior is unchanged.
 
 CI checks the native walk-style opcode, the Android movement-association refresh call, symbol resolution, and the one-time guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, including switching from CJ to LAPD1 and testing walking, running, sprinting, and direction changes.
+
+## LAPD1 vehicle idle animation cleanup (Police AI 0.9.50)
+
+- Uses GTA opcode `0605` for the `Tap_hand` and `Sit_relaxed` car-idle poses. Unlike opcode `0812`, `0605` creates an interruptible animation task, so the game's normal driving animation can take over when the vehicle accelerates.
+- Restores the normal vehicle animation path when a motorcycle is detected, without applying car-sitting poses to bikes.
+- When the player is confirmed on foot after leaving the vehicle, clears the leftover idle animation task with opcode `0687`. The task clear is deliberately not run while the player is still seated, to avoid interfering with vehicle control.
+- The speed threshold continues to release the custom idle-pose suppression and restore the game's normal driver animation hook.
+
+CI checks that the car-idle pose uses interruptible opcode `0605`, never uses uninterruptible opcode `0812`, and clears the idle task only in the on-foot cleanup path. In-game verification is still required for accelerating away, exiting after an idle pose, switching to a motorcycle, and immediately walking/running after exiting.
