@@ -2824,9 +2824,8 @@ namespace
 
         if (bestScore == std::numeric_limits<float>::max())
         {
-            WriteLog("WARN", "Ground backup road-node search found no usable car-path node. probes=%d valid_distance_and_height=%d origin=(%.1f,%.1f,%.1f) area=%d. Falling back to on-foot backup.",
-                queried, valid, origin.x, origin.y, origin.z,
-                *(int8_t*)((uint8_t*)g_findPlayerPed(-1) + kPedArea));
+            WriteLog("WARN", "Ground backup road-node search found no usable car-path node. probes=%d valid_distance_and_height=%d origin=(%.1f,%.1f,%.1f). Falling back to on-foot backup.",
+                queried, valid, origin.x, origin.y, origin.z);
             return false;
         }
 
