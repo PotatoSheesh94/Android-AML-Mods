@@ -293,8 +293,11 @@ jobs:
           follow_start = source.index("bool IssueAdaptiveFollowOrder")
           follow_end = source.index("void LookAt", follow_start)
           follow = source[follow_start:follow_end]
-          assert "ScriptCommand(0x06AC).I(targetHandle).Out(&speedBits)" in follow, "Follow gait must read the assigned player's live movement speed"
-          assert "SelectFollowMoveMode(targetSpeed, distance)" in follow, "Follow gait must adapt to both player speed and catch-up distance"
+          speed_start = source.index("bool GetActorMovementSpeed")
+          speed_end = source.index("void ForgetFollowMovementState", speed_start)
+          speed_reader = source[speed_start:speed_end]
+          assert "ScriptCommand(0x06AC).I(actorHandle).Out(&speedBits)" in speed_reader, "Follow gait must read the assigned player's live movement speed"
+          assert "GetActorMovementSpeed(targetHandle, targetSpeed)" in follow and "SelectFollowMoveMode(targetSpeed, distance)" in follow, "Follow gait must adapt to both player speed and catch-up distance"
           assert "ScriptCommand(0x0859).I(officerHandle).I(targetHandle)" in follow, "Walking must use GTA's native walk-alongside task"
           assert "ScriptCommand(0x05D3)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's native coordinate task modes"
           assert "IsInVehicle(officer)" in follow and "IsInVehicle(target)" in follow, "Adaptive on-foot follow must not override vehicle behavior"
@@ -332,7 +335,7 @@ jobs:
           follow_start = source.index("if (g_mode == OfficerMode::Follow)", source.index("void ApplyMode"))
           follow_end = source.index("else if (g_mode == OfficerMode::Hold)", follow_start)
           follow = source[follow_start:follow_end]
-          assert "GetSharedSquadOfficerHandles(targetHandle)" in follow and "IssueWalkingFollowOrder(handle, targetHandle)" in follow, "Follow must use persistent owner-specific squads and native walking escort"
+          assert "GetSharedSquadOfficerHandles(targetHandle)" in follow and "IssueAdaptiveFollowOrder(handle, targetHandle, now)" in follow, "Follow must use persistent owner-specific squads and native walking escort"
           protect_start = source.index("else if (g_mode == OfficerMode::Protect)", source.index("void ApplyMode"))
           protect_end = source.index("g_lastOrderMs = now;", protect_start)
           protect = source[protect_start:protect_end]
