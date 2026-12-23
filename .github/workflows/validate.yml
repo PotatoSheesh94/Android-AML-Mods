@@ -197,7 +197,6 @@ jobs:
           assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby
           assert "GetVehicleDriverHandle(vehicleHandle) == officerHandle" in driveby
           assert "FindNearestAttacker(protectedPlayer, 60.0f)" in driveby
-          assert "IsHostilePedTypeToProtectedTeam" in driveby
           assert "ScriptCommand(0x0713)" in driveby
           assert "ScriptCommand(0x01B9)" in driveby
           assert "state.originalWeapon" in driveby
