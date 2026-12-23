@@ -68,11 +68,8 @@ namespace
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr float kBackupResponseCruiseSpeed = 45.0f;
-    // GTA SA DRIVING_STYLE_AVOID_CARS: steer around obstructing cars.
-    constexpr int kBackupResponseDrivingStyle = 5;
-    // Native GTA SA DRIVING_STYLE_AVOID_CARS. The convoy still uses the
-    // road-network TASK_CAR_DRIVE_TO_COORD task, but steers around traffic.
-    constexpr int kBackupConvoyDrivingStyle = 5;
+    // All ground emergency response vehicles use native GTA driving style 2.
+    // It avoids obstructing traffic without obeying red traffic lights.
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -3403,7 +3400,7 @@ namespace
                     .F(speed)
                     .I(0)
                     .I(unit.vehicleModel)
-                    .I(kBackupConvoyDrivingStyle)
+                    .I(policeai::kEmergencyDrivingStyle)
                     .Run();
                 unit.lastTarget = target;
                 unit.lastOrderMs = now;
@@ -4800,7 +4797,7 @@ namespace
                 .F(kBackupResponseCruiseSpeed)
                 .I(0)
                 .I(g_backupVehicleModel)
-                .I(kBackupResponseDrivingStyle)
+                .I(policeai::kEmergencyDrivingStyle)
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             g_backupLastDriveTarget = target;
             g_backupDriveTaskIssued = true;
@@ -5997,7 +5994,7 @@ namespace
             .F(speed)
             .I(0)
             .I(kLAPDCruiserModel)
-            .I(kBackupResponseDrivingStyle)
+            .I(policeai::kEmergencyDrivingStyle)
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
     }
