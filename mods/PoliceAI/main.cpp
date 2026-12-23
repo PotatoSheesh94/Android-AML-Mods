@@ -3079,6 +3079,58 @@ namespace
     }
 
 
+    bool HasPedestrianInResponsePath(int vehicleHandle, int driverHandle)
+    {
+        if (vehicleHandle < 0 || driverHandle < 0 || !g_getPed || !g_getPedRef ||
+            !g_pedPoolSlotAddress || !g_getVehicle)
+            return false;
+        void* driver = g_getPed(driverHandle);
+        if (!driver || !g_getVehicle(vehicleHandle))
+            return false;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return false;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return false;
+
+        Vec3 vehiclePosition{};
+        ScriptCommand(0x00AA).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
+            .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z)).Run();
+        float headingDegrees = 0.0f;
+        ScriptCommand(0x0174).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
+        const float heading = headingDegrees * 0.0174532925f;
+        const float forwardX = -std::sin(heading);
+        const float forwardY = std::cos(heading);
+        const int8_t area = *(int8_t*)((uint8_t*)driver + kPedArea);
+
+        for (int i = 0; i < size; ++i)
+        {
+            if (map[i] < 0)
+                continue;
+            const int handle = (i << 8) | (uint8_t)map[i];
+            if (handle == driverHandle || IsOfficerHandle(handle))
+                continue;
+            void* ped = g_getPed(handle);
+            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f || IsInVehicle(ped) ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
+            const Vec3 pedPosition = PedPosition(ped);
+            const float dx = pedPosition.x - vehiclePosition.x;
+            const float dy = pedPosition.y - vehiclePosition.y;
+            const float ahead = dx * forwardX + dy * forwardY;
+            const float lateral = dx * forwardY - dy * forwardX;
+            if (policeai::IsPedestrianInResponsePath(ahead, lateral))
+                return true;
+        }
+        return false;
+    }
+
     bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
         float maxHeightDifference = 5.5f)
     {
@@ -4533,10 +4585,12 @@ namespace
                     return rider.vehicleHandle == unit.vehicleHandle && !rider.boarded &&
                         !policeai::HasTimedOut(now, rider.startedAtMs, 12000);
                 });
-            const float speed = waitingForRiders ? 0.0f : policeai::EscortCruiseSpeed(g_playerSpeed,
-                std::sqrt(DistanceSquared(carPosition, target)),
-                std::sqrt(DistanceSquared(carPosition, playerPosition)),
-                backDistance, carAhead);
+            const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
+            const float speed = waitingForRiders ? 0.0f : pedestrianAhead ? 8.0f :
+                policeai::EscortCruiseSpeed(g_playerSpeed,
+                    std::sqrt(DistanceSquared(carPosition, target)),
+                    std::sqrt(DistanceSquared(carPosition, playerPosition)),
+                    backDistance, carAhead);
 
             const bool targetMoved = !unit.taskIssued ||
                 DistanceSquared(target, unit.lastTarget) >= 16.0f;
@@ -6005,8 +6059,8 @@ namespace
         }
 
         // Dispatch only after every officer has completed native seat entry.
-        // Driving style 4 ignores traffic lights but stays behind other cars and
-        // stops/honks for pedestrians instead of ploughing through them.
+        // Driving style 4 is GTA's STOP_FOR_CARS_IGNORE_LIGHTS mode. A separate
+        // pedestrian-path check below reduces speed before people in the road.
         const Vec3 target = g_backupArrivalNode;
         const float remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
         bool stalledRecoveryDue = false;
@@ -6065,8 +6119,10 @@ namespace
         }
         // Keep the siren response brisk, but reduce speed near the destination
         // and after a stuck-route recovery to avoid high-speed impacts.
+        const bool pedestrianAhead = HasPedestrianInResponsePath(
+            g_backupVehicleHandle, g_backupDriverHandle);
         const float cruiseSpeed = policeai::ResponseCruiseSpeed(
-            remainingDistanceSquared, g_backupStallRecoveryCount);
+            remainingDistanceSquared, g_backupStallRecoveryCount, pedestrianAhead);
         ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(cruiseSpeed).Run();
     }
 
