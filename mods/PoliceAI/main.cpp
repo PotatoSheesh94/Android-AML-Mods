@@ -1784,8 +1784,11 @@ namespace
 #if defined(__aarch64__)
         constexpr int kPedIntelligence = 0x538;
         constexpr int kTaskUseGunTarget = 0x28;
+        constexpr int kTaskUseGunTargetAt = 0x30;
         constexpr int kTaskGangDriveByType = 1022;
         constexpr int kTaskGangDriveByTarget = 0x48;
+        constexpr int kTaskGangDriveByTargetAt = 0x50;
+        constexpr float kAimPointProtectionRadius = 3.0f;
         if (!attacker || !protectedTarget)
             return false;
         void* intelligence = *reinterpret_cast<void**>((uint8_t*)attacker + kPedIntelligence);
@@ -1794,17 +1797,29 @@ namespace
         if (g_pedGetTaskUseGun)
         {
             void* gunTask = g_pedGetTaskUseGun(intelligence);
-            if (gunTask &&
-                *reinterpret_cast<void**>((uint8_t*)gunTask + kTaskUseGunTarget) == protectedTarget)
-                return true;
+            if (gunTask)
+            {
+                if (*reinterpret_cast<void**>((uint8_t*)gunTask + kTaskUseGunTarget) == protectedTarget)
+                    return true;
+                const Vec3 aimPoint = *reinterpret_cast<Vec3*>((uint8_t*)gunTask + kTaskUseGunTargetAt);
+                if (DistanceSquared(aimPoint, PedPosition(protectedTarget)) <=
+                    kAimPointProtectionRadius * kAimPointProtectionRadius)
+                    return true;
+            }
         }
         if (g_taskManagerFindActiveTaskByType)
         {
             void* taskManager = (uint8_t*)intelligence + 8;
             void* driveByTask = g_taskManagerFindActiveTaskByType(taskManager, kTaskGangDriveByType);
-            if (driveByTask &&
-                *reinterpret_cast<void**>((uint8_t*)driveByTask + kTaskGangDriveByTarget) == protectedTarget)
-                return true;
+            if (driveByTask)
+            {
+                if (*reinterpret_cast<void**>((uint8_t*)driveByTask + kTaskGangDriveByTarget) == protectedTarget)
+                    return true;
+                const Vec3 aimPoint = *reinterpret_cast<Vec3*>((uint8_t*)driveByTask + kTaskGangDriveByTargetAt);
+                if (DistanceSquared(aimPoint, PedPosition(protectedTarget)) <=
+                    kAimPointProtectionRadius * kAimPointProtectionRadius)
+                    return true;
+            }
         }
 #else
         (void)attacker;
