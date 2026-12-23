@@ -171,7 +171,7 @@ jobs:
           set -euo pipefail
           grep -Fq 'constexpr int kEmergencyDrivingStyle = 2;' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'assert(policeai::kEmergencyDrivingStyle == 2);' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'kEscortMaximumSpeed = 55.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kEscortMaximumSpeed = 65.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'EscortObstacleSpeed' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'std::min(policeai::kEscortMaximumSpeed' mods/PoliceAI/main.cpp
           test "$(grep -Fc 'policeai::kEmergencyDrivingStyle' mods/PoliceAI/main.cpp)" -ge 3
@@ -307,7 +307,7 @@ jobs:
           grep -Fq 'kEmergencyDrivingStyle = 2' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'kEmergencyResponseCruiseSpeed = 38.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'kEmergencyResponseRecoverySpeed = 24.0f' mods/PoliceAI/include/backup_driving_policy.h
-          grep -Fq 'kEscortMaximumSpeed = 55.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kEscortMaximumSpeed = 65.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'EscortObstacleSpeed' mods/PoliceAI/main.cpp
           grep -Fq 'std::min(policeai::kEscortMaximumSpeed' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldRecoverStalledResponseVehicle' mods/PoliceAI/include/backup_driving_policy.h
