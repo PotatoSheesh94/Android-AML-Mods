@@ -3917,9 +3917,14 @@ namespace
         }
         if (!VehiclePoolHasRoom())
         {
+            if (!g_backupIsHelicopter)
+            {
+                SpawnBackupOfficersOnFoot(player, now);
+                return;
+            }
             if (!g_poolWarning)
             {
-                Toast("Police AI: not enough vehicle space for a backup vehicle.");
+                Toast("Police AI: not enough vehicle space for helicopter backup.");
                 g_poolWarning = true;
             }
             return;
