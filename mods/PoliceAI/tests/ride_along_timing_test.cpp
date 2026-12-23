@@ -1,5 +1,6 @@
 #include "ride_along_timing.h"
 #include "officer_combat_policy.h"
+#include "shared_protection_policy.h"
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
 #include "backup_driving_policy.h"
@@ -144,12 +145,35 @@ int main()
     assert(!IsProtectedPlayerPedType(7));
     assert(!IsProtectedPlayerPedType(27));
 
+    // Shared protection distributes officers evenly across connected players.
+    using policeai::SharedProtectionPlayerIndex;
+    assert(SharedProtectionPlayerIndex(0, 0) == 0);
+    assert(SharedProtectionPlayerIndex(0, 1) == 0);
+    assert(SharedProtectionPlayerIndex(1, 2) == 1);
+    assert(SharedProtectionPlayerIndex(2, 2) == 0);
+    assert(SharedProtectionPlayerIndex(7, 3) == 1);
+    using policeai::IsUnclaimedSharedThreatTarget;
+    const int claimedThreats[] = {41, 52};
+    assert(IsUnclaimedSharedThreatTarget(63, claimedThreats, 2));
+    assert(!IsUnclaimedSharedThreatTarget(41, claimedThreats, 2));
+    assert(!IsUnclaimedSharedThreatTarget(52, claimedThreats, 2));
+    assert(!IsUnclaimedSharedThreatTarget(-1, claimedThreats, 2));
+
+    // Shared remote-player ride-along requires a valid driver and passenger seats.
+    using policeai::ShouldBoardSharedPlayerVehicle;
+    assert(ShouldBoardSharedPlayerVehicle(true, true, true));
+    assert(!ShouldBoardSharedPlayerVehicle(false, true, true));
+    assert(!ShouldBoardSharedPlayerVehicle(true, false, true));
+    assert(!ShouldBoardSharedPlayerVehicle(true, true, false));
+    assert(!ShouldBoardSharedPlayerVehicle(false, false, false));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
     assert(ShouldAutoDefend(false, true, false));
     assert(ShouldAutoDefend(false, false, true));
     assert(!ShouldAutoDefend(false, false, false));
+
 
     return 0;
 }

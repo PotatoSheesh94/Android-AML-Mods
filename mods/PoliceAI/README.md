@@ -1,3 +1,14 @@
+## Police AI 0.9.59: shared protection for connected SA:COOP players
+
+- The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy in the same GTA area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
+- Follow and Guard modes distribute managed officers across those players in a stable round-robin assignment. Officers no longer all follow or guard only the local player.
+- Automatic hostile-NPC awareness evaluates each protected player's nearby area independently using GTA's live acquaintance relationships. Ambient gang members, criminals, and hostile mission actors remain eligible when GTA marks them hostile.
+- Each hostile NPC can be claimed by only one player squad during a scan. If several squads are protecting different players, they select distinct nearby hostile targets instead of all chasing the same NPC. Squads without a nearby hostile continue following their assigned player.
+- Every suspect is revalidated against the live ped pool before a combat task is issued. Local and remote player ped types 0 and 1, police, and managed officers remain excluded from attack targets.
+- Remote-player damage events are not fabricated or inferred from health changes. SA:COOP routes authoritative remote damage through its own owner-side G_DAMAGE handling. This AML-only feature adds shared proximity-based hostile-NPC protection without changing that protocol.
+- The player list is limited to connected player copies currently streamed into this client's GTA ped pool and the same interior/area. Players outside the game's streamed entity range cannot be protected by this client until SA:COOP streams their ped copy.
+- No SA:COOP APK, launcher, client, or protocol changes are made. Both ARM64 and ARMv7 builds and automated regression checks are required. Live multiplayer testing with at least two connected players remains necessary.
+
 ## Police AI 0.9.58: passenger-seat multiplayer vehicle escort
 
 - The convoy controller now treats the local player's occupied vehicle as its moving anchor even when another SA:COOP player is driving. The local player can start USE CRUISER while seated as a passenger, and existing escort cruisers continue following that vehicle from behind.
@@ -58,7 +69,7 @@ The Police AI ARM64 and ARMv7 builds and regression checks must pass. Automated 
 - Other players receive mirrored copies of the backup officers and vehicles. The client that spawned the backup remains responsible for its AI decisions. Remote clients receive replicated movement, health, weapons, aiming, firing, animation, and vehicle-seat state. They do not independently run the Police AI controller for those copies.
 - Other players do not need Police AI installed to see replicated backup units. Native blue backup blips can be relayed by SA:COOP's existing G_BLIP scanner during supported replicated activities. Free-roam blip relay is not provided by the current SA:COOP sender.
 - Player ped types 0 and 1 remain excluded from every Police AI suspect path, independent of the selected pedestrian skin.
-- SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through `G_DAMAGE`. A local GTA damage-attribution scan cannot reliably identify an attacker from damage to another player's remote copy. This build therefore does not claim that one client's backup team can reliably react to attacks on another player's remote copy.
+- SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through G_DAMAGE, so this client still cannot use a remote player's damage event as authoritative attacker attribution. Police AI 0.9.59 adds separate proximity-based hostile-NPC detection and squad assignment for every currently streamed remote player copy, without changing the SA:COOP protocol.
 - The local player's protection and backup-officer self-defense remain damage-confirmed on the client that owns those entities. Automatic defense still respects Follow, Guard, and Hold modes and does not override manual orders.
 - This source audit is based on SA:COOP Android commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`. Multiplayer runtime testing is still required on the exact game and SA:COOP build used on device.
 
@@ -517,9 +528,23 @@ CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a 
 In-game verification is still required across mission start, mission cutscenes, mission completion, and the return to free roam on GTA SA Android 2.11.311 with SA:COOP. This change preserves managed entities through Police AI's own lifecycle handling. It cannot prevent a mission script or the game engine from explicitly deleting an entity during its own cleanup.
 
 
+### Shared protection across connected SA:COOP players
+
+### Automatic passenger ride-along for shared protection squads
+
+When a remote SA:COOP player assigned to a Police AI squad is driving a vehicle, that player's assigned officers automatically try to board available passenger seats using GTA's native passenger-entry task. Officers never request the driver seat. The controller checks the live player ped handle and confirms that the assigned player is the vehicle driver before issuing entry tasks.
+
+If no passenger seats are available, officers remain in their current transport or on foot and continue protecting their assigned player. A squad actively engaging a hostile NPC stays on foot until its threat is cleared, while unthreatened squads may ride with their assigned players. If the player exits, changes vehicles, disconnects, or streams out, tracked officers are ordered to leave the old vehicle and resume their on-foot protection behavior. Pending entry tasks are monitored so a late passenger cannot be left behind. This shared-player controller is separate from the local player's optional Ride With Me transport mode.
+
+Police AI identifies the local player and live remote PLAYER2 copies currently streamed into the same GTA area. In Follow and Guard modes, managed officers are distributed across those connected players using stable round-robin assignments. During automatic threat response, the mod scans hostile NPCs near each protected player using GTA's live acquaintance relationships. A hostile NPC is claimed by one player squad per scan, so separate squads can handle different nearby threats instead of every squad selecting the same NPC. Squads with no nearby hostile remain with their assigned player.
+
+Player identity is based on GTA ped type, not the selected skin. Both player ped types are excluded from final suspect validation, so police backups never attack connected players. SA:COOP remote-player damage is owner-authoritative, so the mod does not claim to attribute damage to remote player copies on another client's local ped pool. This feature uses streamed-player proximity and hostile NPC relationship awareness.
+
+Only remote players currently streamed into this client's ped pool and in the same GTA area can be discovered. Live two-client testing is required to verify player visibility, squad distribution, combat replication, disconnects, and stream-in/stream-out behavior.
+
 ### Distant backup officer recovery
 
-When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from the player are moved near the player so they can rejoin the team. Recovered officers are placed around the player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
+When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from their assigned connected player are moved near that player so they can rejoin their squad. Recovered officers are placed around the assigned player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
 
 
 ### Ground backup road-node search in hilly districts
