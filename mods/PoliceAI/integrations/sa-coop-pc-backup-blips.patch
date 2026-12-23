@@ -1,7 +1,7 @@
 diff --git a/src/client/entities/ped/Peds.h b/src/client/entities/ped/Peds.h
 --- a/src/client/entities/ped/Peds.h
 +++ b/src/client/entities/ped/Peds.h
-@@ -33,3 +33,4 @@
+@@ -32,3 +32,4 @@
      enum : uint8_t {
          X_WAVE = 1,  // a gang war's attacker (CPed::bPartOfAttackWave): on the radar
 +        X_BACKUP = 2,  // a Police AI backup officer: blue on every SA:COOP client's map
