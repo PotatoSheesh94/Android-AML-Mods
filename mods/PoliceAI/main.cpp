@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.85, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.86, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -103,6 +103,22 @@ namespace
         float x;
         float y;
         float z;
+    };
+
+    enum class FollowMovementMode : int
+    {
+        Walk = 4,
+        Run = 6,
+        Sprint = 7
+    };
+
+    struct FollowMovementState
+    {
+        int officerHandle = -1;
+        int targetHandle = -1;
+        FollowMovementMode mode = FollowMovementMode::Walk;
+        Vec3 lastTargetPosition{};
+        uint64_t lastIssuedAtMs = 0;
     };
 
     struct ConvoyExitState
@@ -446,6 +462,7 @@ namespace
     bool g_rideAlongPlayerExited = false;
     uint64_t g_rideAlongNotDrivingSinceMs = 0;
     std::vector<int> g_followFootstepsIssuedHandles;
+    std::vector<FollowMovementState> g_followMovementStates;
     std::vector<int> g_protectTaskIssuedHandles;
     std::vector<uint64_t> g_protectTaskIssuedAtMs;
     std::vector<TaskCommandStamp> g_taskCommandStamps;
@@ -556,7 +573,7 @@ namespace
             case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
             case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
             case 0x05CD: // TASK_LEAVE_CAR
-            case 0x05D3: // TASK_GO_TO_COORD_ANY_MEANS
+            case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
             case 0x0859: // TASK_WALK_ALONGSIDE_CHAR
             case 0x05DE: // TASK_WANDER_STANDARD
@@ -2023,11 +2040,40 @@ namespace
             .Run();
     }
 
-    // Use GTA's native walk-alongside task for squad movement. Opcode 05D9
-    // explicitly runs toward the target and was being reissued by the 900 ms
-    // follow controller, which made officers sprint and repeatedly reset their
-    // movement path. 0859 is the native walk-alongside behavior and is persistent.
-    bool IssueWalkingFollowOrder(int officerHandle, int targetHandle)
+    // GTA SCM 06AC returns the actor's current movement speed. This works
+    // for both the local player ped and SA:COOP's streamed PLAYER2 ped copies.
+    bool GetActorMovementSpeed(int actorHandle, float& speed)
+    {
+        speed = 0.0f;
+        int32_t speedBits = 0;
+        if (actorHandle < 0 || !ScriptCommand(0x06AC).I(actorHandle).Out(&speedBits).Run())
+            return false;
+        std::memcpy(&speed, &speedBits, sizeof(speed));
+        if (!std::isfinite(speed) || speed < 0.0f)
+        {
+            speed = 0.0f;
+            return false;
+        }
+        return true;
+    }
+
+    void ForgetFollowMovementState(int officerHandle)
+    {
+        g_followMovementStates.erase(
+            std::remove_if(g_followMovementStates.begin(), g_followMovementStates.end(),
+                [officerHandle](const FollowMovementState& state)
+                {
+                    return state.officerHandle == officerHandle;
+                }),
+            g_followMovementStates.end());
+    }
+
+    // Adapt each officer to the assigned player's actual movement. 0859 is
+    // GTA's native walk-alongside task. 05D3 supports explicit walk/run/sprint
+    // modes (4/6/7), so bursts target the player's latest position and refresh
+    // only after the previous task has had time to run or the player has moved
+    // far enough. The same helper is used for local and remote-player squads.
+    bool IssueAdaptiveFollowOrder(int officerHandle, int targetHandle, uint64_t now)
     {
         if (officerHandle < 0 || targetHandle < 0 || !g_getPed || !g_getPedRef)
             return false;
@@ -2044,21 +2090,75 @@ namespace
             *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)target + kPedArea))
             return false;
 
-        if (DistanceSquared(PedPosition(officer), PedPosition(target)) <= 9.0f)
-            return true;
+        const Vec3 officerPosition = PedPosition(officer);
+        const Vec3 targetPosition = PedPosition(target);
+        const float distanceSquared = DistanceSquared(officerPosition, targetPosition);
+        const float distance = std::sqrt(distanceSquared);
+        float targetSpeed = 0.0f;
+        GetActorMovementSpeed(targetHandle, targetSpeed);
+        const FollowMovementMode desiredMode = static_cast<FollowMovementMode>(
+            policeai::SelectFollowMoveMode(targetSpeed, distance));
 
-        if (std::find(g_followFootstepsIssuedHandles.begin(),
-            g_followFootstepsIssuedHandles.end(), officerHandle) != g_followFootstepsIssuedHandles.end())
+        auto state = std::find_if(g_followMovementStates.begin(), g_followMovementStates.end(),
+            [officerHandle](const FollowMovementState& item)
+            {
+                return item.officerHandle == officerHandle;
+            });
+        const bool sameTargetAndMode = state != g_followMovementStates.end() &&
+            state->targetHandle == targetHandle && state->mode == desiredMode;
+        const uint64_t elapsed = state != g_followMovementStates.end() && now >= state->lastIssuedAtMs
+            ? now - state->lastIssuedAtMs : std::numeric_limits<uint64_t>::max();
+
+        if (desiredMode == FollowMovementMode::Walk)
+        {
+            if (sameTargetAndMode && elapsed < 5000)
+                return true;
+            const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
+            const bool issued = ScriptCommand(0x0859).I(officerHandle).I(targetHandle).Run();
+            if (!issued || g_suppressedTaskCommandCount != suppressedBefore)
+                return false;
+            FollowMovementState next{officerHandle, targetHandle, desiredMode, targetPosition, now};
+            if (state == g_followMovementStates.end())
+                g_followMovementStates.push_back(next);
+            else
+                *state = next;
+            if (std::find(g_followFootstepsIssuedHandles.begin(),
+                g_followFootstepsIssuedHandles.end(), officerHandle) == g_followFootstepsIssuedHandles.end())
+                g_followFootstepsIssuedHandles.push_back(officerHandle);
+            WriteLog("INFO", "Adaptive squad follow switched to native walking. officer=%d target=%d distance=%.1f target_speed=%.2f.",
+                officerHandle, targetHandle, distance, targetSpeed);
+            return true;
+        }
+
+        const bool activeSprintTask = HasActiveTaskRecord(0x05D3, officer);
+        const bool targetMoved = state != g_followMovementStates.end() &&
+            state->targetHandle == targetHandle &&
+            DistanceSquared(state->lastTargetPosition, targetPosition) >=
+                policeai::kFollowTargetRefreshDistance * policeai::kFollowTargetRefreshDistance;
+        if (sameTargetAndMode && elapsed < policeai::kFollowTaskRefreshMs)
+            return true;
+        if (sameTargetAndMode && activeSprintTask && !targetMoved && elapsed < policeai::kFollowBurstTaskDurationMs)
             return true;
 
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
-        ScriptCommand(0x0859).I(officerHandle).I(targetHandle).Run();
-        if (g_suppressedTaskCommandCount != suppressedBefore)
+        const int moveMode = static_cast<int>(desiredMode);
+        const bool issued = ScriptCommand(0x05D3)
+            .I(officerHandle)
+            .F(targetPosition.x).F(targetPosition.y).F(targetPosition.z)
+            .I(moveMode).I(static_cast<int>(policeai::kFollowBurstTaskDurationMs)).Run();
+        if (!issued || g_suppressedTaskCommandCount != suppressedBefore)
             return false;
 
-        g_followFootstepsIssuedHandles.push_back(officerHandle);
-        WriteLog("INFO", "Issued native WALK_ALONGSIDE_CHAR follow task. officer=%d target=%d.",
-            officerHandle, targetHandle);
+        FollowMovementState next{officerHandle, targetHandle, desiredMode, targetPosition, now};
+        if (state == g_followMovementStates.end())
+            g_followMovementStates.push_back(next);
+        else
+            *state = next;
+        if (std::find(g_followFootstepsIssuedHandles.begin(),
+            g_followFootstepsIssuedHandles.end(), officerHandle) == g_followFootstepsIssuedHandles.end())
+            g_followFootstepsIssuedHandles.push_back(officerHandle);
+        WriteLog("INFO", "Adaptive squad follow switched gait. officer=%d target=%d mode=%d distance=%.1f target_speed=%.2f.",
+            officerHandle, targetHandle, moveMode, distance, targetSpeed);
         return true;
     }
 
@@ -2175,6 +2275,7 @@ namespace
         g_rideAlongPlayerExited = false;
         g_rideAlongNextExitTaskAtMs = 0;
         g_followFootstepsIssuedHandles.clear();
+        g_followMovementStates.clear();
         g_lastRideAlongOrderMs = 0;
         g_convoyPendingOfficerHandles.clear();
         g_convoyModeActive = false;
@@ -3519,6 +3620,7 @@ namespace
                     g_followFootstepsIssuedHandles.erase(
                         std::remove(g_followFootstepsIssuedHandles.begin(), g_followFootstepsIssuedHandles.end(), officerHandle),
                         g_followFootstepsIssuedHandles.end());
+                    ForgetFollowMovementState(officerHandle);
                     g_guardAnimated.erase(
                         std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), officerHandle),
                         g_guardAnimated.end());
@@ -3610,6 +3712,7 @@ namespace
                     g_followFootstepsIssuedHandles.erase(
                         std::remove(g_followFootstepsIssuedHandles.begin(), g_followFootstepsIssuedHandles.end(), officerHandle),
                         g_followFootstepsIssuedHandles.end());
+                    ForgetFollowMovementState(officerHandle);
                     g_guardAnimated.erase(
                         std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), officerHandle),
                         g_guardAnimated.end());
@@ -5808,6 +5911,7 @@ namespace
             g_rideAlongPlayerExited = false;
             g_rideAlongNextExitTaskAtMs = 0;
             g_followFootstepsIssuedHandles.clear();
+            g_followMovementStates.clear();
             g_lastRideAlongOrderMs = 0;
             g_swatRappellersCreated = 0;
             g_backupRappelReleaseAtMs = 0;
@@ -6338,7 +6442,7 @@ namespace
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                    IssueWalkingFollowOrder(handle, playerHandle);
+                    IssueAdaptiveFollowOrder(handle, playerHandle, now);
                     WriteLog("INFO", "Released fully landed SWAT officer %d to walk alongside the player. Micro SMG selected.", handle);
                 }
             }
@@ -6355,7 +6459,8 @@ namespace
                 g_mode = OfficerMode::Follow;
                 g_suspectHandle = -1;
                 g_followFootstepsIssuedHandles.clear();
-                        g_protectTaskIssuedHandles.clear();
+                g_followMovementStates.clear();
+                g_protectTaskIssuedHandles.clear();
                 g_protectTaskIssuedAtMs.clear();
                 g_lastOrderMs = 0;
 
@@ -6881,7 +6986,10 @@ namespace
     void SetMode(OfficerMode mode, int suspect)
     {
         if (mode != g_mode)
+        {
             g_followFootstepsIssuedHandles.clear();
+            g_followMovementStates.clear();
+        }
         g_protectTaskIssuedHandles.clear();
         g_protectTaskIssuedAtMs.clear();
         g_sharedProtectionAssignments.clear();
@@ -6965,7 +7073,8 @@ namespace
                         std::remove(g_followFootstepsIssuedHandles.begin(),
                             g_followFootstepsIssuedHandles.end(), officerHandle),
                         g_followFootstepsIssuedHandles.end());
-                    IssueWalkingFollowOrder(officerHandle, followHandle);
+                    ForgetFollowMovementState(officerHandle);
+                    IssueAdaptiveFollowOrder(officerHandle, followHandle, now);
                 }
                 WriteLog("WARN", "Blocked a backup officer retaliation against its protected player and reassigned it to escort. officer=%d protected_player=%d damage=%d task_target=%d.",
                     officerHandle, followHandle, damagedByProtectedPlayer ? 1 : 0,
@@ -7437,7 +7546,7 @@ namespace
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                IssueWalkingFollowOrder(handle, targetHandle);
+                IssueAdaptiveFollowOrder(handle, targetHandle, now);
                 }
             }
         }
@@ -7678,7 +7787,7 @@ namespace
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
                         if (!validAssignedThreat)
                         {
-                            IssueWalkingFollowOrder(handle, assignment.playerHandle);
+                            IssueAdaptiveFollowOrder(handle, assignment.playerHandle, now);
                             continue;
                         }
                         if (!ShouldIssueProtectTaskForOfficer(handle, now))

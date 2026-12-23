@@ -10,6 +10,30 @@ namespace policeai
     constexpr uint64_t kDefensiveShootTaskDurationMs = 10000;
     constexpr uint64_t kDefensiveShootTaskRefreshMs = 8000;
     constexpr uint64_t kConfirmedThreatRetentionMs = 15000;
+
+    // Follow gait uses the target ped's GTA movement_speed value. Native
+    // TASK_GO_STRAIGHT_TO_COORD modes are 4=walk, 6=run, and 7=sprint.
+    constexpr float kFollowSprintMovementSpeed = 5.0f;
+    constexpr float kFollowRunMovementSpeed = 2.5f;
+    constexpr float kFollowRunCatchUpDistance = 9.0f;
+    constexpr float kFollowSprintCatchUpDistance = 18.0f;
+    constexpr float kFollowCloseWalkDistance = 4.5f;
+    constexpr uint64_t kFollowBurstTaskDurationMs = 2500;
+    constexpr uint64_t kFollowTaskRefreshMs = 2200;
+    constexpr float kFollowTargetRefreshDistance = 4.0f;
+
+    inline int SelectFollowMoveMode(float targetMovementSpeed, float distanceToTarget) noexcept
+    {
+        if (distanceToTarget <= kFollowCloseWalkDistance)
+            return 4;
+        if (targetMovementSpeed >= kFollowSprintMovementSpeed ||
+            distanceToTarget >= kFollowSprintCatchUpDistance)
+            return 7;
+        if (targetMovementSpeed >= kFollowRunMovementSpeed ||
+            distanceToTarget >= kFollowRunCatchUpDistance)
+            return 6;
+        return 4;
+    }
     inline bool ShouldEngagePreemptiveThreat(bool damageConfirmed, bool activelyTargetingProtectedPlayer) noexcept
     {
         return damageConfirmed || activelyTargetingProtectedPlayer;

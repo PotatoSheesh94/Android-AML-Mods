@@ -776,3 +776,14 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - The new helper validates both live ped handles, health, death state, on-foot status, and matching area/interior before issuing the walking task. It does not issue a follow task when the officer is already within three metres of the player.
 - Native walking follow tasks are tracked by the task-record safety guard and are not repeatedly replaced while the squad remains in Follow mode.
 - This change addresses the forced sprinting and repeated task-reset behavior in source. Device testing is still needed to confirm the walk-alongside task behaves correctly with all SA:COOP remote-player copies and in every interior.
+
+
+## Police AI 0.9.86: adaptive walking, running, and sprinting follow
+
+- All backup squads now adapt their on-foot movement to their assigned player's actual movement speed. This includes the local player and SA:COOP remote-player copies.
+- GTA's native actor movement-speed opcode `06AC` reads the target's current movement speed. Follow gait selection uses native movement thresholds and catch-up distance.
+- Officers use GTA's native walk-alongside task while the player is walking and nearby. They use native `TASK_GO_STRAIGHT_TO_COORD` mode 6 (run) when the player is running or they are moderately behind, and mode 7 (sprint) when the player is sprinting or they are significantly behind.
+- Catch-up tasks are short, target the player's current position, and refresh only after the target has moved at least four metres or the previous task has expired. This avoids replacing movement tasks every controller tick and reduces circling/overshooting.
+- Within 4.5 metres, officers return to the native walk-alongside task instead of sprinting past the player.
+- The same shared adaptive helper is used for local backup, every assigned remote-player squad, SWAT rappel release, and protective regrouping.
+- The gait thresholds and task-refresh rules have host-side regression tests. Device testing is still required to tune actual movement speed values, verify remote-player interpolation, and confirm smooth behavior in interiors and on uneven terrain.
