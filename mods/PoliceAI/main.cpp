@@ -22,6 +22,7 @@
 #include "include/backup_follow_policy.h"
 #include "include/backup_teleport_policy.h"
 #include "include/backup_road_node_policy.h"
+#include "include/backup_blip_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -40,7 +41,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.55, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.56, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -78,6 +79,7 @@ namespace
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
     constexpr int kPedType = 0x720;
+    constexpr int kPedFlags = 0x46C; // CPed::m_nPedFlags on GTA SA Android 2.11.311
     constexpr int kCriminalPedType = 20;
     constexpr int kFirstGangPedType = 7;
     constexpr int kLastGangPedType = 16;
@@ -228,6 +230,13 @@ namespace
     std::mutex g_logMutex;
     FILE* g_logFile = nullptr;
     std::deque<int> g_actionQueue;
+    struct BackupOfficerBlip
+    {
+        int pedHandle = -1;
+        int blipHandle = -1;
+    };
+    std::vector<BackupOfficerBlip> g_backupOfficerBlips;
+    uint64_t g_nextBackupBlipScanMs = 0;
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
@@ -439,10 +448,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.55", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.56", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.55 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.56 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -609,6 +618,10 @@ namespace
         void* ped = g_getPed ? g_getPed(pedHandle) : nullptr;
         if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return;
+
+        // SA:COOP already replicates CPed::bDontDragMeOutCar as F_NO_DRAG.
+        // Reuse that harmless flag as a backup identity marker for map blips.
+        *(uint32_t*)((uint8_t*)ped + kPedFlags) |= policeai::kBackupOfficerSyncMarker;
 
         // Native GTA SA SCM fields consumed directly by the weapon tasks:
         // 02E2 = SET_CHAR_ACCURACY, 07DD = SET_CHAR_SHOOT_RATE,
@@ -6677,6 +6690,128 @@ namespace
         }
     }
 
+
+    bool IsTrackedLocalBackupOfficer(int handle)
+    {
+        return std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
+            std::find(g_backupRappelHandles.begin(), g_backupRappelHandles.end(), handle) != g_backupRappelHandles.end();
+    }
+
+    void RemoveBackupOfficerBlip(int blipHandle)
+    {
+        if (blipHandle >= 0)
+            ScriptCommand(0x0164).I(blipHandle).Run();
+    }
+
+    void UpdateBackupOfficerBlips(uint64_t now)
+    {
+        if (now < g_nextBackupBlipScanMs)
+            return;
+        g_nextBackupBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
+
+        if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+            return;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return;
+
+        std::vector<int> candidates;
+        candidates.reserve(g_officers.size() + g_backupRappelHandles.size() + 8);
+        auto addCandidate = [&](int handle, bool localManaged)
+        {
+            if (handle < 0)
+                return;
+            void* ped = g_getPed(handle);
+            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)))
+                return;
+
+            const int model = *(int16_t*)((uint8_t*)ped + kPedModel);
+            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
+            uint32_t* flags = (uint32_t*)((uint8_t*)ped + kPedFlags);
+            if (localManaged)
+                *flags |= policeai::kBackupOfficerSyncMarker;
+
+            if (!(*flags & policeai::kBackupOfficerSyncMarker) ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+                return;
+
+            if (!localManaged)
+            {
+                int weapon = -1;
+                if (!ScriptCommand(0x0470).I(handle).Out(&weapon).Run())
+                    return;
+                if (!policeai::IsBackupOfficerBlipSignature(model, pedType, weapon))
+                    return;
+            }
+            else if (!policeai::IsBackupOfficerBlipModel(model))
+            {
+                return;
+            }
+
+            if (std::find(candidates.begin(), candidates.end(), handle) == candidates.end())
+                candidates.push_back(handle);
+        };
+
+        for (int handle : g_officers)
+            addCandidate(handle, true);
+        for (int handle : g_backupRappelHandles)
+            addCandidate(handle, true);
+
+        // SA:COOP mirrors backup peds as local civilian-class peds. Its
+        // existing F_NO_DRAG state carries our marker bit to every client.
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            if (IsTrackedLocalBackupOfficer(handle))
+                continue;
+            addCandidate(handle, false);
+        }
+
+        for (auto it = g_backupOfficerBlips.begin(); it != g_backupOfficerBlips.end();)
+        {
+            if (std::find(candidates.begin(), candidates.end(), it->pedHandle) == candidates.end())
+            {
+                RemoveBackupOfficerBlip(it->blipHandle);
+                it = g_backupOfficerBlips.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        for (int handle : candidates)
+        {
+            const auto existing = std::find_if(g_backupOfficerBlips.begin(), g_backupOfficerBlips.end(),
+                [handle](const BackupOfficerBlip& entry) { return entry.pedHandle == handle; });
+            if (existing != g_backupOfficerBlips.end())
+                continue;
+
+            int blip = -1;
+            ScriptCommand(0x0187).I(handle).Out(&blip).Run();
+            if (blip < 0)
+                continue;
+            ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor).Run();
+            ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale).Run();
+            ScriptCommand(0x018B).I(blip).I(3).Run();
+            g_backupOfficerBlips.push_back({handle, blip});
+        }
+    }
+
+    void ClearBackupOfficerBlips()
+    {
+        for (const BackupOfficerBlip& entry : g_backupOfficerBlips)
+            RemoveBackupOfficerBlip(entry.blipHandle);
+        g_backupOfficerBlips.clear();
+        g_nextBackupBlipScanMs = 0;
+    }
+
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
@@ -6700,6 +6835,7 @@ namespace
         const uint64_t updateNow = NowMs();
         UpdateBackupVoiceLine(updateNow);
         UpdatePoliceAI(updateNow);
+        UpdateBackupOfficerBlips(updateNow);
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
         UpdateAirSupport(player, updateNow);
@@ -6981,8 +7117,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.55 initialized. combat target handles are revalidated before attack tasks.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.55 native backend ready.");
+    logger->Info("Police AI 0.9.56 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.56 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
@@ -6990,6 +7126,7 @@ ON_MOD_UNLOAD()
     WriteLog("INFO", "Mod unload callback started.");
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
     g_unloading = true;
+    ClearBackupOfficerBlips();
     g_enabled = false;
     if (g_neverWantedApplied)
     {
