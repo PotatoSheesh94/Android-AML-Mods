@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.42, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.44, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -155,6 +155,7 @@ namespace
     using FindPlayerVehicleFn = void* (*)(int, bool);
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
+    using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
@@ -175,6 +176,8 @@ namespace
     FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
+    ProcessDrivingAnimsFn g_processDrivingAnims = nullptr;
+    ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
@@ -199,6 +202,11 @@ namespace
     uint64_t g_lapd1LastKillVoiceMs = 0;
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
+    int g_lapd1LastDrivenVehicleHandle = -1;
+    uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
+    uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
+    bool g_lapd1VehicleIdlePoseActive = false;
+    uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -419,10 +427,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.42", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.44", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.42 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.44 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5230,6 +5238,145 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    bool EnsureLAPD1VehicleAnimationLoaded(const char* block, uint64_t now)
+    {
+        if (now < g_lapd1NextVehicleAnimationLoadCheckMs)
+            return false;
+        if (EnsureAnimationLoaded(block))
+        {
+            g_lapd1NextVehicleAnimationLoadCheckMs = 0;
+            return true;
+        }
+        g_lapd1NextVehicleAnimationLoadCheckMs = now + 1000;
+        return false;
+    }
+
+    void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
+    {
+        if (!player || !IsLAPD1Player(player) || !g_getPedRef)
+            return;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return;
+
+        const int currentVehicleHandle = GetPedVehicleHandle(playerHandle);
+        const int currentDriverHandle = currentVehicleHandle >= 0
+            ? GetVehicleDriverHandle(currentVehicleHandle) : -1;
+
+        if (currentVehicleHandle >= 0 && currentDriverHandle == playerHandle)
+        {
+            if (g_lapd1LastDrivenVehicleHandle != currentVehicleHandle)
+            {
+                g_lapd1LastDrivenVehicleHandle = currentVehicleHandle;
+                g_lapd1NextVehicleIdleAnimationMs = now + 3500;
+                WriteLog("INFO", "LAPD1 entered driver seat. Vehicle idle presentation started. vehicle=%d.",
+                    currentVehicleHandle);
+            }
+
+            // Do not apply car sitting animations to motorcycles.
+            if (ScriptCommand(0x047A).I(playerHandle).Run())
+                return;
+
+            int32_t speedBits = 0;
+            ScriptCommand(0x02E3).I(currentVehicleHandle).Out(&speedBits).Run();
+            float speed = 0.0f;
+            std::memcpy(&speed, &speedBits, sizeof(speed));
+            if (!std::isfinite(speed) || speed < 0.0f || speed > 200.0f)
+                speed = 0.0f;
+
+            // Keep a randomly selected native idle pose looping while the
+            // car is stopped or crawling. Once speed rises above the threshold,
+            // release the driving-animation hook so GTA resumes its normal driver
+            // animation instead of leaving the idle pose active.
+            if (speed > 8.0f)
+            {
+                if (g_lapd1VehicleIdlePoseActive)
+                    WriteLog("INFO", "LAPD1 vehicle idle pose released for normal driving. speed=%.2f.", speed);
+                g_lapd1VehicleIdlePoseActive = false;
+                g_lapd1NextVehicleIdleAnimationMs = now + 1000;
+            }
+            else if (now >= g_lapd1NextVehicleIdleAnimationMs)
+            {
+                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 13;
+                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom >> 17;
+                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 5;
+                const bool tapHand = (g_lapd1VehicleIdleRandom & 1u) != 0;
+                const char* animation = tapHand ? "Tap_hand" : "Sit_relaxed";
+
+                if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
+                {
+                    ScriptCommand(0x0812)
+                        .I(playerHandle)
+                        .S(animation)
+                        .S("CAR")
+                        .F(4.0f)
+                        .I(1)
+                        .I(0)
+                        .I(0)
+                        .I(0)
+                        .I(-1)
+                        .Run();
+                    g_lapd1VehicleIdlePoseActive = true;
+                    g_lapd1NextVehicleIdleAnimationMs = now + 9000 +
+                        (g_lapd1VehicleIdleRandom % 9000);
+                    WriteLog("INFO", "LAPD1 looping vehicle idle selected. animation=%s speed=%.2f.",
+                        animation, speed);
+                }
+                else
+                {
+                    g_lapd1NextVehicleIdleAnimationMs = now + 1000;
+                }
+            }
+            return;
+        }
+
+        // If the player changed into a passenger seat in the same car, keep
+        // that car running. Only shut down the vehicle after the driver exits.
+        if (currentVehicleHandle >= 0 &&
+            currentVehicleHandle == g_lapd1LastDrivenVehicleHandle)
+        {
+            g_lapd1LastDrivenVehicleHandle = -1;
+        }
+        else if (g_lapd1LastDrivenVehicleHandle >= 0)
+        {
+            const int previousVehicle = g_lapd1LastDrivenVehicleHandle;
+            void* vehicle = g_getVehicle ? g_getVehicle(previousVehicle) : nullptr;
+            if (vehicle)
+            {
+                const int driverAfterExit = GetVehicleDriverHandle(previousVehicle);
+                if (driverAfterExit == playerHandle)
+                    return;
+                if (driverAfterExit < 0)
+                {
+                    ScriptCommand(0x0918).I(previousVehicle).I(0).Run();
+                    WriteLog("INFO", "LAPD1 exited the driver seat. Vehicle engine switched off. vehicle=%d.",
+                        previousVehicle);
+                }
+                else
+                {
+                    WriteLog("INFO", "LAPD1 left the vehicle but another driver took the seat. Engine state preserved. vehicle=%d driver=%d.",
+                        previousVehicle, driverAfterExit);
+                }
+            }
+            g_lapd1LastDrivenVehicleHandle = -1;
+        }
+
+        g_lapd1NextVehicleIdleAnimationMs = 0;
+        g_lapd1VehicleIdlePoseActive = false;
+    }
+
+    void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
+    {
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!g_unloading && player && driver == player &&
+            IsLAPD1Player(player) && g_lapd1VehicleIdlePoseActive)
+            return;
+
+        if (g_originalProcessDrivingAnims)
+            g_originalProcessDrivingAnims(vehicle, driver, blend);
+    }
+
     void EnsureLAPD1PlayerLoadout(void* player)
     {
         if (!player || !g_getPedRef)
@@ -6259,6 +6406,7 @@ namespace
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        UpdateLAPD1VehiclePresentation(player, now);
 
         // Preserve the local player's selected weapon and native player type.
         // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
@@ -6416,6 +6564,7 @@ namespace
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
+        g_processDrivingAnims = Resolve<ProcessDrivingAnimsFn>("_ZN8CVehicle19ProcessDrivingAnimsEP4CPedh");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
@@ -6435,6 +6584,17 @@ namespace
         {
             logger->Error("Police AI could not install its OS_ApplicationTick game-thread hook.");
             return false;
+        }
+
+        if (g_processDrivingAnims &&
+            aml->Hook((void*)g_processDrivingAnims, (void*)HookProcessDrivingAnims,
+                      (void**)&g_originalProcessDrivingAnims))
+        {
+            WriteLog("INFO", "CVehicle::ProcessDrivingAnims hook installed. LAPD1 steering-arm animation is held steady while local player is driving.");
+        }
+        else
+        {
+            WriteLog("WARN", "CVehicle::ProcessDrivingAnims hook unavailable. LAPD1 keeps the game's normal driving animation.");
         }
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
@@ -6540,8 +6700,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.42 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.42 native backend ready.");
+    logger->Info("Police AI 0.9.44 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.44 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

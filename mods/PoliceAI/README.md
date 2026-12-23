@@ -1,3 +1,12 @@
+## Police AI 0.9.44
+
+- Removed the in-car talking animation from LAPD1's vehicle idle choices.
+- LAPD1 now randomly alternates only between the original `CAR/Sit_relaxed` and `CAR/Tap_hand` animations while stopped or moving slowly.
+- Both idle animations are requested as looping tasks with an indefinite duration, so the hand-tap pose no longer ends after 1.8 seconds. The controller occasionally selects another idle pose while the vehicle remains slow or stopped.
+- When vehicle speed rises above 8.0, the idle-pose hold is released and GTA's original driver-animation processing resumes. The native driving-animation hook remains limited to the local LAPD1 player.
+- Engine shutdown after leaving the driver seat is unchanged. Passenger transitions and engine-takeover protection are unchanged.
+- Source-level changes and CI compilation do not replace in-game testing. Verify idle looping, transition back to normal driving animations, steering controls, engine shutdown, and SA:COOP behavior on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.32
 
 - Replaced the military backup Barracks with the four-seat Patriot (model 470). It carries one soldier driver and up to three M4-armed passengers.
