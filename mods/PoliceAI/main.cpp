@@ -2051,7 +2051,9 @@ namespace
             g_followFootstepsIssuedHandles.end(), officerHandle) != g_followFootstepsIssuedHandles.end())
             return true;
 
-        if (!ScriptCommand(0x0859).I(officerHandle).I(targetHandle).Run())
+        const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
+        ScriptCommand(0x0859).I(officerHandle).I(targetHandle).Run();
+        if (g_suppressedTaskCommandCount != suppressedBefore)
             return false;
 
         g_followFootstepsIssuedHandles.push_back(officerHandle);
