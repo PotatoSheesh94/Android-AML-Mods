@@ -18,8 +18,20 @@ int main()
 {
     using policeai::HasTimedOut;
 
-    // LAPD1, SWAT, FBI, Soldier, and escort cruisers share GTA driving style 2.
-    assert(policeai::kEmergencyDrivingStyle == 2);
+    // Ground response and escort cars use a pedestrian-aware emergency style.
+    assert(policeai::kEmergencyDrivingStyle == 4);
+    assert(policeai::kEmergencyResponseCruiseSpeed == 32.0f);
+    assert(policeai::kEmergencyResponseRecoverySpeed == 22.0f);
+    using policeai::ShouldRecoverStalledResponseVehicle;
+    assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
+    assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
+    assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 400.0f, 0.0f));
+    assert(!ShouldRecoverStalledResponseVehicle(7999, 1000, 10000.0f, 0.0f));
+    assert(ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f));
+    using policeai::ResponseCruiseSpeed;
+    assert(ResponseCruiseSpeed(10000.0f, 0) == 32.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 1) == 22.0f);
+    assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
