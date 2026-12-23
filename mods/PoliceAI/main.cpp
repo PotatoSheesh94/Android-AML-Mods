@@ -500,6 +500,8 @@ namespace
     uint64_t g_convoyNextHoldAtMs = 0;
     int g_convoyNextFormationSlot = 0;
 
+    void WriteLog(const char* level, const char* format, ...);
+
     uint64_t NowMs()
     {
         return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -707,7 +709,7 @@ namespace
                 ++policeAI;
         }
         WriteLog(occupied >= 96 ? "WARN" : "INFO",
-            "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d duplicate_commands_suppressed=%llu.",
+            "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d task_commands_suppressed_or_deferred=%llu.",
             occupied, policeAI, (unsigned long long)g_suppressedTaskCommandCount);
         g_suppressedTaskCommandCount = 0;
     }
