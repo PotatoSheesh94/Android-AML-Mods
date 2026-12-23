@@ -8674,6 +8674,7 @@ namespace
         UpdateBackupVoiceLine(updateNow);
         UpdateProtectedPlayerVehicleHistory(player, updateNow);
         UpdatePoliceAI(updateNow);
+        UpdateTaskRecordDiagnostics(updateNow);
         UpdateBackupOfficerBlips(updateNow);
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
@@ -8845,6 +8846,11 @@ namespace
         g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
+        g_scriptedTaskRecordsAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN22CPedScriptedTaskRecord16ms_scriptedTasksE");
+        WriteLog(g_scriptedTaskRecordsAddress ? "INFO" : "WARN",
+            "SA:COOP 128-entry scripted task-record monitor %s. Duplicate task-command suppression %s.",
+            g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
+            g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
