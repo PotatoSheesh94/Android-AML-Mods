@@ -19,9 +19,9 @@ int main()
     using policeai::HasTimedOut;
 
     // Ground response and escort cars use a pedestrian-aware emergency style.
-    assert(policeai::kEmergencyDrivingStyle == 4);
-    assert(policeai::kEmergencyResponseCruiseSpeed == 32.0f);
-    assert(policeai::kEmergencyResponseRecoverySpeed == 22.0f);
+    assert(policeai::kEmergencyDrivingStyle == 0);
+    assert(policeai::kEmergencyResponseCruiseSpeed == 18.0f);
+    assert(policeai::kEmergencyResponseRecoverySpeed == 12.0f);
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
@@ -29,10 +29,19 @@ int main()
     assert(!ShouldRecoverStalledResponseVehicle(7999, 1000, 10000.0f, 0.0f));
     assert(ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f));
     using policeai::ResponseCruiseSpeed;
-    assert(ResponseCruiseSpeed(10000.0f, 0) == 32.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 1) == 22.0f);
-    assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 0, true) == 8.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0) == 18.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 1) == 12.0f);
+    assert(ResponseCruiseSpeed(100.0f, 0) == 8.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, true) == 4.0f);
+    using policeai::ResponseObstacleSpeed;
+    assert(ResponseObstacleSpeed(4.0f) == 0.0f);
+    assert(ResponseObstacleSpeed(8.0f) == 5.0f);
+    assert(ResponseObstacleSpeed(15.0f) == 9.0f);
+    assert(ResponseObstacleSpeed(22.0f) == 13.0f);
+    assert(ResponseObstacleSpeed(30.0f) == 18.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 4.0f) == 0.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 8.0f) == 5.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 15.0f) == 9.0f);
     using policeai::IsPedestrianInResponsePath;
     assert(IsPedestrianInResponsePath(1.0f, 0.0f));
     assert(IsPedestrianInResponsePath(17.9f, 2.9f));
