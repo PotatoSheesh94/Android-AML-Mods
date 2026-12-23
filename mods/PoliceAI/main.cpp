@@ -61,6 +61,8 @@ namespace
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
+    constexpr int kSWATOfficerModel = 285;
+    constexpr int kFBIModel = 286;
     constexpr int kPoliceMaverickModel = 497;
     constexpr int kMilitaryPatriotModel = 470; // GTA SA Patriot, four seats
     constexpr int kMilitarySoldierModel = 287;
@@ -697,7 +699,7 @@ namespace
         if (!ped)
             return false;
         const int model = *(int16_t*)((uint8_t*)ped + kPedModel);
-        return model == kLAPD1Model || model == kSWATEnforcerModel || model == kFBIModel;
+        return model == kLAPD1Model || model == kSWATOfficerModel || model == kFBIModel;
     }
 
     void SetBackupOfficerPursuitMode(int pedHandle, bool active)
@@ -4269,6 +4271,12 @@ namespace
                     g_convoyDisembarkIssuedVehicleHandles.push_back(unit.vehicleHandle);
                     continue;
                 }
+                void* nativeOfficer = g_getPed ? g_getPed(unit.officerHandle) : nullptr;
+                if (g_nativeWantedLevel > 0 && IsNativePursuitEligibleOfficer(nativeOfficer))
+                {
+                    g_convoyDisembarkIssuedVehicleHandles.push_back(unit.vehicleHandle);
+                    continue; // Keep the cruiser occupied while GTA handles the pursuit.
+                }
                 const int parkingSlot = parkingIndex++;
                 const float backDistance = 5.0f + (float)(parkingSlot / 2) * 4.0f;
                 const float sideDistance = (parkingSlot % 2 == 0) ? -2.5f : 2.5f;
@@ -4747,12 +4755,15 @@ namespace
                 std::sqrt(DistanceSquared(carPosition, playerPosition)),
                 backDistance, carAhead));
             const float speed = waitingForRiders ? 0.0f : std::min(escortSpeed, obstacleSpeed);
+            void* nativeOfficer = g_getPed ? g_getPed(unit.officerHandle) : nullptr;
+            const bool nativeWantedPursuit = g_nativeWantedLevel > 0 &&
+                IsNativePursuitEligibleOfficer(nativeOfficer);
 
             const bool targetMoved = !unit.taskIssued ||
                 DistanceSquared(target, unit.lastTarget) >= 16.0f;
             const bool orderDue = !unit.lastOrderMs || now - unit.lastOrderMs >= 1000;
             const bool orderExpired = !unit.lastOrderMs || now - unit.lastOrderMs >= 5000;
-            if (!waitingForRiders && ((targetMoved && orderDue) || orderExpired))
+            if (!nativeWantedPursuit && !waitingForRiders && ((targetMoved && orderDue) || orderExpired))
             {
                 ScriptCommand(0x05D1)
                     .I(unit.officerHandle)
@@ -4769,7 +4780,8 @@ namespace
                 unit.lastOrderMs = now;
                 unit.taskIssued = true;
             }
-            ScriptCommand(0x00AD).I(unit.vehicleHandle).F(speed).Run(); // SET_CAR_CRUISE_SPEED
+            if (!nativeWantedPursuit)
+                ScriptCommand(0x00AD).I(unit.vehicleHandle).F(speed).Run(); // SET_CAR_CRUISE_SPEED
             ++i;
         }
 
@@ -7850,6 +7862,10 @@ namespace
             ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
             g_cruiserSirenActive = false;
         }
+        void* nativeCruiserDriver = g_getPed ? g_getPed(g_cruiserDriverHandle) : nullptr;
+        if (g_nativeWantedLevel > 0 && IsNativePursuitEligibleOfficer(nativeCruiserDriver))
+            return; // GTA's own COP-in-car pursuit owns this cruiser during wanted episodes.
+
         if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < 5000)
             return;
 
@@ -8221,6 +8237,7 @@ namespace
         for (int handle : g_backupOfficerHandles) updatePursuitPed(handle);
         for (int handle : g_backupRappelHandles) updatePursuitPed(handle);
         for (const ConvoyCruiser& unit : g_convoyCruisers) updatePursuitPed(unit.officerHandle);
+        updatePursuitPed(g_cruiserDriverHandle);
         EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
         ReconcileSharedOfficerSquads(player);
