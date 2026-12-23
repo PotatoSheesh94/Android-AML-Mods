@@ -6986,7 +6986,7 @@ namespace
             {
                 SetMode(OfficerMode::Protect, firstThreatHandle);
                 g_sharedProtectionAssignments = assignments;
-                WriteLog("INFO", "Shared damage-confirmed protection activated or updated for %zu connected player(s). %zu distinct attacker(s) assigned across backup squads. First target=%d.",
+                WriteLog("INFO", "Shared hostile-threat protection activated or updated for %zu connected player(s). %zu distinct attacker(s) assigned across backup squads. First target=%d.",
                     assignments.size(), claimedTargets.size(), firstThreatHandle);
                 Toast("Police AI: backup squads are responding to confirmed attacks.");
             }
@@ -7509,8 +7509,8 @@ namespace
                         victimPed = protectedPed;
                         assignment.victimHandle = victimHandle;
                     }
-                    // Shared squads only select an attacker after GTA confirms
-                    // damage to the assigned player or one of that player's officers.
+                    // Shared squads select an attacker after GTA confirms damage or the
+                    // verified native gun/drive-by task actively targets the victim.
                     int threatHandle = FindNearestAttacker(victimPed, 60.0f);
                     if (threatHandle < 0)
                         threatHandle = FindNearestAimingAttacker(victimPed, 60.0f, claimedThreats);
@@ -9164,6 +9164,11 @@ namespace
             g_getPed ? (size_t)((uintptr_t)g_getPed - g_gameBase) : 0,
             g_getPedRef ? (size_t)((uintptr_t)g_getPedRef - g_gameBase) : 0,
             g_processOneCommand ? (size_t)((uintptr_t)g_processOneCommand - g_gameBase) : 0);
+#if defined(__aarch64__)
+        WriteLog("INFO", "Remote-player threat readers: CPedIntelligence::GetTaskUseGun=%s CTaskManager::FindActiveTaskByType=%s aim_target_offsets=verified_2.11.311.",
+            g_pedGetTaskUseGun ? "ready" : "unavailable",
+            g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
+#endif
 #if defined(__aarch64__)
         // These guards use field offsets verified from the exact 2.11.311 ARM64
         // Build ID. Do not install them on ARMv7 where class layouts differ.
