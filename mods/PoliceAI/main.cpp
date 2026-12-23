@@ -1611,8 +1611,14 @@ namespace
                 ++i;
                 continue;
             }
+            const bool rideAlongStillDraining = std::any_of(
+                g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
+                [&squad](const SharedPlayerRideAlongState& state)
+                {
+                    return state.playerHandle == squad.playerHandle;
+                });
             if (policeai::ShouldExpireSharedSquad(false, now, squad.lastSeenAtMs,
-                    kSharedSquadDisconnectGraceMs))
+                    kSharedSquadDisconnectGraceMs) && !rideAlongStillDraining)
             {
                 const int departedPlayer = squad.playerHandle;
                 g_sharedProtectionAssignments.erase(std::remove_if(
