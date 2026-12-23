@@ -2298,13 +2298,28 @@ namespace
 
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
         const bool sharedFollowMode =
-            (g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard) &&
+            (g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard ||
+             g_mode == OfficerMode::Protect) &&
             g_backupTransportMode != BackupTransportMode::RideWithPlayer;
         std::vector<int> activeRemotePlayers;
         for (int playerHandle : protectedPlayers)
         {
             if (!sharedFollowMode || playerHandle < 0 || playerHandle == localPlayerHandle)
                 continue;
+            if (g_mode == OfficerMode::Protect)
+            {
+                const auto threatAssignment = std::find_if(
+                    g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
+                    [playerHandle](const SharedProtectionAssignment& assignment)
+                    {
+                        return assignment.playerHandle == playerHandle;
+                    });
+                // Squads with an active hostile stay on foot to defend their
+                // assigned player. Other remote-player squads may still ride.
+                if (threatAssignment == g_sharedProtectionAssignments.end() ||
+                    threatAssignment->suspectHandle >= 0)
+                    continue;
+            }
 
             std::vector<int> assignedOfficers;
             for (size_t i = 0; i < g_officers.size(); ++i)
@@ -6117,9 +6132,16 @@ namespace
                     const SharedProtectionAssignment& assignment = g_sharedProtectionAssignments[assignmentIndex];
                     void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    const bool sharedRideAlongPending =
+                        std::any_of(g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
+                            [handle](const SharedPlayerRideAlongState& rideState)
+                            {
+                                return std::find(rideState.pendingHandles.begin(),
+                                    rideState.pendingHandles.end(), handle) != rideState.pendingHandles.end();
+                            });
                     if (!officer || !protectedPed || officer == protectedPed || !g_getPedRef ||
                         !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
-                        ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
+                        ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) || sharedRideAlongPending ||
                         (g_convoyModeActive && IsAssignedConvoyOfficer(handle)))
                         continue;
                     void* attacker = assignment.suspectHandle >= 0
