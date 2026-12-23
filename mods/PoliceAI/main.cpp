@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.41, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.42, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -241,6 +241,7 @@ namespace
     bool g_airSupportFollowingPlayer = false;
     Vec3 g_airSupportLeaveTarget{};
     Vec3 g_airSupportLeaveOrigin{};
+    uint64_t g_airSupportLeaveStartedMs = 0;
     std::vector<int> g_backupPassengerSeats;
     std::vector<int> g_rideAlongPendingHandles;
     std::vector<int> g_rideAlongPendingSeats;
@@ -418,10 +419,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.41", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.42", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.41 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.42 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -2432,8 +2433,8 @@ namespace
 
         g_airSupportLeaveOrigin = playerPosition;
         g_airSupportLeaveTarget = {
-            helicopterPosition.x + awayX * 450.0f,
-            helicopterPosition.y + awayY * 450.0f,
+            helicopterPosition.x + awayX * 700.0f,
+            helicopterPosition.y + awayY * 700.0f,
             playerPosition.z
         };
         const bool heliGoto = ScriptCommand(0x04A2)
@@ -2443,13 +2444,14 @@ namespace
             .F(g_airSupportLeaveTarget.z)
             .F(80.0f).F(110.0f).Run();
         const bool maxSpeed = ScriptCommand(0x00AD)
-            .I(g_airSupportVehicleHandle).F(300.0f).Run();
+            .I(g_airSupportVehicleHandle).F(60.0f).Run(); // slow enough to watch it leave
         const bool pathSpeed = ScriptCommand(0x06FD)
-            .I(g_airSupportVehicleHandle).F(300.0f).Run();
+            .I(g_airSupportVehicleHandle).F(60.0f).Run(); // slow enough to watch it leave
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportFollowingPlayer = false;
         g_airSupportLeaving = true;
+        g_airSupportLeaveStartedMs = now;
         g_airSupportLastPositionLogMs = 0;
         g_airSupportLastDepartureOrderMs = now;
         WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d altitude=80..110.",
@@ -2692,8 +2694,8 @@ namespace
             const float playerDy = helicopterPosition.y - currentPlayerPosition.y;
             const float distanceFromPlayerSq = playerOutdoors
                 ? playerDx * playerDx + playerDy * playerDy : 0.0f;
-            const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= 25600.0f;
-            const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= 25600.0f;
+            const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= 90000.0f;
+            const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= 90000.0f;
             if (!g_airSupportLastPositionLogMs ||
                 now < g_airSupportLastPositionLogMs ||
                 now - g_airSupportLastPositionLogMs >= 5000)
@@ -2710,7 +2712,15 @@ namespace
                     g_airSupportLeaveTarget.x, g_airSupportLeaveTarget.y,
                     g_airSupportLeaveTarget.z);
             }
-            if (clearedDepartureOrigin && clearedCurrentPlayer)
+            // Remove it only once it is far away and out of view, with a time
+            // limit so a stuck helicopter cannot stay forever.
+            const bool onScreen = ScriptCommand(0x00C2)
+                .F(helicopterPosition.x).F(helicopterPosition.y)
+                .F(helicopterPosition.z).F(8.0f).Run();
+            const bool tookTooLong = policeai::HasTimedOut(now, g_airSupportLeaveStartedMs, 60000);
+            if (tookTooLong ||
+                (clearedDepartureOrigin && clearedCurrentPlayer &&
+                 (!onScreen || distanceFromPlayerSq >= 250000.0f)))
             {
                 const bool preserveOccupied = HasExternalVehicleOccupant(g_airSupportVehicleHandle);
                 WriteLog("INFO", "Dismissed Maverick cleared its departure origin and player distance. vehicle=%d origin_distance_sq=%.1f player_distance_sq=%.1f occupied=%d. %s",
@@ -2736,8 +2746,8 @@ namespace
                     .F(g_airSupportLeaveTarget.y)
                     .F(g_airSupportLeaveTarget.z)
                     .F(80.0f).F(110.0f).Run();
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(300.0f).Run();
-                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(300.0f).Run();
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(60.0f).Run();
+                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(60.0f).Run();
                 g_airSupportLastDepartureOrderMs = now;
                 WriteLog("WARN", "Maverick has not cleared the area horizontally. Reissuing its departure waypoint. player_xy_distance_sq=%.1f origin_xy_distance_sq=%.1f.",
                     distanceFromPlayerSq, distanceFromDepartureOriginSq);
@@ -6530,8 +6540,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.41 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.41 native backend ready.");
+    logger->Info("Police AI 0.9.42 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.42 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
