@@ -119,6 +119,12 @@ jobs:
           grep -Fq 'unit.unseatedSinceMs, 8000' mods/PoliceAI/main.cpp
           grep -Fq 'if (occupiedVehicle >= 0)' mods/PoliceAI/main.cpp
           grep -Fq 'Escort assignment lost after officer remained on foot' mods/PoliceAI/main.cpp
+          grep -Fq 'SpawnBackupOfficersOnFoot(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'no reachable road spawn was available' mods/PoliceAI/main.cpp
+          if grep -Fq 'Police vehicle backup is available outdoors only.' mods/PoliceAI/main.cpp; then
+            echo "Backup dispatch must not be rejected inside interiors."
+            exit 1
+          fi
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
           start = source.index("void EnsureLAPD1WalkStyle")
@@ -147,6 +153,20 @@ jobs:
           motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
           motorcycle = vehicle[motorcycle_start:motorcycle_end]
           assert "g_lapd1VehicleIdlePoseActive = false;" in motorcycle, "Motorcycle path must release car idle animation suppression"
+          spawn_start = source.index("bool SpawnBackupOfficersOnFoot")
+          spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
+          fallback = source[spawn_start:spawn_end]
+          assert "ScriptCommand(0x009A)" in fallback, "Location fallback must create officers directly at the player location"
+          assert "GrantBackupAgencyLoadout(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency loadout"
+          assert "ApplyBackupCombatProfile(handle, g_backupAgency)" in fallback, "Fallback officers must receive their agency combat profile"
+          assert "SetMode(OfficerMode::Follow)" in fallback, "Fallback officers must enter the existing follow controller"
+          dispatch_start = source.index("void UpdateBackupSpawning")
+          dispatch_end = source.index("void BeginSwatHelicopterDeparture", dispatch_start)
+          dispatch = source[dispatch_start:dispatch_end]
+          assert "SpawnBackupOfficersOnFoot(player, now)" in dispatch, "Interior and failed road spawns must use the on-foot fallback"
+          assert 'g_backupRequestQueue.empty())' in dispatch, "Backup requests must be processed without an outdoor-area gate"
+          assert "Police vehicle backup is available outdoors only." not in dispatch, "Interior dispatch must not be cancelled"
+          print("Police AI location-independent backup dispatch contracts passed.")
           print("LAPD1 native SWAT and vehicle idle animation contracts passed.")
           PY
 
