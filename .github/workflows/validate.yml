@@ -330,7 +330,7 @@ jobs:
           grep -Fq 'GetNearestVehicleInResponsePath' mods/PoliceAI/main.cpp
           grep -Fq 'ResponseObstacleSpeed' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'ResponseObstacleSpeed(4.0f) == 0.0f' mods/PoliceAI/tests/ride_along_timing_test.cpp
-          grep -Fq 'DRIVINGSTYLE_STOP_FOR_CARS' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'DRIVINGSTYLE_AVOID_CARS' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'safer emergency vehicle driving' mods/PoliceAI/README.md
           echo "Police AI safer emergency driving contracts passed."
 
