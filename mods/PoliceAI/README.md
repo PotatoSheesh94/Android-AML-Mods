@@ -1,3 +1,12 @@
+## Police AI 0.9.55: safer defensive combat target handling
+
+- Revalidates the selected attacker through GTA's live pedestrian pool before officers receive a combat task.
+- Confirms the resolved pedestrian still maps to the exact handle selected by the damage or hostility scan. This prevents a removed NPC's recycled handle from being treated as the original attacker.
+- Rechecks both the attacker and each officer before issuing native `TASK_KILL_CHAR_ON_FOOT`, and cancels the response if the suspect is no longer valid or has left the protected team's response area.
+- Keeps the existing defensive behavior. Officers still respond to hostile NPCs and NPCs that actually damage the player or a managed officer.
+- Added regression checks for stale, missing, and mismatched pedestrian handles.
+- Build and automated regression checks do not replace in-game combat testing on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI: never retaliate against SA:COOP players
 
 - Local and remote player ped types 0 and 1 are explicitly rejected by every Police AI suspect-selection path.
