@@ -2444,27 +2444,12 @@ namespace
                         if (oldExitIndex < state.exitReservedSeats.size())
                             state.exitReservedSeats.erase(state.exitReservedSeats.begin() + oldExitIndex);
                     }
-                    bool issueExit = true;
-                    size_t exitIndex = 0;
-                    if (!issueExit)
-                    {
-                        exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
-                        issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
-                            policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
-                    }
-                    if (issueExit)
-                    {
-                        ScriptCommand(0x0633).I(officerHandle).Run();
-                        if (exitIt == state.exitIssuedHandles.end())
-                        {
-                            state.exitIssuedHandles.push_back(officerHandle);
-                            state.exitIssuedAtMs.push_back(now);
-                        }
-                        else if (exitIndex < state.exitIssuedAtMs.size())
-                            state.exitIssuedAtMs[exitIndex] = now;
-                        WriteLog("INFO", "Shared protection officer leaving remote player's vehicle. officer=%d player=%d vehicle=%d.",
-                            officerHandle, state.playerHandle, state.vehicleHandle);
-                    }
+                    ScriptCommand(0x0633).I(officerHandle).Run();
+                    state.exitIssuedHandles.push_back(officerHandle);
+                    state.exitIssuedAtMs.push_back(now);
+                    state.exitReservedSeats.push_back(-1);
+                    WriteLog("INFO", "Shared protection officer leaving remote player's vehicle. officer=%d player=%d vehicle=%d.",
+                        officerHandle, state.playerHandle, state.vehicleHandle);
                 }
 
                 bool allOut = state.pendingHandles.empty();
