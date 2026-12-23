@@ -10,6 +10,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <limits>
 #include <vector>
 #include "include/ride_along_timing.h"
 #include "include/convoy_driving_policy.h"
