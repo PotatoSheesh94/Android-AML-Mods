@@ -345,3 +345,15 @@ This is a targeted crash mitigation based on the repeated crash immediately afte
 - Dismissal uses the original `HELI_GOTO_COORDS` opcode (0x04A2), with a waypoint 300 metres away and a native 45 to 65 metre altitude band. The departure order is refreshed if the helicopter has not cleared the area. The vehicle is removed only after it has travelled at least 160 metres from its departure origin and, while the player is outdoors, is also at least 160 metres from the player's current position. Interior coordinates are never compared with outdoor helicopter coordinates. An externally occupied or commandeered helicopter is preserved.
 - Air support shares the five-second backup cooldown. Its flight controller continues running after STOP AI so the helicopter can finish departing.
 - CI compilation verifies the ARM64 and ARMv7 source builds. Actual gun targeting, flight approach, and departure still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+
+## Backup vehicle retaliation (Police AI 0.9.46)
+
+- Added a team-protection response for a managed backup officer who is run over while on foot.
+- Uses GTA San Andreas' native SCM 051B damage attribution check to identify the exact vehicle that damaged the officer. Vehicle proximity, driver criminal status, wanted level, and gang membership do not independently trigger combat.
+- Resolves the vehicle's current driver and orders nearby managed officers into their existing defensive protection mode against that driver. The existing native combat task makes officers fire at the vehicle's driver while the threat remains in the vehicle.
+- Ignores the player's vehicle, managed police vehicles, convoy cruisers, police drivers, and managed backup officers to prevent friendly fire.
+- Clears the victim officer's damage event after confirming the vehicle impact so the same collision does not repeatedly restart the response.
+- This remains limited to defending a managed officer. It does not restore general criminal scanning, patrol, pursuit, or unrelated suspect hunting.
+
+ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicle damage attribution, driver targeting, and gunfire against an occupied vehicle still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.

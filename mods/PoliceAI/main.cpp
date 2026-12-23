@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.45, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.46, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -335,6 +335,7 @@ namespace
     uint64_t g_lastWantedProtectionMs = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
+    int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
@@ -423,10 +424,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.45", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.46", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.45 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.46 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -881,7 +882,7 @@ namespace
 
     bool IsInVehicle(void* ped);
 
-    void* GetAttackerByHandle(int handle, void* player)
+    void* GetAttackerByHandle(int handle, void* player, bool allowVehicle = false)
     {
         if (handle < 0 || !player || !g_getPed)
             return nullptr;
@@ -889,7 +890,7 @@ namespace
         if (!ped || ped == player ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            IsInVehicle(ped) ||
+            (IsInVehicle(ped) && !allowVehicle) ||
             *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
             return nullptr;
         const int type = *(int32_t*)((uint8_t*)ped + kPedType);
@@ -985,6 +986,107 @@ namespace
     }
 
     bool IsInVehicle(void* ped);
+    int GetVehicleDriverHandle(int vehicleHandle);
+    int GetPedVehicleHandle(int pedHandle);
+
+    // Return the driver of the nearest vehicle that GTA confirms damaged this
+    // on-foot managed officer. Criminal classification and vehicle proximity
+    // alone are never sufficient to trigger this response.
+    int FindNearestVehicleAttacker(void* victim, float maxDistance, int& vehicleHandle)
+    {
+        vehicleHandle = -1;
+        if (!victim || IsInVehicle(victim) || !g_getPedRef || !g_getVehicle ||
+            !g_vehiclePoolSlotAddress)
+            return -1;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_vehiclePoolSlotAddress);
+        if (!pool)
+            return -1;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || size <= 0)
+            return -1;
+
+        const int victimHandle = g_getPedRef(victim);
+        if (victimHandle < 0)
+            return -1;
+
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
+        const int playerVehicleHandle = playerHandle >= 0
+            ? GetPedVehicleHandle(playerHandle) : -1;
+        const Vec3 origin = PedPosition(victim);
+        const int8_t area = *(int8_t*)((uint8_t*)victim + kPedArea);
+        float bestDistance = maxDistance * maxDistance;
+        int bestDriverHandle = -1;
+        int bestVehicleHandle = -1;
+
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+
+            const int candidateHandle = (index << 8) | (uint8_t)map[index];
+            if (candidateHandle == playerVehicleHandle ||
+                candidateHandle == g_backupVehicleHandle ||
+                candidateHandle == g_cruiserHandle ||
+                candidateHandle == g_airSupportVehicleHandle)
+                continue;
+
+            bool managedConvoyVehicle = false;
+            for (const ConvoyCruiser& unit : g_convoyCruisers)
+            {
+                if (unit.vehicleHandle == candidateHandle)
+                {
+                    managedConvoyVehicle = true;
+                    break;
+                }
+            }
+            if (managedConvoyVehicle)
+                continue;
+
+            void* vehicle = g_getVehicle(candidateHandle);
+            if (!vehicle)
+                continue;
+
+            Vec3 vehiclePosition{};
+            ScriptCommand(0x00AA).I(candidateHandle)
+                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.x))
+                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.y))
+                .Out(reinterpret_cast<int32_t*>(&vehiclePosition.z))
+                .Run();
+
+            const float distance = DistanceSquared(origin, vehiclePosition);
+            if (distance >= bestDistance)
+                continue;
+
+            // SCM 051B is GTA's native "actor damaged by car" attribution.
+            if (!ScriptCommand(0x051B).I(victimHandle).I(candidateHandle).Run())
+                continue;
+
+            const int driverHandle = GetVehicleDriverHandle(candidateHandle);
+            void* driver = driverHandle >= 0 ? g_getPed(driverHandle) : nullptr;
+            if (!driver || driverHandle == playerHandle ||
+                driverHandle == g_airSupportPilotHandle ||
+                IsOfficerHandle(driverHandle) ||
+                *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
+                !IsInVehicle(driver) ||
+                GetPedVehicleHandle(driverHandle) != candidateHandle ||
+                *(int8_t*)((uint8_t*)driver + kPedArea) != area)
+                continue;
+
+            const int driverType = *(int32_t*)((uint8_t*)driver + kPedType);
+            if (driverType <= 1 || driverType == kCopPedType)
+                continue;
+
+            bestDistance = distance;
+            bestDriverHandle = driverHandle;
+            bestVehicleHandle = candidateHandle;
+        }
+
+        vehicleHandle = bestVehicleHandle;
+        return bestDriverHandle;
+    }
 
     void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
     {
@@ -4511,6 +4613,7 @@ namespace
         g_protectTaskIssuedHandles.clear();
         g_mode = mode;
         g_suspectHandle = suspect;
+        g_protectVehicleHandle = -1;
         g_lastOrderMs = 0;
         g_actionHoldUntilMs = 0;
         g_guardAnimated.clear();
@@ -4524,6 +4627,22 @@ namespace
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
+            int attackingVehicleHandle = -1;
+            const int vehicleDriverHandle =
+                FindNearestVehicleAttacker(officer, 55.0f, attackingVehicleHandle);
+            if (vehicleDriverHandle >= 0)
+            {
+                // Clear the one-shot damage event so the same impact cannot
+                // repeatedly restart the defensive task on every update tick.
+                ScriptCommand(0x054E).I(officerHandle).Run();
+                SetMode(OfficerMode::Protect, vehicleDriverHandle);
+                g_protectVehicleHandle = attackingVehicleHandle;
+                WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.",
+                    officerHandle, attackingVehicleHandle, vehicleDriverHandle);
+                Toast("Police AI: officers firing at a vehicle that struck a teammate.");
+                return;
+            }
+
             const int attackerHandle = FindNearestAttacker(officer, 55.0f);
             if (attackerHandle < 0) continue;
             ScriptCommand(0x054E).I(officerHandle).Run();
@@ -4848,7 +4967,8 @@ namespace
         }
         else if (g_mode == OfficerMode::Protect)
         {
-            void* attacker = GetAttackerByHandle(g_suspectHandle, player);
+            void* attacker = GetAttackerByHandle(g_suspectHandle, player,
+                g_protectVehicleHandle >= 0);
             bool attackerNearTeam = attacker && DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
             if (attacker && !attackerNearTeam)
                 for (int handle : g_officers)
@@ -6252,8 +6372,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.45 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.45 native backend ready.");
+    logger->Info("Police AI 0.9.46 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.46 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
