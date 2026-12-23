@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.77, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.78, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -282,6 +282,7 @@ namespace
     uint64_t g_lapd1LastWalkVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
+    uint64_t g_lapd1NextVoiceAttemptMs = 0;
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
@@ -7800,7 +7801,7 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
-    constexpr uint16_t kSpeechContextShoot = 182;
+    constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC maps to EMG_SHOOT_GENERIC
     constexpr size_t kPedSpeechOffset = 0x294;
     constexpr size_t kPedSpeechSize = 0x100;
     constexpr size_t kPedSpeechInitializedOffset = 0x90;
@@ -7821,6 +7822,7 @@ namespace
         g_lapd1LastWalkVoiceMs = 0;
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
+        g_lapd1NextVoiceAttemptMs = 0;
         g_lapd1PendingKillVoice = false;
         g_lapd1ReportedKillHandles.clear();
 
@@ -7864,11 +7866,29 @@ namespace
     {
         if (!player || !g_lapd1SpeechReady || !g_pedSayContext)
             return false;
-        if (g_pedGetTalking && g_pedGetTalking(player))
+
+        const uint64_t now = NowMs();
+        if (now < g_lapd1NextVoiceAttemptMs)
             return false;
+        if (g_pedGetTalking && g_pedGetTalking(player))
+        {
+            g_lapd1NextVoiceAttemptMs = now + 900;
+            return false;
+        }
 
         const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
-        return soundId >= 0;
+        if (soundId < 0)
+        {
+            // A missing/temporarily unavailable phrase must not consume the
+            // 25-second patrol or 10-second pursuit cooldown.
+            g_lapd1NextVoiceAttemptMs = now + 1800;
+            WriteLog("DEBUG", "LAPD1 native speech context %u did not resolve to a playable sound.", (unsigned)context);
+            return false;
+        }
+
+        g_lapd1NextVoiceAttemptMs = now + 1200;
+        WriteLog("DEBUG", "LAPD1 native speech context %u started with sound ID %d.", (unsigned)context, (int)soundId);
+        return true;
     }
 
     void UpdateLAPD1Voice(void* player, uint64_t now)
@@ -7933,11 +7953,14 @@ namespace
 
         if (g_lapd1PendingKillVoice && now - g_lapd1LastKillVoiceMs >= 1800)
         {
-            g_lapd1LastKillVoiceMs = now;
-            if (SayLAPD1PoliceContext(player, kSpeechContextShoot))
+            // CTX_GLOBAL_SHOOT (182) resolves to the PLAYER voice table and
+            // has no EMG phrase. SHOOT_GENERIC (184) is the native emergency
+            // services response table used by model 280.
+            if (SayLAPD1PoliceContext(player, kSpeechContextShootGeneric))
             {
+                g_lapd1LastKillVoiceMs = now;
                 g_lapd1PendingKillVoice = false;
-                WriteLog("INFO", "Played LAPD1 native police shoot response after confirmed player kill.");
+                WriteLog("INFO", "Played LAPD1 EMG_SHOOT_GENERIC response after confirmed player-attributed pedestrian kill.");
                 return;
             }
         }
@@ -7958,25 +7981,29 @@ namespace
             return;
 
         const int nearbyCriminal = FindNearestPoliceVoiceSuspect(player, 40.0f);
-        if (nearbyCriminal >= 0 && speed >= 1.4f &&
-            now - g_lapd1LastChaseVoiceMs >= 14000)
+        if (nearbyCriminal >= 0 && speed >= 0.75f &&
+            now - g_lapd1LastChaseVoiceMs >= 10000)
         {
-            g_lapd1LastChaseVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
             {
-                WriteLog("INFO", "Played LAPD1 native police foot-pursuit voice context. suspect=%d speed=%.2f.",
+                g_lapd1LastChaseVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native EMG_CHASE_FOOT voice context. suspect=%d speed=%.2f.",
                     nearbyCriminal, speed);
                 return;
             }
         }
 
-        // Ambient patrol/search comments are intentionally infrequent and only
-        // occur while the player is actually moving on foot.
-        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 45000)
+        // LAPD1's model-280 EMG_SEARCH table supplies the original patrol
+        // comments. Use a lower movement threshold so normal walking and the
+        // SWAT walk cycle can trigger it. Failed playback attempts do not
+        // consume the patrol cooldown.
+        if (speed >= 0.25f && now - g_lapd1LastWalkVoiceMs >= 25000)
         {
-            g_lapd1LastWalkVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
-                WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
+            {
+                g_lapd1LastWalkVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native EMG_SEARCH patrol voice context. speed=%.2f.", speed);
+            }
         }
     }
 
@@ -9079,8 +9106,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.77 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.77 native backend ready.");
+    logger->Info("Police AI 0.9.78 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.78 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
