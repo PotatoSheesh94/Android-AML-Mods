@@ -1,3 +1,13 @@
+## Police AI 0.9.52: damage-response crash hardening
+
+- Serializes native script-command execution with an atomic re-entry guard. Each command now uses its own aligned temporary `RunningScript` context instead of sharing one global context, preventing overlapping or re-entrant command processing from corrupting script state.
+- Throttles backup damage-attribution scans to at most once every 200 ms instead of scanning the live pedestrian pool on every application tick.
+- Stops clearing the player's global damage event with opcode `054E`. Protection mode already prevents the same event from retriggering on every frame, and leaving the player's damage state intact avoids interfering with GTA or SA:COOP damage handling.
+- Keeps GTA damage attribution as the requirement for selecting an attacker. Nearby pedestrians, gang members, and criminals are not selected merely because they are close.
+- Adds CI regression checks for the command guard, local script context, scan interval, and preservation of the player's damage event.
+
+In-game verification is required with Police AI backups active. Test melee punches, firearm hits, repeated hits, several nearby pedestrians, and attacks while the player is in a vehicle. Confirm the game remains stable and officers still defend the player.
+
 ## Police AI 0.9.45: backup officers stay on protection detail
 
 - Removed automatic nearby-criminal detection from backup behavior. Backup officers no longer scan the pedestrian pool, select unrelated criminals, or leave the player to start an independent fight. The "AI detected criminals" side-task is removed.
@@ -368,3 +378,24 @@ ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicl
 - Existing vehicle reservations continue to prevent two officers from selecting the same escort car. Player vehicle passengers remain unaffected.
 
 The CI build verifies compilation and regression contracts. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, especially when the player vehicle is full and several empty police vehicles are nearby.
+
+## LAPD1 native SWAT movement animation refresh (Police AI 0.9.50)
+
+- Model 280 (`LAPD1`) is defined by the original GTA SA pedestrian data with the `SWAT` walk-cycle group.
+- Applies GTA's native `SET_CHAR_WALK_STYLE` opcode (`0245`) once after the base `PED` animation block is available.
+- Immediately calls the Android game's `CPlayerPed::ReApplyMoveAnims` symbol after changing the walk group. SA:COOP's Android implementation refreshes the active walk, run, sprint, idle, and walk-start associations by blending out the previous associations and adding the selected group's animations.
+- The style is not reapplied every frame or while moving. The refresh is only performed when the LAPD1 player ped/model session is first detected.
+- No custom movement animations are played. GTA's original SWAT movement set remains in control.
+- The existing LAPD1 vehicle idle and driving-animation behavior is unchanged.
+
+CI checks the native walk-style opcode, the Android movement-association refresh call, symbol resolution, and the one-time guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, including switching from CJ to LAPD1 and testing walking, running, sprinting, and direction changes.
+
+## LAPD1 vehicle idle animation cleanup (Police AI 0.9.51)
+
+- Plays the `Tap_hand` and `Sit_relaxed` car-idle poses with GTA opcode `0605` as finite, non-looping 2.5-second animations. The previous looping task could remain active after the vehicle started moving, even after the normal driving-animation hook was restored.
+- The one-shot animation ends on its own instead of looping indefinitely. Normal GTA driving and vehicle-exit tasks can take over without waiting for the player to leave the vehicle.
+- Restores the normal vehicle animation path when a motorcycle is detected, without applying car-sitting poses to bikes.
+- Tracks whether an idle animation task was issued separately from the active driving-animation suppression. The existing on-foot cleanup remains restricted to a confirmed on-foot state, so it does not clear tasks while the player is seated.
+- The speed threshold continues to release the custom idle-pose suppression and restore the game's normal driver animation hook.
+
+CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a finite 2.5-second duration, never uses opcode `0812`, and retains on-foot-only cleanup. In-game verification is still required for accelerating away, exiting during the idle pose, switching to a motorcycle, and immediately walking/running after exiting.

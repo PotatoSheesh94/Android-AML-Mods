@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.47, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.52, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -159,6 +159,7 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
+    using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
@@ -180,6 +181,7 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     ProcessDrivingAnimsFn g_processDrivingAnims = nullptr;
+    ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
     ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
@@ -209,9 +211,15 @@ namespace
     uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
     uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
     bool g_lapd1VehicleIdlePoseActive = false;
+    bool g_lapd1VehicleIdleTaskIssued = false;
     uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
+    void* g_lapd1WalkStylePed = nullptr;
+    int g_lapd1WalkStyleHandle = -1;
+    bool g_lapd1WalkStyleApplied = false;
+    uint64_t g_lapd1NextWalkStyleCheckMs = 0;
 
-    alignas(16) RunningScript g_script{};
+    std::atomic_flag g_scriptCommandActive = ATOMIC_FLAG_INIT;
+    uint64_t g_lastAutomaticDefenseScanMs = 0;
     jobject g_overlay = nullptr;
     jobject g_activity = nullptr;
 
@@ -427,10 +435,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.47", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.52", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.47 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.52 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -505,20 +513,35 @@ namespace
             if (m_overflow || !g_scriptInit || !g_processOneCommand)
                 return false;
 
-            std::memset(&g_script, 0, sizeof(g_script));
-            g_scriptInit(&g_script);
-            std::memcpy(g_script.name, "policeai", 8);
-            g_script.baseIP = m_code;
-            g_script.currentIP = m_code;
-            g_script.isMission = 0;
-            g_processOneCommand(&g_script);
+            // The game has one shared script interpreter context. Never allow
+            // two Police AI calls, or a re-entrant SA:COOP callback, to process
+            // commands against overlapping script state.
+            if (g_scriptCommandActive.test_and_set(std::memory_order_acquire))
+                return false;
+            struct ActiveCommandGuard
+            {
+                ~ActiveCommandGuard()
+                {
+                    g_scriptCommandActive.clear(std::memory_order_release);
+                }
+            } activeCommandGuard;
+
+            // Keep each temporary script context local instead of reusing a
+            // global RunningScript object that can be overwritten by callbacks.
+            alignas(16) RunningScript script{};
+            g_scriptInit(&script);
+            std::memcpy(script.name, "policeai", 8);
+            script.baseIP = m_code;
+            script.currentIP = m_code;
+            script.isMission = 0;
+            g_processOneCommand(&script);
 
             for (int i = 0; i < m_outputCount; ++i)
             {
                 if (m_outputs[i])
-                    *m_outputs[i] = g_script.locals[i];
+                    *m_outputs[i] = script.locals[i];
             }
-            return g_script.condResult != 0;
+            return script.condResult != 0;
         }
 
     private:
@@ -4654,9 +4677,18 @@ namespace
         g_guardAnimated.clear();
     }
 
-    void UpdateAutomaticPlayerDefense(void* player)
+    void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         if (!player || g_officers.empty()) return;
+
+        // Damage attribution is a script-opcode query over the live ped pool.
+        // Keep it off the per-frame hot path, especially during sustained
+        // gunfire or melee damage in SA:COOP.
+        if (g_lastAutomaticDefenseScanMs &&
+            now >= g_lastAutomaticDefenseScanMs &&
+            now - g_lastAutomaticDefenseScanMs < 200)
+            return;
+        g_lastAutomaticDefenseScanMs = now;
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
@@ -4697,9 +4729,9 @@ namespace
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
         if (attackerHandle >= 0)
         {
-            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-            if (playerHandle >= 0)
-                ScriptCommand(0x054E).I(playerHandle).Run();
+            // Do not clear the player's global damage state. Other game
+            // systems and SA:COOP may still be consuming that event. Protect
+            // mode itself prevents this same event from re-triggering every tick.
             SetMode(OfficerMode::Protect, attackerHandle);
             WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by player damage attribution.", attackerHandle);
             Toast("Police AI: officers responding to an attacker who damaged you.");
@@ -5049,6 +5081,55 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    // Model 280 (LAPD1) is defined in peds.ide with the native SWAT
+    // walk-cycle group. Apply GTA's native walk-style opcode once, then call
+    // CPlayerPed::ReApplyMoveAnims so existing walk/run/sprint/idle associations
+    // are replaced with the selected group's associations using GTA's blend-out
+    // path. Changing only m_nAnimGroup leaves old movement associations active
+    // and can make the first movement transition visibly snap.
+    void EnsureLAPD1WalkStyle(void* player, uint64_t now)
+    {
+        if (!player || !IsLAPD1Player(player) || !g_getPedRef)
+        {
+            g_lapd1WalkStylePed = nullptr;
+            g_lapd1WalkStyleHandle = -1;
+            g_lapd1WalkStyleApplied = false;
+            g_lapd1NextWalkStyleCheckMs = 0;
+            return;
+        }
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return;
+        if (g_lapd1WalkStyleApplied &&
+            g_lapd1WalkStylePed == player &&
+            g_lapd1WalkStyleHandle == playerHandle)
+            return;
+        if (now < g_lapd1NextWalkStyleCheckMs)
+            return;
+
+        if (!EnsureAnimationLoaded("PED"))
+        {
+            g_lapd1NextWalkStyleCheckMs = now + 500;
+            return;
+        }
+
+        ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();
+        if (g_reApplyMoveAnims)
+        {
+            g_reApplyMoveAnims(player);
+            WriteLog("INFO", "Applied native SWAT walk-cycle group and refreshed LAPD1 movement associations through CPlayerPed::ReApplyMoveAnims.");
+        }
+        else
+        {
+            WriteLog("WARN", "Applied native SWAT walk-cycle group, but CPlayerPed::ReApplyMoveAnims is unavailable. Existing movement associations could not be refreshed.");
+        }
+        g_lapd1WalkStylePed = player;
+        g_lapd1WalkStyleHandle = playerHandle;
+        g_lapd1WalkStyleApplied = true;
+        g_lapd1NextWalkStyleCheckMs = 0;
+    }
+
     bool EnsureLAPD1VehicleAnimationLoaded(const char* block, uint64_t now)
     {
         if (now < g_lapd1NextVehicleAnimationLoadCheckMs)
@@ -5064,6 +5145,7 @@ namespace
 
     void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
     {
+        EnsureLAPD1WalkStyle(player, now);
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
             return;
 
@@ -5085,9 +5167,17 @@ namespace
                     currentVehicleHandle);
             }
 
-            // Do not apply car sitting animations to motorcycles.
+            // Do not apply car sitting animations to motorcycles. Also release
+            // any car-idle suppression state so the normal motorcycle driver
+            // animation path is restored immediately.
             if (ScriptCommand(0x047A).I(playerHandle).Run())
+            {
+                if (g_lapd1VehicleIdlePoseActive)
+                    WriteLog("INFO", "LAPD1 vehicle idle pose released for motorcycle driving.");
+                g_lapd1VehicleIdlePoseActive = false;
+                g_lapd1NextVehicleIdleAnimationMs = now + 1000;
                 return;
+            }
 
             int32_t speedBits = 0;
             ScriptCommand(0x02E3).I(currentVehicleHandle).Out(&speedBits).Run();
@@ -5117,18 +5207,24 @@ namespace
 
                 if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
                 {
-                    ScriptCommand(0x0812)
+                    // Play each car-idle pose only once. A looping task can
+                    // keep the seated animation active after the vehicle starts
+                    // moving, even after the driving-animation hook is released.
+                    // The finite task lets GTA's normal driving or exit tasks
+                    // replace the idle pose instead of pinning it indefinitely.
+                    ScriptCommand(0x0605)
                         .I(playerHandle)
                         .S(animation)
                         .S("CAR")
                         .F(4.0f)
-                        .I(1)
                         .I(0)
                         .I(0)
                         .I(0)
-                        .I(-1)
+                        .I(0)
+                        .I(2500)
                         .Run();
                     g_lapd1VehicleIdlePoseActive = true;
+                    g_lapd1VehicleIdleTaskIssued = true;
                     g_lapd1NextVehicleIdleAnimationMs = now + 9000 +
                         (g_lapd1VehicleIdleRandom % 9000);
                     WriteLog("INFO", "LAPD1 looping vehicle idle selected. animation=%s speed=%.2f.",
@@ -5173,6 +5269,15 @@ namespace
             g_lapd1LastDrivenVehicleHandle = -1;
         }
 
+        // The player is confirmed on foot here, so it is safe to remove the
+        // looping idle animation task. Do not clear tasks while the player is
+        // still seated because that can interfere with normal vehicle control.
+        if (currentVehicleHandle < 0 && g_lapd1VehicleIdleTaskIssued)
+        {
+            ScriptCommand(0x0687).I(playerHandle).Run();
+            WriteLog("INFO", "Cleared LAPD1 vehicle idle animation task after exiting the vehicle.");
+            g_lapd1VehicleIdleTaskIssued = false;
+        }
         g_lapd1NextVehicleIdleAnimationMs = 0;
         g_lapd1VehicleIdlePoseActive = false;
     }
@@ -6065,7 +6170,7 @@ namespace
         UpdateAutomaticRideAlong(player, now);
         UpdateDismountWithPlayer(player, now);
         UpdateBackupConvoy(player, now);
-        UpdateAutomaticPlayerDefense(player);
+        UpdateAutomaticPlayerDefense(player, now);
         ApplyMode(player, now);
     }
 
@@ -6272,6 +6377,7 @@ namespace
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
         g_processDrivingAnims = Resolve<ProcessDrivingAnimsFn>("_ZN8CVehicle19ProcessDrivingAnimsEP4CPedh");
+        g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
@@ -6407,8 +6513,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.47 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.47 native backend ready.");
+    logger->Info("Police AI 0.9.52 initialized. damage-response script execution is guarded against re-entry.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.52 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

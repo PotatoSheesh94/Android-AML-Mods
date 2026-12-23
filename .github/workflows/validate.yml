@@ -107,9 +107,48 @@ jobs:
           grep -Fq 'Backup officer run-over confirmed by GTA damage attribution' mods/PoliceAI/main.cpp
           grep -Fq 'g_protectVehicleHandle >= 0' mods/PoliceAI/main.cpp
           grep -Fq 'uint64_t unseatedSinceMs = 0;' mods/PoliceAI/main.cpp
+          grep -Fq 'std::atomic_flag g_scriptCommandActive = ATOMIC_FLAG_INIT;' mods/PoliceAI/main.cpp
+          grep -Fq 'g_scriptCommandActive.test_and_set(std::memory_order_acquire)' mods/PoliceAI/main.cpp
+          grep -Fq 'alignas(16) RunningScript script{};' mods/PoliceAI/main.cpp
+          grep -Fq 'now - g_lastAutomaticDefenseScanMs < 200' mods/PoliceAI/main.cpp
+          grep -Fq 'UpdateAutomaticPlayerDefense(player, now);' mods/PoliceAI/main.cpp
+          if grep -Fq 'ScriptCommand(0x054E).I(playerHandle).Run();' mods/PoliceAI/main.cpp; then
+            echo "Player damage event must not be cleared by the backup response."
+            exit 1
+          fi
           grep -Fq 'unit.unseatedSinceMs, 8000' mods/PoliceAI/main.cpp
           grep -Fq 'if (occupiedVehicle >= 0)' mods/PoliceAI/main.cpp
           grep -Fq 'Escort assignment lost after officer remained on foot' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void EnsureLAPD1WalkStyle")
+          end = source.index("bool EnsureLAPD1VehicleAnimationLoaded", start)
+          walk_style = source[start:end]
+          assert 'ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();' in walk_style, "LAPD1 must use GTA's native SWAT walk-cycle group"
+          assert "g_reApplyMoveAnims(player);" in walk_style, "LAPD1 must refresh active movement associations after changing walk group"
+          assert 'g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");' in source, "Resolve the Android CPlayerPed::ReApplyMoveAnims symbol"
+          assert "g_lapd1WalkStyleApplied" in walk_style, "Walk style must be applied only once per player ped"
+          assert "now + 500" in walk_style, "PED animation block load check must be throttled"
+
+          vehicle_start = source.index("void UpdateLAPD1VehiclePresentation")
+          vehicle_end = source.index("void HookProcessDrivingAnims", vehicle_start)
+          vehicle = source[vehicle_start:vehicle_end]
+          assert "ScriptCommand(0x0605)" in vehicle, "Vehicle idle pose must use TASK_PLAY_ANIM"
+          idle_start = vehicle.index("ScriptCommand(0x0605)")
+          idle_end = vehicle.index(".Run();", idle_start)
+          idle_task = vehicle[idle_start:idle_end]
+          assert ".I(0)\n                        .I(0)\n                        .I(0)\n                        .I(0)\n                        .I(2500)" in idle_task, "Vehicle idle animation must be non-looping with a finite 2.5-second duration"
+          assert "ScriptCommand(0x0812)" not in vehicle, "Vehicle idle animation must not use opcode 0812"
+          assert "ScriptCommand(0x0687).I(playerHandle).Run();" in vehicle, "Clear the idle task after the player exits"
+          assert "g_lapd1VehicleIdleTaskIssued = true;" in vehicle, "Track the idle task even after the moving-state hook is released"
+          assert "if (currentVehicleHandle < 0 && g_lapd1VehicleIdleTaskIssued)" in vehicle, "Clear the issued idle task only after the player is confirmed on foot"
+          assert vehicle.index("ScriptCommand(0x0687).I(playerHandle).Run();") > vehicle.index("// The player is confirmed on foot here"), "Do not clear player tasks while still in the vehicle"
+          motorcycle_start = vehicle.index("// Do not apply car sitting animations to motorcycles")
+          motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
+          motorcycle = vehicle[motorcycle_start:motorcycle_end]
+          assert "g_lapd1VehicleIdlePoseActive = false;" in motorcycle, "Motorcycle path must release car idle animation suppression"
+          print("LAPD1 native SWAT and vehicle idle animation contracts passed.")
+          PY
 
       - name: Check for accidental empty project files
         shell: bash
