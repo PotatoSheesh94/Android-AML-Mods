@@ -530,6 +530,12 @@ In-game verification is still required across mission start, mission cutscenes, 
 
 ### Shared protection across connected SA:COOP players
 
+### Automatic passenger ride-along for shared protection squads
+
+When a remote SA:COOP player assigned to a Police AI squad is driving a vehicle, that player's assigned officers automatically try to board available passenger seats using GTA's native passenger-entry task. Officers never request the driver seat. The controller checks the live player ped handle and confirms that the assigned player is the vehicle driver before issuing entry tasks.
+
+If no passenger seats are available, officers remain on foot and continue following their assigned player. If the player exits, changes vehicles, disconnects, or streams out, tracked officers are ordered to leave the old vehicle and resume their on-foot protection behavior. Pending entry tasks are monitored so a late passenger cannot be left behind. This shared-player controller is separate from the local player's optional Ride With Me transport mode.
+
 Police AI identifies the local player and live remote PLAYER2 copies currently streamed into the same GTA area. In Follow and Guard modes, managed officers are distributed across those connected players using stable round-robin assignments. During automatic threat response, the mod scans hostile NPCs near each protected player using GTA's live acquaintance relationships. A hostile NPC is claimed by one player squad per scan, so separate squads can handle different nearby threats instead of every squad selecting the same NPC. Squads with no nearby hostile remain with their assigned player.
 
 Player identity is based on GTA ped type, not the selected skin. Both player ped types are excluded from final suspect validation, so police backups never attack connected players. SA:COOP remote-player damage is owner-authoritative, so the mod does not claim to attribute damage to remote player copies on another client's local ped pool. This feature uses streamed-player proximity and hostile NPC relationship awareness.
