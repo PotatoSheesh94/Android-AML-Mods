@@ -159,6 +159,14 @@ int main()
     assert(!IsUnclaimedSharedThreatTarget(52, claimedThreats, 2));
     assert(!IsUnclaimedSharedThreatTarget(-1, claimedThreats, 2));
 
+    // Shared remote-player ride-along requires a valid driver and passenger seats.
+    using policeai::ShouldBoardSharedPlayerVehicle;
+    assert(ShouldBoardSharedPlayerVehicle(true, true, true));
+    assert(!ShouldBoardSharedPlayerVehicle(false, true, true));
+    assert(!ShouldBoardSharedPlayerVehicle(true, false, true));
+    assert(!ShouldBoardSharedPlayerVehicle(true, true, false));
+    assert(!ShouldBoardSharedPlayerVehicle(false, false, false));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
