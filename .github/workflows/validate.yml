@@ -153,6 +153,14 @@ jobs:
           motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
           motorcycle = vehicle[motorcycle_start:motorcycle_end]
           assert "g_lapd1VehicleIdlePoseActive = false;" in motorcycle, "Motorcycle path must release car idle animation suppression"
+          dismount_start = source.index("void UpdateDismountWithPlayer")
+          dismount_end = source.index("void EscortWithDispatchCar", dismount_start)
+          dismount = source[dismount_start:dismount_end]
+          assert "GetPedVehicleHandle(handle) == g_playerLastDrivenHandle" in dismount, "Only officers riding in the player's own vehicle should disembark"
+          assert "IsAssignedConvoyOfficer(handle)" not in dismount, "Assigned escort-cruiser drivers must not be dismounted with the player"
+          assert "DeleteConvoyCruisers()" not in dismount, "Player exit must not release working escort-cruiser assignments"
+          assert "ScriptCommand(0x0633).I(handle).Run()" in dismount, "Passengers in the player's vehicle must still disembark normally"
+          print("Police AI escort-driver retention regression contracts passed.")
           spawn_start = source.index("bool SpawnBackupOfficersOnFoot")
           spawn_end = source.index("void UpdateBackupSpawning", spawn_start)
           fallback = source[spawn_start:spawn_end]
