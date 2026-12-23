@@ -251,7 +251,7 @@ jobs:
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'including copies in a different interior' mods/PoliceAI/README.md
           grep -Fq 'IsHostilePedTypeToPlayerType(pedType, 1)' mods/PoliceAI/main.cpp
-          grep -Fq 'IsHostilePedTypeToProtectedTeam(pedType)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsPedAimingAtTarget(candidate, protectedTarget)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(int pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldEngagePreemptiveThreat(true, false, false, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'SharedProtectionPlayerIndex(7, 3) == 1' mods/PoliceAI/tests/ride_along_timing_test.cpp
