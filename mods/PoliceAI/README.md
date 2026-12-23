@@ -645,9 +645,10 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 
 ## Police AI 0.9.73: safer emergency vehicle driving
 
-- Changed ground response and escort driving from style 2 to GTA driving style 4. This keeps emergency vehicles able to ignore traffic lights while staying behind other cars and stopping/honking for pedestrians instead of deliberately pushing through them.
+- Changed ground response and escort driving from style 2 to GTA driving style 4. This uses GTA's `DRIVINGSTYLE_STOP_FOR_CARS_IGNORE_LIGHTS` mode, so response vehicles can ignore traffic lights while waiting for traffic instead of using the more aggressive avoid-cars mode.
 - Reduced ground backup response cruise speed from 45 to 32, with a 12 speed approach near the destination.
+- Added a forward pedestrian scan for response and escort cars. A living pedestrian within the vehicle's forward corridor causes cruise speed to drop to 8 until the path clears. Player copies are included so local and remote players are not treated as obstacles to ram.
 - Added response-vehicle progress sampling. If a car remains effectively stationary for seven seconds while still more than 25 metres from its target, Police AI reissues the native road-route task at reduced speed and logs the recovery. Normal progress clears the recovery state.
 - Reduced escort convoy maximum speed to 35 to limit collisions while keeping pace with the player.
-- Added policy tests for pedestrian-aware driving style, speed selection, and stalled-route recovery.
+- Added policy tests for pedestrian corridor detection, speed selection, and stalled-route recovery.
 - This uses GTA's native road-path task and cannot guarantee avoidance of every wall, blocked road, or unusual map geometry. In-game testing on GTA SA Android 2.11.311 and SA:COOP is still required.
