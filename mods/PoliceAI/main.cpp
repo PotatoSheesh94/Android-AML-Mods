@@ -1566,9 +1566,38 @@ namespace
         if (connectedPlayers.empty())
             return;
 
-        // Existing squad records are retained when a remote player streams out
-        // or disconnects. A later connection with a different ped handle gets
-        // a new squad, and the previous officers are never transferred.
+        const uint64_t now = NowMs();
+        // SA:COOP keeps connected player copies in the ped pool even across
+        // different areas. Treat a missing copy as a short network/streaming
+        // gap, then expire its squad and redistribute its surviving officers.
+        for (size_t i = 0; i < g_sharedOfficerSquads.size();)
+        {
+            SharedOfficerSquad& squad = g_sharedOfficerSquads[i];
+            const bool connected = std::find(connectedPlayers.begin(), connectedPlayers.end(),
+                squad.playerHandle) != connectedPlayers.end();
+            if (connected)
+            {
+                squad.lastSeenAtMs = now;
+                ++i;
+                continue;
+            }
+            if (policeai::ShouldExpireSharedSquad(false, now, squad.lastSeenAtMs,
+                    kSharedSquadDisconnectGraceMs))
+            {
+                const int departedPlayer = squad.playerHandle;
+                g_sharedProtectionAssignments.erase(std::remove_if(
+                    g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
+                    [departedPlayer](const SharedProtectionAssignment& assignment)
+                    {
+                        return assignment.playerHandle == departedPlayer;
+                    }), g_sharedProtectionAssignments.end());
+                WriteLog("INFO", "Expired disconnected SA:COOP player squad after grace period. player=%d officers=%zu. Officers will be redistributed.",
+                    departedPlayer, squad.officerHandles.size());
+                g_sharedOfficerSquads.erase(g_sharedOfficerSquads.begin() + i);
+                continue;
+            }
+            ++i;
+        }
 
         // A null lookup can mean the officer is streamed out. Only confirmed
         // dead peds are removed from their permanent squad.
@@ -1596,6 +1625,7 @@ namespace
             {
                 SharedOfficerSquad entry;
                 entry.playerHandle = playerHandle;
+                entry.lastSeenAtMs = now;
                 g_sharedOfficerSquads.push_back(entry);
                 WriteLog("INFO", "Created independent backup squad for connected player %d.", playerHandle);
             }
@@ -1603,8 +1633,9 @@ namespace
 
         // Build the currently connected squads in player-list order. New
         // officers always go to the smallest squad, with rotating tie breaks.
-        // Existing officers never change owners merely because players join,
-        // leave, or the squad sizes change.
+        // Existing officers stay with connected players. After a confirmed
+        // disconnect grace period, the old squad expires and its officers are
+        // fairly assigned to the remaining connected players.
         std::vector<SharedOfficerSquad*> connectedSquads;
         std::vector<size_t> squadCounts;
         connectedSquads.reserve(connectedPlayers.size());
@@ -1615,6 +1646,7 @@ namespace
                 [playerHandle](const SharedOfficerSquad& entry) { return entry.playerHandle == playerHandle; });
             if (squad == g_sharedOfficerSquads.end())
                 continue;
+            squad->lastSeenAtMs = now;
             connectedSquads.push_back(&(*squad));
             squadCounts.push_back(squad->officerHandles.size());
         }
