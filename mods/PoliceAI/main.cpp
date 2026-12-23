@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.43, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.44, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -205,6 +205,7 @@ namespace
     int g_lapd1LastDrivenVehicleHandle = -1;
     uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
     uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
+    bool g_lapd1VehicleIdlePoseActive = false;
     uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
 
     alignas(16) RunningScript g_script{};
@@ -426,10 +427,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.43", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.44", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.43 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.44 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5284,38 +5285,43 @@ namespace
             if (!std::isfinite(speed) || speed < 0.0f || speed > 200.0f)
                 speed = 0.0f;
 
-            // Idle animations are intentionally limited to slow driving and
-            // stops. The driving-animation hook holds the normal driver pose
-            // steady at higher speeds without replacing the vehicle task.
-            if (speed <= 8.0f && now >= g_lapd1NextVehicleIdleAnimationMs)
+            // Keep a randomly selected native idle pose looping while the
+            // car is stopped or crawling. Once speed rises above the threshold,
+            // release the driving-animation hook so GTA resumes its normal driver
+            // animation instead of leaving the idle pose active.
+            if (speed > 8.0f)
+            {
+                if (g_lapd1VehicleIdlePoseActive)
+                    WriteLog("INFO", "LAPD1 vehicle idle pose released for normal driving. speed=%.2f.", speed);
+                g_lapd1VehicleIdlePoseActive = false;
+                g_lapd1NextVehicleIdleAnimationMs = now + 1000;
+            }
+            else if (now >= g_lapd1NextVehicleIdleAnimationMs)
             {
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 13;
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom >> 17;
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 5;
-                const uint32_t choice = g_lapd1VehicleIdleRandom % 3;
-                const char* animation = choice == 0 ? "Sit_relaxed" :
-                    (choice == 1 ? "car_talkm_loop" : "Tap_hand");
-                const char* block = choice == 1 ? "CAR_CHAT" : "CAR";
-                const bool loop = choice != 2;
-                const int duration = choice == 0 ? 3500 : (choice == 1 ? 4000 : 1800);
+                const bool tapHand = (g_lapd1VehicleIdleRandom & 1u) != 0;
+                const char* animation = tapHand ? "Tap_hand" : "Sit_relaxed";
 
-                if (EnsureLAPD1VehicleAnimationLoaded(block, now))
+                if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
                 {
                     ScriptCommand(0x0812)
                         .I(playerHandle)
                         .S(animation)
-                        .S(block)
+                        .S("CAR")
                         .F(4.0f)
-                        .I(loop ? 1 : 0)
+                        .I(1)
                         .I(0)
                         .I(0)
                         .I(0)
-                        .I(duration)
+                        .I(-1)
                         .Run();
-                    g_lapd1NextVehicleIdleAnimationMs = now + 7000 +
-                        (g_lapd1VehicleIdleRandom % 7000);
-                    WriteLog("INFO", "LAPD1 original slow-driving vehicle idle selected. animation=%s block=%s speed=%.2f.",
-                        animation, block, speed);
+                    g_lapd1VehicleIdlePoseActive = true;
+                    g_lapd1NextVehicleIdleAnimationMs = now + 9000 +
+                        (g_lapd1VehicleIdleRandom % 9000);
+                    WriteLog("INFO", "LAPD1 looping vehicle idle selected. animation=%s speed=%.2f.",
+                        animation, speed);
                 }
                 else
                 {
@@ -5357,12 +5363,14 @@ namespace
         }
 
         g_lapd1NextVehicleIdleAnimationMs = 0;
+        g_lapd1VehicleIdlePoseActive = false;
     }
 
     void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
     {
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        if (!g_unloading && player && driver == player && IsLAPD1Player(player))
+        if (!g_unloading && player && driver == player &&
+            IsLAPD1Player(player) && g_lapd1VehicleIdlePoseActive)
             return;
 
         if (g_originalProcessDrivingAnims)
@@ -6692,8 +6700,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.43 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.43 native backend ready.");
+    logger->Info("Police AI 0.9.44 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.44 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
