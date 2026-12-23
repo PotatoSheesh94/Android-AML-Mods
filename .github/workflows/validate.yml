@@ -893,7 +893,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.77" in source, "Police AI version must be 0.9.75"
+          assert "0.9.77" in source, "Police AI version must be 0.9.77"
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
           dispatch_start = source.index("void UpdateBackupSpawning")
@@ -934,6 +934,7 @@ jobs:
           assert "g_scriptedTaskRecordsAddress" in source
           assert "_ZN22CPedScriptedTaskRecord16ms_scriptedTasksE" in source
           assert "ShouldSuppressDuplicateTaskCommand" in source
+          assert "ShouldDeferNewTaskCommand" in source
           assert "UpdateTaskRecordDiagnostics(updateNow)" in source
           assert "TrackNativeSwatRappellers(const Vec3& helicopterPosition, const Vec3& playerPosition, uint64_t now)" in source
           assert "DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f" in source
