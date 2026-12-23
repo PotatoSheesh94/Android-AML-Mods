@@ -506,6 +506,171 @@ namespace
             std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 
+    uint64_t TaskCommandFingerprint(const uint8_t* code, size_t size)
+    {
+        uint64_t hash = 1469598103934665603ULL;
+        for (size_t i = 0; i < size; ++i)
+        {
+            hash ^= code[i];
+            hash *= 1099511628211ULL;
+        }
+        return hash;
+    }
+
+    bool IsTrackedTaskOpcode(uint16_t opcode)
+    {
+        switch (opcode)
+        {
+            case 0x05B9: // TASK_STAND_STILL
+            case 0x05BF: // TASK_LOOK_AT_CHAR
+            case 0x05C4: // TASK_HANDS_UP
+            case 0x05C8: // TASK_LOOK_AROUND
+            case 0x05D1: // TASK_CAR_DRIVE_TO_COORD
+            case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
+            case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
+            case 0x05CD: // TASK_LEAVE_CAR
+            case 0x05D3: // TASK_GO_TO_COORD_ANY_MEANS
+            case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
+            case 0x05DE: // TASK_WANDER_STANDARD
+            case 0x05E2: // TASK_KILL_CHAR_ON_FOOT
+            case 0x0633: // TASK_LEAVE_ANY_CAR
+            case 0x0687: // CLEAR_CHAR_TASKS
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    uint64_t TaskCommandMinimumInterval(uint16_t opcode)
+    {
+        switch (opcode)
+        {
+            case 0x05B9: return 3000;
+            case 0x05BF: return 2500;
+            case 0x05C4: return 12000;
+            case 0x05C8: return 10000;
+            case 0x05D1: return 2500;
+            case 0x05CA: return 12000;
+            case 0x05CB: return 10000;
+            case 0x05CD: return 3000;
+            case 0x05D3: return 2200;
+            case 0x05D9: return 2500;
+            case 0x05DE: return 15000;
+            case 0x05E2: return 8000;
+            case 0x0633: return 3000;
+            case 0x0687: return 3000;
+            default: return 0;
+        }
+    }
+
+    bool HasActiveTaskRecord(uint16_t opcode, void* ped)
+    {
+        if (!g_scriptedTaskRecordsAddress || !ped)
+            return false;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        for (int i = 0; i < 128; ++i)
+        {
+            const uint8_t* record = records + i * 0x28;
+            int32_t recordOpcode = 0;
+            void* recordPed = nullptr;
+            std::memcpy(&recordOpcode, record, sizeof(recordOpcode));
+            std::memcpy(&recordPed, record + 0x18, sizeof(recordPed));
+            if ((recordOpcode & 0xFFFF) == opcode && recordPed == ped)
+                return true;
+        }
+        return false;
+    }
+
+    bool ShouldSuppressDuplicateTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
+    {
+        if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01 ||
+            !g_scriptedTaskRecordsAddress || !g_getPed)
+            return false;
+        int32_t pedHandle = -1;
+        std::memcpy(&pedHandle, code + 3, sizeof(pedHandle));
+        if (pedHandle < 0)
+            return false;
+        void* ped = g_getPed(pedHandle);
+        if (!ped || !HasActiveTaskRecord(opcode, ped))
+            return false;
+        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
+        const auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
+            [pedHandle, opcode](const TaskCommandStamp& item)
+            {
+                return item.pedHandle == pedHandle && item.opcode == opcode;
+            });
+        if (stamp == g_taskCommandStamps.end())
+            return false;
+        return policeai::ShouldSuppressTaskRecordCommand(
+            true, true, stamp->fingerprint == fingerprint, now,
+            stamp->issuedAtMs, TaskCommandMinimumInterval(opcode));
+    }
+
+    void RememberTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
+    {
+        if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01)
+            return;
+        int32_t pedHandle = -1;
+        std::memcpy(&pedHandle, code + 3, sizeof(pedHandle));
+        if (pedHandle < 0)
+            return;
+        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
+        auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
+            [pedHandle, opcode](const TaskCommandStamp& item)
+            {
+                return item.pedHandle == pedHandle && item.opcode == opcode;
+            });
+        if (stamp == g_taskCommandStamps.end())
+        {
+            if (g_taskCommandStamps.size() >= 256)
+                g_taskCommandStamps.erase(g_taskCommandStamps.begin(), g_taskCommandStamps.begin() + 64);
+            g_taskCommandStamps.push_back({pedHandle, opcode, fingerprint, now});
+        }
+        else
+        {
+            stamp->fingerprint = fingerprint;
+            stamp->issuedAtMs = now;
+        }
+    }
+
+    void UpdateTaskRecordDiagnostics(uint64_t now)
+    {
+        if (!g_scriptedTaskRecordsAddress ||
+            (g_lastTaskRecordDiagnosticMs && now >= g_lastTaskRecordDiagnosticMs &&
+             now - g_lastTaskRecordDiagnosticMs < 10000))
+            return;
+        g_lastTaskRecordDiagnosticMs = now;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        int occupied = 0;
+        int policeAI = 0;
+        for (int i = 0; i < 128; ++i)
+        {
+            void* recordPed = nullptr;
+            std::memcpy(&recordPed, records + i * 0x28 + 0x18, sizeof(recordPed));
+            if (!recordPed)
+                continue;
+            ++occupied;
+            bool managed = false;
+            for (int handle : g_officers)
+                if (g_getPed && g_getPed(handle) == recordPed) { managed = true; break; }
+            if (!managed)
+                for (int handle : g_backupOfficerHandles)
+                    if (g_getPed && g_getPed(handle) == recordPed) { managed = true; break; }
+            if (!managed && g_backupDriverHandle >= 0 && g_getPed &&
+                g_getPed(g_backupDriverHandle) == recordPed)
+                managed = true;
+            if (!managed && g_airSupportPilotHandle >= 0 && g_getPed &&
+                g_getPed(g_airSupportPilotHandle) == recordPed)
+                managed = true;
+            if (managed)
+                ++policeAI;
+        }
+        WriteLog(occupied >= 96 ? "WARN" : "INFO",
+            "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d duplicate_commands_suppressed=%llu.",
+            occupied, policeAI, (unsigned long long)g_suppressedTaskCommandCount);
+        g_suppressedTaskCommandCount = 0;
+    }
+
     void WriteLog(const char* level, const char* format, ...)
     {
         std::lock_guard<std::mutex> lock(g_logMutex);
@@ -675,18 +840,26 @@ namespace
 
             // Keep each temporary script context local instead of reusing a
             // global RunningScript object that can be overwritten by callbacks.
+            uint16_t opcode = 0;
+            std::memcpy(&opcode, m_code, sizeof(opcode));
+            const uint64_t now = NowMs();
+            if (ShouldSuppressDuplicateTaskCommand(opcode, m_code, m_size, now))
+            {
+                ++g_suppressedTaskCommandCount;
+                return true;
+            }
+
             alignas(16) RunningScript script{};
             g_scriptInit(&script);
             std::memcpy(script.name, "policeai", 8);
             script.baseIP = m_code;
             script.currentIP = m_code;
             script.isMission = 0;
-            uint16_t opcode = 0;
-            std::memcpy(&opcode, m_code, sizeof(opcode));
             {
                 PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode);
                 g_processOneCommand(&script);
             }
+            RememberTaskCommand(opcode, m_code, m_size, now);
 
             for (int i = 0; i < m_outputCount; ++i)
             {
