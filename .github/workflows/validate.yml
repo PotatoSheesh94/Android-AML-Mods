@@ -738,13 +738,15 @@ jobs:
           queue = source[queue_start:queue_end]
           assert "GetSharedSquadPlayerHandle(handle) != localPlayerHandle" in queue
           assert "SharedOfficerSquad" in source
-          assert "CanAssignSharedSquadOfficer(squad->officerHandles.size())" in source
+          assert "CanAssignSharedSquadOfficer(squadCounts[squadIndex])" in source
+          assert "FindLeastPopulatedSharedSquad" in source
+          assert "g_sharedSquadNextAssignmentStartIndex" in source
           assert "squad.lastTeleportAtMs" in source
           prune_start = source.index("void PruneOfficers")
           prune_end = source.index("void UpdatePoliceAI", prune_start)
           prune = source[prune_start:prune_end]
           assert "if (!ped)" in prune and "return false" in prune, "Streamed-out officers must remain registered"
           assert "kPedHealth" in prune, "Only confirmed dead officers should be pruned"
-          print("Police AI independent three-officer squads and per-player recovery contracts passed.")
+          print("Police AI unlimited independent squads with fair distribution and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
