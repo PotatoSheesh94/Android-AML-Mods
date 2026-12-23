@@ -16,7 +16,6 @@
 #include "include/convoy_driving_policy.h"
 #include "include/officer_combat_policy.h"
 #include "include/shared_protection_policy.h"
-#include "include/shared_protection_policy.h"
 #include "include/backup_arrival_policy.h"
 #include "include/backup_driving_policy.h"
 #include "include/backup_request_policy.h"
@@ -95,12 +94,6 @@ namespace
         float x;
         float y;
         float z;
-    };
-
-    struct SharedProtectionAssignment
-    {
-        int officerHandle = -1;
-        int playerHandle = -1;
     };
 
     struct ConvoyExitState
@@ -251,7 +244,6 @@ namespace
     std::vector<BackupOfficerBlip> g_backupOfficerBlips;
     uint64_t g_nextBackupBlipScanMs = 0;
     std::vector<int> g_officers;
-    std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
     std::vector<int> g_swatKnownPedHandles;
@@ -1134,111 +1126,6 @@ namespace
             players.push_back(handle);
         }
         return players;
-    }
-
-    // Collect the local player and nearby SA:COOP player copies currently
-    // streamed into this GTA ped pool. Player identity is based on ped type,
-    // never on the selected pedestrian skin.
-    std::vector<int> CollectNearbyProtectedPlayers(void* localPlayer, float maxDistance)
-    {
-        std::vector<int> players;
-        if (!localPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
-            return players;
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return players;
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return players;
-
-        const int localHandle = g_getPedRef(localPlayer);
-        if (localHandle < 0)
-            return players;
-        const int8_t area = *(int8_t*)((uint8_t*)localPlayer + kPedArea);
-        const Vec3 origin = PedPosition(localPlayer);
-        const float maxDistanceSquared = maxDistance * maxDistance;
-        players.push_back(localHandle);
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == localHandle)
-                continue;
-            void* ped = g_getPed(handle);
-            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area ||
-                !policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)))
-                continue;
-            if (DistanceSquared(origin, PedPosition(ped)) <= maxDistanceSquared)
-                players.push_back(handle);
-        }
-        if (players.size() > 2)
-            std::sort(players.begin() + 1, players.end());
-        return players;
-    }
-
-    int ResolveSharedProtectionTarget(
-        int officerHandle,
-        void* officer,
-        const std::vector<int>& playerHandles)
-    {
-        if (officerHandle < 0 || !officer || playerHandles.empty())
-            return -1;
-
-        g_sharedProtectionAssignments.erase(
-            std::remove_if(g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
-                [&](const SharedProtectionAssignment& assignment)
-                {
-                    return std::find(g_officers.begin(), g_officers.end(), assignment.officerHandle) == g_officers.end() ||
-                        std::find(playerHandles.begin(), playerHandles.end(), assignment.playerHandle) == playerHandles.end();
-                }),
-            g_sharedProtectionAssignments.end());
-
-        const auto existing = std::find_if(
-            g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
-            [officerHandle](const SharedProtectionAssignment& assignment)
-            {
-                return assignment.officerHandle == officerHandle;
-            });
-        if (existing != g_sharedProtectionAssignments.end())
-            return existing->playerHandle;
-
-        std::vector<std::size_t> assignmentCounts(playerHandles.size(), 0);
-        for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
-        {
-            const auto target = std::find(playerHandles.begin(), playerHandles.end(), assignment.playerHandle);
-            if (target != playerHandles.end())
-                ++assignmentCounts[(std::size_t)(target - playerHandles.begin())];
-        }
-
-        std::size_t selected = policeai::SelectLeastCoveredPlayerIndex(
-            assignmentCounts.data(), assignmentCounts.size());
-        if (selected >= playerHandles.size())
-            return -1;
-
-        float bestDistance = std::numeric_limits<float>::max();
-        for (std::size_t i = 0; i < playerHandles.size(); ++i)
-        {
-            if (assignmentCounts[i] != assignmentCounts[selected])
-                continue;
-            void* target = g_getPed ? g_getPed(playerHandles[i]) : nullptr;
-            if (!target)
-                continue;
-            const float distance = DistanceSquared(PedPosition(officer), PedPosition(target));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                selected = i;
-            }
-        }
-
-        const int playerHandle = playerHandles[selected];
-        g_sharedProtectionAssignments.push_back({officerHandle, playerHandle});
-        return playerHandle;
     }
 
     int FindNearestAttacker(void* victim, float maxDistance)
@@ -5739,26 +5626,13 @@ namespace
 
             // Legacy single-suspect response remains for confirmed local-player
             // damage and damage to managed backup officers.
-            // GTA can delete or recycle a ped handle between damage attribution
-            // and this controller tick. Resolve the suspect again before combat.
             const int suspectHandle = g_suspectHandle;
-            const std::vector<int> protectedPlayers = CollectNearbyProtectedPlayers(player, 90.0f);
             void* attacker = GetAttackerByHandle(suspectHandle, player,
                 g_protectVehicleHandle >= 0);
             const bool targetHandleStillMatches = attacker && g_getPedRef &&
                 policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker));
-            bool attackerNearTeam = false;
-            if (targetHandleStillMatches)
-                for (int playerHandle : protectedPlayers)
-                {
-                    void* protectedPlayer = g_getPed ? g_getPed(playerHandle) : nullptr;
-                    if (protectedPlayer &&
-                        DistanceSquared(PedPosition(protectedPlayer), PedPosition(attacker)) <= 8100.0f)
-                    {
-                        attackerNearTeam = true;
-                        break;
-                    }
-                }
+            bool attackerNearTeam = targetHandleStillMatches &&
+                DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
             if (targetHandleStillMatches && !attackerNearTeam)
                 for (int handle : g_officers)
                 {
@@ -5766,7 +5640,10 @@ namespace
                     if (officer && g_getPedRef && g_getPedRef(officer) == handle &&
                         !ScriptCommand(0x0118).I(handle).Run() &&
                         DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
-                    { attackerNearTeam = true; break; }
+                    {
+                        attackerNearTeam = true;
+                        break;
+                    }
                 }
             if (!targetHandleStillMatches || !attackerNearTeam)
             {
@@ -5785,30 +5662,7 @@ namespace
                     std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
                     continue;
 
-                const int assignedPlayerHandle = ResolveSharedProtectionTarget(handle, officer, protectedPlayers);
-                void* assignedPlayer = assignedPlayerHandle >= 0 && g_getPed ? g_getPed(assignedPlayerHandle) : nullptr;
-                if (!assignedPlayer || !policeai::IsCurrentPedHandle(assignedPlayerHandle, g_getPedRef(assignedPlayer)))
-                    continue;
-
-                // A squad only engages a suspect close to the connected player
-                // it is assigned to protect. Other squads remain with their
-                // own assigned players instead of converging on one distant
-                // player's attacker.
-                attacker = GetAttackerByHandle(suspectHandle, assignedPlayer,
-                    g_protectVehicleHandle >= 0);
-                const bool attackerNearAssignedPlayer = attacker &&
-                    DistanceSquared(PedPosition(assignedPlayer), PedPosition(attacker)) <= 3600.0f;
-                if (!attackerNearAssignedPlayer)
-                {
-                    const Vec3 assignedPosition = PedPosition(assignedPlayer);
-                    if (DistanceSquared(PedPosition(officer), assignedPosition) > 3.24f)
-                        ScriptCommand(0x05D9).I(handle).I(assignedPlayerHandle).I(2500).F(1.5f).Run();
-                    continue;
-                }
-
-                // Re-fetch both entities so a removed ped cannot be mistaken
-                // for a recycled target during this loop.
-                attacker = GetAttackerByHandle(suspectHandle, assignedPlayer,
+                attacker = GetAttackerByHandle(suspectHandle, player,
                     g_protectVehicleHandle >= 0);
                 officer = g_getPed(handle);
                 if (!attacker || !officer || !policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker)) ||
@@ -5821,7 +5675,7 @@ namespace
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                ScriptCommand(0x05E2).I(handle).I(suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
+                ScriptCommand(0x05E2).I(handle).I(suspectHandle).Run();
                 g_protectTaskIssuedHandles.push_back(handle);
             }
         }
