@@ -30,4 +30,14 @@ namespace policeai
         return true;
     }
 
+    // Remote-player squads may board only when their assigned player is
+    // the confirmed driver and the vehicle exposes at least one passenger seat.
+    inline bool ShouldBoardSharedPlayerVehicle(
+        bool playerHandleValid,
+        bool playerIsDriver,
+        bool hasPassengerSeats) noexcept
+    {
+        return playerHandleValid && playerIsDriver && hasPassengerSeats;
+    }
+
 }
