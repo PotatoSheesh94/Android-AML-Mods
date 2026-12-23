@@ -1462,6 +1462,7 @@ namespace
         }
         g_officers.clear();
         g_sharedPlayerRideAlongStates.clear();
+        g_sharedOfficerSquads.clear();
         g_backupOfficerHandles.clear();
         for (int handle : g_backupRappelHandles)
         {
@@ -2427,19 +2428,14 @@ namespace
                     continue;
             }
 
-            std::vector<int> assignedOfficers;
-            for (size_t i = 0; i < g_officers.size(); ++i)
-            {
-                const int officerHandle = g_officers[i];
-                if (policeai::SharedProtectionPlayerIndex(i, protectedPlayers.size()) !=
-                    (size_t)(std::find(protectedPlayers.begin(), protectedPlayers.end(), playerHandle) - protectedPlayers.begin()))
-                    continue;
-                if (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
-                    (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                        g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())))
-                    continue;
-                assignedOfficers.push_back(officerHandle);
-            }
+            std::vector<int> assignedOfficers = GetSharedSquadOfficerHandles(playerHandle);
+            assignedOfficers.erase(std::remove_if(assignedOfficers.begin(), assignedOfficers.end(),
+                [&](int officerHandle)
+                {
+                    return g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                        (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
+                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end()));
+                }), assignedOfficers.end());
             if (assignedOfficers.empty())
                 continue;
 
@@ -2471,19 +2467,14 @@ namespace
             std::vector<int> currentAssignedOfficers;
             if (playerHandleValid)
             {
-                const size_t playerIndex = (size_t)(std::find(
-                    protectedPlayers.begin(), protectedPlayers.end(), state.playerHandle) - protectedPlayers.begin());
-                for (size_t i = 0; i < g_officers.size(); ++i)
-                {
-                    const int officerHandle = g_officers[i];
-                    if (policeai::SharedProtectionPlayerIndex(i, protectedPlayers.size()) != playerIndex)
-                        continue;
-                    if (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
-                        (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())))
-                        continue;
-                    currentAssignedOfficers.push_back(officerHandle);
-                }
+                currentAssignedOfficers = GetSharedSquadOfficerHandles(state.playerHandle);
+                currentAssignedOfficers.erase(std::remove_if(currentAssignedOfficers.begin(), currentAssignedOfficers.end(),
+                    [&](int officerHandle)
+                    {
+                        return g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                            (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
+                                g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end()));
+                    }), currentAssignedOfficers.end());
             }
 
             if (!playerHandleValid)
@@ -6084,18 +6075,14 @@ namespace
             return;
 
         if (g_mode == OfficerMode::Follow)
-            RecoverDistantFollowOfficers(player, now);
-
-        if (g_mode == OfficerMode::Follow)
         {
             const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
-            const size_t playersCount = protectedPlayers.size();
-            for (size_t officerIndex = 0; officerIndex < g_officers.size() && playersCount > 0; ++officerIndex)
+            for (int targetHandle : protectedPlayers)
             {
-                const int handle = g_officers[officerIndex];
-                const size_t playerIndex = policeai::SharedProtectionPlayerIndex(officerIndex, playersCount);
-                const int targetHandle = protectedPlayers[playerIndex];
                 void* targetPlayer = g_getPed ? g_getPed(targetHandle) : nullptr;
+                const std::vector<int> squadOfficers = GetSharedSquadOfficerHandles(targetHandle);
+                for (int handle : squadOfficers)
+                {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
                 bool sharedRideAlongPending = false;
                 for (const SharedPlayerRideAlongState& rideState : g_sharedPlayerRideAlongStates)
@@ -6125,6 +6112,7 @@ namespace
                     g_followFootstepsIssuedHandles.push_back(handle);
                     WriteLog("INFO", "Assigned backup officer %d to follow connected player %d.", handle, targetHandle);
                 }
+                }
             }
         }
         else if (g_mode == OfficerMode::Hold)
@@ -6141,41 +6129,43 @@ namespace
         else if (g_mode == OfficerMode::Guard)
         {
             const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
-            const size_t playersCount = protectedPlayers.size();
-            const size_t perPlayerCount = playersCount > 0
-                ? std::max<size_t>(1, (g_officers.size() + playersCount - 1) / playersCount) : 1;
-            for (size_t i = 0; i < g_officers.size() && playersCount > 0; ++i)
+            for (int targetHandle : protectedPlayers)
             {
-                const size_t playerIndex = policeai::SharedProtectionPlayerIndex(i, playersCount);
-                const int targetHandle = protectedPlayers[playerIndex];
                 void* targetPlayer = g_getPed ? g_getPed(targetHandle) : nullptr;
-                const size_t squadSlot = i / playersCount;
-                const float angle = ((float)squadSlot / (float)perPlayerCount) * 6.2831853f;
-                if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i])) continue;
-                void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
-                bool sharedRideAlongPending = false;
-                for (const SharedPlayerRideAlongState& rideState : g_sharedPlayerRideAlongStates)
-                    if (std::find(rideState.pendingHandles.begin(), rideState.pendingHandles.end(), g_officers[i]) != rideState.pendingHandles.end())
+                const std::vector<int> squadOfficers = GetSharedSquadOfficerHandles(targetHandle);
+                for (size_t squadSlot = 0; targetPlayer && squadSlot < squadOfficers.size(); ++squadSlot)
+                {
+                    const int handle = squadOfficers[squadSlot];
+                    if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
+                        continue;
+                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                    bool sharedRideAlongPending = false;
+                    for (const SharedPlayerRideAlongState& rideState : g_sharedPlayerRideAlongStates)
+                        if (std::find(rideState.pendingHandles.begin(), rideState.pendingHandles.end(), handle) != rideState.pendingHandles.end())
+                        {
+                            sharedRideAlongPending = true;
+                            break;
+                        }
+                    if (!officer || IsInVehicle(officer) || sharedRideAlongPending)
+                        continue;
+                    const Vec3 anchor = PedPosition(targetPlayer);
+                    const float angle = (static_cast<float>(squadSlot) /
+                        static_cast<float>(std::max<size_t>(1, squadOfficers.size()))) * 6.2831853f;
+                    const Vec3 target{anchor.x + std::cos(angle) * 4.5f,
+                        anchor.y + std::sin(angle) * 4.5f, anchor.z};
+                    if (DistanceSquared(PedPosition(officer), target) > 2.25f)
                     {
-                        sharedRideAlongPending = true;
-                        break;
+                        GoTo(handle, target, 4, 2200);
+                        g_guardAnimated.erase(std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), handle), g_guardAnimated.end());
                     }
-                if (!officer || !targetPlayer || IsInVehicle(officer) || sharedRideAlongPending) continue;
-                const Vec3 anchor = PedPosition(targetPlayer);
-                const Vec3 target{anchor.x + std::cos(angle) * 4.5f,
-                    anchor.y + std::sin(angle) * 4.5f, anchor.z};
-                if (DistanceSquared(PedPosition(officer), target) > 2.25f)
-                {
-                    GoTo(g_officers[i], target, 4, 2200);
-                    g_guardAnimated.erase(std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]), g_guardAnimated.end());
+                    else if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), handle) == g_guardAnimated.end())
+                    {
+                        if (PlayAnimation(handle, "Coplook_loop", "COP_AMBIENT", true, -1))
+                            g_guardAnimated.push_back(handle);
+                    }
+                    if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), handle) == g_guardAnimated.end())
+                        LookAt(handle, targetHandle);
                 }
-                else if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]) == g_guardAnimated.end())
-                {
-                    if (PlayAnimation(g_officers[i], "Coplook_loop", "COP_AMBIENT", true, -1))
-                        g_guardAnimated.push_back(g_officers[i]);
-                }
-                if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), g_officers[i]) == g_guardAnimated.end())
-                    LookAt(g_officers[i], targetHandle);
             }
         }
         else if (g_mode == OfficerMode::Protect)
@@ -6288,49 +6278,49 @@ namespace
                     SetMode(OfficerMode::Follow);
                     return;
                 }
-                for (size_t officerIndex = 0; officerIndex < g_officers.size(); ++officerIndex)
+                for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
                 {
-                    const int handle = g_officers[officerIndex];
-                    const size_t assignmentIndex = policeai::SharedProtectionPlayerIndex(
-                        officerIndex, g_sharedProtectionAssignments.size());
-                    const SharedProtectionAssignment& assignment = g_sharedProtectionAssignments[assignmentIndex];
                     void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
-                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    const bool sharedRideAlongPending =
-                        std::any_of(g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
-                            [handle](const SharedPlayerRideAlongState& rideState)
-                            {
-                                return std::find(rideState.pendingHandles.begin(),
-                                    rideState.pendingHandles.end(), handle) != rideState.pendingHandles.end();
-                            });
-                    if (!officer || !protectedPed || officer == protectedPed || !g_getPedRef ||
-                        !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
-                        ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) || sharedRideAlongPending ||
-                        (g_convoyModeActive && IsAssignedConvoyOfficer(handle)))
-                        continue;
-                    void* attacker = assignment.suspectHandle >= 0
-                        ? GetAttackerByHandle(assignment.suspectHandle, player) : nullptr;
-                    const bool validAssignedThreat = attacker && g_getPedRef &&
-                        policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
-                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
-                    if (!validAssignedThreat)
+                    const std::vector<int> squadOfficers = GetSharedSquadOfficerHandles(assignment.playerHandle);
+                    for (int handle : squadOfficers)
                     {
-                        if (DistanceSquared(PedPosition(officer), PedPosition(protectedPed)) > 3.24f)
-                            ScriptCommand(0x05D9).I(handle).I(assignment.playerHandle).I(2500).F(1.5f).Run();
-                        continue;
+                        void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                        const bool sharedRideAlongPending =
+                            std::any_of(g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
+                                [handle](const SharedPlayerRideAlongState& rideState)
+                                {
+                                    return std::find(rideState.pendingHandles.begin(),
+                                        rideState.pendingHandles.end(), handle) != rideState.pendingHandles.end();
+                                });
+                        if (!officer || !protectedPed || officer == protectedPed || !g_getPedRef ||
+                            !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
+                            ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) || sharedRideAlongPending ||
+                            (g_convoyModeActive && IsAssignedConvoyOfficer(handle)))
+                            continue;
+                        void* attacker = assignment.suspectHandle >= 0
+                            ? GetAttackerByHandle(assignment.suspectHandle, player) : nullptr;
+                        const bool validAssignedThreat = attacker && g_getPedRef &&
+                            policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
+                            DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
+                        if (!validAssignedThreat)
+                        {
+                            if (DistanceSquared(PedPosition(officer), PedPosition(protectedPed)) > 3.24f)
+                                ScriptCommand(0x05D9).I(handle).I(assignment.playerHandle).I(2500).F(1.5f).Run();
+                            continue;
+                        }
+                        if (std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
+                            continue;
+                        if (g_swatTeamActive)
+                        {
+                            GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
+                            ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
+                            ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                        }
+                        ScriptCommand(0x05E2).I(handle).I(assignment.suspectHandle).Run();
+                        g_protectTaskIssuedHandles.push_back(handle);
+                        WriteLog("INFO", "Backup officer %d assigned to protect connected player %d from hostile NPC %d.",
+                            handle, assignment.playerHandle, assignment.suspectHandle);
                     }
-                    if (std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
-                        continue;
-                    if (g_swatTeamActive)
-                    {
-                        GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
-                        ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
-                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                    }
-                    ScriptCommand(0x05E2).I(handle).I(assignment.suspectHandle).Run();
-                    g_protectTaskIssuedHandles.push_back(handle);
-                    WriteLog("INFO", "Backup officer %d assigned to protect connected player %d from hostile NPC %d.",
-                        handle, assignment.playerHandle, assignment.suspectHandle);
                 }
                 g_lastOrderMs = now;
                 return;
@@ -7434,8 +7424,13 @@ namespace
     {
         g_officers.erase(std::remove_if(g_officers.begin(), g_officers.end(),
             [](int handle) {
+                if (handle < 0)
+                    return true;
                 void* ped = g_getPed ? g_getPed(handle) : nullptr;
-                return handle < 0 || !ped || ScriptCommand(0x0118).I(handle).Run();
+                if (!ped)
+                    return false; // Streaming is not death.
+                return *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                    ScriptCommand(0x0118).I(handle).Run();
             }), g_officers.end());
     }
 
@@ -7499,6 +7494,8 @@ namespace
         PruneOfficers();
         EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
+        ReconcileSharedOfficerSquads(player);
+        RecoverDistantSharedSquadOfficers(player, now);
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
         UpdateAutomaticRideAlong(player, now);
