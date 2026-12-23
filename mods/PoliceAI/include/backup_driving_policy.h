@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace policeai
 {
     // GTA SA driving style 4: ignore traffic lights, stay behind cars, and stop/honk for pedestrians.
