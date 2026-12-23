@@ -4881,7 +4881,7 @@ namespace
 
         // Do not replace a vehicle-exit task while an officer is still seated
         // in the arriving response cruiser. Once each living officer is on foot,
-        // normal follow or patrol behavior can safely take over.
+        // normal follow behavior can safely take over.
         if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 && !g_backupIsHelicopter)
         {
             for (int handle : g_backupOfficerHandles)
@@ -4903,9 +4903,7 @@ namespace
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
 
-        const bool firstOrder = g_lastOrderMs == 0;
         const Vec3 playerPosition = PedPosition(player);
-        const float heading = *(float*)((uint8_t*)player + 0x6C4);
 
         if (g_mode == OfficerMode::Follow)
         {
