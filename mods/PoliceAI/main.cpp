@@ -8762,6 +8762,10 @@ namespace
         // peds and vehicles. Running Police AI's ProcessOneCommand calls from
         // inside that scope makes the multiplayer hooks mistake our officers
         // and cruisers for objects created by the active mission script.
+        // SA:COOP interposes OS_ApplicationTick through its ELF call slots and
+        // calls the saved game tick before its own net/entity update. This AML
+        // hook runs inside that saved call, so newly spawned backup peds and
+        // vehicles are visible to SA:COOP's scan in the same frame.
         static thread_local bool insidePoliceTick = false;
         if (!g_unloading && !insidePoliceTick)
         {
@@ -9071,7 +9075,7 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.77 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    logger->Info("Police AI 0.9.77 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
     WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.77 native backend ready.");
 }
 
