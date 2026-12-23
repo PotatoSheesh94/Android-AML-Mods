@@ -290,6 +290,14 @@ int main()
 
     using policeai::kConfirmedThreatRetentionMs;
     using policeai::ShouldRetainConfirmedThreat;
+    using policeai::ShouldEngagePreemptiveThreat;
+    using policeai::ShouldClearWantedLevel;
+    assert(ShouldEngagePreemptiveThreat(true, false));
+    assert(ShouldEngagePreemptiveThreat(false, true));
+    assert(!ShouldEngagePreemptiveThreat(false, false));
+    assert(ShouldClearWantedLevel(1));
+    assert(ShouldClearWantedLevel(6));
+    assert(!ShouldClearWantedLevel(0));
     assert(kConfirmedThreatRetentionMs == 15000);
     assert(ShouldRetainConfirmedThreat(10000, 5000, kConfirmedThreatRetentionMs));
     assert(ShouldRetainConfirmedThreat(20000, 5000, kConfirmedThreatRetentionMs));
