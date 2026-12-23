@@ -75,7 +75,7 @@ namespace
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
     constexpr int kMp5WeaponModel = 353; // weapon model for WEAPONTYPE_MP5
-    constexpr float kBackupResponseCruiseSpeed = 32.0f;
+    constexpr float kBackupResponseCruiseSpeed = policeai::kEmergencyResponseCruiseSpeed;
     // Ground emergency response vehicles use GTA's STOP_FOR_CARS_IGNORE_LIGHTS style 4.
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
@@ -6151,7 +6151,7 @@ namespace
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
         if (routeChanged || stalledRecoveryDue)
         {
-            const float taskSpeed = stalledRecoveryDue ? 22.0f : kBackupResponseCruiseSpeed;
+            const float taskSpeed = stalledRecoveryDue ? policeai::kEmergencyResponseRecoverySpeed : kBackupResponseCruiseSpeed;
             ScriptCommand(0x05D1)
                 .I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
@@ -6175,8 +6175,8 @@ namespace
                     std::sqrt(remainingDistanceSquared));
             }
         }
-        // Keep the siren response brisk, but reduce speed near the destination
-        // and after a stuck-route recovery to avoid high-speed impacts.
+        // Keep both the native route task and live cruise-speed override conservative.
+        // Obstacle checks below can reduce speed further or bring the cruiser to a stop.
         const bool pedestrianAhead = HasPedestrianInResponsePath(
             g_backupVehicleHandle, g_backupDriverHandle);
         const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
