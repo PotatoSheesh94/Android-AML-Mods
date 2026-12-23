@@ -4,18 +4,22 @@
 - SA:COOP represents remote players as PLAYER2 CPlayerPeds. Changing a player's appearance to an ordinary or custom pedestrian skin changes the model, not the player ped type. The protection therefore does not depend on the skin model.
 - The final suspect-handle validation also rejects player peds before a protection task or air-support attack can be issued, including stale handles.
 - If another player accidentally or intentionally punches, shoots, or otherwise damages a managed backup officer, the backup officers do not retaliate against that player.
-- This rule applies to on-foot attackers and vehicle drivers. Officers may continue protecting other players from NPC attackers.
+- This rule applies to on-foot attackers and vehicle drivers. The owning player's local Police AI handles that player's own damage response.
 - Regression tests cover both player ped types and non-player ped types.
 
-## Police AI: protect nearby SA:COOP players
+## Police AI: SA:COOP multiplayer compatibility and synchronization
 
-- Backup officers scan the GTA pedestrian pool for live remote-player copies using player ped types 0 and 1.
-- A remote player must be in the same area and within 55 metres of the local player to qualify for protection.
-- Officers respond only when GTA damage attribution confirms that an on-foot attacker damaged the remote player.
-- Connected player copies are excluded from attacker selection, preventing backup officers from targeting teammates.
-- Automatic protection respects Follow, Guard, and Hold modes and does not override manually selected orders.
-- The scan uses the existing 200 ms damage-response throttle.
-- In-game SA:COOP testing is required to verify remote-player damage attribution across player slots.
+- The Police AI game-thread update runs from the Android `OS_ApplicationTick` hook after calling the original application tick. It does not run inside SA:COOP's active `CRunningScript::Process` scope.
+- Backup officers are created as ordinary GTA pedestrian-pool entities through the native `CREATE_CHAR` command. Backup vehicles are created through `CREATE_CAR`. They are not registered as mission-only local entities.
+- SA:COOP's existing `Peds::Update` scans eligible local pedestrians and announces them through `G_PED_CREATE` and `G_PED_SYNC`. Its `Vehicles::Update` scans eligible vehicles and announces them through `G_VEH_CREATE` and `G_VEH_SYNC`.
+- The SA:COOP Android source audited for this compatibility check uses a 120 metre announce range for pedestrians and vehicles, with normal removal ranges of 150 metres for pedestrians and 160 metres for vehicles. SA:COOP controls the actual replication and entity lifetime.
+- Other players receive mirrored copies of the backup officers and vehicles. The client that spawned the backup remains responsible for its AI decisions. Remote clients receive replicated movement, health, weapons, aiming, firing, animation, and vehicle-seat state. They do not independently run the Police AI controller for those copies.
+- Other players do not need Police AI installed just to see backup units that SA:COOP replicates. They need the mod installed and active on their own device to create and control their own backup team.
+- Player ped types 0 and 1 remain excluded from every Police AI suspect path, independent of the selected pedestrian skin.
+- SA:COOP remote player copies are damage-proof on non-owning clients. Damage is routed to the owning client through `G_DAMAGE`. A local GTA damage-attribution scan cannot reliably identify an attacker from damage to another player's remote copy. This build therefore does not claim that one client's backup team can reliably react to attacks on another player's remote copy.
+- The local player's protection and backup-officer self-defense remain damage-confirmed on the client that owns those entities. Automatic defense still respects Follow, Guard, and Hold modes and does not override manual orders.
+- This source audit is based on SA:COOP Android commit `6c8e3bda3dd9e6eb4d7e6356f6f425c09033a168fd2ec47727ad348825e44f57`. Multiplayer runtime testing is still required on the exact game and SA:COOP build used on device.
+
 
 ## Police AI: protect mission characters from backup retaliation
 
