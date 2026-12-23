@@ -289,21 +289,24 @@ jobs:
           assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" not in defense_block, "Never restore a retaliatory default decision maker after protected-player damage"
           assert "FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets)" in defense_block
           assert "IsPedTaskTargetingPed(officer, protectedPed)" in defense_block
-          assert "IssueWalkingFollowOrder(officerHandle, followHandle)" in defense_block, "After player-caused damage, officers must regroup with their assigned player using the walking escort task"
-          follow_start = source.index("bool IssueWalkingFollowOrder")
+          assert "IssueAdaptiveFollowOrder(officerHandle, followHandle, now)" in defense_block, "After player-caused damage, officers must regroup with their assigned player using adaptive gait"
+          follow_start = source.index("bool IssueAdaptiveFollowOrder")
           follow_end = source.index("void LookAt", follow_start)
           follow = source[follow_start:follow_end]
-          assert "ScriptCommand(0x0859).I(officerHandle).I(targetHandle)" in follow, "On-foot escort must use GTA's native walk-alongside task"
-          assert "IsInVehicle(officer)" in follow and "IsInVehicle(target)" in follow, "Walking escort must not override vehicle behavior"
-          assert "kPedArea" in follow, "Walking escort must respect interior/area boundaries"
-          assert "DistanceSquared(PedPosition(officer), PedPosition(target)) <= 9.0f" in follow, "Officers should not crowd or circle directly around the protected player"
-          assert "case 0x0859" in source and "case 0x0859: return 5000" in source, "Native walk-alongside tasks must be protected by the task-record guard"
+          assert "ScriptCommand(0x06AC).I(targetHandle).Out(&speedBits)" in follow, "Follow gait must read the assigned player's live movement speed"
+          assert "SelectFollowMoveMode(targetSpeed, distance)" in follow, "Follow gait must adapt to both player speed and catch-up distance"
+          assert "ScriptCommand(0x0859).I(officerHandle).I(targetHandle)" in follow, "Walking must use GTA's native walk-alongside task"
+          assert "ScriptCommand(0x05D3)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's native coordinate task modes"
+          assert "IsInVehicle(officer)" in follow and "IsInVehicle(target)" in follow, "Adaptive on-foot follow must not override vehicle behavior"
+          assert "kPedArea" in follow, "Adaptive follow must respect interior/area boundaries"
+          assert "kFollowTargetRefreshDistance" in follow and "kFollowTaskRefreshMs" in follow, "Run/sprint tasks must refresh only after meaningful target movement or task expiry"
+          assert "case 0x0859" in source and "case 0x0859: return 5000" in source, "Walk-alongside tasks must be protected by the task-record guard"
+          assert "case 0x05D3: return 2200" in source, "Run/sprint task refreshes must respect the task-record guard"
           apply_start = source.index("void ApplyMode")
           apply_end = source.index("bool IsLAPD1Player", apply_start)
           follow_controller = source[apply_start:apply_end]
-          assert "IssueWalkingFollowOrder(handle, targetHandle)" in follow_controller
-          assert "ScriptCommand(0x05D9)" not in follow_controller, "Follow controller must not use the run-to-actor task"
-          assert "ScriptCommand(0x05D9)" not in source, "No backup escort path should issue the sprinting run-to-actor task"
+          assert "IssueAdaptiveFollowOrder(handle, targetHandle, now)" in follow_controller, "The same adaptive gait controller must serve assigned local and remote squads"
+          assert "ScriptCommand(0x05D9)" not in source, "No backup escort path should use the repeated run-to-actor task"
           assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("ScriptCommand(0x0687).I(officerHandle).Run()")
           crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "HookObjectRender" in source and "+ 0x20" in source
@@ -381,7 +384,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.85' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.86' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -979,7 +982,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.85" in source, "Police AI version must be 0.9.85"
+          assert "0.9.86" in source, "Police AI version must be 0.9.86"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
