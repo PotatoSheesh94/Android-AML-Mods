@@ -976,6 +976,26 @@ namespace
         return bestHandle;
     }
 
+    // Use GTA's live acquaintance table so mission allies and enemies are
+    // distinguished by the relationships configured by the active mission.
+    // 07E8 tests a specific relationship from one ped type to another.
+    bool IsHostileMissionPedTypeToBackup(int pedType)
+    {
+        if (!policeai::IsMissionPedType(pedType))
+            return false;
+
+        const bool hatesBackup = ScriptCommand(0x07E8).I(5)
+            .I(pedType).I(kBackupOfficerPedType).Run();
+        const bool wantedByBackup = ScriptCommand(0x07E8).I(4)
+            .I(pedType).I(kBackupOfficerPedType).Run();
+        const bool hatesPlayer = ScriptCommand(0x07E8).I(5)
+            .I(pedType).I(0).Run();
+        const bool wantedByPlayer = ScriptCommand(0x07E8).I(4)
+            .I(pedType).I(0).Run();
+
+        return hatesBackup || wantedByBackup || hatesPlayer || wantedByPlayer;
+    }
+
     int FindNearestAttacker(void* victim, float maxDistance)
     {
         if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress) return -1;
@@ -999,15 +1019,15 @@ namespace
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType <= 1 || pedType == kCopPedType ||
-                policeai::IsMissionPedType(pedType))
+            if (pedType <= 1 || pedType == kCopPedType)
                 continue;
             const float distance = DistanceSquared(origin, PedPosition(ped));
             if (distance >= bestDistance) continue;
             const bool damagedVictim = ScriptCommand(0x051A).I(victimHandle).I(handle).Run();
             if (!policeai::ShouldRetaliateToPed(
                 damagedVictim, handle == victimHandle, IsOfficerHandle(handle),
-                policeai::IsMissionPedType(pedType)))
+                policeai::IsMissionPedType(pedType),
+                IsHostileMissionPedTypeToBackup(pedType)))
                 continue;
             bestDistance = distance;
             bestHandle = handle;
@@ -1106,8 +1126,10 @@ namespace
                 continue;
 
             const int driverType = *(int32_t*)((uint8_t*)driver + kPedType);
-            if (driverType <= 1 || driverType == kCopPedType ||
-                policeai::IsMissionPedType(driverType))
+            if (driverType <= 1 || driverType == kCopPedType)
+                continue;
+            if (policeai::IsMissionPedType(driverType) &&
+                !IsHostileMissionPedTypeToBackup(driverType))
                 continue;
 
             bestDistance = distance;
