@@ -26,6 +26,8 @@
 #include "include/backup_blip_policy.h"
 #include "include/collision_suppression_policy.h"
 #include "include/native_crash_guard_policy.h"
+#include "include/scripted_task_guard.h"
+#include "include/shared_squad_lifecycle.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -58,6 +60,10 @@ namespace
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
+    constexpr int kSwatPedModel = 285;
+    constexpr int kFbiPedModel = 286;
+    constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
+    constexpr uint64_t kSharedSquadDisconnectGraceMs = 30000;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
@@ -122,7 +128,16 @@ namespace
     {
         int playerHandle = -1;
         uint64_t lastTeleportAtMs = 0;
+        uint64_t lastSeenAtMs = 0;
         std::vector<int> officerHandles;
+    };
+
+    struct TaskCommandStamp
+    {
+        int pedHandle = -1;
+        uint16_t opcode = 0;
+        uint64_t fingerprint = 0;
+        uint64_t issuedAtMs = 0;
     };
 
     struct SharedPlayerRideAlongState
@@ -228,6 +243,7 @@ namespace
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
+    uintptr_t g_scriptedTaskRecordsAddress = 0;
     ScriptInitFn g_scriptInit = nullptr;
     ProcessOneCommandFn g_processOneCommand = nullptr;
     FindPlayerPedFn g_findPlayerPed = nullptr;
@@ -379,7 +395,6 @@ namespace
 
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
-    bool g_neverWantedApplied = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -420,7 +435,9 @@ namespace
     uint64_t g_rideAlongNotDrivingSinceMs = 0;
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<int> g_protectTaskIssuedHandles;
-    uint64_t g_lastWantedProtectionMs = 0;
+    std::vector<TaskCommandStamp> g_taskCommandStamps;
+    uint64_t g_lastTaskRecordDiagnosticMs = 0;
+    uint64_t g_suppressedTaskCommandCount = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
@@ -899,6 +916,24 @@ namespace
             if (officer == handle)
                 return true;
         return false;
+    }
+
+    bool IsSaCoopPlayerCopy(void* ped)
+    {
+        return ped && *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
+    }
+
+    bool IsManagedPoliceOfficerModel(int model)
+    {
+        return model == kLAPD1Model || model == kSwatPedModel ||
+            model == kFbiPedModel || model == kMilitarySoldierModel;
+    }
+
+    bool IsMirroredPoliceOfficerPed(void* ped)
+    {
+        if (!ped || IsSaCoopPlayerCopy(ped))
+            return false;
+        return IsManagedPoliceOfficerModel(*(int16_t*)((uint8_t*)ped + kPedModel));
     }
 
     int VehiclePoolFreeSlots()
