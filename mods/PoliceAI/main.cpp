@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.40, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.41, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -418,10 +418,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.40", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.41", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.40 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.41 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -2483,6 +2483,8 @@ namespace
             return;
 
         const Vec3 aim = PedPosition(target);
+        if (DistanceSquared(aim, PedPosition(player)) < 36.0f)
+            return; // too close: the shot could hit the player or their car
         const float muzzleZ = helicopterPosition.z - 3.0f; // below the fuselage
         // Buildings and objects only: do not shoot through walls.
         if (!ScriptCommand(0x06BD)
@@ -6220,6 +6222,24 @@ namespace
         protect(g_airSupportPilotHandle);
     }
 
+    // The game's own police helicopter gun can open fire on the player (seen
+    // while driving). Make police ignore the player while air support is out.
+    void UpdateAirSupportCeasefire()
+    {
+        static bool active = false;
+        if (g_airSupportVehicleHandle >= 0)
+        {
+            ScriptCommand(0x01F7).I(0).I(1).Run(); // re-asserted: SWAT code resets it
+            active = true;
+        }
+        else if (active)
+        {
+            active = false;
+            if (!g_swatPoliceIgnorePlayerActive)
+                ScriptCommand(0x01F7).I(0).I(0).Run();
+        }
+    }
+
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
@@ -6245,6 +6265,7 @@ namespace
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
         UpdateAirSupport(player, updateNow);
+        UpdateAirSupportCeasefire();
         ProtectOfficersFromLockOn();
     }
  
@@ -6509,8 +6530,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.40 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.40 native backend ready.");
+    logger->Info("Police AI 0.9.41 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.41 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
