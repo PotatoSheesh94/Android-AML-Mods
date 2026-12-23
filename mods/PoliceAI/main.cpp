@@ -40,7 +40,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.53, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.54, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -439,7 +439,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.53", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.54", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.52 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -987,9 +987,9 @@ namespace
     // Use GTA's live acquaintance table so mission allies and enemies are
     // distinguished by the relationships configured by the active mission.
     // 07E8 tests a specific relationship from one ped type to another.
-    bool IsHostileMissionPedTypeToBackup(int pedType)
+    bool IsHostilePedTypeToBackup(int pedType)
     {
-        if (!policeai::IsMissionPedType(pedType))
+        if (policeai::IsProtectedPlayerPedType(pedType) || pedType == kCopPedType)
             return false;
 
         const bool hatesBackup = ScriptCommand(0x07E8).I(5)
@@ -1004,10 +1004,10 @@ namespace
         return hatesBackup || wantedByBackup || hatesPlayer || wantedByPlayer;
     }
 
-    bool IsHostileMissionPedTypeToPlayerType(int pedType, int targetPedType)
+    bool IsHostilePedTypeToPlayerType(int pedType, int targetPedType)
     {
-        if (!policeai::IsMissionPedType(pedType) ||
-            !policeai::IsProtectedPlayerPedType(targetPedType))
+        if (policeai::IsProtectedPlayerPedType(pedType) || pedType == kCopPedType ||
+            targetPedType < 0)
             return false;
 
         const bool hatesTarget = ScriptCommand(0x07E8).I(5)
@@ -1017,7 +1017,19 @@ namespace
         return hatesTarget || wantedByTarget;
     }
 
-    // Select enemies before they damage the team. Mission actors are eligible
+    // GTA's acquaintance table applies to ambient gang, criminal, and
+    // mission ped types. Treat an NPC as hostile when its live relationship
+    // marks it as wanted or hated by either player slot or the backup group.
+    bool IsHostilePedTypeToProtectedTeam(int pedType)
+    {
+        return IsHostilePedTypeToBackup(pedType) ||
+            IsHostilePedTypeToPlayerType(pedType, 0) ||
+            IsHostilePedTypeToPlayerType(pedType, 1);
+    }
+
+    // Select all nearby NPCs that GTA's live acquaintance table marks as
+    // hostile to the local player, SA:COOP player copies, or backup officers.
+    // This includes ambient non-mission gang and criminal pedestrians.
     // only when GTA's live acquaintance table marks them hostile to the player,
     // a SA:COOP player ped type, or the managed backup group. Other peds qualify
     // only when GTA confirms that they are actively aiming at a protected target.
@@ -1085,24 +1097,19 @@ namespace
 
             void* candidate = g_getPed(handle);
             if (!candidate || *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
-                IsInVehicle(candidate) ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
 
             const int pedType = *(int32_t*)((uint8_t*)candidate + kPedType);
-            const bool missionActor = policeai::IsMissionPedType(pedType);
             if (policeai::IsProtectedPlayerPedType(pedType) ||
                 pedType == kCopPedType || IsOfficerHandle(handle))
                 continue;
 
-            // Mission enemies are selected from GTA's live acquaintance
-            // relationships, not merely from a red-looking marker or distance.
-            // Friendly story actors and neutral mission actors stay excluded.
-            const bool hostileMissionActor = missionActor &&
-                (IsHostileMissionPedTypeToBackup(pedType) ||
-                 IsHostileMissionPedTypeToPlayerType(pedType, 1));
+            // This deliberately checks live GTA relationships for every ped
+            // type, not only mission actors. Neutral pedestrians stay ignored.
+            const bool hostileActor = IsHostilePedTypeToProtectedTeam(pedType);
             if (!policeai::ShouldEngagePreemptiveThreat(
-                    missionActor, hostileMissionActor,
+                    hostileActor,
                     policeai::IsProtectedPlayerPedType(pedType),
                     pedType == kCopPedType, IsOfficerHandle(handle)))
                 continue;
@@ -1158,7 +1165,7 @@ namespace
             if (!policeai::ShouldRetaliateToPed(
                 damagedVictim, handle == victimHandle, IsOfficerHandle(handle),
                 policeai::IsMissionPedType(pedType),
-                IsHostileMissionPedTypeToBackup(pedType)))
+                IsHostilePedTypeToBackup(pedType)))
                 continue;
             bestDistance = distance;
             bestHandle = handle;
@@ -5084,14 +5091,13 @@ namespace
             g_mode == OfficerMode::Hold))
             return;
 
-        // React to hostile mission actors near the player, nearby SA:COOP
-        // players, or managed backup officers before the first hit lands.
-        // Other NPCs still require GTA damage attribution below.
+        // React to any NPC GTA currently classifies as hostile to the player
+        // or backup group, including ambient non-mission gang and criminal peds.
         const int preemptiveThreatHandle = FindNearestPreemptiveThreat(player, 60.0f);
         if (preemptiveThreatHandle >= 0)
         {
             SetMode(OfficerMode::Protect, preemptiveThreatHandle);
-            WriteLog("INFO", "Preemptive threat response activated. hostile mission enemy near a protected player/officer. target=%d. No damage event was required.", preemptiveThreatHandle);
+            WriteLog("INFO", "Preemptive threat response activated. hostile mission or ambient NPC near a protected player/officer. target=%d. No damage event was required.", preemptiveThreatHandle);
             Toast("Police AI: officers spotted a hostile threat and are engaging.");
             return;
         }
