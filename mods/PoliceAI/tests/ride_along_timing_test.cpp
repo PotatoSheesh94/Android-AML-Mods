@@ -82,6 +82,13 @@ int main()
     assert(!ShouldDisembarkOnArrival(false, true, false));
     assert(!ShouldDisembarkOnArrival(false, false, false));
 
+    // Combat tasks may only use the exact live ped handle selected by the scan.
+    using policeai::IsCurrentPedHandle;
+    assert(!IsCurrentPedHandle(-1, -1));
+    assert(!IsCurrentPedHandle(12, -1));
+    assert(!IsCurrentPedHandle(12, 13));
+    assert(IsCurrentPedHandle(12, 12));
+
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
     assert(!ShouldRetaliateToPed(false, false, false, false, false));
