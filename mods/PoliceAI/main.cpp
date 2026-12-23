@@ -581,6 +581,31 @@ namespace
         return false;
     }
 
+    std::size_t CountActiveTaskRecords()
+    {
+        if (!g_scriptedTaskRecordsAddress)
+            return 0;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        std::size_t occupied = 0;
+        for (int i = 0; i < 128; ++i)
+        {
+            void* recordPed = nullptr;
+            std::memcpy(&recordPed, records + i * 0x28 + 0x18, sizeof(recordPed));
+            if (recordPed)
+                ++occupied;
+        }
+        return occupied;
+    }
+
+    bool ShouldDeferNewTaskCommand(uint16_t opcode)
+    {
+        if (!g_scriptedTaskRecordsAddress || !IsTrackedTaskOpcode(opcode))
+            return false;
+        const bool cleanupTask = opcode == 0x05CD || opcode == 0x0633 || opcode == 0x0687;
+        return policeai::ShouldDeferTaskRecordCommand(
+            true, cleanupTask, CountActiveTaskRecords(), 112);
+    }
+
     bool ShouldSuppressDuplicateTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
     {
         if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01 ||
@@ -847,6 +872,11 @@ namespace
             {
                 ++g_suppressedTaskCommandCount;
                 return true;
+            }
+            if (ShouldDeferNewTaskCommand(opcode))
+            {
+                ++g_suppressedTaskCommandCount;
+                return false;
             }
 
             alignas(16) RunningScript script{};
