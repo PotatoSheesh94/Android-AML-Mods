@@ -3489,8 +3489,8 @@ namespace
         Toast("Found an empty police vehicle. Officer is taking the wheel.");
     }
 
-    // Officers get out whenever the player does, whether they sit in the
-    // player's vehicle or in escort cars, and escort again on the next drive.
+    // Only passengers in the player's own vehicle disembark when the
+    // player exits. Assigned escort-cruiser crews stay in their own vehicles.
     void UpdateDismountWithPlayer(void* player, uint64_t now)
     {
         const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
