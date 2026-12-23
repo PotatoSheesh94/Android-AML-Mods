@@ -369,12 +369,13 @@ ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicl
 
 The CI build verifies compilation and regression contracts. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, especially when the player vehicle is full and several empty police vehicles are nearby.
 
-## LAPD1 native SWAT movement animation group (Police AI 0.9.48)
+## LAPD1 native SWAT movement animation refresh (Police AI 0.9.49)
 
 - Model 280 (`LAPD1`) is defined by the original GTA SA pedestrian data with the `SWAT` walk-cycle group.
-- Added a one-time application of GTA's native `SET_CHAR_WALK_STYLE` opcode (`0245`) to the local LAPD1 player after the base `PED` animation block is available.
-- The style is applied once per player ped/model session, not every frame or while moving. This avoids repeatedly resetting the active walk/run association and causing visible animation snapping.
-- Walking, running, sprinting, turning, and idle transitions remain controlled by GTA's original SWAT movement animations. No custom movement animation is played.
+- Applies GTA's native `SET_CHAR_WALK_STYLE` opcode (`0245`) once after the base `PED` animation block is available.
+- Immediately calls the Android game's `CPlayerPed::ReApplyMoveAnims` symbol after changing the walk group. SA:COOP's Android implementation refreshes the active walk, run, sprint, idle, and walk-start associations by blending out the previous associations and adding the selected group's animations.
+- The style is not reapplied every frame or while moving. The refresh is only performed when the LAPD1 player ped/model session is first detected.
+- No custom movement animations are played. GTA's original SWAT movement set remains in control.
 - The existing LAPD1 vehicle idle and driving-animation behavior is unchanged.
 
-CI checks the one-time SWAT walk-style application and the no-reapply guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, including switching from CJ to LAPD1 and testing walking, running, sprinting, and direction changes.
+CI checks the native walk-style opcode, the Android movement-association refresh call, symbol resolution, and the one-time guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, including switching from CJ to LAPD1 and testing walking, running, sprinting, and direction changes.
