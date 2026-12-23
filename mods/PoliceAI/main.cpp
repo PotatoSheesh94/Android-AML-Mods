@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.78, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.79, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -515,10 +515,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.78", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.79", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.78 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.79 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -7013,13 +7013,13 @@ namespace
                             ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                             ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                         }
-                        // Use the original GTA SCM combat task instead of
-                        // constructing CTask objects or relying on ambient AI.
-                        // The attacker handle was revalidated above and is not a
-                        // protected local/remote player.
-                        ScriptCommand(0x05E2).I(handle).I(assignment.suspectHandle).Run();
+                        // Reapply GTA's own decision maker for this validated
+                        // threat. Do not construct the crash-prone complex
+                        // kill-on-foot task from the AML update hook.
+                        if (g_pedSetDefaultDecisionMaker)
+                            g_pedSetDefaultDecisionMaker(officer);
                         g_protectTaskIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Issued native TASK_KILL_CHAR_ON_FOOT to officer %d for connected player %d. hostile=%d.",
+                        WriteLog("INFO", "Backup officer %d delegated defensive response to GTA's native decision maker for connected player %d. hostile=%d.",
                             handle, assignment.playerHandle, assignment.suspectHandle);
                     }
                 }
@@ -7078,11 +7078,13 @@ namespace
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                // Issue GTA's original SCM kill-on-foot task. This invokes
-                // the game's own combat task through the script command layer.
-                ScriptCommand(0x05E2).I(handle).I(suspectHandle).Run();
+                // Keep the native decision maker responsible for combat.
+                // The complex kill-on-foot task previously caused a native
+                // SIGSEGV on the exact Android 2.11.311 target build.
+                if (g_pedSetDefaultDecisionMaker)
+                    g_pedSetDefaultDecisionMaker(officer);
                 g_protectTaskIssuedHandles.push_back(handle);
-                WriteLog("INFO", "Issued native TASK_KILL_CHAR_ON_FOOT to backup officer %d. hostile=%d.",
+                WriteLog("INFO", "Backup officer %d delegated defensive response to GTA's native decision maker. hostile=%d.",
                     handle, suspectHandle);
             }
         }
@@ -8662,8 +8664,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.78 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.78 native backend ready.");
+    logger->Info("Police AI 0.9.79 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.79 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
