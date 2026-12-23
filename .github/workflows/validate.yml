@@ -789,7 +789,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.65" in source, "Police AI version must be 0.9.65"
+          assert "0.9.66" in source, "Police AI version must be 0.9.66"
           print("Police AI unlimited independent squads with fair distribution and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
