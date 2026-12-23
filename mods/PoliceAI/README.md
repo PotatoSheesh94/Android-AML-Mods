@@ -369,11 +369,12 @@ ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicl
 
 The CI build verifies compilation and regression contracts. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, especially when the player vehicle is full and several empty police vehicles are nearby.
 
-## LAPD1 native movement animation recovery (Police AI 0.9.48)
+## LAPD1 native SWAT movement animation group (Police AI 0.9.48)
 
-- Fixed the vehicle idle pose using GTA's non-interruptible animation opcode. That task could remain active after leaving the driver's seat and compete with the player's native walking, running, and exit animations.
-- LAPD1's stopped-vehicle `CAR/Sit_relaxed` and `CAR/Tap_hand` poses now use the normal interruptible `TASK_PLAY_ANIM` opcode. GTA can interrupt the idle pose naturally when the player exits, starts moving, or transitions to another native task.
-- The existing driving-animation hook still holds the selected idle pose only while the player is stopped or crawling. It returns to the game's original driving animation processing when vehicle speed rises above 8.0.
-- No custom on-foot walk, run, sprint, jump, or movement animation is installed. LAPD1 uses the game's native movement task and animation system.
+- Model 280 (`LAPD1`) is defined by the original GTA SA pedestrian data with the `SWAT` walk-cycle group.
+- Added a one-time application of GTA's native `SET_CHAR_WALK_STYLE` opcode (`0245`) to the local LAPD1 player after the base `PED` animation block is available.
+- The style is applied once per player ped/model session, not every frame or while moving. This avoids repeatedly resetting the active walk/run association and causing visible animation snapping.
+- Walking, running, sprinting, turning, and idle transitions remain controlled by GTA's original SWAT movement animations. No custom movement animation is played.
+- The existing LAPD1 vehicle idle and driving-animation behavior is unchanged.
 
-CI checks that the LAPD1 vehicle idle path uses the interruptible opcode and does not use the non-interruptible opcode. In-game verification is still required on GTA SA Android 2.11.311, including exiting after each idle pose and immediately walking, running, sprinting, and changing direction.
+CI checks the one-time SWAT walk-style application and the no-reapply guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, including switching from CJ to LAPD1 and testing walking, running, sprinting, and direction changes.
