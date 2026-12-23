@@ -21,6 +21,7 @@ namespace
     int g_crashLogFd = -1;
     struct sigaction g_previousActions[NSIG]{};
     volatile sig_atomic_t g_installed[NSIG]{};
+    volatile sig_atomic_t g_handlingCrash = 0;
 
     void AppendText(char* output, size_t capacity, size_t& length, const char* value);
     void AppendUnsigned(char* output, size_t capacity, size_t& length, uint64_t value, unsigned base);
@@ -110,9 +111,13 @@ namespace
 
     void PoliceFatalSignalHandler(int signalNumber, siginfo_t* info, void* context)
     {
+        if (g_handlingCrash)
+            _exit(128 + signalNumber);
+        g_handlingCrash = 1;
+
         if (g_crashLogFd >= 0)
         {
-            char line[512];
+            char line[1024];
             size_t length = 0;
             AppendText(line, sizeof(line), length, "FATAL: native crash captured. signal=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)signalNumber, 10);
@@ -125,6 +130,13 @@ namespace
             uintptr_t pc = 0;
             uintptr_t lr = 0;
             uintptr_t sp = 0;
+            uintptr_t fp = 0;
+#if defined(__aarch64__)
+            uintptr_t argumentRegisters[9]{};
+#endif
+#if defined(__arm__)
+            uintptr_t argumentRegisters[4]{};
+#endif
             if (context)
             {
                 const ucontext_t* uc = static_cast<const ucontext_t*>(context);
@@ -132,10 +144,18 @@ namespace
                 pc = (uintptr_t)uc->uc_mcontext.pc;
                 lr = (uintptr_t)uc->uc_mcontext.regs[30];
                 sp = (uintptr_t)uc->uc_mcontext.sp;
+                fp = (uintptr_t)uc->uc_mcontext.regs[29];
+                for (size_t i = 0; i < sizeof(argumentRegisters) / sizeof(argumentRegisters[0]); ++i)
+                    argumentRegisters[i] = (uintptr_t)uc->uc_mcontext.regs[i];
 #elif defined(__arm__)
                 pc = (uintptr_t)uc->uc_mcontext.arm_pc;
                 lr = (uintptr_t)uc->uc_mcontext.arm_lr;
                 sp = (uintptr_t)uc->uc_mcontext.arm_sp;
+                fp = (uintptr_t)uc->uc_mcontext.arm_fp;
+                argumentRegisters[0] = (uintptr_t)uc->uc_mcontext.arm_r0;
+                argumentRegisters[1] = (uintptr_t)uc->uc_mcontext.arm_r1;
+                argumentRegisters[2] = (uintptr_t)uc->uc_mcontext.arm_r2;
+                argumentRegisters[3] = (uintptr_t)uc->uc_mcontext.arm_r3;
 #endif
             }
             AppendText(line, sizeof(line), length, " pc=0x");
@@ -144,6 +164,17 @@ namespace
             AppendUnsigned(line, sizeof(line), length, (uint64_t)lr, 16);
             AppendText(line, sizeof(line), length, " sp=0x");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)sp, 16);
+            AppendText(line, sizeof(line), length, " fp=0x");
+            AppendUnsigned(line, sizeof(line), length, (uint64_t)fp, 16);
+#if defined(__aarch64__) || defined(__arm__)
+            for (size_t i = 0; i < sizeof(argumentRegisters) / sizeof(argumentRegisters[0]); ++i)
+            {
+                AppendText(line, sizeof(line), length, " r");
+                AppendUnsigned(line, sizeof(line), length, (uint64_t)i, 10);
+                AppendText(line, sizeof(line), length, "=0x");
+                AppendUnsigned(line, sizeof(line), length, (uint64_t)argumentRegisters[i], 16);
+            }
+#endif
             AppendModuleAddress(line, sizeof(line), length, pc, " pc_image=");
             AppendModuleAddress(line, sizeof(line), length, lr, " lr_image=");
             AppendText(line, sizeof(line), length, " pid=");
@@ -173,7 +204,7 @@ namespace
             }
 
             if (previous.sa_flags & SA_SIGINFO)
-                previous.sa_sigaction(signalNumber, info, nullptr);
+                previous.sa_sigaction(signalNumber, info, context);
             else
                 previous.sa_handler(signalNumber);
         }
