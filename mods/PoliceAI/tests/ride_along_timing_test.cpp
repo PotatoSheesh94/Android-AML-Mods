@@ -87,6 +87,14 @@ int main()
     assert(IsHostileMissionRelationship(4));
     assert(IsHostileMissionRelationship(5));
 
+    // Every Police AI attack target path rejects both local and remote players.
+    using policeai::IsProtectedPlayerPedType;
+    assert(IsProtectedPlayerPedType(0));
+    assert(IsProtectedPlayerPedType(1));
+    assert(!IsProtectedPlayerPedType(2));
+    assert(!IsProtectedPlayerPedType(7));
+    assert(!IsProtectedPlayerPedType(27));
+
     // SA:COOP player copies are protected only while alive, nearby, and in our area.
     using policeai::ShouldScanCoopPlayerForDefense;
     assert(ShouldScanCoopPlayerForDefense(0, true, true, true));
