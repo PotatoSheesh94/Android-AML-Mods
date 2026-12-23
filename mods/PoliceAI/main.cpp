@@ -63,7 +63,7 @@ namespace
     constexpr int kSwatPedModel = 285;
     constexpr int kFbiPedModel = 286;
     constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
-    constexpr uint64_t kSharedSquadDisconnectGraceMs = 30000;
+    constexpr uint64_t kSharedSquadDisconnectGraceMs = 10000;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
