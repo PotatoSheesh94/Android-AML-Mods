@@ -299,6 +299,26 @@ jobs:
           fi
           echo "Police AI native local backup blip contracts passed."
 
+      - name: Verify Police AI local and remote player collision immunity
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'IsProtectedPlayerVehicleHandle' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ShouldRetainProtectedVehicle' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ShouldSuppressPlayerDamageResponse' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'UpdateProtectedPlayerVehicleHistory(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'CollectProtectedPlayerHandles(localPlayer)' mods/PoliceAI/main.cpp
+          grep -Fq 'IsProtectedPlayerVehicle(candidateHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x051A).I(officerHandle).I(playerHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x051B).I(officerHandle).I(item.vehicleHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x054E).I(officerHandle)' mods/PoliceAI/main.cpp
+          grep -Fq '10 seconds after its player is ejected' mods/PoliceAI/README.md
+          grep -Fq 'IsProtectedPlayerVehicleHandle(2202, protectedVehicles, 3)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldRetainProtectedVehicle(15000, 10000, 10000)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ShouldSuppressPlayerDamageResponse(true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          echo "Police AI local and remote SA:COOP collision-immunity contracts passed."
+
       - name: Verify Police AI combat target handle safety
         shell: bash
         run: |
@@ -807,7 +827,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.71" in source, "Police AI version must be 0.9.71"
+          assert "0.9.72" in source, "Police AI version must be 0.9.72"
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
           dispatch_start = source.index("void UpdateBackupSpawning")
