@@ -29,6 +29,13 @@ namespace policeai
             (!isMissionActor || isHostileMissionActor);
     }
 
+    // Player ped types are always protected. They must never become a
+    // Police AI suspect, regardless of damage attribution or mission state.
+    inline bool IsProtectedPlayerPedType(int pedType) noexcept
+    {
+        return pedType == 0 || pedType == 1;
+    }
+
     // SA:COOP remote player copies use GTA player ped types 0 and 1.
     // Only live copies in the same area and within range are protection targets.
     inline bool ShouldScanCoopPlayerForDefense(
