@@ -2295,10 +2295,13 @@ namespace
             return;
 
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
+        const bool sharedFollowMode =
+            g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard ||
+            g_mode == OfficerMode::Protect;
         std::vector<int> activeRemotePlayers;
         for (int playerHandle : protectedPlayers)
         {
-            if (playerHandle < 0 || playerHandle == localPlayerHandle)
+            if (!sharedFollowMode || playerHandle < 0 || playerHandle == localPlayerHandle)
                 continue;
 
             std::vector<int> assignedOfficers;
