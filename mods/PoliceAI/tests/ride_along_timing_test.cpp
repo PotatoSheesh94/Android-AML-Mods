@@ -189,6 +189,20 @@ int main()
     assert(!ShouldBoardSharedPlayerVehicle(true, true, false));
     assert(!ShouldBoardSharedPlayerVehicle(false, false, false));
 
+    // Collision immunity covers local/remote player vehicles and ejection grace.
+    const int protectedVehicles[] = {1201, 2202, 3303};
+    assert(policeai::IsProtectedPlayerVehicleHandle(1201, protectedVehicles, 3));
+    assert(policeai::IsProtectedPlayerVehicleHandle(2202, protectedVehicles, 3));
+    assert(!policeai::IsProtectedPlayerVehicleHandle(4404, protectedVehicles, 3));
+    assert(!policeai::IsProtectedPlayerVehicleHandle(-1, protectedVehicles, 3));
+    assert(!policeai::IsProtectedPlayerVehicleHandle(1201, nullptr, 3));
+    assert(policeai::ShouldRetainProtectedVehicle(15000, 10000, 10000));
+    assert(!policeai::ShouldRetainProtectedVehicle(20001, 10000, 10000));
+    assert(policeai::ShouldRetainProtectedVehicle(9000, 10000, 10000));
+    assert(policeai::ShouldSuppressPlayerDamageResponse(true, false));
+    assert(policeai::ShouldSuppressPlayerDamageResponse(false, true));
+    assert(!policeai::ShouldSuppressPlayerDamageResponse(false, false));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
