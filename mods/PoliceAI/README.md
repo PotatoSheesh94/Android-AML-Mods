@@ -587,3 +587,12 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Officers already inside a vehicle receive one leave-vehicle task and time to complete it instead of having the task interrupted every few seconds.
 - Escort drivers are not repeatedly ordered to enter the same cruiser. If the initial boarding task times out, the reservation is released, the expired task is cleared, and the officer returns to Follow behavior instead of entering an endless retry loop.
 - The change reduces task conflicts but still requires in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+
+### Police AI 0.9.66 escort crew stability
+
+- Escort crews are not ordered out when a single vehicle query briefly reports the player as on foot. The player's ped must remain on foot for 1.8 seconds before the dismount sequence begins.
+- The convoy retains its previous in-vehicle state through transient query misses, so a short false result cannot lose the actual exit transition.
+- If the player enters another vehicle while escort disembarking is in progress, Police AI clears stale exit tasks only for crew members still seated in their assigned cruiser, then resumes the same driver and passenger assignments.
+- Regression checks cover the sustained on-foot grace, occupancy-state retention, and cancellation of stale exit tasks.
+- Live testing is still required on GTA SA Android 2.11.311 with SA:COOP.
