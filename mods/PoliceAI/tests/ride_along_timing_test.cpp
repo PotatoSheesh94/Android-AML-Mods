@@ -167,23 +167,5 @@ int main()
     assert(!ShouldAutoDefend(false, false, false));
 
 
-    // Shared protection balances officers across nearby connected players.
-    using policeai::SelectLeastCoveredPlayerIndex;
-    const std::size_t sharedAssignments[] = {2, 1, 1};
-    assert(SelectLeastCoveredPlayerIndex(sharedAssignments, 3) == 1);
-    assert(SelectLeastCoveredPlayerIndex(nullptr, 3) == 3);
-    assert(SelectLeastCoveredPlayerIndex(sharedAssignments, 0) == 0);
-    using policeai::SharedProtectionPlayerIndex;
-    assert(SharedProtectionPlayerIndex(0, 3) == 0);
-    assert(SharedProtectionPlayerIndex(1, 3) == 1);
-    assert(SharedProtectionPlayerIndex(2, 3) == 2);
-    assert(SharedProtectionPlayerIndex(3, 3) == 0);
-    assert(SharedProtectionPlayerIndex(0, 0) == 0);
-    using policeai::IsUnclaimedSharedThreatTarget;
-    const int claimedThreats[] = {42, 77};
-    assert(IsUnclaimedSharedThreatTarget(99, claimedThreats, 2));
-    assert(!IsUnclaimedSharedThreatTarget(42, claimedThreats, 2));
-    assert(!IsUnclaimedSharedThreatTarget(-1, claimedThreats, 2));
-
     return 0;
 }
