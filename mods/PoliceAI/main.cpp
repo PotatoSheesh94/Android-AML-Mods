@@ -155,6 +155,7 @@ namespace
     using FindPlayerVehicleFn = void* (*)(int, bool);
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
+    using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
@@ -175,7 +176,10 @@ namespace
     FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
+    ProcessDrivingAnimsFn g_processDrivingAnims = nullptr;
+    ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
+    bool g_playerDrivingAnimationHookInstalled = false;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
@@ -5281,18 +5285,11 @@ namespace
             if (!std::isfinite(speed) || speed < 0.0f || speed > 200.0f)
                 speed = 0.0f;
 
-            const bool slowOrStopped = speed <= 8.0f;
-            const bool relaxedPlaying =
-                ScriptCommand(0x0611).I(playerHandle).S("Sit_relaxed").Run();
-            const bool talkingPlaying =
-                ScriptCommand(0x0611).I(playerHandle).S("car_talkm_loop").Run();
-            const bool tappingPlaying =
-                ScriptCommand(0x0611).I(playerHandle).S("Tap_hand").Run();
-
-            if (slowOrStopped && now >= g_lapd1NextVehicleIdleAnimationMs)
+            // Idle animations are intentionally limited to slow driving and
+            // stops. The driving-animation hook holds the normal driver pose
+            // steady at higher speeds without replacing the vehicle task.
+            if (speed <= 8.0f && now >= g_lapd1NextVehicleIdleAnimationMs)
             {
-                // Pick from original GTA SA vehicle idles. The animation task
-                // is used only while LAPD1 remains the active vehicle driver.
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 13;
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom >> 17;
                 g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 5;
@@ -5301,9 +5298,9 @@ namespace
                     (choice == 1 ? "car_talkm_loop" : "Tap_hand");
                 const char* block = choice == 1 ? "CAR_CHAT" : "CAR";
                 const bool loop = choice != 2;
-                const int duration = loop ? -1 : 1800;
+                const int duration = choice == 0 ? 3500 : (choice == 1 ? 4000 : 1800);
 
-                if (EnsureAnimationLoaded(block))
+                if (EnsureLAPD1VehicleAnimationLoaded(block, now))
                 {
                     ScriptCommand(0x0812)
                         .I(playerHandle)
@@ -5318,31 +5315,13 @@ namespace
                         .Run();
                     g_lapd1NextVehicleIdleAnimationMs = now + 7000 +
                         (g_lapd1VehicleIdleRandom % 7000);
-                    WriteLog("INFO", "LAPD1 original vehicle idle animation selected. animation=%s block=%s speed=%.2f.",
+                    WriteLog("INFO", "LAPD1 original slow-driving vehicle idle selected. animation=%s block=%s speed=%.2f.",
                         animation, block, speed);
-                    return;
                 }
-            }
-
-            // Keep the relaxed native CAR pose while driving so the LAPD1
-            // model does not visibly pump its hands around the steering wheel.
-            // Reapply only when GTA has interrupted the relaxed pose.
-            const bool shouldRestoreRelaxedPose = !slowOrStopped ||
-                (!relaxedPlaying && !talkingPlaying && !tappingPlaying);
-            if (shouldRestoreRelaxedPose && !relaxedPlaying &&
-                EnsureLAPD1VehicleAnimationLoaded("CAR", now))
-            {
-                ScriptCommand(0x0812)
-                    .I(playerHandle)
-                    .S("Sit_relaxed")
-                    .S("CAR")
-                    .F(4.0f)
-                    .I(1)
-                    .I(0)
-                    .I(0)
-                    .I(0)
-                    .I(-1)
-                    .Run();
+                else
+                {
+                    g_lapd1NextVehicleIdleAnimationMs = now + 1000;
+                }
             }
             return;
         }
@@ -5362,10 +5341,9 @@ namespace
             {
                 const int driverAfterExit = GetVehicleDriverHandle(previousVehicle);
                 if (driverAfterExit == playerHandle)
-                    return; // transient ped/vehicle pointer disagreement
+                    return;
                 if (driverAfterExit < 0)
                 {
-                    // GTA SA SCM 0918: set_car_engine_on vehicle false.
                     ScriptCommand(0x0918).I(previousVehicle).I(0).Run();
                     WriteLog("INFO", "LAPD1 exited the driver seat. Vehicle engine switched off. vehicle=%d.",
                         previousVehicle);
@@ -5380,6 +5358,16 @@ namespace
         }
 
         g_lapd1NextVehicleIdleAnimationMs = 0;
+    }
+
+    void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
+    {
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!g_unloading && player && driver == player && IsLAPD1Player(player))
+            return;
+
+        if (g_originalProcessDrivingAnims)
+            g_originalProcessDrivingAnims(vehicle, driver, blend);
     }
 
     void EnsureLAPD1PlayerLoadout(void* player)
@@ -6569,6 +6557,7 @@ namespace
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
+        g_processDrivingAnims = Resolve<ProcessDrivingAnimsFn>("_ZN8CVehicle19ProcessDrivingAnimsEP4CPedh");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
 
@@ -6588,6 +6577,18 @@ namespace
         {
             logger->Error("Police AI could not install its OS_ApplicationTick game-thread hook.");
             return false;
+        }
+
+        if (g_processDrivingAnims &&
+            aml->Hook((void*)g_processDrivingAnims, (void*)HookProcessDrivingAnims,
+                      (void**)&g_originalProcessDrivingAnims))
+        {
+            g_playerDrivingAnimationHookInstalled = true;
+            WriteLog("INFO", "CVehicle::ProcessDrivingAnims hook installed. LAPD1 steering-arm animation is held steady while local player is driving.");
+        }
+        else
+        {
+            WriteLog("WARN", "CVehicle::ProcessDrivingAnims hook unavailable. LAPD1 keeps the game's normal driving animation.");
         }
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
