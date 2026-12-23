@@ -781,6 +781,7 @@ jobs:
           convoy = source[convoy_start:convoy_end]
           assert "Do not continuously refresh TASK_STAND_STILL" in convoy, "Queued officers must not receive continuously refreshed stand-still tasks"
           assert "issued one exit task and is waiting for GTA to complete it" in convoy, "Vehicle exits must not be repeatedly interrupted"
+          assert "Escort vehicle exit timed out. Releasing pending driver assignment" in convoy, "Failed exits must not leave officers stuck in the pending queue"
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
