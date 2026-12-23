@@ -695,6 +695,8 @@ jobs:
           assert "ScriptCommand(0x0633)" in ridealong
           assert "state.disembarking" in ridealong
           assert "exitReservedSeats" in ridealong
+          assert "Retrying shared protection officer exit from previous vehicle" in ridealong
+          assert "HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600)" in ridealong
           assert "availablePassengerSeats" in ridealong
           assert "sharedAssignmentsChanged" in controller
           assert "FindNearestPreemptiveThreatForPlayer(" in controller
