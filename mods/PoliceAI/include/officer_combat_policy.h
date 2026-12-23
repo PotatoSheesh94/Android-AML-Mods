@@ -8,6 +8,13 @@ namespace policeai
         return pedType >= 24 && pedType <= 31;
     }
 
+    // A combat handle is usable only when the pool resolves it back to the
+    // same handle. This rejects stale handles recycled for another ped.
+    inline bool IsCurrentPedHandle(int expectedHandle, int resolvedHandle) noexcept
+    {
+        return expectedHandle >= 0 && resolvedHandle == expectedHandle;
+    }
+
     // Only mission actors that GTA's own acquaintance table marks as wanted
     // or hated by the player or backup officers may be retaliation targets.
     inline bool IsHostileMissionRelationship(int relationship) noexcept
