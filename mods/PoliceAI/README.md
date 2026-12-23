@@ -1,6 +1,7 @@
 ## Police AI: never retaliate against SA:COOP players
 
 - Local and remote player ped types 0 and 1 are explicitly rejected by every Police AI suspect-selection path.
+- SA:COOP represents remote players as PLAYER2 CPlayerPeds. Changing a player's appearance to an ordinary or custom pedestrian skin changes the model, not the player ped type. The protection therefore does not depend on the skin model.
 - The final suspect-handle validation also rejects player peds before a protection task or air-support attack can be issued, including stale handles.
 - If another player accidentally or intentionally punches, shoots, or otherwise damages a managed backup officer, the backup officers do not retaliate against that player.
 - This rule applies to on-foot attackers and vehicle drivers. Officers may continue protecting other players from NPC attackers.
