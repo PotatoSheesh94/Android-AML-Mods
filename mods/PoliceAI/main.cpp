@@ -123,6 +123,7 @@ namespace
         std::vector<int> attemptedHandles;
         std::vector<int> exitIssuedHandles;
         std::vector<uint64_t> exitIssuedAtMs;
+        std::vector<int> exitReservedSeats;
     };
 
     struct ConvoyCruiser
@@ -2483,6 +2484,7 @@ namespace
                     state.attemptedHandles.clear();
                     state.exitIssuedHandles.clear();
                     state.exitIssuedAtMs.clear();
+                    state.exitReservedSeats.clear();
                     if (playerHandleValid)
                         state.assignedOfficerHandles = currentAssignedOfficers;
                 }
@@ -2513,21 +2515,25 @@ namespace
                 if (seat >= 0 && seat < passengerCapacity)
                     reserved[seat] = true;
 
+            // Reserve seats for officers already ordered out of another
+            // vehicle. This prevents a second on-foot officer from receiving
+            // the same passenger seat while the first officer is disembarking.
+            for (size_t i = 0; i < state.exitIssuedHandles.size(); ++i)
+            {
+                void* exitingOfficer = g_getPed ? g_getPed(state.exitIssuedHandles[i]) : nullptr;
+                const int occupiedVehicle = exitingOfficer ? GetPedVehicleHandle(state.exitIssuedHandles[i]) : -1;
+                const int reservedSeat = i < state.exitReservedSeats.size()
+                    ? state.exitReservedSeats[i] : -1;
+                if (exitingOfficer && occupiedVehicle >= 0 &&
+                    occupiedVehicle != state.vehicleHandle &&
+                    reservedSeat >= 0 && reservedSeat < passengerCapacity)
+                    reserved[reservedSeat] = true;
+            }
+
             int availablePassengerSeats = 0;
             for (int seat = 0; seat < passengerCapacity; ++seat)
                 if (!reserved[seat])
                     ++availablePassengerSeats;
-            // An officer already ordered out of a previous vehicle has a
-            // temporary claim on one open seat. Do not send additional
-            // officers out of their own transport when no seats remain.
-            for (int officerHandle : state.exitIssuedHandles)
-            {
-                void* exitingOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
-                const int occupiedVehicle = exitingOfficer ? GetPedVehicleHandle(officerHandle) : -1;
-                if (exitingOfficer && occupiedVehicle >= 0 && occupiedVehicle != state.vehicleHandle &&
-                    availablePassengerSeats > 0)
-                    --availablePassengerSeats;
-            }
 
             for (int officerHandle : state.assignedOfficerHandles)
             {
@@ -2547,6 +2553,8 @@ namespace
                         state.exitIssuedHandles.erase(completedExit);
                         if (completedIndex < state.exitIssuedAtMs.size())
                             state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + completedIndex);
+                        if (completedIndex < state.exitReservedSeats.size())
+                            state.exitReservedSeats.erase(state.exitReservedSeats.begin() + completedIndex);
                     }
                     if (std::find(state.trackedOfficerHandles.begin(),
                         state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
@@ -2577,9 +2585,22 @@ namespace
                         continue;
                     }
 
+                    int exitReservedSeat = -1;
+                    for (int seat = 0; seat < passengerCapacity; ++seat)
+                    {
+                        if (!reserved[seat] && IsVehiclePassengerSeatFree(state.vehicleHandle, seat))
+                        {
+                            exitReservedSeat = seat;
+                            reserved[seat] = true;
+                            break;
+                        }
+                    }
+                    if (exitReservedSeat < 0)
+                        continue;
                     ScriptCommand(0x0633).I(officerHandle).Run();
                     state.exitIssuedHandles.push_back(officerHandle);
                     state.exitIssuedAtMs.push_back(now);
+                    state.exitReservedSeats.push_back(exitReservedSeat);
                     --availablePassengerSeats;
                     if (std::find(state.trackedOfficerHandles.begin(),
                         state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
@@ -2595,6 +2616,17 @@ namespace
                     state.exitIssuedHandles.erase(staleExit);
                     if (staleIndex < state.exitIssuedAtMs.size())
                         state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + staleIndex);
+                    if (staleIndex < state.exitReservedSeats.size())
+                    {
+                        const int releasedSeat = state.exitReservedSeats[staleIndex];
+                        state.exitReservedSeats.erase(state.exitReservedSeats.begin() + staleIndex);
+                        if (releasedSeat >= 0 && releasedSeat < passengerCapacity &&
+                            IsVehiclePassengerSeatFree(state.vehicleHandle, releasedSeat))
+                        {
+                            reserved[releasedSeat] = false;
+                            ++availablePassengerSeats;
+                        }
+                    }
                 }
                 for (size_t seat = 0; seat < (size_t)passengerCapacity; ++seat)
                 {
