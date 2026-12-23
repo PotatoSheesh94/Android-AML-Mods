@@ -511,6 +511,31 @@ namespace
         std::fflush(g_logFile);
     }
 
+    enum class EntityPoolKind
+    {
+        Ped,
+        Vehicle
+    };
+
+    bool IsValidEntityPoolCapacity(int32_t size, EntityPoolKind kind)
+    {
+        constexpr int32_t kMaximumPoolCapacity = 4096;
+        if (size > 0 && size <= kMaximumPoolCapacity)
+            return true;
+
+        static bool pedWarningLogged = false;
+        static bool vehicleWarningLogged = false;
+        bool& warningLogged = kind == EntityPoolKind::Ped
+            ? pedWarningLogged : vehicleWarningLogged;
+        if (!warningLogged)
+        {
+            WriteLog("WARN", "Ignoring invalid %s pool capacity. size=%d maximum=%d.",
+                kind == EntityPoolKind::Ped ? "ped" : "vehicle", size, kMaximumPoolCapacity);
+            warningLogged = true;
+        }
+        return false;
+    }
+
     void InitLogFile()
     {
         {
@@ -887,7 +912,7 @@ namespace
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return 0;
 
         int used = 0;
@@ -913,7 +938,7 @@ namespace
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return 0;
 
         int used = 0;
@@ -939,7 +964,7 @@ namespace
             return;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return;
 
         for (int32_t index = 0; index < size; ++index)
@@ -971,7 +996,7 @@ namespace
             return;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return;
 
         int liveSwatModelPeds = 0;
@@ -1066,7 +1091,7 @@ namespace
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return -1;
 
         const Vec3 origin = PedPosition(player);
@@ -1154,7 +1179,7 @@ namespace
         if (!pool) return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return -1;
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return -1;
         const int playerHandle = g_getPedRef(protectedPlayer);
         if (playerHandle < 0) return -1;
         const int8_t area = *(int8_t*)((uint8_t*)protectedPlayer + kPedArea);
@@ -1204,12 +1229,7 @@ namespace
         if (!pool) return players;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return players;
-        if (size > 4096)
-        {
-            WriteLog("WARN", "Ignoring invalid ped pool capacity during SA:COOP player enumeration. size=%d.", size);
-            return players;
-        }
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return players;
         for (int i = 0; i < size; ++i)
         {
             if (map[i] < 0) continue;
@@ -1413,7 +1433,7 @@ namespace
         if (!pool) return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return -1;
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return -1;
         const int victimHandle = g_getPedRef(victim);
         if (victimHandle < 0) return -1;
         const Vec3 origin = PedPosition(victim);
@@ -1465,7 +1485,7 @@ namespace
             return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return -1;
 
         const int victimHandle = g_getPedRef(victim);
@@ -3138,7 +3158,7 @@ namespace
             return false;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return false;
 
         Vec3 vehiclePosition{};
@@ -3189,7 +3209,7 @@ namespace
             return -1.0f;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return -1.0f;
 
         Vec3 vehiclePosition{};
@@ -4052,7 +4072,7 @@ namespace
             return false;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return false;
 
         const float maxDistanceSquared = maxDistance * maxDistance;
@@ -4985,7 +5005,7 @@ namespace
             return false;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return false;
 
         // A living, on-duty cop that the mod does not already manage.
@@ -7569,7 +7589,7 @@ namespace
             {
                 int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
                 const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-                if (map && size > 0)
+                if (map && IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
                 {
                     for (int i = 0; i < size; ++i)
                     {
