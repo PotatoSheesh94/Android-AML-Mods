@@ -346,7 +346,6 @@ namespace
     bool g_cruiserPoolWarning = false;
     int g_cruiserHandle = -1;
     int g_cruiserDriverHandle = -1;
-    int g_cruiserTargetHandle = -1;
     bool g_cruiserSirenActive = false;
     uint64_t g_lastCruiserOrderMs = 0;
     uint64_t g_lastCruiserModelRequestMs = 0;
@@ -986,77 +985,6 @@ namespace
     }
 
     bool IsInVehicle(void* ped);
-
-    void* GetVehicleSuspectByHandle(int handle, void* player)
-    {
-        if (handle < 0 || !player || !g_getPed)
-            return nullptr;
-        void* ped = g_getPed(handle);
-        if (!ped || ped == player ||
-            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-            *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-            !IsInVehicle(ped) ||
-            *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)player + kPedArea))
-            return nullptr;
-
-        void* playerVehicle = IsInVehicle(player)
-            ? *reinterpret_cast<void**>((uint8_t*)player + kPedVehicle) : nullptr;
-        void* suspectVehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-        if (playerVehicle && suspectVehicle == playerVehicle)
-            return nullptr;
-        return ped;
-    }
-
-    int FindNearestVehicleCriminal(void* player, float maxDistance)
-    {
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
-            return -1;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        void* playerVehicle = IsInVehicle(player)
-            ? *reinterpret_cast<void**>((uint8_t*)player + kPedVehicle) : nullptr;
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(int32_t*)((uint8_t*)ped + kPedType) != kCriminalPedType ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                !IsInVehicle(ped) ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            void* suspectVehicle = *reinterpret_cast<void**>((uint8_t*)ped + kPedVehicle);
-            if (playerVehicle && suspectVehicle == playerVehicle)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestHandle = handle;
-            }
-        }
-        return bestHandle;
-    }
 
     void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
     {
@@ -5534,7 +5462,6 @@ namespace
         }
         g_cruiserDriverHandle = -1;
         g_cruiserHandle = -1;
-        g_cruiserTargetHandle = -1;
         g_cruiserSirenActive = false;
         g_lastCruiserOrderMs = 0;
         g_lastCruiserModelRequestMs = 0;
@@ -5561,9 +5488,7 @@ namespace
         }
         if (g_cruiserHandle >= 0 || g_cruiserDriverHandle >= 0)
         {
-            const int requestedTarget = g_cruiserTargetHandle;
-            DeleteCruiser();
-            g_cruiserTargetHandle = requestedTarget;        }
+            DeleteCruiser();        }
 
         if (g_pendingCruiserSpawn)
         {
@@ -5711,50 +5636,23 @@ namespace
             return;
         }
 
-        void* suspect = g_cruiserTargetHandle >= 0
-            ? GetVehicleSuspectByHandle(g_cruiserTargetHandle, player) : nullptr;
-        if (g_cruiserTargetHandle >= 0 && !suspect)
+        if (g_cruiserSirenActive)
         {
-            WriteLog("INFO", "Vehicle pursuit target %d is no longer valid. Returning cruiser to player.", g_cruiserTargetHandle);
-            g_cruiserTargetHandle = -1;
+            ScriptCommand(0x0397).I(g_cruiserHandle).I(0).Run();
+            g_cruiserSirenActive = false;
         }
-
-        const bool pursuing = suspect != nullptr;
-        if (g_cruiserSirenActive != pursuing)
-        {
-            ScriptCommand(0x0397).I(g_cruiserHandle).I(pursuing ? 1 : 0).Run();
-            g_cruiserSirenActive = pursuing;
-            WriteLog("INFO", "Patrol cruiser siren %s.", pursuing ? "enabled for vehicle pursuit" : "disabled after pursuit");
-        }
-        const uint64_t orderInterval = pursuing ? 3500 : 5000;
-        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < orderInterval)
+        if (g_lastCruiserOrderMs && now - g_lastCruiserOrderMs < 5000)
             return;
 
-        Vec3 target{};
-        float speed = 12.0f;
-        if (pursuing)
-        {
-            const Vec3 suspectPosition = PedPosition(suspect);
-            const float suspectHeading = *(float*)((uint8_t*)suspect + 0x6C4);
-            const float followAngle = suspectHeading + 3.14159265f;
-            target = {
-                suspectPosition.x + std::cos(followAngle) * 8.0f,
-                suspectPosition.y + std::sin(followAngle) * 8.0f,
-                suspectPosition.z
-            };
-            speed = 15.0f;
-        }
-        else
-        {
-            const Vec3 playerPosition = PedPosition(player);
-            const float heading = *(float*)((uint8_t*)player + 0x6C4);
-            const float sideAngle = heading + 1.5707963f;
-            target = {
-                playerPosition.x + std::cos(sideAngle) * 7.0f,
-                playerPosition.y + std::sin(sideAngle) * 7.0f,
-                playerPosition.z
-            };
-        }
+        const Vec3 playerPosition = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        const float sideAngle = heading + 1.5707963f;
+        const Vec3 target{
+            playerPosition.x + std::cos(sideAngle) * 7.0f,
+            playerPosition.y + std::sin(sideAngle) * 7.0f,
+            playerPosition.z
+        };
+        const float speed = 12.0f;
 
         ScriptCommand(0x05D1)
             .I(g_cruiserDriverHandle)
@@ -5768,30 +5666,6 @@ namespace
             .I(kBackupResponseDrivingStyle)
             .Run(); // TASK_CAR_DRIVE_TO_COORD
         g_lastCruiserOrderMs = now;
-    }
-
-    void StartVehiclePursuit(void* player)
-    {
-        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) != 0)
-        {
-            Toast("Vehicle pursuit is available outdoors only.");
-            return;
-        }
-
-        const int suspectHandle = FindNearestVehicleCriminal(player, 220.0f);
-        if (suspectHandle < 0)
-        {
-            Toast("No nearby criminal vehicle was found.");
-            return;
-        }
-
-        g_cruiserTargetHandle = suspectHandle;
-        if (!g_pendingCruiserSpawn)
-            DispatchCruiser(player);
-        else
-            g_lastCruiserOrderMs = 0;
-        WriteLog("INFO", "Vehicle pursuit started. Suspect handle=%d.", suspectHandle);
-        Toast("Patrol cruiser is pursuing the nearest criminal vehicle.");
     }
 
     void DisablePoliceAI(bool deleteOfficers)
@@ -6028,15 +5902,11 @@ namespace
                 break;
             }
             case 20:
-                g_cruiserTargetHandle = -1;
                 DispatchCruiser(player);
                 break;
             case 21:
                 DeleteCruiser();
                 Toast("Patrol cruiser AI dismissed. Occupied vehicles are preserved.");
-                break;
-            case 22:
-                StartVehiclePursuit(player);
                 break;
             default:
                 break;
