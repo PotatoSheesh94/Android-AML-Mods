@@ -1,9 +1,13 @@
-## Police AI 0.9.78: native wanted-level pursuit
+## Police AI 0.9.79: native police pursuit and smarter on-foot protection
 
-- Police backup officers are constructed with GTA's native cop-ped backing, then use the managed mission ped type outside wanted episodes. When the player becomes wanted, eligible LAPD, SWAT, and FBI backup officers switch back to COP so GTA can use its original police decision maker and `CTaskComplexPolicePursuit` behavior.
-- Native pursuit takes priority over custom follow orders and custom driving routes for backup response vehicles, escort cruisers, and the patrol cruiser. When the wanted level clears, the managed follow and driving behavior resumes.
-- Military soldiers remain mission peds and do not inherit police pursuit behavior.
-- The native pursuit handoff is based on GTA's built-in cop AI. Verify the actual chase behavior on GTA SA Android 2.11.311 with SA:COOP because automated builds cannot confirm in-game AI task selection.
+- LAPD, SWAT, and FBI backup officers retain GTA's native COP ped type from creation. Police identity is no longer changed by writing directly into ped memory during wanted-level transitions. Military soldiers remain native mission peds.
+- When the local player has a wanted level, custom follow and response-driving orders yield to GTA's native COP AI. This allows the game's own police decision system to select its original in-car pursuit and on-foot response behavior. The mod does not construct a replacement pursuit task.
+- Ground backup vehicles retain GTA's native AVOID_CARS road-driving style and the existing obstacle-aware speed policy. Custom route commands do not overwrite the native COP pursuit while the wanted level is active.
+- On-foot Follow uses GTA's native TASK_GOTO_CHAR command with an untimed task, issued once per squad assignment instead of being repeatedly restarted on every controller tick. Local and streamed remote players keep their existing stable squad assignments.
+- On-foot defensive responses continue to restore GTA's native ped decision maker for a revalidated attacker. The complex TASK_KILL_CHAR_ON_FOOT path remains disabled because it previously caused a native SIGSEGV on the exact Android 2.11.311 target.
+- Existing Guard, Protect, shared-player squad allocation, vehicle ride-along, and convoy controllers remain in place. No custom movement or combat engine is introduced.
+
+ARM64 and ARMv7 CI validates compilation and static contracts. Actual police chase task selection, on-foot threat response, and two-client SA:COOP behavior still require live testing on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.77: intelligent emergency driving
 
