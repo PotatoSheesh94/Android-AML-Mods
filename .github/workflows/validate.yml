@@ -230,6 +230,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git apply --numstat mods/PoliceAI/integrations/sa-coop-android-backup-blips.patch >/dev/null
+          git apply --numstat mods/PoliceAI/integrations/sa-coop-pc-backup-blips.patch >/dev/null
           grep -Fq 'kBackupOfficerSyncExtraFlag = 1u << 1' mods/PoliceAI/include/backup_blip_policy.h
           grep -Fq 'ScriptCommand(0x0187).I(handle).Out(&blip).Run()' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor)' mods/PoliceAI/main.cpp
