@@ -222,6 +222,18 @@ jobs:
           print("Police AI mission and ambient hostile threat awareness contract passed.")
           PY
 
+      - name: Verify Police AI combat target handle safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'g_getPedRef(ped) != handle' mods/PoliceAI/main.cpp
+          grep -Fq 'g_getPedRef(attacker) == suspectHandle' mods/PoliceAI/main.cpp
+          grep -Fq 'g_getPedRef(officer) != handle' mods/PoliceAI/main.cpp
+          grep -Fq 'GetAttackerByHandle(suspectHandle, player' mods/PoliceAI/main.cpp
+          grep -Fq 'IsCurrentPedHandle' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'IsCurrentPedHandle(12, 13)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          echo "Police AI combat target handle safety contract passed."
+
       - name: Verify Police AI backup protection-only contract
         shell: bash
         run: |
