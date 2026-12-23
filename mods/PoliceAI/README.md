@@ -1,3 +1,11 @@
+## Police AI 0.9.64: armed passenger escorts
+
+- Assigned backup officers riding as passengers in their own connected player's vehicle can detect nearby hostile NPCs and rival gang members using GTA's live acquaintance relationships. This includes ambient Ballas and other gangs when GTA marks them hostile to the protected player or backup team.
+- While the protected player is driving and the vehicle is moving, seated backup passengers use GTA's native `TASK_DRIVE_BY` (0713) with a Micro SMG, native aiming, and line-of-sight checks. They never take the driver seat.
+- The behavior applies to the local player's assigned squad and each streamed remote player's independently assigned squad. It does not make one player's officers defend or board another player's vehicle.
+- Players, police, friendly pedestrians, and managed backup officers remain excluded as targets. When no valid hostile remains or an officer leaves the vehicle, the drive-by task is stopped and the officer's previously selected weapon is restored.
+- Automated builds verify compilation and source contracts. Live testing is still required for passenger animations, weapon behavior, moving-vehicle targeting, and SA:COOP synchronization on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.63: unlimited per-player squads and fair officer distribution
 
 - Removed the fixed three-officer squad limit. Every connected player, including the local player and every streamed remote player, can receive four or more officers when that many backup officers are available.
