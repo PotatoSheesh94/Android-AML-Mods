@@ -226,12 +226,12 @@ jobs:
           print("Police AI SA:COOP scheduler, entity creation, and player-immunity contracts passed.")
           PY
 
-      - name: Verify Police AI mission and ambient hostile threat awareness
+      - name: Verify Police AI safe relationship handling
         shell: bash
         run: |
           set -euo pipefail
           grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
-          grep -Fq 'FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)' mods/PoliceAI/main.cpp
+          grep -Fq 'Preemptive relationship scans are intentionally disabled' mods/PoliceAI/main.cpp
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
           grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
           grep -Fq 'ReconcileSharedOfficerSquads' mods/PoliceAI/main.cpp
