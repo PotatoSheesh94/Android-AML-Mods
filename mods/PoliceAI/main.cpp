@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.65, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.66, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -496,10 +496,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.65", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.66", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.65 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.66 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3921,6 +3921,21 @@ namespace
             playerVehicleDriver, playerIsOnBike);
         g_convoyPlayerInVehicle = playerInVehicle;
 
+        // Confirm a real, sustained on-foot state before dismounting an
+        // escort crew. Brief vehicle-query misses and quick vehicle swaps
+        // must not start the parking and exit sequence.
+        const bool playerPedOnFoot = playerHandle >= 0 &&
+            GetPedVehicleHandle(playerHandle) < 0;
+        if (playerPedOnFoot)
+        {
+            if (!g_convoyPlayerOutSinceMs)
+                g_convoyPlayerOutSinceMs = now;
+        }
+        else
+            g_convoyPlayerOutSinceMs = 0;
+        const bool playerStayedOnFoot = playerPedOnFoot &&
+            policeai::HasTimedOut(now, g_convoyPlayerOutSinceMs, 1800);
+
         // Only queue officers into escort cars while the local player is inside
         // a vehicle. On foot, officers leave their cruisers and follow normally.
         if (g_convoyForceAll && playerInVehicle)
@@ -3938,7 +3953,7 @@ namespace
         // to a staggered parking point just behind the player's on-foot
         // position. The on-foot branch below orders the crews out once they
         // arrive nearby or the short parking timeout expires.
-        if (playerWasInVehicle && !playerInVehicle && g_convoyModeActive)
+        if (playerWasInVehicle && !playerInVehicle && playerStayedOnFoot && g_convoyModeActive)
         {
             const Vec3 onFootPosition = PedPosition(player);
             float playerHeadingDegrees = 0.0f;
@@ -4010,14 +4025,6 @@ namespace
                 g_convoyPendingOfficerHandles.size(), g_convoyCruisers.size(),
                 g_vehiclePoolSlotAddress ? 1 : 0);
         }
-
-        // Keep assigned escort drivers in their own vehicles when the player
-        // gets out. Repeated forced dismounts caused the same officers to
-        // abandon a working car and then board another one on the next drive.
-        if (playerHandle >= 0 && GetPedVehicleHandle(playerHandle) < 0)
-            g_convoyPlayerOutSinceMs = now;
-        else
-            g_convoyPlayerOutSinceMs = 0;
 
         // Escort officers must leave their current vehicle before a new escort
         // car can be created. Retry the native leave task if it is interrupted.
@@ -4159,17 +4166,32 @@ namespace
             return;
         }
 
-        // If the player enters another vehicle before the escort parking
-        // sequence finishes, resume the convoy rather than leaving stale
-        // parking tasks active.
+        // If the player enters another vehicle before escort disembark
+        // finishes, cancel stale exit tasks for every crew member who is
+        // still seated in their assigned cruiser before resuming the convoy.
         if (g_convoyDisembarkPending)
         {
+            int cancelledExitTasks = 0;
+            for (const ConvoyCruiser& unit : g_convoyCruisers)
+            {
+                for (int handle : localSquad)
+                {
+                    if (GetPedVehicleHandle(handle) != unit.vehicleHandle)
+                        continue;
+                    ScriptCommand(0x05E1).I(handle).Run(); // TASK_CLEAR_ALL
+                    ++cancelledExitTasks;
+                }
+            }
             g_convoyDisembarkPending = false;
             g_convoyDisembarkDeadlineMs = 0;
             g_convoyDisembarkIssuedVehicleHandles.clear();
             for (ConvoyCruiser& unit : g_convoyCruisers)
+            {
                 unit.taskIssued = false;
-            WriteLog("INFO", "Player entered another vehicle before escort dismount completed. Escort convoy resumed.");
+                unit.lastOrderMs = 0;
+            }
+            WriteLog("INFO", "Player entered another vehicle before escort disembark completed. Cancelled stale crew exit tasks and resumed assigned cruisers. crew_tasks_cancelled=%d.",
+                cancelledExitTasks);
         }
 
         Vec3 playerPosition{};
@@ -8136,8 +8158,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.65 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.65 native backend ready.");
+    logger->Info("Police AI 0.9.66 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.66 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
