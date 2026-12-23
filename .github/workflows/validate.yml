@@ -720,6 +720,23 @@ jobs:
           assert "FindNearestPreemptiveThreatForPlayer(" in controller
           assert "claimedThreats" in controller
           assert "g_protectTaskIssuedHandles.clear()" in controller
+          local_ride_start = source.index("void OrderRideAlong(void* player)")
+          local_ride_end = source.index("void UpdateAutomaticRideAlong", local_ride_start)
+          assert "GetLocalPlayerSquad(player)" in source[local_ride_start:local_ride_end]
+          assert "for (int handle : g_officers)" not in source[local_ride_start:local_ride_end], "Local ride-along must not board remote squads"
+          auto_ride_end = source.index("void UpdateSharedPlayerRideAlong", source.index("void UpdateAutomaticRideAlong"))
+          auto_ride = source[source.index("void UpdateAutomaticRideAlong"):auto_ride_end]
+          assert "for (int handle : localSquad)" in auto_ride
+          assert "for (int handle : g_officers)" not in auto_ride
+          convoy_start = source.index("void UpdateBackupConvoy")
+          convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "for (int handle : localSquad)" in convoy
+          assert "for (int handle : g_officers)" not in convoy, "Local convoy must not take remote squad officers"
+          queue_start = source.index("void QueueConvoyOfficer(int handle)\n    {")
+          queue_end = source.index("void UpdateBackupConvoy", queue_start)
+          queue = source[queue_start:queue_end]
+          assert "GetSharedSquadPlayerHandle(handle) != localPlayerHandle" in queue
           assert "SharedOfficerSquad" in source
           assert "CanAssignSharedSquadOfficer(squad->officerHandles.size())" in source
           assert "squad.lastTeleportAtMs" in source
