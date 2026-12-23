@@ -4,6 +4,7 @@
 #include "backup_arrival_policy.h"
 #include "backup_request_policy.h"
 #include "backup_driving_policy.h"
+#include "convoy_driving_policy.h"
 #include "backup_wanted_policy.h"
 #include "backup_follow_policy.h"
 #include "backup_teleport_policy.h"
@@ -18,10 +19,11 @@ int main()
 {
     using policeai::HasTimedOut;
 
-    // Ground response and escort cars use a pedestrian-aware emergency style.
-    assert(policeai::kEmergencyDrivingStyle == 0);
-    assert(policeai::kEmergencyResponseCruiseSpeed == 18.0f);
-    assert(policeai::kEmergencyResponseRecoverySpeed == 12.0f);
+    // Ground response and escort cars use GTA's native AVOID_CARS style.
+    assert(policeai::kEmergencyDrivingStyle == 2);
+    assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);
+    assert(policeai::kEmergencyResponseRecoverySpeed == 24.0f);
+    assert(policeai::kEscortMaximumSpeed == 55.0f);
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
@@ -29,23 +31,33 @@ int main()
     assert(!ShouldRecoverStalledResponseVehicle(7999, 1000, 10000.0f, 0.0f));
     assert(ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f));
     using policeai::ResponseCruiseSpeed;
-    assert(ResponseCruiseSpeed(10000.0f, 0) == 18.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 1) == 12.0f);
-    assert(ResponseCruiseSpeed(100.0f, 0) == 8.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 0, true) == 4.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0) == 38.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 1) == 24.0f);
+    assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, true) == 12.0f);
     using policeai::IsUsableAlternateResponseNode;
     assert(!IsUsableAlternateResponseNode(39.0f * 39.0f, 20.0f * 20.0f));
     assert(!IsUsableAlternateResponseNode(20.0f * 20.0f, 7.0f * 7.0f));
     assert(IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f));
     using policeai::ResponseObstacleSpeed;
     assert(ResponseObstacleSpeed(4.0f) == 0.0f);
-    assert(ResponseObstacleSpeed(8.0f) == 5.0f);
-    assert(ResponseObstacleSpeed(15.0f) == 9.0f);
-    assert(ResponseObstacleSpeed(22.0f) == 13.0f);
-    assert(ResponseObstacleSpeed(30.0f) == 18.0f);
+    assert(ResponseObstacleSpeed(8.0f) == 12.0f);
+    assert(ResponseObstacleSpeed(14.0f) == 22.0f);
+    assert(ResponseObstacleSpeed(22.0f) == 32.0f);
+    assert(ResponseObstacleSpeed(30.0f) == 55.0f);
     assert(ResponseCruiseSpeed(10000.0f, 0, false, 4.0f) == 0.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 0, false, 8.0f) == 5.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 0, false, 15.0f) == 9.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 8.0f) == 12.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, false, 14.0f) == 22.0f);
+    assert(policeai::EscortObstacleSpeed(false, -1.0f) == 55.0f);
+    assert(policeai::EscortObstacleSpeed(true, -1.0f) == 12.0f);
+    assert(policeai::EscortObstacleSpeed(false, 8.0f) == 12.0f);
+    assert(policeai::EscortObstacleSpeed(false, 14.0f) == 22.0f);
+    // Escort speed follows the player's speed and adds catch-up when behind.
+    assert(policeai::EscortCruiseSpeed(10.0f, 2.0f, 20.0f, 12.0f, false) == 10.0f);
+    assert(policeai::EscortCruiseSpeed(28.0f, 30.0f, 40.0f, 12.0f, false) == 48.0f);
+    assert(policeai::EscortCruiseSpeed(45.0f, 30.0f, 40.0f, 12.0f, false) == 55.0f);
+    assert(policeai::EscortCruiseSpeed(30.0f, 30.0f, 40.0f, 12.0f, true) == 28.0f);
+
     using policeai::IsPedestrianInResponsePath;
     assert(IsPedestrianInResponsePath(1.0f, 0.0f));
     assert(IsPedestrianInResponsePath(17.9f, 2.9f));
