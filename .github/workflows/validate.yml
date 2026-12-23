@@ -50,6 +50,7 @@ jobs:
           test -f mods/PoliceAI/Application.mk
           test -f mods/PoliceAI/include/ride_along_timing.h
           test -f mods/PoliceAI/include/officer_combat_policy.h
+          test -f mods/PoliceAI/include/backup_blip_policy.h
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
@@ -221,6 +222,21 @@ jobs:
           assert "IsHostilePedTypeToPlayerType(pedType, 1)" in source
           print("Police AI mission and ambient hostile threat awareness contract passed.")
           PY
+
+      - name: Verify Police AI blue backup blips and SA:COOP synchronization
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kBackupOfficerSyncMarker = 1u << 29' mods/PoliceAI/include/backup_blip_policy.h
+          grep -Fq 'ScriptCommand(0x0187).I(handle).Out(&blip).Run()' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x018B).I(blip).I(3)' mods/PoliceAI/main.cpp
+          grep -Fq 'UpdateBackupOfficerBlips(updateNow)' mods/PoliceAI/main.cpp
+          grep -Fq 'F_NO_DRAG' mods/PoliceAI/main.cpp
+          grep -Fq 'IsBackupOfficerBlipSignature' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'ScriptCommand(0x0164).I(blipHandle).Run()' mods/PoliceAI/main.cpp
+          echo "Police AI blue backup blip and SA:COOP marker contracts passed."
 
       - name: Verify Police AI combat target handle safety
         shell: bash
