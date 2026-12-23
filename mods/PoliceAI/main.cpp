@@ -3073,9 +3073,17 @@ namespace
                 if (!officer || officer == protectedPlayer ||
                     !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                    ScriptCommand(0x0118).I(officerHandle).Run() ||
-                    GetPedVehicleHandle(officerHandle) != vehicleHandle ||
-                    GetVehicleDriverHandle(vehicleHandle) == officerHandle)
+                    ScriptCommand(0x0118).I(officerHandle).Run())
+                    continue;
+
+                const int officerVehicleHandle = GetPedVehicleHandle(officerHandle);
+                const bool officerIsPassenger =
+                    GetVehicleDriverHandle(vehicleHandle) != officerHandle;
+                if (!policeai::ShouldStartPassengerDriveBy(
+                        vehicleHandle >= 0,
+                        officerVehicleHandle == vehicleHandle,
+                        officerIsPassenger,
+                        targetHandle >= 0))
                     continue;
 
                 activeOfficers.push_back(officerHandle);
