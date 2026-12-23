@@ -678,12 +678,27 @@ namespace
         }
     }
 
+    // Never retain a CPed pointer across SCM interpreter calls. Resolve the
+    // generation-encoded handle immediately before invoking the native method.
+    void RestoreDefaultDecisionMakerForHandle(int pedHandle)
+    {
+        if (pedHandle < 0 || !g_getPed || !g_getPedRef || !g_pedSetDefaultDecisionMaker)
+            return;
+        void* ped = g_getPed(pedHandle);
+        if (!ped || !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            return;
+        g_pedSetDefaultDecisionMaker(ped);
+    }
+
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
     {
         if (pedHandle < 0)
             return;
         void* ped = g_getPed ? g_getPed(pedHandle) : nullptr;
-        if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+        if (!ped || !g_getPedRef ||
+            !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return;
 
         // Native GTA SA SCM fields consumed directly by the weapon tasks:
@@ -700,8 +715,7 @@ namespace
 
         // Restore the game's standard event/decision response so managed
         // mission peds can perceive and react to nearby world events.
-        if (g_pedSetDefaultDecisionMaker)
-            g_pedSetDefaultDecisionMaker(ped);
+        RestoreDefaultDecisionMakerForHandle(pedHandle);
 
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
@@ -6343,11 +6357,7 @@ namespace
                     !IsInVehicle(currentOfficer))
                 {
                     ScriptCommand(0x0687).I(officerHandle).Run();
-                    currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
-                    if (currentOfficer && g_getPedRef &&
-                        policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) &&
-                        g_pedSetDefaultDecisionMaker)
-                        g_pedSetDefaultDecisionMaker(currentOfficer);
+                    RestoreDefaultDecisionMakerForHandle(officerHandle);
                 }
                 WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once for this damage event. officer=%d.",
                     officerHandle);
@@ -6989,8 +6999,7 @@ namespace
                         // AML application-tick hook. The native task constructor is the
                         // suspected crash point on Android 2.11.311. Reapply the ped's
                         // original decision maker and let GTA's own combat AI react.
-                        if (g_pedSetDefaultDecisionMaker)
-                            g_pedSetDefaultDecisionMaker(officer);
+                        RestoreDefaultDecisionMakerForHandle(handle);
                         g_protectTaskIssuedHandles.push_back(handle);
                         WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker for connected player %d. hostile=%d explicit_kill_task=disabled.",
                             handle, assignment.playerHandle, assignment.suspectHandle);
@@ -7054,8 +7063,7 @@ namespace
                 // Avoid the native TASK_KILL_CHAR_ON_FOOT constructor here.
                 // GTA's default decision maker is restored instead so its own
                 // combat event system can handle the confirmed attacker.
-                if (g_pedSetDefaultDecisionMaker)
-                    g_pedSetDefaultDecisionMaker(officer);
+                RestoreDefaultDecisionMakerForHandle(handle);
                 g_protectTaskIssuedHandles.push_back(handle);
                 WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker. hostile=%d explicit_kill_task=disabled.",
                     handle, suspectHandle);
