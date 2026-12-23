@@ -7028,7 +7028,7 @@ namespace
                         if (g_pedSetDefaultDecisionMaker)
                             g_pedSetDefaultDecisionMaker(officer);
                         g_protectTaskIssuedHandles.push_back(handle);
-                        WriteLog("INFO", "Backup officer %d delegated defensive response to GTA's native decision maker for connected player %d. hostile=%d.",
+                        WriteLog("INFO", "Backup officer %d delegated defensive response to GTA's native decision maker for connected player %d. hostile=%d explicit_kill_task=disabled.",
                             handle, assignment.playerHandle, assignment.suspectHandle);
                     }
                 }
@@ -7093,7 +7093,7 @@ namespace
                 if (g_pedSetDefaultDecisionMaker)
                     g_pedSetDefaultDecisionMaker(officer);
                 g_protectTaskIssuedHandles.push_back(handle);
-                WriteLog("INFO", "Backup officer %d delegated defensive response to GTA's native decision maker. hostile=%d.",
+                WriteLog("INFO", "Backup officer %d delegated defensive response to GTA's native decision maker. hostile=%d explicit_kill_task=disabled.",
                     handle, suspectHandle);
             }
         }
