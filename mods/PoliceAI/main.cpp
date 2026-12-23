@@ -40,7 +40,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.54, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.55, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -439,7 +439,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.54", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.55", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.52 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -917,7 +917,8 @@ namespace
         if (handle < 0 || !player || !g_getPed)
             return nullptr;
         void* ped = g_getPed(handle);
-        if (!ped || ped == player ||
+        if (!ped || ped == player || !g_getPedRef ||
+            g_getPedRef(ped) != handle ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
             (IsInVehicle(ped) && !allowVehicle) ||
@@ -5470,19 +5471,27 @@ namespace
         }
         else if (g_mode == OfficerMode::Protect)
         {
-            void* attacker = GetAttackerByHandle(g_suspectHandle, player,
+            // GTA can delete or recycle a ped handle between damage attribution
+            // and this controller tick. Resolve the suspect again before combat.
+            const int suspectHandle = g_suspectHandle;
+            void* attacker = GetAttackerByHandle(suspectHandle, player,
                 g_protectVehicleHandle >= 0);
-            bool attackerNearTeam = attacker && DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
-            if (attacker && !attackerNearTeam)
+            const bool targetHandleStillMatches = attacker && g_getPedRef &&
+                g_getPedRef(attacker) == suspectHandle;
+            bool attackerNearTeam = targetHandleStillMatches &&
+                DistanceSquared(PedPosition(player), PedPosition(attacker)) <= 8100.0f;
+            if (targetHandleStillMatches && !attackerNearTeam)
                 for (int handle : g_officers)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (officer && !ScriptCommand(0x0118).I(handle).Run() &&
+                    if (officer && g_getPedRef && g_getPedRef(officer) == handle &&
+                        !ScriptCommand(0x0118).I(handle).Run() &&
                         DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
                     { attackerNearTeam = true; break; }
                 }
-            if (!attacker || !attackerNearTeam)
+            if (!targetHandleStillMatches || !attackerNearTeam)
             {
+                WriteLog("INFO", "Defensive combat cancelled because the suspect handle is no longer valid or the attacker left the team area. suspect=%d.", suspectHandle);
                 SetMode(OfficerMode::Follow);
                 return;
             }
@@ -5492,20 +5501,27 @@ namespace
                 if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
                     continue;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
+                if (!officer || !g_getPedRef || g_getPedRef(officer) != handle ||
+                    ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) ||
                     std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), handle) != g_protectTaskIssuedHandles.end())
                     continue;
+
+                // Re-fetch both entities for each officer so a removed ped
+                // cannot be mistaken for a recycled target during this loop.
+                attacker = GetAttackerByHandle(suspectHandle, player,
+                    g_protectVehicleHandle >= 0);
+                officer = g_getPed(handle);
+                if (!attacker || !officer || g_getPedRef(attacker) != suspectHandle ||
+                    g_getPedRef(officer) != handle || IsInVehicle(officer))
+                    continue;
+
                 if (g_swatTeamActive)
                 {
-                    // Native SWAT rappellers receive their Micro SMG only once
-                    // they are grounded. Reassert the selected weapon immediately
-                    // before the combat task so the task uses weapon 28 rather
-                    // than an old/default weapon selection.
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                 }
-                ScriptCommand(0x05E2).I(handle).I(g_suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
+                ScriptCommand(0x05E2).I(handle).I(suspectHandle).Run(); // native TASK_KILL_CHAR_ON_FOOT
                 g_protectTaskIssuedHandles.push_back(handle);
             }
         }
@@ -6965,8 +6981,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.52 initialized. damage-response script execution is guarded against re-entry.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.52 native backend ready.");
+    logger->Info("Police AI 0.9.55 initialized. combat target handles are revalidated before attack tasks.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.55 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
