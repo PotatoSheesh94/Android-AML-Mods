@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.77, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.78, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -69,9 +69,8 @@ namespace
     constexpr int kM4WeaponType = 31;
     constexpr int kM4WeaponModel = 356;
     constexpr int kCopPedType = 6;
-    // Managed backup officers use a reserved mission ped type, not native
-    // COP type. This prevents GTA's autonomous CCopPed criminal-hunt behavior.
-    // Their police appearance and loadout remain unchanged.
+    // Police backups are constructed as CCopPed instances, then use the reserved
+    // mission ped type outside wanted episodes to suppress autonomous cop hunting.
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4 outside wanted pursuits
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
@@ -516,10 +515,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.77", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.78", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.75 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.78 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -8679,8 +8678,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.69 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.69 native backend ready.");
+    logger->Info("Police AI 0.9.78 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.78 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
