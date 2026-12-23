@@ -1933,6 +1933,8 @@ namespace
 
     void SetMode(OfficerMode mode, int suspect = -1);
     void QueueConvoyOfficer(int handle);
+    bool IsAssignedConvoyOfficer(int handle);
+    std::vector<int> CollectProtectedPlayerHandles(void* player);
 
     void UpdateAutomaticRideAlong(void* player, uint64_t now)
     {
@@ -2285,7 +2287,6 @@ namespace
     void UpdateSharedPlayerRideAlong(void* localPlayer, uint64_t now)
     {
         if (!localPlayer || g_officers.empty() || !g_getPed || !g_getPedRef ||
-            !g_backupPassengerSeats.empty() ||
             g_backupTransportMode == BackupTransportMode::RideWithPlayer)
             return;
 
@@ -2372,6 +2373,11 @@ namespace
                 if (occupiedVehicle >= 0 && GetVehicleDriverHandle(occupiedVehicle) == state.playerHandle)
                     targetVehicleHandle = occupiedVehicle;
             }
+            const bool hasPassengerSeats = targetVehicleHandle >= 0 &&
+                GetVehiclePassengerCapacity(targetVehicleHandle) > 0;
+            if (!policeai::ShouldBoardSharedPlayerVehicle(
+                playerHandleValid, targetVehicleHandle >= 0, hasPassengerSeats))
+                targetVehicleHandle = -1;
 
             if (state.vehicleHandle >= 0 && targetVehicleHandle != state.vehicleHandle)
                 state.disembarking = true;
@@ -2538,10 +2544,15 @@ namespace
                     continue;
                 }
 
-                state.exitIssuedHandles.erase(
-                    std::remove(state.exitIssuedHandles.begin(), state.exitIssuedHandles.end(), officerHandle),
-                    state.exitIssuedHandles.end());
-                state.exitIssuedAtMs.clear();
+                const auto staleExit = std::find(state.exitIssuedHandles.begin(),
+                    state.exitIssuedHandles.end(), officerHandle);
+                if (staleExit != state.exitIssuedHandles.end())
+                {
+                    const size_t staleIndex = (size_t)(staleExit - state.exitIssuedHandles.begin());
+                    state.exitIssuedHandles.erase(staleExit);
+                    if (staleIndex < state.exitIssuedAtMs.size())
+                        state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + staleIndex);
+                }
                 for (size_t seat = 0; seat < (size_t)passengerCapacity; ++seat)
                 {
                     if (reserved[seat] || !IsVehiclePassengerSeatFree(state.vehicleHandle, (int)seat))
@@ -2571,10 +2582,12 @@ namespace
         // assigned squad are removed only after every tracked rider is out.
         g_sharedPlayerRideAlongStates.erase(
             std::remove_if(g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
-                [](const SharedPlayerRideAlongState& state)
+                [&](const SharedPlayerRideAlongState& state)
                 {
-                    return state.vehicleHandle < 0 && state.trackedOfficerHandles.empty() &&
-                        state.pendingHandles.empty() && state.playerHandle < 0;
+                    const bool stillActive = std::find(activeRemotePlayers.begin(),
+                        activeRemotePlayers.end(), state.playerHandle) != activeRemotePlayers.end();
+                    return !stillActive && state.vehicleHandle < 0 &&
+                        state.trackedOfficerHandles.empty() && state.pendingHandles.empty();
                 }),
             g_sharedPlayerRideAlongStates.end());
     }
