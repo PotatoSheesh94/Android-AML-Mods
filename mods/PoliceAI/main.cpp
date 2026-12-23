@@ -1243,91 +1243,6 @@ namespace
         return driverHandle;
     }
 
-    int FindNearestAirSupportTarget(void* player, float maxDistance, int& targetVehicleHandle)
-    {
-        targetVehicleHandle = -1;
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
-            return -1;
-
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return -1;
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
-            return -1;
-
-        const Vec3 origin = PedPosition(player);
-        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        const int playerVehicleHandle =
-            playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
-        float bestDistance = maxDistance * maxDistance;
-        int bestHandle = -1;
-
-        for (int i = 0; i < size; ++i)
-        {
-            if (map[i] < 0)
-                continue;
-            const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
-                continue;
-
-            void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
-                continue;
-
-            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            const bool gangPed = pedType >= kFirstGangPedType && pedType <= kLastGangPedType;
-            if (!gangPed && pedType != kCriminalPedType)
-                continue;
-
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance >= bestDistance)
-                continue;
-
-            const int candidateVehicleHandle =
-                IsInVehicle(ped) ? GetPedVehicleHandle(handle) : -1;
-            if (candidateVehicleHandle >= 0 &&
-                (candidateVehicleHandle == playerVehicleHandle ||
-                 candidateVehicleHandle == g_backupVehicleHandle ||
-                 candidateVehicleHandle == g_cruiserHandle))
-                continue;
-            if (candidateVehicleHandle >= 0)
-            {
-                const int targetDriverHandle = GetVehicleDriverHandle(candidateVehicleHandle);
-                void* targetDriver = targetDriverHandle >= 0 && g_getPed
-                    ? g_getPed(targetDriverHandle) : nullptr;
-                if (targetDriver &&
-                    (*(int32_t*)((uint8_t*)targetDriver + kPedType) <= 3 ||
-                     *(int32_t*)((uint8_t*)targetDriver + kPedType) == kCopPedType ||
-                     IsOfficerHandle(targetDriverHandle)))
-                    continue;
-            }
-            bool managedConvoyVehicle = false;
-            if (candidateVehicleHandle >= 0)
-            {
-                for (const ConvoyCruiser& cruiser : g_convoyCruisers)
-                {
-                    if (cruiser.vehicleHandle == candidateVehicleHandle)
-                    {
-                        managedConvoyVehicle = true;
-                        break;
-                    }
-                }
-            }
-            if (managedConvoyVehicle)
-                continue;
-
-            bestDistance = distance;
-            bestHandle = handle;
-            targetVehicleHandle = candidateVehicleHandle;
-        }
-        return bestHandle;
-    }
-
     // Resolve the player's actual vehicle using both GTA's player-vehicle
     // helper and the vehicle pointer stored on the player ped. The action
     // handler and the recurring convoy controller must share this exact
@@ -2624,9 +2539,21 @@ namespace
 
         FireAirSupportGun(player, helicopterPosition, now);
 
+        // Air support is protection-only. It may engage only a pedestrian
+        // whose damage attribution confirms an attack on the player or a
+        // managed backup officer. Never scan gang or criminal ped types.
         int suspectVehicleHandle = -1;
-        const int suspectHandle = DistanceSquared(helicopterPosition, PedPosition(player)) < 10000.0f
-            ? FindNearestAirSupportTarget(player, 60.0f, suspectVehicleHandle) : -1;
+        int suspectHandle = -1;
+        if (DistanceSquared(helicopterPosition, PedPosition(player)) < 10000.0f)
+        {
+            suspectHandle = FindNearestAttacker(player, 80.0f);
+            for (size_t i = 0; suspectHandle < 0 && i < g_officers.size(); ++i)
+            {
+                void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
+                if (officer)
+                    suspectHandle = FindNearestAttacker(officer, 60.0f);
+            }
+        }
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const int playerVehicleHandle = playerHandle >= 0
             ? GetPedVehicleHandle(playerHandle) : -1;
@@ -2648,7 +2575,7 @@ namespace
             g_airSupportTargetVehicleHandle = suspectVehicleHandle;
             g_airSupportFollowingPlayer = false;
             g_airSupportLastOrderMs = now;
-            WriteLog("INFO", "Maverick air support engaged hostile gang/criminal pedestrian with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
+            WriteLog("INFO", "Maverick air support engaging a damage-confirmed attacker with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
                 g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
         }
         else if (suspectHandle < 0 &&
