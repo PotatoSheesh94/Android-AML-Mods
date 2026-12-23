@@ -9,7 +9,7 @@
 
 ## Police AI 0.9.59: shared protection for connected SA:COOP players
 
-- The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy in the same GTA area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
+- The protection controller enumerates the local player and every live, streamed SA:COOP remote player copy regardless of interior area. Remote identity is checked by PLAYER2 ped type 1, not by skin model.
 - Follow and Guard modes distribute managed officers across those players in a stable round-robin assignment. Officers no longer all follow or guard only the local player.
 - Automatic hostile-NPC awareness evaluates each protected player's nearby area independently using GTA's live acquaintance relationships. Ambient gang members, criminals, and hostile mission actors remain eligible when GTA marks them hostile.
 - Each hostile NPC can be claimed by only one player squad during a scan. If several squads are protecting different players, they select distinct nearby hostile targets instead of all chasing the same NPC. Squads without a nearby hostile continue following their assigned player.
