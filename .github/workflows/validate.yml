@@ -268,11 +268,11 @@ jobs:
           assert "ScriptCommand(0x0687).I(officerHandle).Run()" in defense_block
           assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" in defense_block, "Collision cleanup must restore the default decision maker only on the edge-triggered path"
           assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("RestoreDefaultDecisionMakerForHandle(officerHandle)")
+          crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "HookObjectRender" in source and "+ 0x20" in source
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_OBJECT_RENDER)" in source
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_VEHICLE_UPGRADE)" in source
           assert "object_render" in crash_logger and "vehicle_upgrade" in crash_logger
-          crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "policeai_crash.log" in crash_logger, "Fatal crash reports must survive normal session log resets"
           assert "SetPoliceCrashContext" in crash_logger and "script_opcode" in crash_logger
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode)" in source
