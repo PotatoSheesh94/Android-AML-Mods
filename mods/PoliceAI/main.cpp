@@ -2435,21 +2435,42 @@ namespace
 
                     auto exitIt = std::find(state.exitIssuedHandles.begin(),
                         state.exitIssuedHandles.end(), officerHandle);
+                    bool issueExit = exitIt == state.exitIssuedHandles.end();
+                    size_t exitIndex = 0;
                     if (exitIt != state.exitIssuedHandles.end())
                     {
-                        const size_t oldExitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
-                        state.exitIssuedHandles.erase(exitIt);
-                        if (oldExitIndex < state.exitIssuedAtMs.size())
-                            state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + oldExitIndex);
-                        if (oldExitIndex < state.exitReservedSeats.size())
-                            state.exitReservedSeats.erase(state.exitReservedSeats.begin() + oldExitIndex);
+                        exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
+                        const bool stalePreviousVehicleExit =
+                            exitIndex < state.exitReservedSeats.size() &&
+                            state.exitReservedSeats[exitIndex] >= 0;
+                        if (stalePreviousVehicleExit)
+                        {
+                            state.exitIssuedHandles.erase(exitIt);
+                            if (exitIndex < state.exitIssuedAtMs.size())
+                                state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + exitIndex);
+                            if (exitIndex < state.exitReservedSeats.size())
+                                state.exitReservedSeats.erase(state.exitReservedSeats.begin() + exitIndex);
+                            exitIt = state.exitIssuedHandles.end();
+                            issueExit = true;
+                        }
+                        else
+                            issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
+                                policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
                     }
-                    ScriptCommand(0x0633).I(officerHandle).Run();
-                    state.exitIssuedHandles.push_back(officerHandle);
-                    state.exitIssuedAtMs.push_back(now);
-                    state.exitReservedSeats.push_back(-1);
-                    WriteLog("INFO", "Shared protection officer leaving remote player's vehicle. officer=%d player=%d vehicle=%d.",
-                        officerHandle, state.playerHandle, state.vehicleHandle);
+                    if (issueExit)
+                    {
+                        ScriptCommand(0x0633).I(officerHandle).Run();
+                        if (exitIt == state.exitIssuedHandles.end())
+                        {
+                            state.exitIssuedHandles.push_back(officerHandle);
+                            state.exitIssuedAtMs.push_back(now);
+                            state.exitReservedSeats.push_back(-1);
+                        }
+                        else
+                            state.exitIssuedAtMs[exitIndex] = now;
+                        WriteLog("INFO", "Shared protection officer leaving remote player's vehicle. officer=%d player=%d vehicle=%d.",
+                            officerHandle, state.playerHandle, state.vehicleHandle);
+                    }
                 }
 
                 bool allOut = state.pendingHandles.empty();
