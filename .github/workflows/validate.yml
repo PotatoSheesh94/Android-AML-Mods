@@ -209,9 +209,13 @@ jobs:
           assert "FindNearestTaskTargetingPed(protectedPlayer, 60.0f, {})" in driveby
           assert "std::fabs(speed) > 200.0f" in driveby
           assert "GetPedVehicleHandle(targetHandle) == vehicleHandle" in driveby
-          assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby
-          assert "GetVehicleDriverHandle(vehicleHandle) == officerHandle" in driveby
+          assert "GetPedVehicleHandle(officerHandle) != vehicleHandle" in driveby or "officerVehicleHandle == vehicleHandle" in driveby
+          assert "ShouldStartPassengerDriveBy" in driveby
+          assert "GetVehicleDriverHandle(vehicleHandle) != officerHandle" in driveby
           assert "FindNearestAttacker(protectedPlayer, 60.0f)" in driveby
+          assert "FindNearestTaskTargetingPed(protectedPlayer, 60.0f, {})" in driveby
+          assert "GetPedVehicleHandle(targetHandle) == vehicleHandle" in driveby
+          assert "speed < 2.0f" not in driveby, "Passenger defense must also work while stopped"
           assert "ScriptCommand(0x0713)" in driveby
           assert "ScriptCommand(0x01B9)" in driveby
           assert "state.originalWeapon" in driveby
