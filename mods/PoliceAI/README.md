@@ -1,10 +1,11 @@
-## Police AI 0.9.43
+## Police AI 0.9.44
 
-- Automatically switches the player's vehicle engine off after LAPD1 leaves the driver seat. The engine is left running if the player changes to a passenger seat or another driver takes over.
-- Hooks the native CVehicle::ProcessDrivingAnims path for LAPD1 only, holding the local player's steering-arm animation steady while preserving the original vehicle-control task. Other NPC drivers and remote player copies continue using the game's normal animation processing.
-- Adds occasional original vehicle idle animations while stopped or moving slowly, including relaxed sitting, in-car talking, and a brief hand tap. These animations have finite durations and do not replace the high-speed driving pose.
-- The presentation controller runs independently of the Police AI backup toggle and only applies while the player model is LAPD1.
-- Source-level verification does not replace in-game testing. Verify engine shutoff, passenger-seat transitions, vehicle controls, idle animation blending, and exit animation cleanup on GTA SA Android 2.11.311, including SA:COOP.
+- Removed the in-car talking animation from LAPD1's vehicle idle choices.
+- LAPD1 now randomly alternates only between the original `CAR/Sit_relaxed` and `CAR/Tap_hand` animations while stopped or moving slowly.
+- Both idle animations are requested as looping tasks with an indefinite duration, so the hand-tap pose no longer ends after 1.8 seconds. The controller occasionally selects another idle pose while the vehicle remains slow or stopped.
+- When vehicle speed rises above 8.0, the idle-pose hold is released and GTA's original driver-animation processing resumes. The native driving-animation hook remains limited to the local LAPD1 player.
+- Engine shutdown after leaving the driver seat is unchanged. Passenger transitions and engine-takeover protection are unchanged.
+- Source-level changes and CI compilation do not replace in-game testing. Verify idle looping, transition back to normal driving animations, steering controls, engine shutdown, and SA:COOP behavior on GTA SA Android 2.11.311.
 
 ## Police AI 0.9.32
 
