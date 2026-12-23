@@ -2368,9 +2368,35 @@ namespace
         return false;
     }
 
+    // Issue a native leave-any-car task only after validating both pool handles,
+    // the live ped identity, health, and current vehicle ownership. Batch callers
+    // are capped at eight officers so one frame cannot flood the SCM task queue.
+    bool IssueGuardedOfficerExit(int officerHandle, int expectedVehicleHandle, uint64_t now)
+    {
+        if (officerHandle < 0 || expectedVehicleHandle < 0 || !g_getPed ||
+            !g_getPedRef || !g_getVehicle || !g_getVehicle(expectedVehicleHandle))
+            return false;
+
+        void* officer = g_getPed(officerHandle);
+        if (!officer || !policeai::IsCurrentPedHandle(
+                officerHandle, g_getPedRef(officer)) ||
+            *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+            ScriptCommand(0x0118).I(officerHandle).Run() ||
+            GetPedVehicleHandle(officerHandle) != expectedVehicleHandle)
+            return false;
+
+        const bool issued = ScriptCommand(0x0633).I(officerHandle).Run();
+        if (issued)
+            WriteLog("INFO", "Guarded simultaneous TASK_LEAVE_ANY_CAR issued. officer=%d vehicle=%d at_ms=%llu.",
+                officerHandle, expectedVehicleHandle, (unsigned long long)now);
+        return issued;
+    }
+
     void IssueBackupArrivalExitTasks(void* car)
     {
-        if (!car || g_backupVehicleHandle < 0 || NowMs() < g_backupNextExitTaskAtMs)
+        const uint64_t now = NowMs();
+        if (!car || g_backupVehicleHandle < 0 || !g_getVehicle ||
+            g_getVehicle(g_backupVehicleHandle) != car)
             return;
 
         const bool awaitingChoice = g_backupTransportMode == BackupTransportMode::AwaitingChoice;
@@ -2401,43 +2427,37 @@ namespace
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
 
+        std::size_t issuedThisFrame = 0;
+        constexpr std::size_t kMaxSimultaneousBackupExits = 8;
         for (int handle : g_backupOfficerHandles)
         {
-            if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
+            if (issuedThisFrame >= kMaxSimultaneousBackupExits)
+                break;
+            if (handle < 0 || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
                 continue;
-            const int occupiedVehicleHandle = GetPedVehicleHandle(handle);
-            if (occupiedVehicleHandle != g_backupVehicleHandle)
-                continue;
-
-            // Once Ride With Me has assigned an officer to the player's vehicle,
-            // the backup-arrival exit scheduler must never issue another exit task
-            // for that officer, even if the dispatch vehicle is still being tracked.
+            // Do not eject officers already adopted into the player's ride.
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
-                (occupiedVehicleHandle == g_rideAlongVehicleHandle ||
+                (g_backupVehicleHandle == g_rideAlongVehicleHandle ||
                  std::find(g_rideAlongBoardedHandles.begin(), g_rideAlongBoardedHandles.end(), handle) != g_rideAlongBoardedHandles.end()))
                 continue;
-
             if (std::find(g_backupArrivalExitIssuedHandles.begin(),
                 g_backupArrivalExitIssuedHandles.end(), handle) != g_backupArrivalExitIssuedHandles.end())
                 continue;
-
-            // TASK_LEAVE_ANY_CAR (SCM 0633) needs only the ped handle.
-            // Avoid passing the backup vehicle handle to TASK_LEAVE_CAR here.
-            WriteLog("INFO", "Issuing native TASK_LEAVE_ANY_CAR for backup officer. ped=%d vehicle=%d.",
-                handle, g_backupVehicleHandle);
-            ScriptCommand(0x0633).I(handle).Run();
+            if (!IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now))
+                continue;
+            ++issuedThisFrame;
             g_backupArrivalExitIssuedHandles.push_back(handle);
-            g_backupNextExitTaskAtMs = NowMs() + 1200;
+            g_backupNextExitTaskAtMs = now;
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
             {
                 g_rideAlongExitIssuedHandles.push_back(handle);
-                g_rideAlongExitIssuedAtMs.push_back(NowMs());
+                g_rideAlongExitIssuedAtMs.push_back(now);
             }
-            WriteLog("INFO", "Native TASK_LEAVE_ANY_CAR issued for backup officer. ped=%d transport=%d.",
-                handle, (int)g_backupTransportMode);
-            return;
         }
+        if (issuedThisFrame > 0)
+            WriteLog("INFO", "Backup arrival disembark batch completed in one game tick. issued=%zu limit=%zu vehicle=%d.",
+                issuedThisFrame, kMaxSimultaneousBackupExits, g_backupVehicleHandle);
     }
 
     void OrderRideAlong(void* player)
@@ -2670,15 +2690,14 @@ namespace
         if (!playerStillDrivingRideAlong)
         {
             g_lastRideAlongOrderMs = 0;
-            // One failed driver query must not eject the crew. Require the
-            // player to be out of the driver seat for a full 1.5 seconds.
-            if (!g_rideAlongPlayerExited)
-            {
-                if (!g_rideAlongNotDrivingSinceMs)
-                    g_rideAlongNotDrivingSinceMs = now;
-                if (!policeai::HasTimedOut(now, g_rideAlongNotDrivingSinceMs, 1500))
-                    return;
-            }
+            // Require two independent indications that the player has left
+            // the tracked vehicle. This avoids ejection on a transient seat-query
+            // mismatch without adding an artificial 1.5-second delay.
+            const bool playerConfirmedExited = playerHandle >= 0 &&
+                GetPedVehicleHandle(playerHandle) != g_rideAlongVehicleHandle &&
+                (!vehicle || currentVehicleHandle != g_rideAlongVehicleHandle);
+            if (!g_rideAlongPlayerExited && !playerConfirmedExited)
+                return;
             if (!g_rideAlongPlayerExited && g_rideAlongVehicleHandle >= 0)
             {
                 g_rideAlongPlayerExited = true;
@@ -2724,32 +2743,39 @@ namespace
             }
             if (g_rideAlongPlayerExited && now >= g_rideAlongNextExitTaskAtMs)
             {
-                for (int handle : g_rideAlongBoardedHandles)
+                std::size_t issuedThisFrame = 0;
+                constexpr std::size_t kMaxSimultaneousRideAlongExits = 8;
+                if (g_getVehicle && g_getVehicle(g_rideAlongVehicleHandle))
                 {
-                    void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (!officer || ScriptCommand(0x0118).I(handle).Run() ||
-                        GetPedVehicleHandle(handle) != g_rideAlongVehicleHandle)
-                        continue;
-                    auto issued = std::find(g_rideAlongExitIssuedHandles.begin(),
-                        g_rideAlongExitIssuedHandles.end(), handle);
-                    if (issued != g_rideAlongExitIssuedHandles.end())
+                    for (int handle : g_rideAlongBoardedHandles)
                     {
-                        const size_t index = (size_t)(issued - g_rideAlongExitIssuedHandles.begin());
-                        if (index < g_rideAlongExitIssuedAtMs.size() &&
-                            !policeai::HasTimedOut(now, g_rideAlongExitIssuedAtMs[index], 2600))
+                        if (issuedThisFrame >= kMaxSimultaneousRideAlongExits)
+                            break;
+                        if (GetPedVehicleHandle(handle) != g_rideAlongVehicleHandle)
                             continue;
-                        g_rideAlongExitIssuedHandles.erase(issued);
-                        if (index < g_rideAlongExitIssuedAtMs.size())
-                            g_rideAlongExitIssuedAtMs.erase(g_rideAlongExitIssuedAtMs.begin() + index);
+                        auto issued = std::find(g_rideAlongExitIssuedHandles.begin(),
+                            g_rideAlongExitIssuedHandles.end(), handle);
+                        if (issued != g_rideAlongExitIssuedHandles.end())
+                        {
+                            const size_t index = (size_t)(issued - g_rideAlongExitIssuedHandles.begin());
+                            if (index < g_rideAlongExitIssuedAtMs.size() &&
+                                !policeai::HasTimedOut(now, g_rideAlongExitIssuedAtMs[index], 2600))
+                                continue;
+                            g_rideAlongExitIssuedHandles.erase(issued);
+                            if (index < g_rideAlongExitIssuedAtMs.size())
+                                g_rideAlongExitIssuedAtMs.erase(g_rideAlongExitIssuedAtMs.begin() + index);
+                        }
+                        if (!IssueGuardedOfficerExit(handle, g_rideAlongVehicleHandle, now))
+                            continue;
+                        g_rideAlongExitIssuedHandles.push_back(handle);
+                        g_rideAlongExitIssuedAtMs.push_back(now);
+                        ++issuedThisFrame;
                     }
-                    ScriptCommand(0x0633).I(handle).Run();
-                    g_rideAlongExitIssuedHandles.push_back(handle);
-                    g_rideAlongExitIssuedAtMs.push_back(now);
-                    g_rideAlongNextExitTaskAtMs = now + 1200;
-                    WriteLog("INFO", "Ride-along officer exit task issued or retried after player exited. officer=%d vehicle=%d.",
-                        handle, g_rideAlongVehicleHandle);
-                    return;
                 }
+                g_rideAlongNextExitTaskAtMs = now;
+                if (issuedThisFrame > 0)
+                    WriteLog("INFO", "Ride-along disembark batch completed in one game tick. issued=%zu limit=%zu vehicle=%d.",
+                        issuedThisFrame, kMaxSimultaneousRideAlongExits, g_rideAlongVehicleHandle);
             }
             if (g_rideAlongPlayerExited)
             {
@@ -3253,15 +3279,16 @@ namespace
                 playerHandleValid, targetVehicleHandle >= 0, hasPassengerSeats))
                 targetVehicleHandle = -1;
 
-            // A transient SA:COOP seat/vehicle query mismatch must not eject
-            // the squad. Require the remote player to remain out of the driver
-            // seat briefly, matching the local Ride With Me stability guard.
+            // Keep the squad seated if the remote player is still in the
+            // tracked vehicle, even as a passenger. Once their live ped handle
+            // confirms they have left it, disembark immediately.
             if (state.vehicleHandle >= 0 && targetVehicleHandle < 0 && playerHandleValid)
             {
-                if (!state.notDrivingSinceMs)
-                    state.notDrivingSinceMs = now;
-                if (!policeai::HasTimedOut(now, state.notDrivingSinceMs, 1500))
+                const int occupiedVehicleHandle = GetPedVehicleHandle(state.playerHandle);
+                if (occupiedVehicleHandle == state.vehicleHandle)
                     targetVehicleHandle = state.vehicleHandle;
+                else
+                    state.notDrivingSinceMs = 0;
             }
             else if (targetVehicleHandle >= 0)
                 state.notDrivingSinceMs = 0;
@@ -3295,40 +3322,43 @@ namespace
 
             if (state.disembarking && state.vehicleHandle >= 0)
             {
-                for (int officerHandle : state.trackedOfficerHandles)
+                std::size_t issuedThisFrame = 0;
+                constexpr std::size_t kMaxSimultaneousSharedExits = 8;
+                if (g_getVehicle && g_getVehicle(state.vehicleHandle))
                 {
-                    void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-                    if (!officer || ScriptCommand(0x0118).I(officerHandle).Run() ||
-                        GetPedVehicleHandle(officerHandle) != state.vehicleHandle)
-                        continue;
+                    for (int officerHandle : state.trackedOfficerHandles)
+                    {
+                        if (issuedThisFrame >= kMaxSimultaneousSharedExits)
+                            break;
+                        if (GetPedVehicleHandle(officerHandle) != state.vehicleHandle)
+                            continue;
 
-                    auto exitIt = std::find(state.exitIssuedHandles.begin(),
-                        state.exitIssuedHandles.end(), officerHandle);
-                    bool issueExit = exitIt == state.exitIssuedHandles.end();
-                    size_t exitIndex = 0;
-                    if (exitIt != state.exitIssuedHandles.end())
-                    {
-                        exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
-                        const bool stalePreviousVehicleExit =
-                            exitIndex < state.exitReservedSeats.size() &&
-                            state.exitReservedSeats[exitIndex] >= 0;
-                        if (stalePreviousVehicleExit)
+                        auto exitIt = std::find(state.exitIssuedHandles.begin(),
+                            state.exitIssuedHandles.end(), officerHandle);
+                        bool issueExit = exitIt == state.exitIssuedHandles.end();
+                        size_t exitIndex = 0;
+                        if (exitIt != state.exitIssuedHandles.end())
                         {
-                            state.exitIssuedHandles.erase(exitIt);
-                            if (exitIndex < state.exitIssuedAtMs.size())
-                                state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + exitIndex);
-                            if (exitIndex < state.exitReservedSeats.size())
-                                state.exitReservedSeats.erase(state.exitReservedSeats.begin() + exitIndex);
-                            exitIt = state.exitIssuedHandles.end();
-                            issueExit = true;
+                            exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
+                            const bool stalePreviousVehicleExit =
+                                exitIndex < state.exitReservedSeats.size() &&
+                                state.exitReservedSeats[exitIndex] >= 0;
+                            if (stalePreviousVehicleExit)
+                            {
+                                state.exitIssuedHandles.erase(exitIt);
+                                if (exitIndex < state.exitIssuedAtMs.size())
+                                    state.exitIssuedAtMs.erase(state.exitIssuedAtMs.begin() + exitIndex);
+                                if (exitIndex < state.exitReservedSeats.size())
+                                    state.exitReservedSeats.erase(state.exitReservedSeats.begin() + exitIndex);
+                                exitIt = state.exitIssuedHandles.end();
+                                issueExit = true;
+                            }
+                            else
+                                issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
+                                    policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
                         }
-                        else
-                            issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
-                                policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
-                    }
-                    if (issueExit)
-                    {
-                        ScriptCommand(0x0633).I(officerHandle).Run();
+                        if (!issueExit || !IssueGuardedOfficerExit(officerHandle, state.vehicleHandle, now))
+                            continue;
                         if (exitIt == state.exitIssuedHandles.end())
                         {
                             state.exitIssuedHandles.push_back(officerHandle);
@@ -3337,10 +3367,12 @@ namespace
                         }
                         else
                             state.exitIssuedAtMs[exitIndex] = now;
-                        WriteLog("INFO", "Shared protection officer leaving remote player's vehicle. officer=%d player=%d vehicle=%d.",
-                            officerHandle, state.playerHandle, state.vehicleHandle);
+                        ++issuedThisFrame;
                     }
                 }
+                if (issuedThisFrame > 0)
+                    WriteLog("INFO", "Remote-player squad disembark batch completed in one game tick. player=%d issued=%zu limit=%zu vehicle=%d.",
+                        state.playerHandle, issuedThisFrame, kMaxSimultaneousSharedExits, state.vehicleHandle);
 
                 bool allOut = state.pendingHandles.empty();
                 for (int officerHandle : state.trackedOfficerHandles)
