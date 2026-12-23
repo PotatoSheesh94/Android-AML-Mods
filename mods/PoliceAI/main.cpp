@@ -3218,8 +3218,6 @@ namespace
     {
         const float radii[] = {8.0f, 14.0f, 20.0f, 26.0f, 32.0f};
         constexpr int kDirectionCount = 16;
-        constexpr float kMinNodeSeparationSquared = 8.0f * 8.0f;
-        constexpr float kMaxPlayerDistanceSquared = 38.0f * 38.0f;
         float bestScore = std::numeric_limits<float>::max();
         bool found = false;
         for (float radius : radii)
