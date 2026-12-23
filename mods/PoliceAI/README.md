@@ -54,6 +54,14 @@
 - This avoids spawning cars inside buildings or cancelling backup just because the player is away from a road.
 - In-game verification is required in interiors, on beaches, in remote countryside, on mountain terrain, and in normal city streets. Confirm officers appear nearby, follow correctly, and defend the player without clipping or spawning inside geometry.
 
+## Police AI 0.9.54: ambient hostile NPC awareness
+
+- Preemptive threat detection now checks GTA's live acquaintance relationships for all pedestrian types, not only mission actors. Ambient non-mission gang members and criminal NPCs are eligible when GTA marks them as wanted or hated by the local player, SA:COOP player slots, or the backup officer group.
+- Neutral civilians and neutral pedestrians are not attacked just because they are nearby or carry a criminal-looking model. Player ped types, police, and managed backup officers remain excluded.
+- The scan includes hostile NPCs currently inside vehicles as well as on foot. The native combat task is responsible for engaging the selected hostile ped.
+- The existing damage-confirmed fallback remains active for attacks that do not produce a hostile relationship match.
+- In-game testing is still required for ambient gang rivalries, hostile NPCs in vehicles, mission enemies, friendly story characters, and SA:COOP player copies using different skins.
+
 ## Police AI 0.9.53: preemptive hostile threat awareness
 
 - Backup officers now scan for nearby hostile mission actors before the player or team takes damage. Mission actors are eligible only when GTA's live acquaintance table marks them as wanted or hated by the player, a SA:COOP player ped type, or the managed backup group. Friendly mission actors remain excluded.
