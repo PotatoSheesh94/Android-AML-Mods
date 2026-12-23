@@ -1,3 +1,9 @@
+## Police AI 0.9.71: FBI MP5 weapon visibility
+
+- Added the GTA MP5 weapon model (model 353) to the FBI backup streaming requirements. Previously, the FBI agent ped and MP5 weapon type were created without explicitly requesting and waiting for the MP5 world model, which could leave the gun invisible while its firing logic still worked.
+- FBI dispatch now requests model 353 and waits for GTA to report it loaded before spawning and equipping the agents. Existing FBI weapon type 29, ammunition, accuracy, and combat skill are preserved.
+- Added CI source-contract checks for the MP5 weapon type, model ID, and dispatch streaming gate.
+
 ## Police AI 0.9.70: defensive combat crash mitigation
 
 - Removed direct `TASK_KILL_CHAR_ON_FOOT` (SCM 05E2) issuance from the automatic defensive-response controller. The crash report showed a native SIGSEGV immediately after a confirmed attacker was detected, making the complex native kill-task transition the leading suspect.
