@@ -619,10 +619,6 @@ namespace
         if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return;
 
-        // SA:COOP already replicates CPed::bDontDragMeOutCar as F_NO_DRAG.
-        // Reuse that harmless flag as a backup identity marker for map blips.
-        *(uint32_t*)((uint8_t*)ped + kPedFlags) |= policeai::kBackupOfficerSyncMarker;
-
         // Native GTA SA SCM fields consumed directly by the weapon tasks:
         // 02E2 = SET_CHAR_ACCURACY, 07DD = SET_CHAR_SHOOT_RATE,
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro, 3 cop).
@@ -6691,12 +6687,6 @@ namespace
     }
 
 
-    bool IsTrackedLocalBackupOfficer(int handle)
-    {
-        return std::find(g_officers.begin(), g_officers.end(), handle) != g_officers.end() ||
-            std::find(g_backupRappelHandles.begin(), g_backupRappelHandles.end(), handle) != g_backupRappelHandles.end();
-    }
-
     void RemoveBackupOfficerBlip(int blipHandle)
     {
         if (blipHandle >= 0)
@@ -6709,68 +6699,34 @@ namespace
             return;
         g_nextBackupBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
 
-        if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
-            return;
-        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool)
-            return;
-        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
-        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!g_getPed || !g_getPedRef)
             return;
 
         std::vector<int> candidates;
-        candidates.reserve(g_officers.size() + g_backupRappelHandles.size() + 8);
-        auto addCandidate = [&](int handle, bool localManaged)
+        candidates.reserve(g_officers.size() + g_backupRappelHandles.size());
+        auto addCandidate = [&](int handle)
         {
             if (handle < 0)
                 return;
             void* ped = g_getPed(handle);
-            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)))
-                return;
-
-            const int model = *(int16_t*)((uint8_t*)ped + kPedModel);
-            const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            uint32_t* flags = (uint32_t*)((uint8_t*)ped + kPedFlags);
-            if (localManaged)
-                *flags |= policeai::kBackupOfficerSyncMarker;
-
-            if (!(*flags & policeai::kBackupOfficerSyncMarker) ||
+            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
                 return;
 
-            if (!localManaged)
-            {
-                int weapon = -1;
-                ScriptCommand(0x0470).I(handle).Out(&weapon).Run(); // GET_CHAR_CURRENT_WEAPON
-                if (!policeai::IsBackupOfficerBlipSignature(model, pedType, weapon))
-                    return;
-            }
-            else if (!policeai::IsBackupOfficerBlipModel(model))
-            {
+            const int model = *(int16_t*)((uint8_t*)ped + kPedModel);
+            if (!policeai::IsBackupOfficerBlipModel(model))
                 return;
-            }
 
             if (std::find(candidates.begin(), candidates.end(), handle) == candidates.end())
                 candidates.push_back(handle);
         };
 
+        // Police AI creates blips only for its own backup officers. SA:COOP
+        // creates remote-player blips from the synchronized X_BACKUP marker.
         for (int handle : g_officers)
-            addCandidate(handle, true);
+            addCandidate(handle);
         for (int handle : g_backupRappelHandles)
-            addCandidate(handle, true);
-
-        // SA:COOP mirrors backup peds as local civilian-class peds. Its
-        // existing F_NO_DRAG state carries our marker bit to every client.
-        for (int index = 0; index < size; ++index)
-        {
-            if (map[index] < 0)
-                continue;
-            const int handle = (index << 8) | (uint8_t)map[index];
-            if (IsTrackedLocalBackupOfficer(handle))
-                continue;
-            addCandidate(handle, false);
-        }
+            addCandidate(handle);
 
         for (auto it = g_backupOfficerBlips.begin(); it != g_backupOfficerBlips.end();)
         {
