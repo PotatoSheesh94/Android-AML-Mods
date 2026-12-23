@@ -1268,7 +1268,7 @@ namespace
                 driverType == kCopPedType)
                 continue;
             if (policeai::IsMissionPedType(driverType) &&
-                !IsHostileMissionPedTypeToBackup(driverType))
+                !IsHostilePedTypeToBackup(driverType))
                 continue;
 
             bestDistance = distance;
