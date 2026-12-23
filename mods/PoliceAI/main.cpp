@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.71, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.72, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -102,6 +102,13 @@ namespace
     {
         int officerHandle = -1;
         uint64_t lastIssuedAtMs = 0;
+    };
+
+    struct ProtectedPlayerVehicle
+    {
+        int vehicleHandle = -1;
+        int playerHandle = -1;
+        uint64_t lastSeenMs = 0;
     };
 
     struct SharedProtectionAssignment
@@ -401,6 +408,7 @@ namespace
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
+    std::vector<ProtectedPlayerVehicle> g_protectedPlayerVehicles;
     std::vector<SharedPlayerRideAlongState> g_sharedPlayerRideAlongStates;
     std::vector<SharedOfficerSquad> g_sharedOfficerSquads;
     size_t g_sharedSquadNextAssignmentStartIndex = 0;
@@ -498,10 +506,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.71", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.72", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.69 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.72 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -1168,6 +1176,65 @@ namespace
         return players;
     }
 
+    // Remember vehicles occupied by every local and remote SA:COOP player.
+    // GTA can eject a driver before the next damage-response scan.
+    void UpdateProtectedPlayerVehicleHistory(void* localPlayer, uint64_t now)
+    {
+        const std::vector<int> players = CollectProtectedPlayerHandles(localPlayer);
+        for (int playerHandle : players)
+        {
+            const int vehicleHandle = GetPedVehicleHandle(playerHandle);
+            if (vehicleHandle < 0 || !g_getVehicle || !g_getVehicle(vehicleHandle)) continue;
+            auto entry = std::find_if(g_protectedPlayerVehicles.begin(), g_protectedPlayerVehicles.end(),
+                [vehicleHandle](const ProtectedPlayerVehicle& item) { return item.vehicleHandle == vehicleHandle; });
+            if (entry == g_protectedPlayerVehicles.end()) g_protectedPlayerVehicles.push_back({vehicleHandle, playerHandle, now});
+            else { entry->playerHandle = playerHandle; entry->lastSeenMs = now; }
+        }
+        constexpr uint64_t kProtectedVehicleGraceMs = 10000;
+        g_protectedPlayerVehicles.erase(std::remove_if(g_protectedPlayerVehicles.begin(), g_protectedPlayerVehicles.end(),
+            [now](const ProtectedPlayerVehicle& item)
+            {
+                return !policeai::ShouldRetainProtectedVehicle(now, item.lastSeenMs, kProtectedVehicleGraceMs) ||
+                    (g_getVehicle && !g_getVehicle(item.vehicleHandle));
+            }), g_protectedPlayerVehicles.end());
+    }
+
+    bool IsProtectedPlayerVehicle(int vehicleHandle)
+    {
+        for (const ProtectedPlayerVehicle& item : g_protectedPlayerVehicles)
+            if (item.vehicleHandle == vehicleHandle) return true;
+        return false;
+    }
+
+    // Clear GTA's pending damage event when a protected player or their recently
+    // occupied vehicle hits an officer, preventing default AI retaliation.
+    bool SuppressProtectedPlayerDamageResponse(int officerHandle, const std::vector<int>& players)
+    {
+        bool damagedByProtectedSource = false;
+        for (int playerHandle : players)
+        {
+            void* protectedPed = g_getPed ? g_getPed(playerHandle) : nullptr;
+            if (!protectedPed || !g_getPedRef || !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed))) continue;
+            if (ScriptCommand(0x051A).I(officerHandle).I(playerHandle).Run())
+            { damagedByProtectedSource = true; break; }
+        }
+        if (!damagedByProtectedSource)
+        {
+            for (const ProtectedPlayerVehicle& item : g_protectedPlayerVehicles)
+            {
+                if (!g_getVehicle || !g_getVehicle(item.vehicleHandle)) continue;
+                if (ScriptCommand(0x051B).I(officerHandle).I(item.vehicleHandle).Run())
+                { damagedByProtectedSource = true; break; }
+            }
+        }
+        if (policeai::ShouldSuppressPlayerDamageResponse(damagedByProtectedSource, false))
+        {
+            ScriptCommand(0x054E).I(officerHandle).Run();
+            return true;
+        }
+        return false;
+    }
+
     std::vector<int> GetSharedSquadOfficerHandles(int playerHandle)
     {
         const auto squad = std::find_if(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
@@ -1367,7 +1434,7 @@ namespace
                 continue;
 
             const int candidateHandle = (index << 8) | (uint8_t)map[index];
-            if (candidateHandle == playerVehicleHandle ||
+            if (candidateHandle == playerVehicleHandle || IsProtectedPlayerVehicle(candidateHandle) ||
                 candidateHandle == g_backupVehicleHandle ||
                 candidateHandle == g_cruiserHandle ||
                 candidateHandle == g_airSupportVehicleHandle)
@@ -5940,12 +6007,19 @@ namespace
             now - g_lastAutomaticDefenseScanMs < 200)
             return;
         g_lastAutomaticDefenseScanMs = now;
+        UpdateProtectedPlayerVehicleHistory(player, now);
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
 
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
             if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
+            if (SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
+            {
+                WriteLog("INFO", "Ignored collision damage from a protected local/remote SA:COOP player. officer=%d.", officerHandle);
+                continue;
+            }
             int attackingVehicleHandle = -1;
             const int vehicleDriverHandle = FindNearestVehicleAttacker(officer, 55.0f, attackingVehicleHandle);
             if (vehicleDriverHandle >= 0)
