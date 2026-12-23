@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.37, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.38, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -413,10 +413,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.37", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.38", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.37 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.38 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -2907,11 +2907,9 @@ namespace
 
         int model = 0;
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
-        // Do not borrow another Police AI response/escort vehicle. Overflow
-        // officers may use ordinary unoccupied world traffic vehicles only.
-        if (model == kLAPDCruiserModel || model == kFBIRancherModel ||
-            model == kSWATEnforcerModel || model == kPoliceMaverickModel ||
-            model == kMilitaryPatriotModel)
+        // Officers only take police ground vehicles, never civilian cars.
+        if (model != kLAPDCruiserModel && model != kFBIRancherModel &&
+            model != kSWATEnforcerModel && model != kMilitaryPatriotModel)
             return false;
 
         if (GetVehicleDriverHandle(vehicleHandle) >= 0)
@@ -3529,8 +3527,8 @@ namespace
             if (!g_convoyPoolWarning)
             {
                 g_convoyPoolWarning = true;
-                Toast("Police AI: no unoccupied civilian vehicle nearby. Officers are waiting.");
-                WriteLog("INFO", "No unoccupied civilian vehicle within range. officer=%d pending=%zu.",
+                Toast("Police AI: no empty police vehicle nearby. Officers are waiting.");
+                WriteLog("INFO", "No empty police vehicle within range. officer=%d pending=%zu.",
                     officerHandle, g_convoyPendingOfficerHandles.size());
             }
             return;
@@ -3553,7 +3551,7 @@ namespace
         WriteLog("INFO", "Assigned backup officer to available world vehicle. officer=%d ped_model=%d vehicle_model=%d vehicle=%d formation_slot=%d created=%d remaining_pending=%zu.",
             officerHandle, pendingPedModel, availableVehicleModel, availableVehicleHandle,
             formationSlot, createdEscortVehicle ? 1 : 0, g_convoyPendingOfficerHandles.size());
-        Toast("Found an unoccupied civilian vehicle. Officer is taking the wheel.");
+        Toast("Found an empty police vehicle. Officer is taking the wheel.");
     }
 
     bool AdoptPatrolCruiser(void* player, uint64_t now)
@@ -5941,6 +5939,15 @@ namespace
                 g_rideAlongPlayerExited = false;
                 g_lastRideAlongOrderMs = 0;
                 g_backupPatrolWanderIssued = false;
+                // Cancel a dispatch drive still under way. Otherwise its seat
+                // retries and the escort exit orders fight each other.
+                if (g_backupVehicleHandle >= 0 && !g_backupArrivalHandled && !g_backupIsHelicopter)
+                {
+                    g_backupArrivalHandled = true;
+                    g_backupArrivalHandledAtMs = NowMs();
+                    g_backupNextExitTaskAtMs = NowMs();
+                    ScriptCommand(0x00A9).I(g_backupVehicleHandle).Run();
+                }
                 for (int handle : g_officers)
                 {
                     QueueConvoyOfficer(handle);
@@ -6397,8 +6404,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.37 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.37 native backend ready.");
+    logger->Info("Police AI 0.9.38 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.38 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
