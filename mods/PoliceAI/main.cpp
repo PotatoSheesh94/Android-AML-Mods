@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.51, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.52, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -435,10 +435,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.51", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.52", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.51 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.52 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -6513,8 +6513,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.51 initialized. LAPD1 vehicle idle poses now play as finite one-shot animations.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.51 native backend ready.");
+    logger->Info("Police AI 0.9.52 initialized. damage-response script execution is guarded against re-entry.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.52 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
