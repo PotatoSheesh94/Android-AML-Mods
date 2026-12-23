@@ -460,7 +460,7 @@ jobs:
           assert 'ScriptCommand(0x054E).I(officerHandle).Run()' not in defense, 'Do not erase hostile damage attribution before the response is assigned'
           assert 'assignment.lastConfirmedAtMs = now' in controller, 'Refresh the bounded hostile confirmation window when damage remains attributed'
           attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
-          attacker_end = source.index('bool IsInVehicle(void* ped);', attacker_start)
+          attacker_end = source.index('bool IsPedTaskTargetingPed', attacker_start)
           attacker_scan = source[attacker_start:attacker_end]
           assert 'IsInVehicle(ped)' not in attacker_scan, 'Damage-confirmed shooters inside vehicles must remain eligible'
           voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
