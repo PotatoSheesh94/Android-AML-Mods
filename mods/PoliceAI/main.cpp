@@ -6396,9 +6396,12 @@ namespace
                 officerHandle) != g_collisionResponseClearedHandles.end();
             if (policeai::ShouldClearCollisionRetaliationTasks(true, alreadyCleared))
             {
+                // The default decision maker is assigned when each backup ped
+                // is created. Do not call CPed::SetPedDefaultDecisionMaker again
+                // from inside collision processing, where the ped may be in a
+                // transient damage/task state. Clearing the queued task is enough.
                 ScriptCommand(0x0687).I(officerHandle).Run();
-                RestoreDefaultDecisionMakerForHandle(officerHandle);
-                WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once for this damage event. officer=%d.",
+                WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once without re-entering the native decision-maker. officer=%d.",
                     officerHandle);
             }
         }
