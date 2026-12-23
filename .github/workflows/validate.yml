@@ -653,25 +653,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'CollectNearbyProtectedPlayers(player, 90.0f)' mods/PoliceAI/main.cpp
-          grep -Fq 'ResolveSharedProtectionTarget' mods/PoliceAI/main.cpp
-          grep -Fq 'SelectLeastCoveredPlayerIndex' mods/PoliceAI/main.cpp
-          grep -Fq 'attackerNearAssignedPlayer' mods/PoliceAI/main.cpp
+          grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestPreemptiveThreatForPlayer' mods/PoliceAI/main.cpp
+          grep -Fq 'g_sharedProtectionAssignments = assignments' mods/PoliceAI/main.cpp
+          grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
+          grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerPedType' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("int ResolveSharedProtectionTarget")
-          end = source.index("int FindNearestAttacker", start)
-          assignment = source[start:end]
-          assert "assignmentCounts" in assignment
-          assert "SelectLeastCoveredPlayerIndex" in assignment
-          assert "g_sharedProtectionAssignments" in assignment
-          follow_start = source.index("void ApplyMode(void* player")
-          follow_end = source.index("bool IsLAPD1Player", follow_start)
-          controller = source[follow_start:follow_end]
-          assert "CollectNearbyProtectedPlayers(player, 90.0f)" in controller
-          assert "targetPlayerHandle" in controller
-          assert "attackerNearAssignedPlayer" in controller
-          assert "IsCurrentPedHandle" in controller
-          print("Police AI shared player assignment and per-player defensive range contracts passed.")
+          start = source.index("int FindNearestPreemptiveThreatForPlayer")
+          end = source.index("std::vector<int> CollectProtectedPlayerHandles", start)
+          scan = source[start:end]
+          assert "claimedTargets" in scan
+          assert "IsUnclaimedSharedThreatTarget" in scan
+          assert "IsProtectedPlayerPedType" in scan
+          defense_start = source.index("void UpdateAutomaticPlayerDefense")
+          defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
+          defense = source[defense_start:defense_end]
+          assert "CollectProtectedPlayerHandles(player)" in defense
+          assert "claimedThreats" in defense
+          assert "g_sharedProtectionAssignments = assignments" in defense
+          controller_start = source.index("void ApplyMode(void* player")
+          controller_end = source.index("bool IsLAPD1Player", controller_start)
+          controller = source[controller_start:controller_end]
+          assert "SharedProtectionPlayerIndex" in controller
+          assert "assignment.suspectHandle" in controller
+          assert "assignment.playerHandle" in controller
+          print("Police AI shared player distribution and distinct hostile target contracts passed.")
           PY
