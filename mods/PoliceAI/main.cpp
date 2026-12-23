@@ -4521,10 +4521,8 @@ namespace
         if (!player || g_officers.empty()) return;
         for (int officerHandle : g_officers)
         {
-            if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
-                continue;
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run() || IsInVehicle(officer))
+            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
             const int attackerHandle = FindNearestAttacker(officer, 55.0f);
             if (attackerHandle < 0) continue;
@@ -4856,8 +4854,6 @@ namespace
                 for (int handle : g_officers)
                 {
                     void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                    if (g_convoyModeActive && IsAssignedConvoyOfficer(handle))
-                        continue;
                     if (officer && !ScriptCommand(0x0118).I(handle).Run() &&
                         DistanceSquared(PedPosition(officer), PedPosition(attacker)) <= 3600.0f)
                     { attackerNearTeam = true; break; }
