@@ -441,6 +441,8 @@ jobs:
           assert 'ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle)' in controller, 'Vehicle attackers must be revalidated against damage attribution'
           assert 'ShouldRetainConfirmedThreat' in controller, 'A confirmed attacker must survive brief attribution loss'
           assert 'alreadyAssigned' in defense, 'Officer damage attribution must not reset the same protection assignment repeatedly'
+          assert 'ScriptCommand(0x054E).I(officerHandle).Run()' not in defense, 'Do not erase hostile damage attribution before the response is assigned'
+          assert 'assignment.lastConfirmedAtMs = now' in controller, 'Refresh the bounded hostile confirmation window when damage remains attributed'
           attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
           attacker_end = source.index('bool IsInVehicle(void* ped);', attacker_start)
           attacker_scan = source[attacker_start:attacker_end]
