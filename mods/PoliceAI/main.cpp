@@ -36,7 +36,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.50, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.51, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -434,10 +434,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.50", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.51", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.48 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.51 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -5182,20 +5182,21 @@ namespace
 
                 if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
                 {
-                    // 0605 creates an interruptible animation task. 0812
-                    // marks this animation uninterruptible, which leaves the
-                    // player stuck in the car-idle pose after accelerating or
-                    // exiting the vehicle.
+                    // Play each car-idle pose only once. A looping task can
+                    // keep the seated animation active after the vehicle starts
+                    // moving, even after the driving-animation hook is released.
+                    // The finite task lets GTA's normal driving or exit tasks
+                    // replace the idle pose instead of pinning it indefinitely.
                     ScriptCommand(0x0605)
                         .I(playerHandle)
                         .S(animation)
                         .S("CAR")
                         .F(4.0f)
-                        .I(1)
                         .I(0)
                         .I(0)
                         .I(0)
-                        .I(-1)
+                        .I(0)
+                        .I(2500)
                         .Run();
                     g_lapd1VehicleIdlePoseActive = true;
                     g_lapd1VehicleIdleTaskIssued = true;
@@ -6487,8 +6488,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.48 initialized. Maverick air support uses native police-helicopter hostile targeting and a managed departure lifecycle.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.48 native backend ready.");
+    logger->Info("Police AI 0.9.51 initialized. LAPD1 vehicle idle poses now play as finite one-shot animations.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.51 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
