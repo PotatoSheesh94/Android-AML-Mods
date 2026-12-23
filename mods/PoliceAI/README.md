@@ -596,3 +596,11 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - If the player enters another vehicle while escort disembarking is in progress, Police AI clears stale exit tasks only for crew members still seated in their assigned cruiser, then resumes the same driver and passenger assignments.
 - Regression checks cover the sustained on-foot grace, occupancy-state retention, and cancellation of stale exit tasks.
 - Live testing is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+
+### Police AI 0.9.67 Ride With Me dismount-loop fix
+
+- Fixed a remaining gap in the 0.9.66 transition guard. The convoy disembark branch previously ran whenever the vehicle resolver returned false, even if the player's ped was still in a vehicle or had not yet passed the 1.8-second on-foot confirmation.
+- Convoy parking and crew exit commands now wait until the player's ped is confirmed on foot for the full grace period. A transient vehicle-query miss can no longer order assigned cruiser drivers and passengers out.
+- This prevents the exit task from being issued during a brief false on-foot result, which could cause an officer to leave and then be reassigned to a cruiser again.
+- Added a regression assertion for the sustained on-foot guard. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
