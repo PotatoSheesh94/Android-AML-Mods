@@ -6015,8 +6015,19 @@ namespace
                     !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
                     *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)targetPlayer + kPedArea) ||
-                    IsInVehicle(officer) || (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
+                    (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
+                    continue;
+                const int officerVehicleHandle = GetPedVehicleHandle(handle);
+                if (officerVehicleHandle >= 0)
+                {
+                    const int assignedPlayerVehicle = GetPedVehicleHandle(squad.playerHandle);
+                    if (officerVehicleHandle == assignedPlayerVehicle)
+                        continue; // A passenger in the assigned player's vehicle is already with them.
+                    ScriptCommand(0x0633).I(handle).Run();
+                    continue; // Exit a separate transport before recovering the officer on foot.
+                }
+                if (IsInVehicle(officer))
                     continue;
                 bool sharedRideAlongPending = false;
                 for (const SharedPlayerRideAlongState& rideState : g_sharedPlayerRideAlongStates)
@@ -6095,7 +6106,8 @@ namespace
                     (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
                     (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
                         g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
-                    g_backupTransportMode == BackupTransportMode::RideWithPlayer ||
+                    (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
+                        targetHandle == (g_getPedRef ? g_getPedRef(player) : -1)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
                 const bool followTaskAlreadyIssued =
