@@ -528,9 +528,17 @@ CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a 
 In-game verification is still required across mission start, mission cutscenes, mission completion, and the return to free roam on GTA SA Android 2.11.311 with SA:COOP. This change preserves managed entities through Police AI's own lifecycle handling. It cannot prevent a mission script or the game engine from explicitly deleting an entity during its own cleanup.
 
 
+### Shared protection across connected SA:COOP players
+
+Police AI identifies the local player and live remote PLAYER2 copies currently streamed into the same GTA area. In Follow and Guard modes, managed officers are distributed across those connected players using stable round-robin assignments. During automatic threat response, the mod scans hostile NPCs near each protected player using GTA's live acquaintance relationships. A hostile NPC is claimed by one player squad per scan, so separate squads can handle different nearby threats instead of every squad selecting the same NPC. Squads with no nearby hostile remain with their assigned player.
+
+Player identity is based on GTA ped type, not the selected skin. Both player ped types are excluded from final suspect validation, so police backups never attack connected players. SA:COOP remote-player damage is owner-authoritative, so the mod does not claim to attribute damage to remote player copies on another client's local ped pool. This feature uses streamed-player proximity and hostile NPC relationship awareness.
+
+Only remote players currently streamed into this client's ped pool and in the same GTA area can be discovered. Live two-client testing is required to verify player visibility, squad distribution, combat replication, disconnects, and stream-in/stream-out behavior.
+
 ### Distant backup officer recovery
 
-When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from the player are moved near the player so they can rejoin the team. Recovered officers are placed around the player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
+When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from their assigned connected player are moved near that player so they can rejoin their squad. Recovered officers are placed around the assigned player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
 
 
 ### Ground backup road-node search in hilly districts
