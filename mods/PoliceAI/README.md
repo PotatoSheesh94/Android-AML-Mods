@@ -2,7 +2,7 @@
 
 - Audited against the current `Karimov-Akbar/sa-coop-android` source and release `v0.3.6.1`, targeting GTA SA Android `2.11.311` ARM64.
 - Remote player copies are identified by both PLAYER2 ped type 1 and SA:COOP's verified `CPed::m_pPlayerData` pointer at `+0x540`. The roster does not filter by interior area, so streamed remote players in other areas remain eligible for independent squad assignment.
-- Each connected player keeps an independent backup squad. A missing remote copy gets a 30-second grace period for short network/streaming gaps. After that, the stale squad is removed and its surviving officers are fairly redistributed to players still connected.
+- Each connected player keeps an independent backup squad. A missing remote copy gets a 10-second grace period for short network/streaming gaps. After that, the stale squad is removed and its surviving officers are fairly redistributed to players still connected.
 - Mirrored LAPD1, SWAT, FBI, and military backup models are excluded from local hostile-ped, vehicle-driver retaliation, and LAPD1 voice/kill scans. This prevents another client's synchronized officers from being mistaken for ordinary hostile pedestrians.
 - SWAT rappeller discovery now requires a newly-created SWAT ped to be inside this deployment's helicopter/player bounds, in the same area, and playing the original `abseil` animation. Remote player copies and pre-existing SWAT peds are excluded.
 - Removed the LAPD1 zero-wanted override. Police AI leaves GTA's wanted level untouched. SA:COOP includes wanted stars in both on-foot and in-vehicle player-state synchronization.
