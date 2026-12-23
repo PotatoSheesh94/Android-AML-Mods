@@ -1,3 +1,14 @@
+## Police AI 0.9.56: blue backup officer map blips and multiplayer visibility
+
+- Every active backup officer receives a small blue blip attached to the pedestrian, so the marker follows the officer on foot and while seated in a vehicle.
+- The blip is created with GTA's native `ADD_BLIP_FOR_CHAR` command, set to blue, reduced to scale 2, and displayed on the radar and pause map.
+- Multiplayer visibility reuses SA:COOP's existing synchronized `CPed::bDontDragMeOutCar` state. Police AI sets this harmless flag on its own backup officers. SA:COOP transmits it as `F_NO_DRAG` in pedestrian sync, so each connected client can recognize the mirrored backup and create its own local blip.
+- Remote mirror recognition also checks the known LAPD, SWAT, FBI, and Soldier model/weapon combinations and the civilian ped types used by SA:COOP mirrors. This avoids relying on local ped handles or sending a separate network packet.
+- Blips are removed when their officer is no longer present or alive. Remote players and unrelated pedestrians are not marked by Police AI.
+- Multiplayer map visibility depends on the connected SA:COOP build supporting the existing `F_NO_DRAG` pedestrian sync field. No custom SA:COOP protocol modification is required.
+
+ARM64 and ARMv7 builds and regression checks are required. In-game verification is still needed with two connected players to confirm that each client sees the same blue markers as officers move, enter vehicles, die, and are removed.
+
 ## Police AI 0.9.55: safer defensive combat target handling
 
 - Revalidates the selected attacker through GTA's live pedestrian pool before officers receive a combat task.
