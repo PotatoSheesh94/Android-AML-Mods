@@ -8675,9 +8675,8 @@ namespace
         };
 
         // Create native GTA blips only for this client's managed backup officers.
-        // SA:COOP can relay newly created radar traces through its existing G_BLIP
-        // sender while a replicated story mission or supported activity is active.
-        // Free-roam blip relay is controlled by SA:COOP and is not forced here.
+        // SA:COOP's G_BLIP story relay is host/activity scoped. In ordinary free roam
+        // these backup officer traces stay local, while the peds themselves sync.
         for (int handle : g_officers)
             addCandidate(handle);
         for (int handle : g_backupOfficerHandles)
