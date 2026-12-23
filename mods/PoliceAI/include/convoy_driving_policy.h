@@ -19,6 +19,6 @@ namespace policeai
             speed = playerSpeed - 6.0f; // too close to the player: drop back
         if (carAhead)
             speed = std::min(speed, playerStopped ? 0.0f : playerSpeed - 2.0f);
-        return std::clamp(speed, 0.0f, 45.0f);
+        return std::clamp(speed, 0.0f, 35.0f);
     }
 }
