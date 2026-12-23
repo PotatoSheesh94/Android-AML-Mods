@@ -5141,9 +5141,17 @@ namespace
                     currentVehicleHandle);
             }
 
-            // Do not apply car sitting animations to motorcycles.
+            // Do not apply car sitting animations to motorcycles. Also release
+            // any car-idle suppression state so the normal motorcycle driver
+            // animation path is restored immediately.
             if (ScriptCommand(0x047A).I(playerHandle).Run())
+            {
+                if (g_lapd1VehicleIdlePoseActive)
+                    WriteLog("INFO", "LAPD1 vehicle idle pose released for motorcycle driving.");
+                g_lapd1VehicleIdlePoseActive = false;
+                g_lapd1NextVehicleIdleAnimationMs = now + 1000;
                 return;
+            }
 
             int32_t speedBits = 0;
             ScriptCommand(0x02E3).I(currentVehicleHandle).Out(&speedBits).Run();
@@ -5173,7 +5181,11 @@ namespace
 
                 if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
                 {
-                    ScriptCommand(0x0812)
+                    // 0605 creates an interruptible animation task. 0812
+                    // marks this animation uninterruptible, which leaves the
+                    // player stuck in the car-idle pose after accelerating or
+                    // exiting the vehicle.
+                    ScriptCommand(0x0605)
                         .I(playerHandle)
                         .S(animation)
                         .S("CAR")
@@ -5229,6 +5241,14 @@ namespace
             g_lapd1LastDrivenVehicleHandle = -1;
         }
 
+        // The player is confirmed on foot here, so it is safe to remove the
+        // looping idle animation task. Do not clear tasks while the player is
+        // still seated because that can interfere with normal vehicle control.
+        if (g_lapd1VehicleIdlePoseActive)
+        {
+            ScriptCommand(0x0687).I(playerHandle).Run();
+            WriteLog("INFO", "Cleared LAPD1 vehicle idle animation task after exiting the vehicle.");
+        }
         g_lapd1NextVehicleIdleAnimationMs = 0;
         g_lapd1VehicleIdlePoseActive = false;
     }
