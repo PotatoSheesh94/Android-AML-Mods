@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace policeai
 {
     // GTA reserves ped types 24 through 31 for mission actors.
