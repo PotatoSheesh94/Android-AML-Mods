@@ -1,4 +1,4 @@
-## Police AI 0.9.61: independent three-officer squads and shared auto-recovery
+## Police AI 0.9.62: independent three-officer squads and shared auto-recovery
 
 - Every connected player has a persistent, independent squad record with a strict maximum of three officers. New officers fill the local player's squad first, then remote squads with available capacity.
 - Officer ownership is stored by the connected player's live ped handle and does not rotate when the connected-player list changes. Follow, Guard, Protect, and remote passenger ride-along use the assigned player's own squad only.
