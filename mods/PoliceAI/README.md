@@ -787,3 +787,16 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Within 4.5 metres, officers return to the native walk-alongside task instead of sprinting past the player.
 - The same shared adaptive helper is used for local backup, every assigned remote-player squad, SWAT rappel release, and protective regrouping.
 - The gait thresholds and task-refresh rules have host-side regression tests. Device testing is still required to tune actual movement speed values, verify remote-player interpolation, and confirm smooth behavior in interiors and on uneven terrain.
+
+
+## Police AI 0.9.87: safe distant recovery and no player retaliation
+
+- Increased the shared squad teleport threshold from 80 metres to 150 metres. Officers continue using their normal adaptive walking/running/sprinting follow behavior until they are genuinely far away.
+- Teleport recovery is skipped while the assigned player is in a vehicle or while Police AI is handling an active protection threat.
+- Officers now use GTA road-node landing positions 12 to 24 metres from the assigned player. Each landing must remain at least 7 metres from other reserved squad landing positions. If a separated safe road node cannot be found, the officer is not teleported.
+- Increased the per-squad recovery cooldown to 8 seconds to avoid repeated warps.
+- Added per-officer GTA `SET_CHAR_ACQUAINTANCE` opcode `077A` with the LIKE relationship for both PLAYER1 (ped type 0) and SA:COOP PLAYER2 (ped type 1). This is per-ped and does not alter relationships for unrelated mission actors.
+- The no-retaliation damage/task cleanup now enumerates all managed backup handles, including officers assigned to remote-player squads. It clears player-caused damage attribution and any active attack task aimed at a protected player, without restoring the retaliatory default decision maker.
+- Friendly relationships are reapplied at a low rate for already-spawned squads, including remote-player assignments.
+- Added regression tests for the 150-metre teleport threshold, 12-to-24-metre landing separation, squad spacing, cooldown, and local/remote player relationship values.
+- Live in-game testing is still required to confirm that the target build's per-ped LIKE relationship suppresses all damage-event reactions and that road-node placements are clear in varied districts.
