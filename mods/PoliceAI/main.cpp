@@ -2108,7 +2108,7 @@ namespace
         const bool sameTargetAndMode = state != g_followMovementStates.end() &&
             state->targetHandle == targetHandle && state->mode == desiredMode;
         const uint64_t elapsed = state != g_followMovementStates.end() && now >= state->lastIssuedAtMs
-            ? now - state->lastIssuedAtMs : UINT64_MAX;
+            ? now - state->lastIssuedAtMs : std::numeric_limits<uint64_t>::max();
 
         if (desiredMode == FollowMovementMode::Walk)
         {
@@ -2134,10 +2134,10 @@ namespace
         const bool activeSprintTask = HasActiveTaskRecord(0x05D3, officer);
         const bool targetMoved = state != g_followMovementStates.end() &&
             state->targetHandle == targetHandle &&
-            DistanceSquared(state->lastTargetPosition, targetPosition) >= 16.0f;
-        if (sameTargetAndMode && elapsed < 2200)
+            DistanceSquared(state->lastTargetPosition, targetPosition) >=\n                policeai::kFollowTargetRefreshDistance * policeai::kFollowTargetRefreshDistance;
+        if (sameTargetAndMode && elapsed < policeai::kFollowTaskRefreshMs)
             return true;
-        if (sameTargetAndMode && activeSprintTask && !targetMoved && elapsed < 2500)
+        if (sameTargetAndMode && activeSprintTask && !targetMoved && elapsed < policeai::kFollowBurstTaskDurationMs)
             return true;
 
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
@@ -2145,7 +2145,7 @@ namespace
         const bool issued = ScriptCommand(0x05D3)
             .I(officerHandle)
             .F(targetPosition.x).F(targetPosition.y).F(targetPosition.z)
-            .I(moveMode).I(2500).Run();
+            .I(moveMode).I(static_cast<int>(policeai::kFollowBurstTaskDurationMs)).Run();
         if (!issued || g_suppressedTaskCommandCount != suppressedBefore)
             return false;
 
