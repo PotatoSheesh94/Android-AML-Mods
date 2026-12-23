@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.76, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.77, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -513,7 +513,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.76", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.77", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.75 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -3071,21 +3071,21 @@ namespace
     }
 
 
-    bool HasPedestrianInResponsePath(int vehicleHandle, int driverHandle)
+    float GetNearestPedestrianInResponsePath(int vehicleHandle, int driverHandle)
     {
         if (vehicleHandle < 0 || driverHandle < 0 || !g_getPed || !g_getPedRef ||
             !g_pedPoolSlotAddress || !g_getVehicle)
-            return false;
+            return nearestAhead;
         void* driver = g_getPed(driverHandle);
         if (!driver || !g_getVehicle(vehicleHandle))
-            return false;
+            return -1.0f;
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
         if (!pool)
-            return false;
+            return -1.0f;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
         if (!map || size <= 0)
-            return false;
+            return -1.0f;
 
         Vec3 vehiclePosition{};
         ScriptCommand(0x00AA).I(vehicleHandle)
@@ -3100,6 +3100,7 @@ namespace
         const float forwardY = std::cos(heading);
         const int8_t area = *(int8_t*)((uint8_t*)driver + kPedArea);
 
+        float nearestAhead = -1.0f;
         for (int i = 0; i < size; ++i)
         {
             if (map[i] < 0)
@@ -3117,10 +3118,16 @@ namespace
             const float dy = pedPosition.y - vehiclePosition.y;
             const float ahead = dx * forwardX + dy * forwardY;
             const float lateral = dx * forwardY - dy * forwardX;
-            if (policeai::IsPedestrianInResponsePath(ahead, lateral))
-                return true;
+            if (policeai::IsPedestrianInResponsePath(ahead, lateral) &&
+                (nearestAhead < 0.0f || ahead < nearestAhead))
+                nearestAhead = ahead;
         }
-        return false;
+        return -1.0f;
+    }
+
+    bool HasPedestrianInResponsePath(int vehicleHandle, int driverHandle)
+    {
+        return GetNearestPedestrianInResponsePath(vehicleHandle, driverHandle) > 0.0f;
     }
 
     float GetNearestVehicleInResponsePath(int vehicleHandle, int driverHandle)
@@ -3172,7 +3179,7 @@ namespace
             const float lateral = dx * forwardY - dy * forwardX;
             if (candidatePosition.z - vehiclePosition.z > 4.0f ||
                 vehiclePosition.z - candidatePosition.z > 4.0f ||
-                ahead <= 0.0f || ahead > 26.0f || lateral < -4.0f || lateral > 4.0f)
+                ahead <= 0.0f || ahead > 38.0f || lateral < -5.0f || lateral > 5.0f)
                 continue;
             if (nearestAhead < 0.0f || ahead < nearestAhead)
                 nearestAhead = ahead;
@@ -4682,7 +4689,7 @@ namespace
                     return rider.vehicleHandle == unit.vehicleHandle && !rider.boarded &&
                         !policeai::HasTimedOut(now, rider.startedAtMs, 12000);
                 });
-            const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
+            const float pedestrianAhead = GetNearestPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
             const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
             const float obstacleSpeed = policeai::EscortObstacleSpeed(pedestrianAhead, nearestVehicleAhead);
             const float escortSpeed = std::min(policeai::kEscortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
@@ -6277,7 +6284,7 @@ namespace
         }
         // Keep both the native route task and live cruise-speed override conservative.
         // Obstacle checks below can reduce speed further or bring the cruiser to a stop.
-        const bool pedestrianAhead = HasPedestrianInResponsePath(
+        const float pedestrianAhead = GetNearestPedestrianInResponsePath(
             g_backupVehicleHandle, g_backupDriverHandle);
         const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
             g_backupVehicleHandle, g_backupDriverHandle);
