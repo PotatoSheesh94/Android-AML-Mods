@@ -1,9 +1,11 @@
 ## Police AI: protect mission characters from backup retaliation
 
-- Mission actors using GTA's MISSION1 through MISSION4 ped types are excluded from automatic retaliation, even if a mission script causes them to damage a managed backup officer.
-- The same exclusion applies to drivers of vehicles that damage an officer.
-- Normal protection remains active against non-mission attackers when GTA confirms that they damaged the player or a managed backup officer.
-- This prevents accidental friendly fire against story characters such as Ryder, Big Smoke, and Sweet during missions.
+- GTA mission actors are classified using all eight mission ped types and the active GTA acquaintance relationships.
+- Friendly or neutral mission actors are excluded from retaliation, even if a mission script causes accidental damage to a managed backup officer.
+- Mission actors marked as wanted or hated by the player or backup-officer relationship group remain valid retaliation targets.
+- The same relationship check applies to drivers of vehicles that damage an officer.
+- Normal damage-confirmed protection remains active against non-mission attackers.
+- This is intended to protect story allies such as Ryder, Big Smoke, and Sweet without making hostile mission enemies immune.
 
 ## Police AI: retain assigned escort drivers
 
