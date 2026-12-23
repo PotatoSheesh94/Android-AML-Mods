@@ -455,3 +455,13 @@ CI checks the native walk-style opcode, the Android movement-association refresh
 - The speed threshold continues to release the custom idle-pose suppression and restore the game's normal driver animation hook.
 
 CI checks that the car-idle pose uses opcode `0605`, has looping disabled and a finite 2.5-second duration, never uses opcode `0812`, and retains on-foot-only cleanup. In-game verification is still required for accelerating away, exiting during the idle pose, switching to a motorcycle, and immediately walking/running after exiting.
+
+## Mission cutscene backup persistence (Police AI 0.9.53)
+
+- Mission transitions and cutscenes can temporarily hide the local player ped or replace it with a non-LAPD1 cutscene ped.
+- Police AI now suspends player-dependent gameplay updates during those temporary states instead of treating them as a reason to disable the mod and delete the managed backup team.
+- Existing backup officers and vehicles remain tracked while the player ped is unavailable or uses a temporary cutscene model.
+- Normal Police AI updates and officer pruning resume after the LAPD1 player ped returns. Explicitly pressing STOP AI or disabling Police AI still performs the normal cleanup.
+- CI verifies that missing-player and non-LAPD1 branches return before officer pruning or automatic team deletion.
+
+In-game verification is still required across mission start, mission cutscenes, mission completion, and the return to free roam on GTA SA Android 2.11.311 with SA:COOP. This change preserves managed entities through Police AI's own lifecycle handling. It cannot prevent a mission script or the game engine from explicitly deleting an entity during its own cleanup.
