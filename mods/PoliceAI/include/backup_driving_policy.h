@@ -14,6 +14,16 @@ namespace policeai
     constexpr float kResponseMinimumProgressMeters = 2.0f;
     constexpr float kResponseMinimumRemainingMeters = 25.0f;
 
+    constexpr float kAlternateResponseNodeMinSeparationSquared = 8.0f * 8.0f;
+    constexpr float kAlternateResponseNodeMaxPlayerDistanceSquared = 38.0f * 38.0f;
+
+    inline bool IsUsableAlternateResponseNode(float playerDistanceSquared,
+        float currentNodeDistanceSquared) noexcept
+    {
+        return playerDistanceSquared <= kAlternateResponseNodeMaxPlayerDistanceSquared &&
+            currentNodeDistanceSquared >= kAlternateResponseNodeMinSeparationSquared;
+    }
+
     inline bool ShouldRecoverStalledResponseVehicle(uint64_t now, uint64_t stalledSince,
         float remainingDistanceSquared, float progressDistanceSquared) noexcept
     {
