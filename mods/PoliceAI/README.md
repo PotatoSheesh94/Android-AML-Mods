@@ -1,3 +1,12 @@
+## Police AI 0.9.75: safe collision handling and alternate road approaches
+
+- Fixed a critical misuse of SCM opcode 07E8. It sets pedestrian-type relationships and is not a read-only relationship query. Threat scans no longer call it, preventing the mod from changing global GTA relationships while checking for hostile NPCs.
+- Disabled unverified preemptive relationship-based threat selection until a read-only relationship getter is verified for GTA SA Android 2.11.311. Damage-attributed attacker detection remains available for genuine attacks.
+- Moved protected local and remote player collision-event suppression ahead of the slower 200 ms threat-scan throttle so accidental collisions are cleared on every Police AI game-thread update.
+- When a ground backup cruiser makes no progress, it now searches nearby GTA road nodes for a different approach instead of repeatedly issuing the same blocked route. If no safe alternate node is available, it holds position rather than continuing to push into the obstruction. A player move of more than 20 metres allows a fresh approach search.
+- Added regression checks for alternate-node distance bounds, collision suppression timing, and the absence of mutating 07E8 calls.
+- Automated tests and native builds cannot prove live pathfinding behavior. Verify on GTA SA Android 2.11.311 with SA:COOP, especially FBI collision behavior and backup cars approaching from blocked streets.
+
 ## Police AI 0.9.72: local and remote player collision immunity
 
 - Tracks vehicles currently occupied by every connected SA:COOP player, including remote PLAYER2 ped copies. A vehicle remains protected for 10 seconds after its player is ejected or exits, covering GTA's collision-driven seat transition.
