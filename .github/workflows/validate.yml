@@ -262,9 +262,10 @@ jobs:
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense_block = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense_block
-          assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" in defense_block
-          assert "g_sharedProtectionAssignments = assignments" in defense_block
-          assert defense_block.index("if (firstThreatHandle >= 0)") < defense_block.index("FindNearestAttacker(player, 55.0f)"), "Preemptive shared protection must run before local damage-confirmed fallback"
+          assert "Immediately suppressed collision damage" in defense_block
+          assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
+          assert defense_block.index("SuppressProtectedPlayerDamageResponse") < defense_block.index("now - g_lastAutomaticDefenseScanMs < 200"), "Collision suppression must run before the slower threat-scan throttle"
+          assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" not in defense_block, "Unverified relationship scans must remain disabled"
           follow_start = source.index("if (g_mode == OfficerMode::Follow)", source.index("void ApplyMode"))
           follow_end = source.index("else if (g_mode == OfficerMode::Hold)", follow_start)
           follow = source[follow_start:follow_end]
@@ -274,9 +275,9 @@ jobs:
           protect = source[protect_start:protect_end]
           assert "g_sharedProtectionAssignments" in protect and "assignment.suspectHandle" in protect
           print("Police AI shared player protection and squad distribution contracts passed.")
-          assert "IsHostilePedTypeToPlayerType(pedType, 0)" in source
-          assert "IsHostilePedTypeToPlayerType(pedType, 1)" in source
-          print("Police AI mission and ambient hostile threat awareness contract passed.")
+          assert "SCM 07E8 is SET_ACQUAINTANCE" in source
+          assert "return false;" in source[source.index("bool IsHostilePedTypeToBackup"):source.index("bool IsHostilePedTypeToPlayerType")]
+          print("Police AI relationship-scan safety contract passed.")
           PY
 
       - name: Verify Police AI native backup officer blips
@@ -313,8 +314,11 @@ jobs:
           grep -Fq 'ResponseCruiseSpeed(' mods/PoliceAI/main.cpp
           grep -Fq 'pedestrianAhead, nearestVehicleAhead)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupStalledSinceMs' mods/PoliceAI/main.cpp
-          grep -Fq 'reissued its native road route at reduced speed' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.74' mods/PoliceAI/main.cpp
+          grep -Fq 'Selected a different nearby GTA road node' mods/PoliceAI/main.cpp
+          grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.75' mods/PoliceAI/main.cpp
+          grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsPedestrianInResponsePath(17.9f, 2.9f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'ResponseCruiseSpeed(10000.0f, 0, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
@@ -372,7 +376,7 @@ jobs:
           grep -Fq 'policeai::IsMissionPedType(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
           grep -Fq 'return pedType >= 24 && pedType <= 31;' mods/PoliceAI/include/officer_combat_policy.h
-          grep -Fq 'ScriptCommand(0x07E8).I(5)' mods/PoliceAI/main.cpp
+          if grep -Fq 'ScriptCommand(0x07E8)' mods/PoliceAI/main.cpp; then echo 'SCM 07E8 must not be used as a relationship query.'; exit 1; fi
           grep -Fq 'IsHostilePedTypeToBackup(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToBackup(driverType)' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, false)' mods/PoliceAI/tests/ride_along_timing_test.cpp
