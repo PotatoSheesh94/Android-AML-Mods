@@ -29,6 +29,14 @@ namespace policeai
             (!isMissionActor || isHostileMissionActor);
     }
 
+    // SA:COOP remote player copies use GTA player ped types 0 and 1.
+    // Only live copies in the same area and within range are protection targets.
+    inline bool ShouldScanCoopPlayerForDefense(
+        int pedType, bool alive, bool sameArea, bool nearby) noexcept
+    {
+        return (pedType == 0 || pedType == 1) && alive && sameArea && nearby;
+    }
+
     // Automatic defense may interrupt only idle team behavior, never a
     // player-issued Patrol, Investigate, Pursuit, or Arrest order.
     inline bool ShouldAutoDefend(
