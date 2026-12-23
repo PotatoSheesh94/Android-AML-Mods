@@ -1162,6 +1162,16 @@ namespace
         return squad == g_sharedOfficerSquads.end() ? std::vector<int>{} : squad->officerHandles;
     }
 
+    int GetSharedSquadPlayerHandle(int officerHandle)
+    {
+        const auto squad = std::find_if(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
+            [officerHandle](const SharedOfficerSquad& entry)
+            {
+                return std::find(entry.officerHandles.begin(), entry.officerHandles.end(), officerHandle) != entry.officerHandles.end();
+            });
+        return squad == g_sharedOfficerSquads.end() ? -1 : squad->playerHandle;
+    }
+
     void ReconcileSharedOfficerSquads(void* localPlayer)
     {
         if (!localPlayer || !g_getPed || !g_getPedRef)
@@ -1170,14 +1180,9 @@ namespace
         if (connectedPlayers.empty())
             return;
 
-        // Preserve ownership through streaming. If a player handle is recycled,
-        // detach the old squad instead of giving its officers to another player.
-        for (SharedOfficerSquad& squad : g_sharedOfficerSquads)
-        {
-            if (squad.playerHandle < 0 ||
-                std::find(connectedPlayers.begin(), connectedPlayers.end(), squad.playerHandle) == connectedPlayers.end())
-                continue;
-        }
+        // Existing squad records are retained when a remote player streams out
+        // or disconnects. A later connection with a different ped handle gets
+        // a new squad, and the previous officers are never transferred.
 
         // A null lookup can mean the officer is streamed out. Only confirmed
         // dead peds are removed from their permanent squad.
@@ -2394,9 +2399,8 @@ namespace
 
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
         const bool sharedFollowMode =
-            (g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard ||
-             g_mode == OfficerMode::Protect) &&
-            g_backupTransportMode != BackupTransportMode::RideWithPlayer;
+            g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard ||
+            g_mode == OfficerMode::Protect;
         std::vector<int> activeRemotePlayers;
         for (int playerHandle : protectedPlayers)
         {
@@ -4680,16 +4684,23 @@ namespace
         if (g_backupOnFootFallbackActive)
         {
             bool livingFallbackOfficer = false;
+            bool temporarilyUnavailableOfficer = false;
             for (int handle : g_backupOfficerHandles)
             {
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f)
+                if (!officer)
+                {
+                    temporarilyUnavailableOfficer = true;
+                    continue;
+                }
+                if (*(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    !ScriptCommand(0x0118).I(handle).Run())
                 {
                     livingFallbackOfficer = true;
                     break;
                 }
             }
-            if (livingFallbackOfficer)
+            if (livingFallbackOfficer || temporarilyUnavailableOfficer)
                 return;
             g_backupOnFootFallbackActive = false;
             g_backupOfficerHandles.clear();
@@ -5713,6 +5724,11 @@ namespace
             if (vehicleDriverHandle >= 0)
             {
                 ScriptCommand(0x054E).I(officerHandle).Run();
+                const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
+                const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
+                g_sharedProtectionAssignments.clear();
+                if (protectedHandle >= 0)
+                    g_sharedProtectionAssignments.push_back({protectedHandle, vehicleDriverHandle});
                 SetMode(OfficerMode::Protect, vehicleDriverHandle);
                 g_protectVehicleHandle = attackingVehicleHandle;
                 WriteLog("INFO", "Backup officer run-over confirmed by GTA damage attribution. victim_officer=%d vehicle=%d driver=%d. Nearby managed officers are engaging the driver.", officerHandle, attackingVehicleHandle, vehicleDriverHandle);
@@ -5722,8 +5738,13 @@ namespace
             const int attackerHandle = FindNearestAttacker(officer, 55.0f);
             if (attackerHandle < 0) continue;
             ScriptCommand(0x054E).I(officerHandle).Run();
+            const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
+            const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
+            g_sharedProtectionAssignments.clear();
+            if (protectedHandle >= 0)
+                g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle});
             SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Nearby managed officers are assisting.", officerHandle, attackerHandle);
+            WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Assigned squad owner=%d.", officerHandle, attackerHandle, protectedHandle);
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
         }
@@ -5764,8 +5785,12 @@ namespace
         const int attackerHandle = FindNearestAttacker(player, 55.0f);
         if (attackerHandle >= 0)
         {
+            const int localPlayerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            g_sharedProtectionAssignments.clear();
+            if (localPlayerHandle >= 0)
+                g_sharedProtectionAssignments.push_back({localPlayerHandle, attackerHandle});
             SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Target selected by local-player damage attribution.", attackerHandle);
+            WriteLog("INFO", "Local player's assigned squad entering defensive response. Confirmed attacker=%d.", attackerHandle);
             Toast("Police AI: officers responding to an attacker who damaged you.");
         }
     }
@@ -5995,6 +6020,7 @@ namespace
                 continue;
 
             bool recoveredAny = false;
+            bool checkedDistantOfficer = false;
             const size_t squadSize = squad.officerHandles.size();
             for (size_t slot = 0; slot < squadSize; ++slot)
             {
@@ -6030,6 +6056,7 @@ namespace
                 const float distanceSquared = DistanceSquared(PedPosition(officer), PedPosition(targetPlayer));
                 if (!policeai::ShouldTeleportDistantOfficer(distanceSquared))
                     continue;
+                checkedDistantOfficer = true;
                 Vec3 destination{};
                 if (!FindSafeSharedSquadTeleportPosition(targetPlayer, slot, squadSize, destination))
                     continue;
@@ -6040,7 +6067,7 @@ namespace
                         handle, squad.playerHandle, std::sqrt(distanceSquared));
                 }
             }
-            if (recoveredAny)
+            if (recoveredAny || checkedDistantOfficer)
                 squad.lastTeleportAtMs = now;
         }
     }
