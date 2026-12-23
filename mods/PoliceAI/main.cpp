@@ -370,6 +370,8 @@ namespace
         int seat;
         uint64_t startedAtMs;
         bool boarded;
+        // Ignore brief seat/vehicle-handle transitions before releasing a passenger.
+        uint64_t unseatedSinceMs = 0;
     };
     std::vector<ConvoyRider> g_convoyRiders; // passengers in escort cars
     std::vector<int> g_convoyRetiredVehicleHandles;
@@ -3115,15 +3117,39 @@ namespace
             }
             const bool carHasDriver = std::any_of(g_convoyCruisers.begin(), g_convoyCruisers.end(),
                 [&rider](const ConvoyCruiser& unit) { return unit.vehicleHandle == rider.vehicleHandle; });
-            const bool seated = GetPedVehicleHandle(handle) == rider.vehicleHandle;
+            const int occupiedVehicle = GetPedVehicleHandle(handle);
+            const bool seated = occupiedVehicle == rider.vehicleHandle;
             if (seated)
+            {
                 rider.boarded = true;
-            const bool failed = !seated &&
-                (rider.boarded || policeai::HasTimedOut(now, rider.startedAtMs, 20000));
-            if (!carHasDriver || failed)
+                rider.unseatedSinceMs = 0;
+            }
+            else if (occupiedVehicle >= 0)
+            {
+                // A different non-negative vehicle handle can be reported briefly
+                // while GTA changes seats or SA:COOP updates the ped. Never clear
+                // a live vehicle task or queue another entry while the ped is
+                // still inside any vehicle.
+                rider.unseatedSinceMs = 0;
+                continue;
+            }
+            else
+            {
+                if (!rider.unseatedSinceMs)
+                    rider.unseatedSinceMs = now;
+            }
+
+            const uint64_t releaseDelayMs = rider.boarded ? 8000 : 20000;
+            const bool remainedOnFoot = !seated && occupiedVehicle < 0 &&
+                policeai::HasTimedOut(now, rider.unseatedSinceMs, releaseDelayMs);
+            if ((!carHasDriver && !seated && occupiedVehicle < 0) || remainedOnFoot)
             {
                 if (!seated)
                     ScriptCommand(0x05E1).I(handle).Run(); // clear the old entry task
+                WriteLog("WARN", "Releasing escort passenger assignment after stable on-foot state. officer=%d vehicle=%d boarded=%d elapsed_ms=%llu car_has_driver=%d.",
+                    handle, rider.vehicleHandle, rider.boarded ? 1 : 0,
+                    (unsigned long long)(rider.unseatedSinceMs ? now - rider.unseatedSinceMs : 0),
+                    carHasDriver ? 1 : 0);
                 g_convoyRiders.erase(g_convoyRiders.begin() + i);
                 QueueConvoyOfficer(handle); // find another seat or car
             }
@@ -3221,6 +3247,14 @@ namespace
                 }
                 else
                 {
+                    // GTA may report the officer inside the assigned cruiser
+                    // before its driver-seat handle is updated. Do not issue a
+                    // second enter-car task against an already occupied ped.
+                    if (GetPedVehicleHandle(unit.officerHandle) == unit.vehicleHandle)
+                    {
+                        ++i;
+                        continue;
+                    }
                     if (policeai::HasTimedOut(now, unit.boardingStartedAtMs, 33000))
                     {
                         WriteLog("WARN", "Officer could not enter the cruiser. Trying another. officer=%d vehicle=%d.",
@@ -3261,6 +3295,9 @@ namespace
                     // and is not proof that the assigned escort car was lost.
                     if (occupiedVehicle >= 0)
                     {
+                        // The officer is still in a vehicle. Treat this as a
+                        // transient seat/handle transition, not a lost driver.
+                        unit.unseatedSinceMs = 0;
                         ++i;
                         continue;
                     }
