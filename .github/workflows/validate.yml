@@ -278,7 +278,9 @@ jobs:
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode)" in source
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER)" in source
           assert "Resolved native offsets: CPed::SetPedDefaultDecisionMaker" in source
-          assert "if (size > 4096)" in source, "Ped-pool scans must reject implausible pool capacities"
+          assert "IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)" in source
+          assert "IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle)" in source
+          assert source.count("IsValidEntityPoolCapacity(size, EntityPoolKind::") >= 14, "Every ped and vehicle pool scan must reject implausible capacities"
           assert "HookCreateUpgradeAtomic" in source and "vtable[11]" in source
           assert "sourceRwObject" in source and "0x48" in source
           assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
