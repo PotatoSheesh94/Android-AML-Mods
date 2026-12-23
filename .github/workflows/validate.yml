@@ -258,23 +258,27 @@ jobs:
           grep -Fq 'IsUnclaimedSharedThreatTarget(41, claimedThreats, 2)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("int FindNearestPreemptiveThreatForPlayer")
-          end = source.index("std::vector<int> CollectProtectedPlayerHandles", start)
+          start = source.index("int FindNearestAimingAttacker")
+          end = source.index("int FindNearestVehicleAttacker", start)
           scan = source[start:end]
-          assert "IsHostilePedTypeToProtectedTeam(pedType)" in scan
-          assert "IsMissionPedType" not in scan, "Ambient non-mission NPCs must also be scanned"
-          assert "IsProtectedPlayerPedType" in scan
-          assert "IsOfficerHandle" in scan
-          assert "IsInVehicle(candidate)" not in scan, "Hostile NPCs inside vehicles must also be considered"
-          assert "IsUnclaimedSharedThreatTarget" in scan, "A threat already assigned to another player squad must be skipped"
+          assert "IsUnclaimedSharedThreatTarget" in scan
+          assert "GetAttackerByHandle" in scan
+          assert "IsPedAimingAtTarget" in scan
+          assert "kTaskUseGunTarget = 0x28" in source
+          assert "kTaskGangDriveByTarget = 0x48" in source
+          assert "_ZNK16CPedIntelligence13GetTaskUseGunEv" in source
+          assert "_ZNK12CTaskManager20FindActiveTaskByTypeEi" in source
           defense_start = source.index("void UpdateAutomaticPlayerDefense")
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense_block = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense_block
           assert "ShouldClearCollisionRetaliationTasks" in defense_block
           assert "ScriptCommand(0x0687).I(officerHandle).Run()" in defense_block
-          assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" in defense_block, "Collision cleanup must restore the default decision maker only on the edge-triggered path"
-          assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("RestoreDefaultDecisionMakerForHandle(officerHandle)")
+          assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" not in defense_block, "Never restore a retaliatory default decision maker after protected-player damage"
+          assert "FindNearestAimingAttacker(protectedPed, 55.0f, claimedTargets)" in defense_block
+          assert "IsPedAimingAtTarget(officer, protectedPed)" in defense_block
+          assert "ScriptCommand(0x05D9).I(officerHandle).I(followHandle)" in defense_block, "After player-caused damage, officers must regroup with their assigned player"
+          assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("ScriptCommand(0x0687).I(officerHandle).Run()")
           crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "HookObjectRender" in source and "+ 0x20" in source
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_OBJECT_RENDER)" in source
