@@ -1,3 +1,13 @@
+## Police AI 0.9.52: damage-response crash hardening
+
+- Serializes native script-command execution with an atomic re-entry guard. Each command now uses its own aligned temporary `RunningScript` context instead of sharing one global context, preventing overlapping or re-entrant command processing from corrupting script state.
+- Throttles backup damage-attribution scans to at most once every 200 ms instead of scanning the live pedestrian pool on every application tick.
+- Stops clearing the player's global damage event with opcode `054E`. Protection mode already prevents the same event from retriggering on every frame, and leaving the player's damage state intact avoids interfering with GTA or SA:COOP damage handling.
+- Keeps GTA damage attribution as the requirement for selecting an attacker. Nearby pedestrians, gang members, and criminals are not selected merely because they are close.
+- Adds CI regression checks for the command guard, local script context, scan interval, and preservation of the player's damage event.
+
+In-game verification is required with Police AI backups active. Test melee punches, firearm hits, repeated hits, several nearby pedestrians, and attacks while the player is in a vehicle. Confirm the game remains stable and officers still defend the player.
+
 ## Police AI 0.9.45: backup officers stay on protection detail
 
 - Removed automatic nearby-criminal detection from backup behavior. Backup officers no longer scan the pedestrian pool, select unrelated criminals, or leave the player to start an independent fight. The "AI detected criminals" side-task is removed.
