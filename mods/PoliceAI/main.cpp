@@ -7321,6 +7321,7 @@ namespace
     {
         if (!object)
             return;
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_OBJECT_RENDER);
         void* rwObject = *reinterpret_cast<void**>((uint8_t*)object + 0x20);
         if (!policeai::ShouldRenderObjectWithRwInstance(true, rwObject != nullptr))
         {
@@ -7340,6 +7341,7 @@ namespace
     void* HookCreateUpgradeAtomic(void* vehicle, void* modelInfo, const void* upgradePosn,
         void* parentComponent, bool isDamaged)
     {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_VEHICLE_UPGRADE);
         if (!vehicle || !modelInfo)
             return nullptr;
 
@@ -8577,6 +8579,11 @@ namespace
             "_ZN22CDamageAtomicModelInfo14CreateInstanceEv");
         g_damageAtomicCreateDamagedVersion = (uint8_t*)aml->GetSym(g_gameBase,
             "_ZN22CDamageAtomicModelInfo23m_bCreateDamagedVersionE");
+        WriteLog("INFO", "Native crash guard symbol offsets: CObject::Render=0x%zx CVehicle::CreateUpgradeAtomic=0x%zx CAtomicModelInfo::CreateInstance=0x%zx CDamageAtomicModelInfo::CreateInstance=0x%zx.",
+            objectRenderAddress ? (size_t)(objectRenderAddress - g_gameBase) : 0,
+            createUpgradeAtomicAddress ? (size_t)(createUpgradeAtomicAddress - g_gameBase) : 0,
+            g_atomicModelInfoCreateInstance ? (size_t)(g_atomicModelInfoCreateInstance - g_gameBase) : 0,
+            g_damageAtomicModelInfoCreateInstance ? (size_t)(g_damageAtomicModelInfoCreateInstance - g_gameBase) : 0);
 #endif
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
