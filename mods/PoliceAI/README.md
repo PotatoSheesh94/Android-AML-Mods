@@ -758,3 +758,12 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Pedestrians in the forward path now reduce the cruiser speed to 4. The obstacle checks run continuously, so speed is restored only after the path clears.
 - Added regression tests for traffic obstacle distances, stop thresholds, pedestrian slowdown, and conservative response speeds.
 - This is a defensive driving policy layered over GTA's native road route. In-game verification remains necessary for traffic, intersections, narrow roads, and unusual map geometry.
+
+
+## Police AI 0.9.84: guarded simultaneous backup disembarkation
+
+- Backup officers in a response vehicle now receive their native leave-vehicle tasks together in one game tick after arrival, instead of one officer every 1.2 seconds.
+- When the local player exits a Ride With Me vehicle, all seated backup passengers are ordered to leave in the same game tick. The artificial 1.5-second wait is removed. Two independent vehicle-state checks must confirm the player left the tracked vehicle so a transient seat-query mismatch does not eject the squad.
+- The same immediate disembarkation behavior applies to squads assigned to SA:COOP remote players. A squad stays in the vehicle if its protected player is still inside, including as a passenger.
+- Every exit command validates the live vehicle pool entry, current ped handle identity, ped health, death state, and actual vehicle occupancy. Each batch is capped at eight officers, and only officers still seated in the expected vehicle receive the command. Failed or stale checks safely skip that officer.
+- This is a source and CI change. Actual in-game crash stability and multiplayer timing still require device testing.
