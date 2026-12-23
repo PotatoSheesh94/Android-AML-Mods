@@ -106,6 +106,10 @@ jobs:
           grep -Fq 'ScriptCommand(0x051B)' mods/PoliceAI/main.cpp
           grep -Fq 'Backup officer run-over confirmed by GTA damage attribution' mods/PoliceAI/main.cpp
           grep -Fq 'g_protectVehicleHandle >= 0' mods/PoliceAI/main.cpp
+          grep -Fq 'uint64_t unseatedSinceMs = 0;' mods/PoliceAI/main.cpp
+          grep -Fq 'unit.unseatedSinceMs, 8000' mods/PoliceAI/main.cpp
+          grep -Fq 'if (occupiedVehicle >= 0)' mods/PoliceAI/main.cpp
+          grep -Fq 'Escort assignment lost after officer remained on foot' mods/PoliceAI/main.cpp
 
       - name: Check for accidental empty project files
         shell: bash
