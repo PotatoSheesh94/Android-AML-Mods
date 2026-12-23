@@ -1,15 +1,15 @@
-## Police AI 0.9.57: native SA:COOP backup officer map blips
+## Police AI 0.9.57: native backup officer map blips
 
 - Police AI creates small blue blips for its own active backup officers using GTA's native `ADD_BLIP_FOR_CHAR`, `CHANGE_BLIP_COLOUR`, `CHANGE_BLIP_SCALE`, and `CHANGE_BLIP_DISPLAY` commands.
-- Remote blips are handled by SA:COOP itself. The integration uses the existing `WirePedState::extra` byte and reserves bit 1 as `X_BACKUP`. The pedestrian packet size and message IDs do not change.
-- SA:COOP identifies managed backup officers by the existing `PEDTYPE_MISSION4` value 27 plus the exact agency model/weapon pairs: LAPD1 280/Colt .45 22, SWAT 285/Micro SMG 28, FBI 286/MP5 29, and Soldier 287/M4 31.
-- Each updated SA:COOP client creates its own blue radar and pause-map blip for a mirrored backup ped. It removes the blip when the officer dies or the mirrored ped disappears.
-- This does not reuse `CPed::bDontDragMeOutCar` or `F_NO_DRAG`. GTA's original vehicle behavior remains untouched.
-- Other players do not need Police AI. They do need the updated SA:COOP client containing the native integration. Apply the Android patch to `Karimov-Akbar/sa-coop-android`. Apply the PC patch to `Karimov-Akbar/sa-coop` for PC clients.
+- SA:COOP already has a `G_BLIP` message and a radar-trace scanner in its story sender. That scanner can relay newly created blips while the host is replicating a story mission or a supported activity.
+- Because Police AI creates ordinary GTA character blips after backup officers spawn, those traces are eligible for SA:COOP's existing scanner when it is active. The scanner can associate a blip with the officer's network pedestrian ID or send its current coordinates.
+- This is not an always-on free-roam feature. SA:COOP gates its `G_BLIP` scan to replicated story missions, supported side activities, and its courier activity. In ordinary free roam, the existing sender does not scan or relay arbitrary new blips.
+- No SA:COOP source patch, APK modification, new packet field, or Police AI installation on receiving clients is part of this AML-only implementation.
+- Police AI does not reuse `CPed::bDontDragMeOutCar` or `F_NO_DRAG`. GTA's original vehicle behavior remains untouched.
 
-The two SA:COOP integration patches are in `mods/PoliceAI/integrations`. They are prepared against the source revisions inspected for this change. The upstream repositories did not grant this GitHub integration write access, so the patches are supplied for application to a fork or by an upstream maintainer. The Police AI branch removes the old no-drag marker and creates blips only for its own local officers.
+The local blue blips are created and removed by the Police AI AML `.so`. Existing SA:COOP clients may relay them only during the activities already supported by SA:COOP's native `G_BLIP` sender. Full free-roam synchronization cannot be enabled from the Police AI AML mod alone because the current SA:COOP sender does not expose a general blip-send API and does not run its blip scan in free roam.
 
-The Police AI ARM64 and ARMv7 builds and regression checks must pass. A two-player in-game test remains necessary to confirm blip relay during supported replicated activities. Ordinary free-roam blip synchronization is not supported by the existing sender.
+The Police AI ARM64 and ARMv7 builds and regression checks must pass. Automated checks do not replace a live two-player test. Verify the blue blips locally and verify their relay during a replicated story mission on the exact GTA SA Android 2.11.311 and SA:COOP build used on device.
 
 ## Police AI 0.9.55: safer defensive combat target handling
 
