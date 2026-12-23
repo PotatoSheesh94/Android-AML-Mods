@@ -242,6 +242,7 @@ namespace
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
     using PedGetTaskUseGunFn = void* (*)(void*);
+    using PedGetTaskFightingFn = void* (*)(void*);
     using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
     using ObjectRenderFn = void (*)(void*);
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
@@ -271,6 +272,7 @@ namespace
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
     PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
+    PedGetTaskFightingFn g_pedGetTaskFighting = nullptr;
     TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
     ObjectRenderFn g_originalObjectRender = nullptr;
     CreateUpgradeAtomicFn g_originalCreateUpgradeAtomic = nullptr;
@@ -1779,10 +1781,14 @@ namespace
     // protected player. SA:COOP's Android 2.11.311 ARM64 source verifies the
     // intelligence pointer, GetTaskUseGun accessor, task target offset, and
     // gang drive-by target offset. This is read-only and does not alter tasks.
-    bool IsPedAimingAtTarget(void* attacker, void* protectedTarget)
+    bool IsPedTaskTargetingPed(void* attacker, void* protectedTarget)
     {
 #if defined(__aarch64__)
         constexpr int kPedIntelligence = 0x538;
+        // The Android 64-bit CTaskSimpleFight layout places m_pTargetEntity
+        // at +0x20. SA:COOP independently verifies its trailing combo fields
+        // at +0x38/+0x39 in this exact Android 2.11.311 build.
+        constexpr int kTaskFightTarget = 0x20;
         constexpr int kTaskUseGunTarget = 0x28;
         constexpr int kTaskUseGunTargetAt = 0x30;
         constexpr int kTaskGangDriveByType = 1022;
@@ -1794,6 +1800,13 @@ namespace
         void* intelligence = *reinterpret_cast<void**>((uint8_t*)attacker + kPedIntelligence);
         if (!intelligence)
             return false;
+        if (g_pedGetTaskFighting)
+        {
+            void* fightTask = g_pedGetTaskFighting(intelligence);
+            if (fightTask &&
+                *reinterpret_cast<void**>((uint8_t*)fightTask + kTaskFightTarget) == protectedTarget)
+                return true;
+        }
         if (g_pedGetTaskUseGun)
         {
             void* gunTask = g_pedGetTaskUseGun(intelligence);
@@ -1828,7 +1841,7 @@ namespace
         return false;
     }
 
-    int FindNearestAimingAttacker(
+    int FindNearestTaskTargetingPed(
         void* protectedTarget,
         float maxDistance,
         const std::vector<int>& claimedTargets)
@@ -1867,7 +1880,7 @@ namespace
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
             const bool allowVehicle = IsInVehicle(candidate);
-            const bool activelyTargeting = IsPedAimingAtTarget(candidate, protectedTarget);
+            const bool activelyTargeting = IsPedTaskTargetingPed(candidate, protectedTarget);
             if (!GetAttackerByHandle(candidateHandle, protectedTarget, allowVehicle) ||
                 !policeai::ShouldEngagePreemptiveThreat(false, activelyTargeting))
                 continue;
@@ -6822,7 +6835,7 @@ namespace
                 void* protectedPed = g_getPed ? g_getPed(protectedHandle) : nullptr;
                 if (protectedPed && g_getPedRef &&
                     policeai::IsCurrentPedHandle(protectedHandle, g_getPedRef(protectedPed)) &&
-                    IsPedAimingAtTarget(officer, protectedPed))
+                    IsPedTaskTargetingPed(officer, protectedPed))
                 {
                     targetingProtectedPlayer = true;
                     break;
@@ -6904,7 +6917,7 @@ namespace
             }
             int attackerHandle = FindNearestAttacker(officer, 55.0f);
             if (attackerHandle < 0)
-                attackerHandle = FindNearestAimingAttacker(officer, 55.0f, {});
+                attackerHandle = FindNearestTaskTargetingPed(officer, 55.0f, {});
             if (attackerHandle < 0) continue;
             const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
             const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
@@ -7456,8 +7469,8 @@ namespace
                                 ScriptCommand(0x051B).I(victimHandle).I(g_protectVehicleHandle).Run();
                     }
                     damageStillAttributed = damageStillAttributed ||
-                        IsPedAimingAtTarget(attacker, victimPed) ||
-                        IsPedAimingAtTarget(attacker, protectedPed);
+                        IsPedTaskTargetingPed(attacker, victimPed) ||
+                        IsPedTaskTargetingPed(attacker, protectedPed);
                     if (damageStillAttributed)
                         assignment.lastConfirmedAtMs = now;
                     const bool recentConfirmedAttack = policeai::ShouldRetainConfirmedThreat(
@@ -9157,6 +9170,7 @@ namespace
         // These read-only task accessors and layouts are verified against SA:COOP's
         // GTA SA Android 2.11.311 ARM64 reference. ARMv7 deliberately stays damage-only.
         g_pedGetTaskUseGun = Resolve<PedGetTaskUseGunFn>("_ZNK16CPedIntelligence13GetTaskUseGunEv");
+        g_pedGetTaskFighting = Resolve<PedGetTaskFightingFn>("_ZNK16CPedIntelligence15GetTaskFightingEv");
         g_taskManagerFindActiveTaskByType = Resolve<TaskManagerFindActiveTaskByTypeFn>("_ZNK12CTaskManager20FindActiveTaskByTypeEi");
 #endif
         WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
@@ -9165,7 +9179,8 @@ namespace
             g_getPedRef ? (size_t)((uintptr_t)g_getPedRef - g_gameBase) : 0,
             g_processOneCommand ? (size_t)((uintptr_t)g_processOneCommand - g_gameBase) : 0);
 #if defined(__aarch64__)
-        WriteLog("INFO", "Remote-player threat readers: CPedIntelligence::GetTaskUseGun=%s CTaskManager::FindActiveTaskByType=%s aim_target_offsets=verified_2.11.311.",
+        WriteLog("INFO", "Remote-player threat readers: CPedIntelligence::GetTaskFighting=%s GetTaskUseGun=%s CTaskManager::FindActiveTaskByType=%s target_offsets=verified_2.11.311.",
+            g_pedGetTaskFighting ? "ready" : "unavailable",
             g_pedGetTaskUseGun ? "ready" : "unavailable",
             g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
 #endif
