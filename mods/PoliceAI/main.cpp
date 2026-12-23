@@ -210,6 +210,10 @@ namespace
     uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
     bool g_lapd1VehicleIdlePoseActive = false;
     uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
+    void* g_lapd1WalkStylePed = nullptr;
+    int g_lapd1WalkStyleHandle = -1;
+    bool g_lapd1WalkStyleApplied = false;
+    uint64_t g_lapd1NextWalkStyleCheckMs = 0;
 
     alignas(16) RunningScript g_script{};
     jobject g_overlay = nullptr;
@@ -5049,6 +5053,47 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
+    // Model 280 (LAPD1) is defined in peds.ide with the native SWAT
+    // walk-cycle group. Player model changes do not always apply that model
+    // walk style to the local CPlayerPed, so apply GTA's native walk-style
+    // opcode once after the PED animation block is ready. Never reissue this
+    // while moving because resetting the group during a movement cycle causes
+    // the visible walk/run animation to snap.
+    void EnsureLAPD1WalkStyle(void* player, uint64_t now)
+    {
+        if (!player || !IsLAPD1Player(player) || !g_getPedRef)
+        {
+            g_lapd1WalkStylePed = nullptr;
+            g_lapd1WalkStyleHandle = -1;
+            g_lapd1WalkStyleApplied = false;
+            g_lapd1NextWalkStyleCheckMs = 0;
+            return;
+        }
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
+            return;
+        if (g_lapd1WalkStyleApplied &&
+            g_lapd1WalkStylePed == player &&
+            g_lapd1WalkStyleHandle == playerHandle)
+            return;
+        if (now < g_lapd1NextWalkStyleCheckMs)
+            return;
+
+        if (!EnsureAnimationLoaded("PED"))
+        {
+            g_lapd1NextWalkStyleCheckMs = now + 500;
+            return;
+        }
+
+        ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();
+        g_lapd1WalkStylePed = player;
+        g_lapd1WalkStyleHandle = playerHandle;
+        g_lapd1WalkStyleApplied = true;
+        g_lapd1NextWalkStyleCheckMs = 0;
+        WriteLog("INFO", "Applied native SWAT walk-cycle group once to LAPD1 player model 280. Native walking, running, and sprinting animations remain game-controlled.");
+    }
+
     bool EnsureLAPD1VehicleAnimationLoaded(const char* block, uint64_t now)
     {
         if (now < g_lapd1NextVehicleAnimationLoadCheckMs)
@@ -5064,6 +5109,7 @@ namespace
 
     void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
     {
+        EnsureLAPD1WalkStyle(player, now);
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
             return;
 
@@ -5117,7 +5163,7 @@ namespace
 
                 if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
                 {
-                    ScriptCommand(0x0605)
+                    ScriptCommand(0x0812)
                         .I(playerHandle)
                         .S(animation)
                         .S("CAR")
