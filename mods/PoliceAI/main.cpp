@@ -3421,8 +3421,7 @@ namespace
                             .Out(reinterpret_cast<int32_t*>(&carPosition.z)).Run();
                     }
                     const bool parkedNearby = DistanceSquared(carPosition, onFootPosition) <= 144.0f;
-                    const bool timedOut = policeai::HasTimedOut(now,
-                        g_convoyDisembarkDeadlineMs - 12000, 12000);
+                    const bool timedOut = now >= g_convoyDisembarkDeadlineMs;
                     if (!parkedNearby && !timedOut)
                         continue;
                     if (unit.vehicleHandle >= 0 && g_getVehicle && g_getVehicle(unit.vehicleHandle))
@@ -3846,8 +3845,8 @@ namespace
         Toast("Found an empty police vehicle. Officer is taking the wheel.");
     }
 
-    // Only passengers in the player's own vehicle disembark when the
-    // player exits. Assigned escort-cruiser crews stay in their own vehicles.
+    // Backup passengers in the player's occupied vehicle disembark after the
+    // player exits, including when another SA:COOP player was driving.
     void UpdateDismountWithPlayer(void* player, uint64_t now)
     {
         const int playerHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
