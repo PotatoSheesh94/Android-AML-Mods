@@ -437,6 +437,12 @@ jobs:
           assert 'ShouldIssueProtectTaskForOfficer(handle, now)' in controller, 'Defensive shooting must be rate-limited and refreshed'
           assert 'MarkProtectTaskIssued(handle, now)' in controller, 'Defensive task refresh time must be recorded'
           assert 'explicit_kill_task=disabled' not in controller, 'Passive fallback must not be presented as active combat'
+          assert 'assignment.victimHandle' in controller, 'Shared defense must preserve the actual damage victim'
+          assert 'ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle)' in controller, 'Vehicle attackers must be revalidated against damage attribution'
+          attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
+          attacker_end = source.index('bool IsInVehicle(void* ped);', attacker_start)
+          attacker_scan = source[attacker_start:attacker_end]
+          assert 'IsInVehicle(ped)' not in attacker_scan, 'Damage-confirmed shooters inside vehicles must remain eligible'
           voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
           assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'LAPD1 contexts must override silence and force audible playback'
           print('Police AI defensive shooting and LAPD1 native speech repair contract passed.')
