@@ -396,7 +396,7 @@ namespace
     uint64_t g_backupStalledSinceMs = 0;
     int g_backupStallRecoveryCount = 0;
     bool g_backupProgressSampleValid = false;
-    bool g_backupDriveTaskIssued = false; g_backupProgressSampleValid = false; g_backupLastProgressSampleMs = 0; g_backupStalledSinceMs = 0; g_backupStallRecoveryCount = 0;
+    bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
