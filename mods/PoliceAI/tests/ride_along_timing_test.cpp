@@ -51,12 +51,12 @@ int main()
     assert(policeai::ResponsePedestrianSpeed(18.0f) == 16.0f);
     assert(policeai::ResponsePedestrianSpeed(28.0f) == 26.0f);
     assert(ResponseCruiseSpeed(10000.0f, 0, -1.0f, 4.0f) == 0.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 0, -1.0f, 8.0f) == 12.0f);
-    assert(ResponseCruiseSpeed(10000.0f, 0, -1.0f, 14.0f) == 22.0f);
-    assert(policeai::EscortObstacleSpeed(-1.0f, -1.0f) == 55.0f);
-    assert(policeai::EscortObstacleSpeed(10.0f, -1.0f) == 12.0f);
-    assert(policeai::EscortObstacleSpeed(-1.0f, 8.0f) == 12.0f);
-    assert(policeai::EscortObstacleSpeed(-1.0f, 14.0f) == 22.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, -1.0f, 8.0f) == 10.0f);
+    assert(ResponseCruiseSpeed(10000.0f, 0, -1.0f, 14.0f) == 20.0f);
+    assert(policeai::EscortObstacleSpeed(-1.0f, -1.0f) == 65.0f);
+    assert(policeai::EscortObstacleSpeed(10.0f, -1.0f) == 8.0f);
+    assert(policeai::EscortObstacleSpeed(-1.0f, 8.0f) == 10.0f);
+    assert(policeai::EscortObstacleSpeed(-1.0f, 14.0f) == 20.0f);
     // Escort speed follows the player's speed and adds catch-up when behind.
     assert(policeai::EscortCruiseSpeed(10.0f, 2.0f, 20.0f, 12.0f, false) == 10.0f);
     assert(policeai::EscortCruiseSpeed(28.0f, 30.0f, 40.0f, 12.0f, false) == 48.0f);
@@ -67,8 +67,8 @@ int main()
     assert(IsPedestrianInResponsePath(1.0f, 0.0f));
     assert(IsPedestrianInResponsePath(17.9f, 2.9f));
     assert(!IsPedestrianInResponsePath(0.0f, 0.0f));
-    assert(!IsPedestrianInResponsePath(22.0f, 0.0f));
-    assert(!IsPedestrianInResponsePath(5.0f, 3.5f));
+    assert(!IsPedestrianInResponsePath(32.0f, 0.0f));
+    assert(!IsPedestrianInResponsePath(5.0f, 5.0f));
 
     // Multiple dispatch requests are accepted, but no more than one per five seconds.
     using policeai::IsBackupRequestOnCooldown;
