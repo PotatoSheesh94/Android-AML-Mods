@@ -360,7 +360,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.81' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.82' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -467,9 +467,12 @@ jobs:
           assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'LAPD1 contexts must override silence and force audible playback'
           hook_start = source.index('bool HookApplicationTick')
           hook = source[hook_start:]
-          assert 'ScriptCommand(0x010E).I(0).I(0).Run()' in hook, 'Mission minimum wanted level must be forced to zero every frame'
-          assert 'ScriptCommand(0x0110).I(0).Run()' in hook, 'Current wanted stars must be cleared every frame'
-          assert 'ShouldClearWantedLevel' in hook, 'Wanted suppression must inspect the current wanted level'
+          wanted_guard = hook.index('void* wantedPlayer = g_findPlayerPed ? g_findPlayerPed(0) : nullptr;')
+          wanted_block = hook[wanted_guard:]
+          assert 'if (!g_unloading && g_processOneCommand && wantedPlayer)' in wanted_block, 'Wanted opcodes must wait until the local player ped exists'
+          assert wanted_block.index('if (!g_unloading && g_processOneCommand && wantedPlayer)') < wanted_block.index('ScriptCommand(0x010E).I(0).I(0).Run()'), 'Guard the minimum-wanted opcode against startup null player pointers'
+          assert 'ScriptCommand(0x0110).I(0).Run()' in wanted_block, 'Current wanted stars must be cleared every frame'
+          assert 'ShouldClearWantedLevel' in wanted_block, 'Wanted suppression must inspect the current wanted level'
           print('Police AI defensive shooting and LAPD1 native speech repair contract passed.')
           PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
@@ -941,7 +944,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.81" in source, "Police AI version must be 0.9.81"
+          assert "0.9.82" in source, "Police AI version must be 0.9.82"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
