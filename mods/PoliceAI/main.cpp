@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.59, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.60, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -106,6 +106,22 @@ namespace
     {
         int playerHandle = -1;
         int suspectHandle = -1;
+    };
+
+    struct SharedPlayerRideAlongState
+    {
+        int playerHandle = -1;
+        int vehicleHandle = -1;
+        uint64_t lastOrderMs = 0;
+        bool disembarking = false;
+        std::vector<int> assignedOfficerHandles;
+        std::vector<int> trackedOfficerHandles;
+        std::vector<int> pendingHandles;
+        std::vector<int> pendingSeats;
+        std::vector<uint64_t> pendingSinceMs;
+        std::vector<int> attemptedHandles;
+        std::vector<int> exitIssuedHandles;
+        std::vector<uint64_t> exitIssuedAtMs;
     };
 
     struct ConvoyCruiser
@@ -364,6 +380,7 @@ namespace
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
+    std::vector<SharedPlayerRideAlongState> g_sharedPlayerRideAlongStates;
     int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastOrderMs = 0;
@@ -2263,6 +2280,303 @@ namespace
         if (ordered > 0 || exitOrdered > 0 || convoyQueued > 0)
             WriteLog("INFO", "Automatic ride-along native task update. vehicle=%d entry_tasks=%d exit_tasks=%d convoy_queued=%d.",
                 vehicleHandle, ordered, exitOrdered, convoyQueued);
+    }
+
+    void UpdateSharedPlayerRideAlong(void* localPlayer, uint64_t now)
+    {
+        if (!localPlayer || g_officers.empty() || !g_getPed || !g_getPedRef ||
+            !g_backupPassengerSeats.empty() ||
+            g_backupTransportMode == BackupTransportMode::RideWithPlayer)
+            return;
+
+        const int localPlayerHandle = g_getPedRef(localPlayer);
+        if (localPlayerHandle < 0)
+            return;
+
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
+        std::vector<int> activeRemotePlayers;
+        for (int playerHandle : protectedPlayers)
+        {
+            if (playerHandle < 0 || playerHandle == localPlayerHandle)
+                continue;
+
+            std::vector<int> assignedOfficers;
+            for (size_t i = 0; i < g_officers.size(); ++i)
+            {
+                const int officerHandle = g_officers[i];
+                if (policeai::SharedProtectionPlayerIndex(i, protectedPlayers.size()) !=
+                    (size_t)(std::find(protectedPlayers.begin(), protectedPlayers.end(), playerHandle) - protectedPlayers.begin()))
+                    continue;
+                if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
+                    continue;
+                assignedOfficers.push_back(officerHandle);
+            }
+            if (assignedOfficers.empty())
+                continue;
+
+            activeRemotePlayers.push_back(playerHandle);
+            auto stateIt = std::find_if(g_sharedPlayerRideAlongStates.begin(),
+                g_sharedPlayerRideAlongStates.end(),
+                [playerHandle](const SharedPlayerRideAlongState& state)
+                {
+                    return state.playerHandle == playerHandle;
+                });
+            if (stateIt == g_sharedPlayerRideAlongStates.end())
+            {
+                SharedPlayerRideAlongState state;
+                state.playerHandle = playerHandle;
+                state.assignedOfficerHandles = assignedOfficers;
+                g_sharedPlayerRideAlongStates.push_back(state);
+            }
+        }
+
+        for (size_t stateIndex = 0; stateIndex < g_sharedPlayerRideAlongStates.size();)
+        {
+            SharedPlayerRideAlongState& state = g_sharedPlayerRideAlongStates[stateIndex];
+            const bool playerStillProtected =
+                std::find(activeRemotePlayers.begin(), activeRemotePlayers.end(), state.playerHandle) != activeRemotePlayers.end();
+            void* protectedPed = playerStillProtected ? g_getPed(state.playerHandle) : nullptr;
+            const bool playerHandleValid = protectedPed && g_getPedRef &&
+                policeai::IsCurrentPedHandle(state.playerHandle, g_getPedRef(protectedPed));
+
+            std::vector<int> currentAssignedOfficers;
+            if (playerHandleValid)
+            {
+                const size_t playerIndex = (size_t)(std::find(
+                    protectedPlayers.begin(), protectedPlayers.end(), state.playerHandle) - protectedPlayers.begin());
+                for (size_t i = 0; i < g_officers.size(); ++i)
+                {
+                    const int officerHandle = g_officers[i];
+                    if (policeai::SharedProtectionPlayerIndex(i, protectedPlayers.size()) != playerIndex)
+                        continue;
+                    if (g_convoyModeActive && IsAssignedConvoyOfficer(officerHandle))
+                        continue;
+                    currentAssignedOfficers.push_back(officerHandle);
+                }
+            }
+
+            if (!playerHandleValid)
+                state.disembarking = state.vehicleHandle >= 0;
+            else if (currentAssignedOfficers != state.assignedOfficerHandles)
+            {
+                if (state.vehicleHandle >= 0)
+                    state.disembarking = true;
+                else
+                    state.assignedOfficerHandles = currentAssignedOfficers;
+            }
+
+            int targetVehicleHandle = -1;
+            if (playerHandleValid)
+            {
+                const int occupiedVehicle = GetPedVehicleHandle(state.playerHandle);
+                if (occupiedVehicle >= 0 && GetVehicleDriverHandle(occupiedVehicle) == state.playerHandle)
+                    targetVehicleHandle = occupiedVehicle;
+            }
+
+            if (state.vehicleHandle >= 0 && targetVehicleHandle != state.vehicleHandle)
+                state.disembarking = true;
+            if (state.vehicleHandle < 0 && targetVehicleHandle >= 0 && !state.disembarking)
+            {
+                state.vehicleHandle = targetVehicleHandle;
+                state.lastOrderMs = 0;
+                WriteLog("INFO", "Shared protection passenger transport started. player=%d vehicle=%d.",
+                    state.playerHandle, state.vehicleHandle);
+            }
+
+            // Monitor native entry tasks. A late entrant is tracked so an exit
+            // order can still be issued if the protected player leaves first.
+            for (size_t i = state.pendingHandles.size(); i-- > 0;)
+            {
+                const int officerHandle = state.pendingHandles[i];
+                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                const bool seated = officer && GetPedVehicleHandle(officerHandle) == state.vehicleHandle;
+                const bool expired = policeai::HasTimedOut(
+                    now, state.pendingSinceMs[i], policeai::kRideAlongMonitorTimeoutMs);
+                if (seated || !officer || expired)
+                {
+                    state.pendingHandles.erase(state.pendingHandles.begin() + i);
+                    state.pendingSeats.erase(state.pendingSeats.begin() + i);
+                    state.pendingSinceMs.erase(state.pendingSinceMs.begin() + i);
+                }
+            }
+
+            if (state.disembarking && state.vehicleHandle >= 0)
+            {
+                for (int officerHandle : state.trackedOfficerHandles)
+                {
+                    void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                    if (!officer || ScriptCommand(0x0118).I(officerHandle).Run() ||
+                        GetPedVehicleHandle(officerHandle) != state.vehicleHandle)
+                        continue;
+
+                    auto exitIt = std::find(state.exitIssuedHandles.begin(),
+                        state.exitIssuedHandles.end(), officerHandle);
+                    bool issueExit = exitIt == state.exitIssuedHandles.end();
+                    size_t exitIndex = 0;
+                    if (!issueExit)
+                    {
+                        exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
+                        issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
+                            policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
+                    }
+                    if (issueExit)
+                    {
+                        ScriptCommand(0x0633).I(officerHandle).Run();
+                        if (exitIt == state.exitIssuedHandles.end())
+                        {
+                            state.exitIssuedHandles.push_back(officerHandle);
+                            state.exitIssuedAtMs.push_back(now);
+                        }
+                        else if (exitIndex < state.exitIssuedAtMs.size())
+                            state.exitIssuedAtMs[exitIndex] = now;
+                        WriteLog("INFO", "Shared protection officer leaving remote player's vehicle. officer=%d player=%d vehicle=%d.",
+                            officerHandle, state.playerHandle, state.vehicleHandle);
+                    }
+                }
+
+                bool allOut = state.pendingHandles.empty();
+                for (int officerHandle : state.trackedOfficerHandles)
+                {
+                    void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                    if (officer && !ScriptCommand(0x0118).I(officerHandle).Run() &&
+                        GetPedVehicleHandle(officerHandle) == state.vehicleHandle)
+                    {
+                        allOut = false;
+                        break;
+                    }
+                }
+                if (allOut)
+                {
+                    WriteLog("INFO", "Shared protection passenger disembarkation complete. player=%d vehicle=%d.",
+                        state.playerHandle, state.vehicleHandle);
+                    state.vehicleHandle = -1;
+                    state.disembarking = false;
+                    state.lastOrderMs = 0;
+                    state.trackedOfficerHandles.clear();
+                    state.pendingHandles.clear();
+                    state.pendingSeats.clear();
+                    state.pendingSinceMs.clear();
+                    state.attemptedHandles.clear();
+                    state.exitIssuedHandles.clear();
+                    state.exitIssuedAtMs.clear();
+                    if (playerHandleValid)
+                        state.assignedOfficerHandles = currentAssignedOfficers;
+                }
+                ++stateIndex;
+                continue;
+            }
+
+            if (state.vehicleHandle < 0 || state.disembarking ||
+                !playerHandleValid || targetVehicleHandle != state.vehicleHandle ||
+                now < state.lastOrderMs || now - state.lastOrderMs < 900)
+            {
+                ++stateIndex;
+                continue;
+            }
+            state.lastOrderMs = now;
+
+            const int passengerCapacity = std::min(GetVehiclePassengerCapacity(state.vehicleHandle), 8);
+            if (passengerCapacity <= 0)
+            {
+                ++stateIndex;
+                continue;
+            }
+
+            bool reserved[8] = {};
+            for (int seat = 0; seat < passengerCapacity; ++seat)
+                reserved[seat] = !IsVehiclePassengerSeatFree(state.vehicleHandle, seat);
+            for (int seat : state.pendingSeats)
+                if (seat >= 0 && seat < passengerCapacity)
+                    reserved[seat] = true;
+
+            for (int officerHandle : state.assignedOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (!officer || officer == protectedPed ||
+                    *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                    continue;
+
+                const int occupiedVehicle = GetPedVehicleHandle(officerHandle);
+                if (occupiedVehicle == state.vehicleHandle)
+                {
+                    if (std::find(state.trackedOfficerHandles.begin(),
+                        state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
+                        state.trackedOfficerHandles.push_back(officerHandle);
+                    continue;
+                }
+
+                if (std::find(state.pendingHandles.begin(), state.pendingHandles.end(), officerHandle) != state.pendingHandles.end() ||
+                    std::find(state.attemptedHandles.begin(), state.attemptedHandles.end(), officerHandle) != state.attemptedHandles.end())
+                    continue;
+
+                if (occupiedVehicle >= 0)
+                {
+                    auto exitIt = std::find(state.exitIssuedHandles.begin(),
+                        state.exitIssuedHandles.end(), officerHandle);
+                    bool issueExit = exitIt == state.exitIssuedHandles.end();
+                    size_t exitIndex = 0;
+                    if (!issueExit)
+                    {
+                        exitIndex = (size_t)(exitIt - state.exitIssuedHandles.begin());
+                        issueExit = exitIndex >= state.exitIssuedAtMs.size() ||
+                            policeai::HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600);
+                    }
+                    if (issueExit)
+                    {
+                        ScriptCommand(0x0633).I(officerHandle).Run();
+                        if (exitIt == state.exitIssuedHandles.end())
+                        {
+                            state.exitIssuedHandles.push_back(officerHandle);
+                            state.exitIssuedAtMs.push_back(now);
+                        }
+                        else if (exitIndex < state.exitIssuedAtMs.size())
+                            state.exitIssuedAtMs[exitIndex] = now;
+                    }
+                    if (std::find(state.trackedOfficerHandles.begin(),
+                        state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
+                        state.trackedOfficerHandles.push_back(officerHandle);
+                    continue;
+                }
+
+                state.exitIssuedHandles.erase(
+                    std::remove(state.exitIssuedHandles.begin(), state.exitIssuedHandles.end(), officerHandle),
+                    state.exitIssuedHandles.end());
+                state.exitIssuedAtMs.clear();
+                for (size_t seat = 0; seat < (size_t)passengerCapacity; ++seat)
+                {
+                    if (reserved[seat] || !IsVehiclePassengerSeatFree(state.vehicleHandle, (int)seat))
+                        continue;
+
+                    const uint64_t issuedAt = now;
+                    ScriptCommand(0x05CA).I(officerHandle).I(state.vehicleHandle)
+                        .I(policeai::kRideAlongTaskTimeoutMs).I((int)seat).Run();
+                    reserved[seat] = true;
+                    state.pendingHandles.push_back(officerHandle);
+                    state.pendingSeats.push_back((int)seat);
+                    state.pendingSinceMs.push_back(issuedAt);
+                    state.attemptedHandles.push_back(officerHandle);
+                    if (std::find(state.trackedOfficerHandles.begin(),
+                        state.trackedOfficerHandles.end(), officerHandle) == state.trackedOfficerHandles.end())
+                        state.trackedOfficerHandles.push_back(officerHandle);
+                    WriteLog("INFO", "Shared protection passenger entry issued. officer=%d player=%d vehicle=%d seat=%d.",
+                        officerHandle, state.playerHandle, state.vehicleHandle, (int)seat);
+                    break;
+                }
+            }
+
+            ++stateIndex;
+        }
+
+        // States for players who disconnected, streamed out, or lost their
+        // assigned squad are removed only after every tracked rider is out.
+        g_sharedPlayerRideAlongStates.erase(
+            std::remove_if(g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
+                [](const SharedPlayerRideAlongState& state)
+                {
+                    return state.vehicleHandle < 0 && state.trackedOfficerHandles.empty() &&
+                        state.pendingHandles.empty() && state.playerHandle < 0;
+                }),
+            g_sharedPlayerRideAlongStates.end());
     }
 
     void OrderOfficersExitVehicles(void* player)
@@ -6873,6 +7187,7 @@ namespace
         UpdateBackupVehicle(player, now);
         UpdateCruiser(player, now);
         UpdateAutomaticRideAlong(player, now);
+        UpdateSharedPlayerRideAlong(player, now);
         UpdateDismountWithPlayer(player, now);
         UpdateBackupConvoy(player, now);
         UpdateAutomaticPlayerDefense(player, now);
