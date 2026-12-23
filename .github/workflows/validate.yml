@@ -275,6 +275,9 @@ jobs:
           assert "object_render" in crash_logger and "vehicle_upgrade" in crash_logger
           assert "policeai_crash.log" in crash_logger, "Fatal crash reports must survive normal session log resets"
           assert "SetPoliceCrashContext" in crash_logger and "script_opcode" in crash_logger
+          assert "std::atomic<sig_atomic_t> g_crashContext" in crash_logger
+          assert "is_always_lock_free" in crash_logger
+          assert "static std::atomic_flag warningLogged = ATOMIC_FLAG_INIT" in source
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode)" in source
           assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER)" in source
           assert "Resolved native offsets: CPed::SetPedDefaultDecisionMaker" in source
