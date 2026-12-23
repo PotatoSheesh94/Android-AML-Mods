@@ -4,9 +4,14 @@
 
 namespace policeai
 {
-    // Distribute managed officers across the connected player list in a
-    // stable round-robin pattern. The list is ordered with the local player
-    // first, followed by live SA:COOP PLAYER2 copies.
+    constexpr std::size_t kMaxSharedSquadOfficers = 3;
+    inline bool CanAssignSharedSquadOfficer(std::size_t currentCount) noexcept
+    {
+        return currentCount < kMaxSharedSquadOfficers;
+    }
+
+    // Legacy index helper retained for source compatibility. Live ownership
+    // is stored in persistent per-player squads and never rotates by index.
     inline std::size_t SharedProtectionPlayerIndex(
         std::size_t officerIndex,
         std::size_t playerCount) noexcept
