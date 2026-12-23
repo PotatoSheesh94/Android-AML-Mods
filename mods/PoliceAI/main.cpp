@@ -6341,6 +6341,15 @@ namespace
             if (!SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
                 continue;
 
+            // Resolve the handle again after SCM commands. Never pass a
+            // pointer retained across script-interpreter calls to a native
+            // CPed method because callbacks may have changed the pool.
+            void* currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (!currentOfficer || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) ||
+                IsInVehicle(currentOfficer))
+                continue;
+
             currentlySuppressedHandles.push_back(officerHandle);
             const bool alreadyCleared = std::find(
                 g_collisionResponseClearedHandles.begin(),
@@ -6348,17 +6357,8 @@ namespace
                 officerHandle) != g_collisionResponseClearedHandles.end();
             if (policeai::ShouldClearCollisionRetaliationTasks(true, alreadyCleared))
             {
-                // Resolve the handle again after SCM commands. Never pass a
-                // pointer retained across script-interpreter calls to a native
-                // CPed method because callbacks may have changed the pool.
-                void* currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
-                if (currentOfficer && g_getPedRef &&
-                    policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) &&
-                    !IsInVehicle(currentOfficer))
-                {
-                    ScriptCommand(0x0687).I(officerHandle).Run();
-                    RestoreDefaultDecisionMakerForHandle(officerHandle);
-                }
+                ScriptCommand(0x0687).I(officerHandle).Run();
+                RestoreDefaultDecisionMakerForHandle(officerHandle);
                 WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once for this damage event. officer=%d.",
                     officerHandle);
             }
