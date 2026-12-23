@@ -38,6 +38,10 @@ The AML guard checks that pointer before calling the original renderer. If it is
 
 ## Attribution limits
 
+The repeated collision-suppression messages immediately before Crash B are preceding activity, not evidence that collision handling caused the crash. The PC maps to `CObject::Render`, and the failing dereference is the object's RenderWare pointer at `+0x20`. The collision path's default-decision-maker call is kept edge-triggered and handle-validated, but it is not the mapped faulting function.
+
 These two crashes are confirmed to be null dereferences in the listed native functions. The logs do not prove that Police AI created the invalid game objects or vehicle-upgrade model. SA:COOP, streaming timing, another mod, or normal game-world content may be involved. The AML guards are defensive mitigations, not proof of the original source of the invalid state.
+
+The crash logger now records the active Police AI stage and SCM opcode, and the render/vehicle-upgrade hooks mark their own execution stages. It also appends fatal reports to a separate `Download/policeai_crash.log` file so a later Police AI session cannot truncate the previous crash report.
 
 The guards use offsets and symbols verified from the exact ARM64 Build ID above. They are not installed on ARMv7.
