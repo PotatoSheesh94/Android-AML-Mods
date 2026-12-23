@@ -127,6 +127,8 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'kFollowTeleportDistanceSquared = 150.0f * 150.0f' mods/PoliceAI/include/backup_teleport_policy.h
+          grep -Fq 'kSafeInteriorTeleportSquadSpacingSquared' mods/PoliceAI/include/backup_teleport_policy.h
+          grep -Fq 'IsSafeInteriorSquadTeleportLanding' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'RecoverDistantSharedSquadOfficers(player, now)' mods/PoliceAI/main.cpp
           grep -Fq 'FindSafeSharedSquadTeleportPosition' mods/PoliceAI/main.cpp
@@ -146,8 +148,10 @@ jobs:
           assert "g_rideAlongPendingHandles" in recovery
           assert "connectedPlayers" in recovery
           assert "g_mode == OfficerMode::Off" in recovery
+          assert "assignedPlayerHasActiveThreat" in recovery
           assert "g_mode == OfficerMode::Protect" in recovery
           assert "IsInVehicle(targetPlayer)" in recovery
+          assert "IsSafeInteriorSquadTeleportLanding" in landing
           assert "kDistantOfficerTeleportCooldownMs" in recovery
           assert "reservedTeleportPositions" in recovery
           landing_start = source.index("bool FindSafeSharedSquadTeleportPosition")
@@ -357,6 +361,9 @@ jobs:
           print("Police AI shared player protection and squad distribution contracts passed.")
           assert "SCM 07E8 is SET_ACQUAINTANCE" in source
           assert "return false;" in source[source.index("bool IsHostilePedTypeToBackup"):source.index("bool IsHostilePedTypeToPlayerType")]
+          assert "FindNearestRivalGangMember" in source, "Explicit rival gang models must be selected without mutating global relationships"
+          assert "IsProtectedMissionFriendlyModel(modelId)" in source, "Story-friendly mission characters must be excluded"
+          assert "WasAccepted()" in source[source.index("bool IssueGuardedOfficerExit"):source.index("void IssueBackupArrivalExitTasks")], "Non-conditional exit tasks must not be retriggered based on a false condition result"
           print("Police AI relationship-scan safety contract passed.")
           PY
 
@@ -401,7 +408,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.87' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.88' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -932,6 +939,7 @@ jobs:
           assert "assignment.playerHandle" in controller
           assert "IsPedTaskTargetingPed(attacker, victimPed)" in controller, "Remote-player shooter targets must remain active even without replicated damage attribution"
           assert "FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats)" in controller, "Remote player protection must discover active native shooters"
+          assert "FindNearestRivalGangMember(victimPed, 45.0f, claimedThreats)" in controller, "Remote squads must also engage nearby rival gang NPCs"
           ridealong_start = source.index("void UpdateSharedPlayerRideAlong")
           ridealong_end = source.index("void OrderOfficersExitVehicles", ridealong_start)
           ridealong = source[ridealong_start:ridealong_end]
@@ -969,6 +977,7 @@ jobs:
           arrival_exit = source[arrival_start:arrival_end]
           assert "kMaxSimultaneousBackupExits = 8" in arrival_exit, "Backup arrival exits must be a bounded same-tick batch"
           assert "IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now)" in arrival_exit, "Arrival exit commands must validate live ped and vehicle handles"
+          assert "exitCommand.WasAccepted()" in source, "Arrival must track action commands independently of their conditional result"
           shared_start = source.index("void UpdateSharedPlayerRideAlong")
           shared_end = source.index("void UpdatePoliceAI", shared_start)
           shared_ride = source[shared_start:shared_end]
@@ -1003,7 +1012,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.87" in source, "Police AI version must be 0.9.87"
+          assert "0.9.88" in source, "Police AI version must be 0.9.88"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
