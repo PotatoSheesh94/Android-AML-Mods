@@ -88,6 +88,8 @@ int main()
     assert(IsHostileMissionRelationship(5));
 
     // Every Police AI attack target path rejects both local and remote players.
+    // SA:COOP skins change the model, not the remote copy's PLAYER2 ped type.
+    // Therefore every skin uses the same player-identity protection check.
     using policeai::IsProtectedPlayerPedType;
     assert(IsProtectedPlayerPedType(0));
     assert(IsProtectedPlayerPedType(1));
