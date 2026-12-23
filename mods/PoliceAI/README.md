@@ -1,3 +1,10 @@
+## Police AI 0.9.69: nearby backup spawns and ground-height safety
+
+- Reduced ground response vehicle spawn selection from distant road nodes to nearby road nodes within 20 to 80 metres of the player, with a 50-metre preferred distance. This keeps newly-created vehicles and their occupants inside the local streamed collision area while still preferring off-screen positions.
+- Kept the full 16-direction road-node search and hilly-district elevation tolerance, but removed the distant 105 to 255 metre probe ring that could select roads whose collision had not loaded.
+- Fixed on-foot fallback creation to use the player's current surface Z coordinate instead of spawning officers one metre below it.
+- Added regression checks for the new road-node distance bounds and the on-foot spawn height. Build checks cannot replace in-game verification on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.64: armed passenger escorts
 
 - Assigned backup officers riding as passengers in their own connected player's vehicle can detect nearby hostile NPCs and rival gang members using GTA's live acquaintance relationships. This includes ambient Ballas and other gangs when GTA marks them hostile to the protected player or backup team.
