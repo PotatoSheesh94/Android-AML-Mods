@@ -36,14 +36,14 @@ int main()
     assert(ShouldAutoDispatchSwat(6, false));
     assert(!ShouldAutoDispatchSwat(4, true));
 
-    // Road-node selection supports hilly districts while rejecting remote or cross-floor nodes.
+    // Response vehicles must spawn inside the nearby streamed area.
     using policeai::IsUsableBackupRoadNode;
-    assert(!IsUsableBackupRoadNode(89.0f * 89.0f, 0.0f));
-    assert(IsUsableBackupRoadNode(90.0f * 90.0f, 0.0f));
-    assert(IsUsableBackupRoadNode(165.0f * 165.0f, 14.0f));
-    assert(IsUsableBackupRoadNode(260.0f * 260.0f, 10.0f));
-    assert(!IsUsableBackupRoadNode(261.0f * 261.0f, 0.0f));
-    assert(!IsUsableBackupRoadNode(165.0f * 165.0f, 14.1f));
+    assert(!IsUsableBackupRoadNode(19.0f * 19.0f, 0.0f));
+    assert(IsUsableBackupRoadNode(20.0f * 20.0f, 0.0f));
+    assert(IsUsableBackupRoadNode(50.0f * 50.0f, 14.0f));
+    assert(IsUsableBackupRoadNode(80.0f * 80.0f, 10.0f));
+    assert(!IsUsableBackupRoadNode(81.0f * 81.0f, 0.0f));
+    assert(!IsUsableBackupRoadNode(50.0f * 50.0f, 14.1f));
 
     // Only recover officers after they are more than 80 metres away.
     using policeai::ShouldTeleportDistantOfficer;
