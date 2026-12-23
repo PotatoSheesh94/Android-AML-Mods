@@ -25,10 +25,10 @@ int main()
     // Disconnected remote-player squads survive transient stream gaps, then
     // expire so their officers can be reassigned to players still connected.
     using policeai::ShouldExpireSharedSquad;
-    assert(!ShouldExpireSharedSquad(true, 50000, 0, 30000));
-    assert(!ShouldExpireSharedSquad(false, 20000, 0, 30000));
-    assert(ShouldExpireSharedSquad(false, 30000, 0, 30000));
-    assert(!ShouldExpireSharedSquad(false, 25000, 30000, 30000));
+    assert(!ShouldExpireSharedSquad(true, 20000, 0, 10000));
+    assert(!ShouldExpireSharedSquad(false, 5000, 0, 10000));
+    assert(ShouldExpireSharedSquad(false, 10000, 0, 10000));
+    assert(!ShouldExpireSharedSquad(false, 5000, 10000, 10000));
 
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
