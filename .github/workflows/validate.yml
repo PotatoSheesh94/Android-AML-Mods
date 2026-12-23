@@ -323,7 +323,7 @@ jobs:
           grep -Fq 'for (int handle : g_officers)' mods/PoliceAI/main.cpp
           grep -Fq 'for (int handle : g_backupOfficerHandles)' mods/PoliceAI/main.cpp
           grep -Fq 'for (int handle : g_backupRappelHandles)' mods/PoliceAI/main.cpp
-          grep -Fq 'SA:COOP's G_BLIP story relay is host/activity scoped' mods/PoliceAI/main.cpp
+          grep -Fq 'The SA:COOP G_BLIP story relay is host/activity scoped' mods/PoliceAI/main.cpp
           if grep -Fq 'X_BACKUP' mods/PoliceAI/main.cpp || grep -Fq 'F_NO_DRAG' mods/PoliceAI/main.cpp; then
             echo "Police AI must not add a custom SA:COOP protocol marker or borrow the no-drag flag."
             exit 1
