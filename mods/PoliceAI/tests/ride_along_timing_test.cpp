@@ -62,18 +62,30 @@ int main()
 
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
-    assert(!ShouldRetaliateToPed(false, false, false, false));
-    assert(!ShouldRetaliateToPed(true, true, false, false));
-    assert(!ShouldRetaliateToPed(true, false, true, false));
-    assert(!ShouldRetaliateToPed(true, false, false, true));
-    assert(ShouldRetaliateToPed(true, false, false, false));
+    assert(!ShouldRetaliateToPed(false, false, false, false, false));
+    assert(!ShouldRetaliateToPed(true, true, false, false, false));
+    assert(!ShouldRetaliateToPed(true, false, true, false, false));
+    assert(!ShouldRetaliateToPed(true, false, false, true, false));
+    assert(ShouldRetaliateToPed(true, false, false, true, true));
+    assert(ShouldRetaliateToPed(true, false, false, false, false));
     using policeai::IsMissionPedType;
-    assert(!IsMissionPedType(20));
+    using policeai::IsHostileMissionRelationship;
+    assert(!IsMissionPedType(23));
+    assert(IsMissionPedType(24));
     assert(IsMissionPedType(25));
     assert(IsMissionPedType(26));
     assert(IsMissionPedType(27));
     assert(IsMissionPedType(28));
-    assert(!IsMissionPedType(29));
+    assert(IsMissionPedType(29));
+    assert(IsMissionPedType(30));
+    assert(IsMissionPedType(31));
+    assert(!IsMissionPedType(32));
+    assert(!IsHostileMissionRelationship(0));
+    assert(!IsHostileMissionRelationship(1));
+    assert(!IsHostileMissionRelationship(2));
+    assert(!IsHostileMissionRelationship(3));
+    assert(IsHostileMissionRelationship(4));
+    assert(IsHostileMissionRelationship(5));
 
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
