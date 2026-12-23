@@ -194,7 +194,7 @@ jobs:
           set -euo pipefail
           grep -Fq 'ScriptCommand(0x0713)' mods/PoliceAI/main.cpp
           grep -Fq 'UpdatePassengerDriveBy(player, now)' mods/PoliceAI/main.cpp
-          grep -Fq 'FindNearestPreemptiveThreatForPlayer' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestAimingAttacker' mods/PoliceAI/main.cpp
           grep -Fq 'IsHostilePedTypeToProtectedTeam' mods/PoliceAI/main.cpp
           grep -Fq 'GetVehicleDriverHandle(vehicleHandle) != playerHandle' mods/PoliceAI/main.cpp
           grep -Fq 'kMicroSmgWeaponType' mods/PoliceAI/main.cpp
@@ -351,7 +351,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.80' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.81' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -444,6 +444,10 @@ jobs:
           assert 'ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle)' in controller, 'Vehicle attackers must be revalidated against damage attribution'
           assert 'ShouldRetainConfirmedThreat' in controller, 'A confirmed attacker must survive brief attribution loss'
           assert 'alreadyAssigned' in defense, 'Officer damage attribution must not reset the same protection assignment repeatedly'
+          assert 'FindNearestAimingAttacker(protectedPed, 55.0f, claimedTargets)' in defense, 'Connected remote players need preemptive shooter protection'
+          assert 'IsPedAimingAtTarget(officer, protectedPed)' in defense, 'Backup officers must not keep aiming at protected players'
+          assert 'ScriptCommand(0x0687).I(officerHandle).Run()' in defense, 'Player-caused retaliation must be cleared'
+          assert 'RestoreDefaultDecisionMakerForHandle(officerHandle)' not in defense, 'Do not restore a retaliatory default decision maker after player-caused damage'
           assert 'ScriptCommand(0x054E).I(officerHandle).Run()' not in defense, 'Do not erase hostile damage attribution before the response is assigned'
           assert 'assignment.lastConfirmedAtMs = now' in controller, 'Refresh the bounded hostile confirmation window when damage remains attributed'
           attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
@@ -452,6 +456,11 @@ jobs:
           assert 'IsInVehicle(ped)' not in attacker_scan, 'Damage-confirmed shooters inside vehicles must remain eligible'
           voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
           assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'LAPD1 contexts must override silence and force audible playback'
+          hook_start = source.index('bool HookApplicationTick')
+          hook = source[hook_start:]
+          assert 'ScriptCommand(0x010E).I(0).I(0).Run()' in hook, 'Mission minimum wanted level must be forced to zero every frame'
+          assert 'ScriptCommand(0x0110).I(0).Run()' in hook, 'Current wanted stars must be cleared every frame'
+          assert 'ShouldClearWantedLevel' in hook, 'Wanted suppression must inspect the current wanted level'
           print('Police AI defensive shooting and LAPD1 native speech repair contract passed.')
           PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
@@ -835,12 +844,16 @@ jobs:
           grep -Fq 'SharedPlayerRideAlongState' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
-          start = source.index("int FindNearestPreemptiveThreatForPlayer")
-          end = source.index("std::vector<int> CollectProtectedPlayerHandles", start)
+          start = source.index("int FindNearestAimingAttacker")
+          end = source.index("int FindNearestVehicleAttacker", start)
           scan = source[start:end]
-          assert "claimedTargets" in scan
           assert "IsUnclaimedSharedThreatTarget" in scan
-          assert "IsProtectedPlayerPedType" in scan
+          assert "GetAttackerByHandle" in scan
+          assert "IsPedAimingAtTarget" in scan
+          assert "kTaskUseGunTarget = 0x28" in source
+          assert "kTaskGangDriveByTarget = 0x48" in source
+          assert "_ZNK16CPedIntelligence13GetTaskUseGunEv" in source
+          assert "_ZNK12CTaskManager20FindActiveTaskByTypeEi" in source
           defense_start = source.index("void UpdateAutomaticPlayerDefense")
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense = source[defense_start:defense_end]
@@ -860,6 +873,8 @@ jobs:
           assert "SharedProtectionPlayerIndex" not in controller
           assert "assignment.suspectHandle" in controller
           assert "assignment.playerHandle" in controller
+          assert "IsPedAimingAtTarget(attacker, victimPed)" in controller, "Remote-player shooter targets must remain active even without replicated damage attribution"
+          assert "FindNearestAimingAttacker(victimPed, 60.0f, claimedThreats)" in controller, "Remote player protection must discover active native shooters"
           ridealong_start = source.index("void UpdateSharedPlayerRideAlong")
           ridealong_end = source.index("void OrderOfficersExitVehicles", ridealong_start)
           ridealong = source[ridealong_start:ridealong_end]
@@ -917,7 +932,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.80" in source, "Police AI version must be 0.9.80"
+          assert "0.9.81" in source, "Police AI version must be 0.9.81"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
