@@ -26,6 +26,8 @@
 #include "include/backup_blip_policy.h"
 #include "include/collision_suppression_policy.h"
 #include "include/native_crash_guard_policy.h"
+#include "include/scripted_task_guard.h"
+#include "include/shared_squad_lifecycle.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -44,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.76, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.78, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -58,6 +60,10 @@ namespace
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
+    constexpr int kSwatPedModel = 285;
+    constexpr int kFbiPedModel = 286;
+    constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
+    constexpr uint64_t kSharedSquadDisconnectGraceMs = 10000;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
@@ -122,7 +128,16 @@ namespace
     {
         int playerHandle = -1;
         uint64_t lastTeleportAtMs = 0;
+        uint64_t lastSeenAtMs = 0;
         std::vector<int> officerHandles;
+    };
+
+    struct TaskCommandStamp
+    {
+        int pedHandle = -1;
+        uint16_t opcode = 0;
+        uint64_t fingerprint = 0;
+        uint64_t issuedAtMs = 0;
     };
 
     struct SharedPlayerRideAlongState
@@ -228,6 +243,7 @@ namespace
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
+    uintptr_t g_scriptedTaskRecordsAddress = 0;
     ScriptInitFn g_scriptInit = nullptr;
     ProcessOneCommandFn g_processOneCommand = nullptr;
     FindPlayerPedFn g_findPlayerPed = nullptr;
@@ -266,6 +282,7 @@ namespace
     uint64_t g_lapd1LastWalkVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
+    uint64_t g_lapd1NextVoiceAttemptMs = 0;
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
@@ -379,7 +396,6 @@ namespace
 
     OfficerMode g_mode = OfficerMode::Off;
     bool g_enabled = false;
-    bool g_neverWantedApplied = false;
     void* g_lapd1LoadoutPed = nullptr;
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
@@ -420,7 +436,9 @@ namespace
     uint64_t g_rideAlongNotDrivingSinceMs = 0;
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<int> g_protectTaskIssuedHandles;
-    uint64_t g_lastWantedProtectionMs = 0;
+    std::vector<TaskCommandStamp> g_taskCommandStamps;
+    uint64_t g_lastTaskRecordDiagnosticMs = 0;
+    uint64_t g_suppressedTaskCommandCount = 0;
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
@@ -483,10 +501,218 @@ namespace
     uint64_t g_convoyNextHoldAtMs = 0;
     int g_convoyNextFormationSlot = 0;
 
+    void WriteLog(const char* level, const char* format, ...);
+
     uint64_t NowMs()
     {
         return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    class TaskRecordCrashContextScope
+    {
+    public:
+        TaskRecordCrashContextScope()
+            : m_previous(SetPoliceCrashContext(POLICE_CRASH_STAGE_TASK_RECORD_SCAN))
+        {
+        }
+        ~TaskRecordCrashContextScope() { RestorePoliceCrashContext(m_previous); }
+    private:
+        int m_previous;
+    };
+
+    uint64_t TaskCommandFingerprint(const uint8_t* code, size_t size)
+    {
+        uint64_t hash = 1469598103934665603ULL;
+        for (size_t i = 0; i < size; ++i)
+        {
+            hash ^= code[i];
+            hash *= 1099511628211ULL;
+        }
+        return hash;
+    }
+
+    bool IsTrackedTaskOpcode(uint16_t opcode)
+    {
+        switch (opcode)
+        {
+            case 0x05B9: // TASK_STAND_STILL
+            case 0x05BF: // TASK_LOOK_AT_CHAR
+            case 0x05C4: // TASK_HANDS_UP
+            case 0x05C8: // TASK_LOOK_AROUND
+            case 0x05D1: // TASK_CAR_DRIVE_TO_COORD
+            case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
+            case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
+            case 0x05CD: // TASK_LEAVE_CAR
+            case 0x05D3: // TASK_GO_TO_COORD_ANY_MEANS
+            case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
+            case 0x05DE: // TASK_WANDER_STANDARD
+            case 0x05E2: // TASK_KILL_CHAR_ON_FOOT
+            case 0x0633: // TASK_LEAVE_ANY_CAR
+            case 0x0687: // CLEAR_CHAR_TASKS
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    uint64_t TaskCommandMinimumInterval(uint16_t opcode)
+    {
+        switch (opcode)
+        {
+            case 0x05B9: return 3000;
+            case 0x05BF: return 2500;
+            case 0x05C4: return 12000;
+            case 0x05C8: return 10000;
+            case 0x05D1: return 2500;
+            case 0x05CA: return 12000;
+            case 0x05CB: return 10000;
+            case 0x05CD: return 3000;
+            case 0x05D3: return 2200;
+            case 0x05D9: return 2500;
+            case 0x05DE: return 15000;
+            case 0x05E2: return 8000;
+            case 0x0633: return 3000;
+            case 0x0687: return 3000;
+            default: return 0;
+        }
+    }
+
+    bool HasActiveTaskRecord(uint16_t opcode, void* ped)
+    {
+        TaskRecordCrashContextScope crashContext;
+        if (!g_scriptedTaskRecordsAddress || !ped)
+            return false;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        for (int i = 0; i < 128; ++i)
+        {
+            const uint8_t* record = records + i * 0x28;
+            int32_t recordOpcode = 0;
+            void* recordPed = nullptr;
+            std::memcpy(&recordOpcode, record, sizeof(recordOpcode));
+            std::memcpy(&recordPed, record + 0x18, sizeof(recordPed));
+            if ((recordOpcode & 0xFFFF) == opcode && recordPed == ped)
+                return true;
+        }
+        return false;
+    }
+
+    std::size_t CountActiveTaskRecords()
+    {
+        TaskRecordCrashContextScope crashContext;
+        if (!g_scriptedTaskRecordsAddress)
+            return 0;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        std::size_t occupied = 0;
+        for (int i = 0; i < 128; ++i)
+        {
+            void* recordPed = nullptr;
+            std::memcpy(&recordPed, records + i * 0x28 + 0x18, sizeof(recordPed));
+            if (recordPed)
+                ++occupied;
+        }
+        return occupied;
+    }
+
+    bool ShouldDeferNewTaskCommand(uint16_t opcode)
+    {
+        if (!g_scriptedTaskRecordsAddress || !IsTrackedTaskOpcode(opcode))
+            return false;
+        const bool cleanupTask = opcode == 0x05CD || opcode == 0x0633 || opcode == 0x0687;
+        return policeai::ShouldDeferTaskRecordCommand(
+            true, cleanupTask, CountActiveTaskRecords(), 112);
+    }
+
+    bool ShouldSuppressDuplicateTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
+    {
+        TaskRecordCrashContextScope crashContext;
+        if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01 ||
+            !g_scriptedTaskRecordsAddress || !g_getPed)
+            return false;
+        int32_t pedHandle = -1;
+        std::memcpy(&pedHandle, code + 3, sizeof(pedHandle));
+        if (pedHandle < 0)
+            return false;
+        void* ped = g_getPed(pedHandle);
+        if (!ped || !HasActiveTaskRecord(opcode, ped))
+            return false;
+        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
+        const auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
+            [pedHandle, opcode](const TaskCommandStamp& item)
+            {
+                return item.pedHandle == pedHandle && item.opcode == opcode;
+            });
+        if (stamp == g_taskCommandStamps.end())
+            return false;
+        return policeai::ShouldSuppressTaskRecordCommand(
+            true, true, stamp->fingerprint == fingerprint, now,
+            stamp->issuedAtMs, TaskCommandMinimumInterval(opcode));
+    }
+
+    void RememberTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
+    {
+        if (!IsTrackedTaskOpcode(opcode) || size < 7 || code[2] != 0x01)
+            return;
+        int32_t pedHandle = -1;
+        std::memcpy(&pedHandle, code + 3, sizeof(pedHandle));
+        if (pedHandle < 0)
+            return;
+        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
+        auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
+            [pedHandle, opcode](const TaskCommandStamp& item)
+            {
+                return item.pedHandle == pedHandle && item.opcode == opcode;
+            });
+        if (stamp == g_taskCommandStamps.end())
+        {
+            if (g_taskCommandStamps.size() >= 256)
+                g_taskCommandStamps.erase(g_taskCommandStamps.begin(), g_taskCommandStamps.begin() + 64);
+            g_taskCommandStamps.push_back({pedHandle, opcode, fingerprint, now});
+        }
+        else
+        {
+            stamp->fingerprint = fingerprint;
+            stamp->issuedAtMs = now;
+        }
+    }
+
+    void UpdateTaskRecordDiagnostics(uint64_t now)
+    {
+        TaskRecordCrashContextScope crashContext;
+        if (!g_scriptedTaskRecordsAddress ||
+            (g_lastTaskRecordDiagnosticMs && now >= g_lastTaskRecordDiagnosticMs &&
+             now - g_lastTaskRecordDiagnosticMs < 10000))
+            return;
+        g_lastTaskRecordDiagnosticMs = now;
+        const uint8_t* records = reinterpret_cast<const uint8_t*>(g_scriptedTaskRecordsAddress);
+        int occupied = 0;
+        int policeAI = 0;
+        for (int i = 0; i < 128; ++i)
+        {
+            void* recordPed = nullptr;
+            std::memcpy(&recordPed, records + i * 0x28 + 0x18, sizeof(recordPed));
+            if (!recordPed)
+                continue;
+            ++occupied;
+            bool managed = false;
+            for (int handle : g_officers)
+                if (g_getPed && g_getPed(handle) == recordPed) { managed = true; break; }
+            if (!managed)
+                for (int handle : g_backupOfficerHandles)
+                    if (g_getPed && g_getPed(handle) == recordPed) { managed = true; break; }
+            if (!managed && g_backupDriverHandle >= 0 && g_getPed &&
+                g_getPed(g_backupDriverHandle) == recordPed)
+                managed = true;
+            if (!managed && g_airSupportPilotHandle >= 0 && g_getPed &&
+                g_getPed(g_airSupportPilotHandle) == recordPed)
+                managed = true;
+            if (managed)
+                ++policeAI;
+        }
+        WriteLog(occupied >= 96 ? "WARN" : "INFO",
+            "SA:COOP scripted task-record usage. occupied=%d/128 police_ai=%d task_commands_suppressed_or_deferred=%llu.",
+            occupied, policeAI, (unsigned long long)g_suppressedTaskCommandCount);
+        g_suppressedTaskCommandCount = 0;
     }
 
     void WriteLog(const char* level, const char* format, ...)
@@ -548,10 +774,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.76", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.77", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.75 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.77 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -658,18 +884,31 @@ namespace
 
             // Keep each temporary script context local instead of reusing a
             // global RunningScript object that can be overwritten by callbacks.
+            uint16_t opcode = 0;
+            std::memcpy(&opcode, m_code, sizeof(opcode));
+            const uint64_t now = NowMs();
+            if (ShouldSuppressDuplicateTaskCommand(opcode, m_code, m_size, now))
+            {
+                ++g_suppressedTaskCommandCount;
+                return true;
+            }
+            if (ShouldDeferNewTaskCommand(opcode))
+            {
+                ++g_suppressedTaskCommandCount;
+                return false;
+            }
+
             alignas(16) RunningScript script{};
             g_scriptInit(&script);
             std::memcpy(script.name, "policeai", 8);
             script.baseIP = m_code;
             script.currentIP = m_code;
             script.isMission = 0;
-            uint16_t opcode = 0;
-            std::memcpy(&opcode, m_code, sizeof(opcode));
             {
                 PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode);
                 g_processOneCommand(&script);
             }
+            RememberTaskCommand(opcode, m_code, m_size, now);
 
             for (int i = 0; i < m_outputCount; ++i)
             {
@@ -901,6 +1140,24 @@ namespace
         return false;
     }
 
+    bool IsSaCoopPlayerCopy(void* ped)
+    {
+        return ped && *reinterpret_cast<void**>((uint8_t*)ped + kPedPlayerData) != nullptr;
+    }
+
+    bool IsManagedPoliceOfficerModel(int model)
+    {
+        return model == kLAPD1Model || model == kSwatPedModel ||
+            model == kFbiPedModel || model == kMilitarySoldierModel;
+    }
+
+    bool IsMirroredPoliceOfficerPed(void* ped)
+    {
+        if (!ped || IsSaCoopPlayerCopy(ped))
+            return false;
+        return IsManagedPoliceOfficerModel(*(int16_t*)((uint8_t*)ped + kPedModel));
+    }
+
     int VehiclePoolFreeSlots()
     {
         if (!g_vehiclePoolSlotAddress)
@@ -976,7 +1233,8 @@ namespace
             // live peds and caused every native SWAT rappeller to go untracked.
             const int pedHandle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(pedHandle);
-            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+            if (!ped || IsSaCoopPlayerCopy(ped) ||
+                *(int16_t*)((uint8_t*)ped + kPedModel) != kSwatPedModel)
                 continue;
             const int handle = g_getPedRef(ped);
             if (handle >= 0)
@@ -986,7 +1244,7 @@ namespace
             g_swatKnownPedHandles.size());
     }
 
-    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, uint64_t now)
+    void TrackNativeSwatRappellers(const Vec3& helicopterPosition, const Vec3& playerPosition, uint64_t now)
     {
         if (!g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
             return;
@@ -1009,7 +1267,8 @@ namespace
             // live peds and caused every native SWAT rappeller to go untracked.
             const int pedHandle = (index << 8) | (uint8_t)map[index];
             void* ped = g_getPed(pedHandle);
-            if (!ped || *(int16_t*)((uint8_t*)ped + kPedModel) != 285)
+            if (!ped || IsSaCoopPlayerCopy(ped) ||
+                *(int16_t*)((uint8_t*)ped + kPedModel) != kSwatPedModel)
                 continue;
             ++liveSwatModelPeds;
 
@@ -1025,6 +1284,16 @@ namespace
             // Do not discard a real rappeller merely because it has descended
             // quickly or the helicopter has already started moving away.
             const Vec3 pedPosition = PedPosition(ped);
+            // Another SA:COOP client can deploy the same model concurrently.
+            // Require this deployment's helicopter, player area, and original
+            // native abseil animation before claiming a newly-created ped.
+            void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+            if (!localPlayer ||
+                DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f ||
+                DistanceSquared(pedPosition, playerPosition) > 100.0f * 100.0f ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != *(int8_t*)((uint8_t*)localPlayer + kPedArea) ||
+                !ScriptCommand(0x0611).I(handle).S("abseil").Run())
+                continue;
 
             // Do not issue weapon or animation tasks while the native rope
             // task is active. In particular, 0A1A (TASK_PLAY_ANIM) installs a
@@ -1063,7 +1332,8 @@ namespace
         if (handle < 0 || !player || !g_getPed)
             return nullptr;
         void* ped = g_getPed(handle);
-        if (!ped || ped == player || !g_getPedRef ||
+        if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+            IsMirroredPoliceOfficerPed(ped) || !g_getPedRef ||
             !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
             *(int16_t*)((uint8_t*)ped + kPedModel) < 0 ||
             *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
@@ -1110,7 +1380,8 @@ namespace
                 continue;
 
             void* ped = g_getPed(handle);
-            if (!ped || ped == player ||
+            if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+                IsMirroredPoliceOfficerPed(ped) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != area)
@@ -1194,7 +1465,9 @@ namespace
                 !policeai::IsUnclaimedSharedThreatTarget(handle, claimedTargets.data(), claimedTargets.size()))
                 continue;
             void* candidate = g_getPed(handle);
-            if (!candidate || !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
+            if (!candidate || IsSaCoopPlayerCopy(candidate) ||
+                IsMirroredPoliceOfficerPed(candidate) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
                 *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
@@ -1236,7 +1509,8 @@ namespace
             const int handle = (i << 8) | (uint8_t)map[i];
             if (handle == localHandle) continue;
             void* ped = g_getPed(handle);
-            if (!ped || !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
+            if (!ped || !IsSaCoopPlayerCopy(ped) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 *(int32_t*)((uint8_t*)ped + kPedType) != 1)
                 continue;
@@ -1341,9 +1615,44 @@ namespace
         if (connectedPlayers.empty())
             return;
 
-        // Existing squad records are retained when a remote player streams out
-        // or disconnects. A later connection with a different ped handle gets
-        // a new squad, and the previous officers are never transferred.
+        const uint64_t now = NowMs();
+        // SA:COOP keeps connected player copies in the ped pool even across
+        // different areas. Treat a missing copy as a short network/streaming
+        // gap, then expire its squad and redistribute its surviving officers.
+        for (size_t i = 0; i < g_sharedOfficerSquads.size();)
+        {
+            SharedOfficerSquad& squad = g_sharedOfficerSquads[i];
+            const bool connected = std::find(connectedPlayers.begin(), connectedPlayers.end(),
+                squad.playerHandle) != connectedPlayers.end();
+            if (connected)
+            {
+                squad.lastSeenAtMs = now;
+                ++i;
+                continue;
+            }
+            const bool rideAlongStillDraining = std::any_of(
+                g_sharedPlayerRideAlongStates.begin(), g_sharedPlayerRideAlongStates.end(),
+                [&squad](const SharedPlayerRideAlongState& state)
+                {
+                    return state.playerHandle == squad.playerHandle;
+                });
+            if (policeai::ShouldExpireSharedSquad(false, now, squad.lastSeenAtMs,
+                    kSharedSquadDisconnectGraceMs) && !rideAlongStillDraining)
+            {
+                const int departedPlayer = squad.playerHandle;
+                g_sharedProtectionAssignments.erase(std::remove_if(
+                    g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
+                    [departedPlayer](const SharedProtectionAssignment& assignment)
+                    {
+                        return assignment.playerHandle == departedPlayer;
+                    }), g_sharedProtectionAssignments.end());
+                WriteLog("INFO", "Expired disconnected SA:COOP player squad after grace period. player=%d officers=%zu. Officers will be redistributed.",
+                    departedPlayer, squad.officerHandles.size());
+                g_sharedOfficerSquads.erase(g_sharedOfficerSquads.begin() + i);
+                continue;
+            }
+            ++i;
+        }
 
         // A null lookup can mean the officer is streamed out. Only confirmed
         // dead peds are removed from their permanent squad.
@@ -1371,6 +1680,7 @@ namespace
             {
                 SharedOfficerSquad entry;
                 entry.playerHandle = playerHandle;
+                entry.lastSeenAtMs = now;
                 g_sharedOfficerSquads.push_back(entry);
                 WriteLog("INFO", "Created independent backup squad for connected player %d.", playerHandle);
             }
@@ -1378,8 +1688,9 @@ namespace
 
         // Build the currently connected squads in player-list order. New
         // officers always go to the smallest squad, with rotating tie breaks.
-        // Existing officers never change owners merely because players join,
-        // leave, or the squad sizes change.
+        // Existing officers stay with connected players. After a confirmed
+        // disconnect grace period, the old squad expires and its officers are
+        // fairly assigned to the remaining connected players.
         std::vector<SharedOfficerSquad*> connectedSquads;
         std::vector<size_t> squadCounts;
         connectedSquads.reserve(connectedPlayers.size());
@@ -1390,6 +1701,7 @@ namespace
                 [playerHandle](const SharedOfficerSquad& entry) { return entry.playerHandle == playerHandle; });
             if (squad == g_sharedOfficerSquads.end())
                 continue;
+            squad->lastSeenAtMs = now;
             connectedSquads.push_back(&(*squad));
             squadCounts.push_back(squad->officerHandles.size());
         }
@@ -1446,7 +1758,8 @@ namespace
             const int handle = (i << 8) | (uint8_t)map[i];
             if (handle == victimHandle || IsOfficerHandle(handle)) continue;
             void* ped = g_getPed(handle);
-            if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+            if (!ped || IsSaCoopPlayerCopy(ped) || IsMirroredPoliceOfficerPed(ped) ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             if (policeai::IsProtectedPlayerPedType(pedType) ||
@@ -1547,8 +1860,8 @@ namespace
 
             const int driverHandle = GetVehicleDriverHandle(candidateHandle);
             void* driver = driverHandle >= 0 ? g_getPed(driverHandle) : nullptr;
-            if (!driver || driverHandle == playerHandle ||
-                driverHandle == g_airSupportPilotHandle ||
+            if (!driver || IsSaCoopPlayerCopy(driver) || IsMirroredPoliceOfficerPed(driver) ||
+                driverHandle == playerHandle || driverHandle == g_airSupportPilotHandle ||
                 IsOfficerHandle(driverHandle) ||
                 *(float*)((uint8_t*)driver + kPedHealth) <= 0.0f ||
                 !IsInVehicle(driver) ||
@@ -1638,6 +1951,9 @@ namespace
                 ScriptCommand(0x009B).I(handle).Run();
         }
         g_officers.clear();
+        g_taskCommandStamps.clear();
+        g_suppressedTaskCommandCount = 0;
+        g_lastTaskRecordDiagnosticMs = 0;
         g_sharedPlayerRideAlongStates.clear();
         g_passengerDriveByStates.clear();
         g_sharedOfficerSquads.clear();
@@ -6140,7 +6456,7 @@ namespace
             // original native function enforces its own strict conditions:
             // within 50m, total 3D speed <= 0.1m/s, rope-point ground within
             // 2.5m of target height, and no water below the rope.
-            TrackNativeSwatRappellers(helicopterPosition, now);
+            TrackNativeSwatRappellers(helicopterPosition, PedPosition(player), now);
 
             if (g_swatRappellersCreated >= g_backupRequestedCount && g_backupRequestedCount > 0)
             {
@@ -7485,7 +7801,7 @@ namespace
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
-    constexpr uint16_t kSpeechContextShoot = 182;
+    constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC maps to EMG_SHOOT_GENERIC
     constexpr size_t kPedSpeechOffset = 0x294;
     constexpr size_t kPedSpeechSize = 0x100;
     constexpr size_t kPedSpeechInitializedOffset = 0x90;
@@ -7506,6 +7822,7 @@ namespace
         g_lapd1LastWalkVoiceMs = 0;
         g_lapd1LastChaseVoiceMs = 0;
         g_lapd1LastKillVoiceMs = 0;
+        g_lapd1NextVoiceAttemptMs = 0;
         g_lapd1PendingKillVoice = false;
         g_lapd1ReportedKillHandles.clear();
 
@@ -7549,11 +7866,29 @@ namespace
     {
         if (!player || !g_lapd1SpeechReady || !g_pedSayContext)
             return false;
-        if (g_pedGetTalking && g_pedGetTalking(player))
+
+        const uint64_t now = NowMs();
+        if (now < g_lapd1NextVoiceAttemptMs)
             return false;
+        if (g_pedGetTalking && g_pedGetTalking(player))
+        {
+            g_lapd1NextVoiceAttemptMs = now + 900;
+            return false;
+        }
 
         const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
-        return soundId >= 0;
+        if (soundId < 0)
+        {
+            // A missing/temporarily unavailable phrase must not consume the
+            // 25-second patrol or 10-second pursuit cooldown.
+            g_lapd1NextVoiceAttemptMs = now + 1800;
+            WriteLog("DEBUG", "LAPD1 native speech context %u did not resolve to a playable sound.", (unsigned)context);
+            return false;
+        }
+
+        g_lapd1NextVoiceAttemptMs = now + 1200;
+        WriteLog("DEBUG", "LAPD1 native speech context %u started with sound ID %d.", (unsigned)context, (int)soundId);
+        return true;
     }
 
     void UpdateLAPD1Voice(void* player, uint64_t now)
@@ -7599,7 +7934,8 @@ namespace
                             continue;
 
                         void* victim = g_getPed(handle);
-                        if (!victim || *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
+                        if (!victim || IsSaCoopPlayerCopy(victim) || IsMirroredPoliceOfficerPed(victim) ||
+                            *(float*)((uint8_t*)victim + kPedHealth) > 0.0f)
                             continue;
                         if (!ScriptCommand(0x051A).I(handle).I(playerHandle).Run())
                             continue;
@@ -7617,11 +7953,14 @@ namespace
 
         if (g_lapd1PendingKillVoice && now - g_lapd1LastKillVoiceMs >= 1800)
         {
-            g_lapd1LastKillVoiceMs = now;
-            if (SayLAPD1PoliceContext(player, kSpeechContextShoot))
+            // CTX_GLOBAL_SHOOT (182) resolves to the PLAYER voice table and
+            // has no EMG phrase. SHOOT_GENERIC (184) is the native emergency
+            // services response table used by model 280.
+            if (SayLAPD1PoliceContext(player, kSpeechContextShootGeneric))
             {
+                g_lapd1LastKillVoiceMs = now;
                 g_lapd1PendingKillVoice = false;
-                WriteLog("INFO", "Played LAPD1 native police shoot response after confirmed player kill.");
+                WriteLog("INFO", "Played LAPD1 EMG_SHOOT_GENERIC response after confirmed player-attributed pedestrian kill.");
                 return;
             }
         }
@@ -7642,58 +7981,30 @@ namespace
             return;
 
         const int nearbyCriminal = FindNearestPoliceVoiceSuspect(player, 40.0f);
-        if (nearbyCriminal >= 0 && speed >= 1.4f &&
-            now - g_lapd1LastChaseVoiceMs >= 14000)
+        if (nearbyCriminal >= 0 && speed >= 0.75f &&
+            now - g_lapd1LastChaseVoiceMs >= 10000)
         {
-            g_lapd1LastChaseVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
             {
-                WriteLog("INFO", "Played LAPD1 native police foot-pursuit voice context. suspect=%d speed=%.2f.",
+                g_lapd1LastChaseVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native EMG_CHASE_FOOT voice context. suspect=%d speed=%.2f.",
                     nearbyCriminal, speed);
                 return;
             }
         }
 
-        // Ambient patrol/search comments are intentionally infrequent and only
-        // occur while the player is actually moving on foot.
-        if (speed >= 0.65f && now - g_lapd1LastWalkVoiceMs >= 45000)
+        // LAPD1's model-280 EMG_SEARCH table supplies the original patrol
+        // comments. Use a lower movement threshold so normal walking and the
+        // SWAT walk cycle can trigger it. Failed playback attempts do not
+        // consume the patrol cooldown.
+        if (speed >= 0.25f && now - g_lapd1LastWalkVoiceMs >= 25000)
         {
-            g_lapd1LastWalkVoiceMs = now;
             if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
-                WriteLog("INFO", "Played LAPD1 native police search/patrol voice context. speed=%.2f.", speed);
-        }
-    }
-
-    void UpdateNeverWanted(void* player)
-    {
-        if (!player || !IsLAPD1Player(player))
-        {
-            if (g_neverWantedApplied)
             {
-                ScriptCommand(0x01F0).I(6).Run();
-                g_neverWantedApplied = false;
-                g_lastWantedProtectionMs = 0;
-                WriteLog("INFO", "LAPD1 never-wanted protection ended. Restored the normal six-star ceiling.");
+                g_lapd1LastWalkVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 native EMG_SEARCH patrol voice context. speed=%.2f.", speed);
             }
-            return;
         }
-
-        if (!g_neverWantedApplied)
-        {
-            g_neverWantedApplied = true;
-            WriteLog("INFO", "LAPD1 never-wanted protection active. Maximum wanted level is zero.");
-        }
-
-        const uint64_t now = NowMs();
-        if (now - g_lastWantedProtectionMs < 500)
-            return;
-        g_lastWantedProtectionMs = now;
-
-        // Reapply the zero-star ceiling in case another game script changes it.
-        // Clear both a current level and queued crime escalation every half-second.
-        ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL 0
-        ScriptCommand(0x010D).I(0).I(0).Run(); // ALTER_WANTED_LEVEL player 0 to level 0
-        ScriptCommand(0x0110).I(0).Run();       // CLEAR_WANTED_LEVEL player 0
     }
 
 
@@ -7712,9 +8023,7 @@ namespace
             return;
         }
 
-        // LAPD1's intentional never-wanted mode must not dispatch SWAT.
-        if (g_neverWantedApplied ||
-            !policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
+        if (!policeai::ShouldAutoDispatchSwat(wantedLevel, g_swatWantedDispatchTriggered))
             return;
 
         bool swatAlreadyQueued = g_backupAgency == BackupAgency::SWAT &&
@@ -8393,9 +8702,8 @@ namespace
         };
 
         // Create native GTA blips only for this client's managed backup officers.
-        // SA:COOP can relay newly created radar traces through its existing G_BLIP
-        // sender while a replicated story mission or supported activity is active.
-        // Free-roam blip relay is controlled by SA:COOP and is not forced here.
+        // The SA:COOP G_BLIP story relay is host/activity scoped. In ordinary free roam
+        // these backup officer traces stay local, while the peds themselves sync.
         for (int handle : g_officers)
             addCandidate(handle);
         for (int handle : g_backupOfficerHandles)
@@ -8453,9 +8761,8 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdateLAPD1VehiclePresentation(player, now);
 
-        // Preserve the local player's selected weapon and native player type.
-        // No unverified per-ped acquaintance offsets or CAcquaintance calls are used.
-        UpdateNeverWanted(player);
+        // Preserve GTA's wanted level. SA:COOP transmits wanted stars in both
+        // on-foot and in-vehicle player-state packets.
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
@@ -8466,6 +8773,7 @@ namespace
         UpdateBackupVoiceLine(updateNow);
         UpdateProtectedPlayerVehicleHistory(player, updateNow);
         UpdatePoliceAI(updateNow);
+        UpdateTaskRecordDiagnostics(updateNow);
         UpdateBackupOfficerBlips(updateNow);
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
@@ -8485,6 +8793,10 @@ namespace
         // peds and vehicles. Running Police AI's ProcessOneCommand calls from
         // inside that scope makes the multiplayer hooks mistake our officers
         // and cruisers for objects created by the active mission script.
+        // SA:COOP interposes OS_ApplicationTick through its ELF call slots and
+        // calls the saved game tick before its own net/entity update. This AML
+        // hook runs inside that saved call, so newly spawned backup peds and
+        // vehicles are visible to SA:COOP's scan in the same frame.
         static thread_local bool insidePoliceTick = false;
         if (!g_unloading && !insidePoliceTick)
         {
@@ -8637,6 +8949,11 @@ namespace
         g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
+        g_scriptedTaskRecordsAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN22CPedScriptedTaskRecord16ms_scriptedTasksE");
+        WriteLog(g_scriptedTaskRecordsAddress ? "INFO" : "WARN",
+            "SA:COOP 128-entry scripted task-record monitor %s. Duplicate task-command suppression %s.",
+            g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
+            g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
@@ -8789,8 +9106,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.76 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.76 native backend ready.");
+    logger->Info("Police AI 0.9.78 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.78 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
@@ -8800,12 +9117,6 @@ ON_MOD_UNLOAD()
     g_unloading = true;
     ClearBackupOfficerBlips();
     g_enabled = false;
-    if (g_neverWantedApplied)
-    {
-        ScriptCommand(0x01F0).I(6).Run();
-        g_neverWantedApplied = false;
-        g_lastWantedProtectionMs = 0;
-    }
     JNIEnv* env = aml ? aml->GetJNIEnvironment() : nullptr;
     if (env && g_overlay && g_activity)
     {
