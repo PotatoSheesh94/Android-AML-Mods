@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.75, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.76, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -76,7 +76,7 @@ namespace
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
     constexpr int kMp5WeaponModel = 353; // weapon model for WEAPONTYPE_MP5
     constexpr float kBackupResponseCruiseSpeed = policeai::kEmergencyResponseCruiseSpeed;
-    // Ground emergency response vehicles use GTA's STOP_FOR_CARS_IGNORE_LIGHTS style 4.
+    // Ground emergency response vehicles use GTA's AVOID_CARS style 2.
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
     constexpr int kPedHealth = 0x6AC;
@@ -513,7 +513,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.75", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.76", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.75 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -4684,8 +4684,8 @@ namespace
                 });
             const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
             const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
-            const float obstacleSpeed = policeai::ResponseCruiseSpeed(10000.0f, 0, pedestrianAhead, nearestVehicleAhead);
-            const float escortSpeed = std::min(18.0f, policeai::EscortCruiseSpeed(g_playerSpeed,
+            const float obstacleSpeed = policeai::EscortObstacleSpeed(pedestrianAhead, nearestVehicleAhead);
+            const float escortSpeed = std::min(policeai::kEscortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
                 std::sqrt(DistanceSquared(carPosition, target)),
                 std::sqrt(DistanceSquared(carPosition, playerPosition)),
                 backDistance, carAhead));
@@ -6178,8 +6178,7 @@ namespace
         }
 
         // Dispatch only after every officer has completed native seat entry.
-        // Driving style 0 is GTA's STOP_FOR_CARS mode. Emergency vehicles must
-        // yield to traffic rather than using ignore-lights or plough-through.
+        // GTA's AVOID_CARS style steers around traffic rather than ploughing through it.
         Vec3 target = g_backupArrivalNode;
         float remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
         bool stalledRecoveryDue = false;
