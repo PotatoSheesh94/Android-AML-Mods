@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.68, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.69, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3601,9 +3601,12 @@ namespace
         // instead of probing only seven points behind the player's heading.
         // The native closest-car-node query is still the authority for road
         // placement. We only widen its search and rank the returned nodes.
-        constexpr float kPreferredSpawnDistance = 165.0f;
+        // Keep newly-created response vehicles inside the nearby streamed world.
+        // A distant off-screen node can exist in the path map while its collision
+        // is not loaded yet, causing occupants to fall through the ground.
+        constexpr float kPreferredSpawnDistance = 50.0f;
         constexpr float kRoadNodeHeightTolerance = policeai::kBackupRoadNodeMaxHeightDifference;
-        const float radii[] = {105.0f, 145.0f, 185.0f, 225.0f, 255.0f};
+        const float radii[] = {25.0f, 35.0f, 45.0f, 55.0f, 65.0f, 75.0f};
         constexpr int kDirectionCount = 16;
         const float twoPi = 6.2831853f;
 
@@ -3636,11 +3639,9 @@ namespace
                     continue;
 
                 ++valid;
-                // Prefer an off-screen spawn to avoid a vehicle popping into
-                // view. If every usable road node is visible, retain the
-                // best valid node rather than declaring the whole district
-                // unreachable. The greater distance still keeps it away from
-                // the player's immediate position.
+                // Prefer an off-screen spawn within the nearby streaming area.
+                // If every usable road node is visible, retain the best valid
+                // nearby node rather than selecting a distant, unloaded road.
                 const bool onScreen = ScriptCommand(0x00C2)
                     .F(candidate.x).F(candidate.y).F(candidate.z).F(2.0f).Run();
                 if (onScreen && foundOffScreenNode)
@@ -4819,6 +4820,9 @@ namespace
 
         const Vec3 origin = PedPosition(player);
         const float heading = *(float*)((uint8_t*)player + 0x6C4);
+        // The player's ped position is already on the currently loaded surface.
+        // Do not subtract from Z: spawning one metre below it causes floor clipping.
+        const float spawnZ = origin.z;
         const float offsets[] = {0.0f, 1.5707963f, 3.1415927f, 4.7123890f,
             0.7853982f, 2.3561945f, 3.9269908f, 5.4977871f};
         const int requested = std::max(1, g_backupRequestedCount);
@@ -4834,7 +4838,7 @@ namespace
             ScriptCommand(0x009A)
                 .I(kBackupOfficerPedType)
                 .I(g_backupPedModel)
-                .F(x).F(y).F(origin.z - 1.0f)
+                .F(x).F(y).F(spawnZ)
                 .Out(&handle).Run();
 
             void* officer = handle >= 0 ? g_getPed(handle) : nullptr;
