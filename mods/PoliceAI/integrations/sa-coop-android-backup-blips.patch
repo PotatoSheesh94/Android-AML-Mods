@@ -1,7 +1,7 @@
 diff --git a/src/common/api/protocol/PedWire.h b/src/common/api/protocol/PedWire.h
 --- a/src/common/api/protocol/PedWire.h
 +++ b/src/common/api/protocol/PedWire.h
-@@
+@@ -26,1 +26,4 @@
 -    enum : uint8_t { X_WAVE = 1 };
 +    enum : uint8_t {
 +        X_WAVE = 1,
@@ -10,7 +10,7 @@ diff --git a/src/common/api/protocol/PedWire.h b/src/common/api/protocol/PedWire
 diff --git a/src/android/entities/ped/Peds.cpp b/src/android/entities/ped/Peds.cpp
 --- a/src/android/entities/ped/Peds.cpp
 +++ b/src/android/entities/ped/Peds.cpp
-@@
+@@ -1012,1 +1012,11 @@
 -    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
 +    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
 +    // Police AI creates its managed backup officers as PEDTYPE_MISSION4 (27).
@@ -24,23 +24,22 @@ diff --git a/src/android/entities/ped/Peds.cpp b/src/android/entities/ped/Peds.c
 +         (backupModel == 286 && s.weapon == 29) ||  // FBI, MP5
 +         (backupModel == 287 && s.weapon == 31)))  // Soldier, M4
 +        s.extra |= WirePedState::X_BACKUP;
-@@
+@@ -678,13 +688,17 @@
 -    bool wave = (st.extra & WirePedState::X_WAVE) && !(st.flags & WirePedState::F_DEAD);
 -    if (wave && !np.blip) {
 +    bool wave = (st.extra & WirePedState::X_WAVE) && !(st.flags & WirePedState::F_DEAD);
-+    bool backup = ped && (st.extra & WirePedState::X_BACKUP) && !(st.flags & WirePedState::F_DEAD);
++    bool backup = (st.extra & WirePedState::X_BACKUP) && !(st.flags & WirePedState::F_DEAD);
 +    bool showBlip = wave || backup;
 +    if (showBlip && !np.blip) {
          Cmd(0x0187).I(np.handle).Out(&np.blip).Run();  // ADD_BLIP_FOR_CHAR
--        if (np.blip) {
--            Cmd(0x018B).I(np.blip).I(2).Run();
-+        if (np.blip) {
+         if (np.blip) {
+-            Cmd(0x018B).I(np.blip).I(2).Run();  // CHANGE_BLIP_DISPLAY: the radar only, as the game's
 +            if (backup) Cmd(0x0165).I(np.blip).I(2).Run();  // CHANGE_BLIP_COLOUR: blue
 +            Cmd(0x018B).I(np.blip).I(backup ? 3 : 2).Run();  // map + radar for backups, radar for gang-war wave
-             Cmd(0x0168).I(np.blip).I(2).Run();
+             Cmd(0x0168).I(np.blip).I(2).Run();  // CHANGE_BLIP_SCALE
          }
 -    } else if (!wave && np.blip) {
 +    } else if (!showBlip && np.blip) {
-         Cmd(0x0164).I(np.blip).Run();
+         Cmd(0x0164).I(np.blip).Run();  // REMOVE_BLIP
          np.blip = 0;
      }
