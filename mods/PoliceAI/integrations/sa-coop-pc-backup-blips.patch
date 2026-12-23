@@ -9,7 +9,7 @@ diff --git a/src/client/entities/ped/Peds.h b/src/client/entities/ped/Peds.h
 diff --git a/src/client/entities/ped/Peds.cpp b/src/client/entities/ped/Peds.cpp
 --- a/src/client/entities/ped/Peds.cpp
 +++ b/src/client/entities/ped/Peds.cpp
-@@ -473,3 +473,13 @@
+@@ -473,4 +473,14 @@
      s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, 0x4D4), 0, 0xFE);  // CPed::m_nAnimGroup
 -    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
 +    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
