@@ -384,6 +384,7 @@ CI checks the native walk-style opcode, the Android movement-association refresh
 
 - Uses GTA opcode `0605` for the `Tap_hand` and `Sit_relaxed` car-idle poses. Unlike opcode `0812`, `0605` creates an interruptible animation task, so the game's normal driving animation can take over when the vehicle accelerates.
 - Restores the normal vehicle animation path when a motorcycle is detected, without applying car-sitting poses to bikes.
+- Tracks whether an idle animation task was issued separately from the active driving-animation suppression. This ensures the task is still cleared on exit even if vehicle speed already released the suppression.
 - When the player is confirmed on foot after leaving the vehicle, clears the leftover idle animation task with opcode `0687`. The task clear is deliberately not run while the player is still seated, to avoid interfering with vehicle control.
 - The speed threshold continues to release the custom idle-pose suppression and restore the game's normal driver animation hook.
 
