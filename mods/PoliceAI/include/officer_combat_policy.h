@@ -10,6 +10,16 @@ namespace policeai
     constexpr uint64_t kDefensiveShootTaskDurationMs = 10000;
     constexpr uint64_t kDefensiveShootTaskRefreshMs = 8000;
     constexpr uint64_t kConfirmedThreatRetentionMs = 15000;
+    inline bool ShouldEngagePreemptiveThreat(bool damageConfirmed, bool activelyTargetingProtectedPlayer) noexcept
+    {
+        return damageConfirmed || activelyTargetingProtectedPlayer;
+    }
+
+    inline bool ShouldClearWantedLevel(int wantedLevel) noexcept
+    {
+        return wantedLevel > 0;
+    }
+
     inline bool ShouldRetainConfirmedThreat(
         uint64_t now,
         uint64_t lastConfirmedAt,
