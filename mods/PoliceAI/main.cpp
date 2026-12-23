@@ -24,6 +24,8 @@
 #include "include/backup_teleport_policy.h"
 #include "include/backup_road_node_policy.h"
 #include "include/backup_blip_policy.h"
+#include "include/collision_suppression_policy.h"
+#include "include/native_crash_guard_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -220,6 +222,8 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
+    using ObjectRenderFn = void (*)(void*);
+    using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
     uintptr_t g_gameBase = 0;
     uintptr_t g_pedPoolSlotAddress = 0;
@@ -244,6 +248,11 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    ObjectRenderFn g_originalObjectRender = nullptr;
+    CreateUpgradeAtomicFn g_originalCreateUpgradeAtomic = nullptr;
+    uintptr_t g_atomicModelInfoCreateInstance = 0;
+    uintptr_t g_damageAtomicModelInfoCreateInstance = 0;
+    uint8_t* g_damageAtomicCreateDamagedVersion = nullptr;
     bool g_coltCopWeaponSkillHookInstalled = false;
     bool g_coltCopSkillUseLogged = false;
     bool g_colt45AnimationLoaded = false;
@@ -416,6 +425,7 @@ namespace
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
     std::vector<ProtectedPlayerVehicle> g_protectedPlayerVehicles;
+    std::vector<int> g_collisionResponseClearedHandles;
     std::vector<SharedPlayerRideAlongState> g_sharedPlayerRideAlongStates;
     std::vector<SharedOfficerSquad> g_sharedOfficerSquads;
     size_t g_sharedSquadNextAssignmentStartIndex = 0;
@@ -501,6 +511,31 @@ namespace
         std::fflush(g_logFile);
     }
 
+    enum class EntityPoolKind
+    {
+        Ped,
+        Vehicle
+    };
+
+    bool IsValidEntityPoolCapacity(int32_t size, EntityPoolKind kind)
+    {
+        constexpr int32_t kMaximumPoolCapacity = 4096;
+        if (size > 0 && size <= kMaximumPoolCapacity)
+            return true;
+
+        static bool pedWarningLogged = false;
+        static bool vehicleWarningLogged = false;
+        bool& warningLogged = kind == EntityPoolKind::Ped
+            ? pedWarningLogged : vehicleWarningLogged;
+        if (!warningLogged)
+        {
+            WriteLog("WARN", "Ignoring invalid %s pool capacity. size=%d maximum=%d.",
+                kind == EntityPoolKind::Ped ? "ped" : "vehicle", size, kMaximumPoolCapacity);
+            warningLogged = true;
+        }
+        return false;
+    }
+
     void InitLogFile()
     {
         {
@@ -535,6 +570,23 @@ namespace
     {
         return reinterpret_cast<T>(aml->GetSym(g_gameBase, symbol));
     }
+
+    class PoliceCrashContextScope
+    {
+    public:
+        explicit PoliceCrashContextScope(int stage, unsigned int opcode = 0)
+            : m_previous(SetPoliceCrashContext(stage, opcode))
+        {
+        }
+
+        ~PoliceCrashContextScope()
+        {
+            RestorePoliceCrashContext(m_previous);
+        }
+
+    private:
+        int m_previous;
+    };
 
     class ScriptCommand
     {
@@ -612,7 +664,12 @@ namespace
             script.baseIP = m_code;
             script.currentIP = m_code;
             script.isMission = 0;
-            g_processOneCommand(&script);
+            uint16_t opcode = 0;
+            std::memcpy(&opcode, m_code, sizeof(opcode));
+            {
+                PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode);
+                g_processOneCommand(&script);
+            }
 
             for (int i = 0; i < m_outputCount; ++i)
             {
@@ -676,12 +733,28 @@ namespace
         }
     }
 
+    // Never retain a CPed pointer across SCM interpreter calls. Resolve the
+    // generation-encoded handle immediately before invoking the native method.
+    void RestoreDefaultDecisionMakerForHandle(int pedHandle)
+    {
+        if (pedHandle < 0 || !g_getPed || !g_getPedRef || !g_pedSetDefaultDecisionMaker)
+            return;
+        void* ped = g_getPed(pedHandle);
+        if (!ped || !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+            return;
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER);
+        g_pedSetDefaultDecisionMaker(ped);
+    }
+
     void ApplyBackupCombatProfile(int pedHandle, BackupAgency agency)
     {
         if (pedHandle < 0)
             return;
         void* ped = g_getPed ? g_getPed(pedHandle) : nullptr;
-        if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
+        if (!ped || !g_getPedRef ||
+            !policeai::IsCurrentPedHandle(pedHandle, g_getPedRef(ped)) ||
+            *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f)
             return;
 
         // Native GTA SA SCM fields consumed directly by the weapon tasks:
@@ -698,8 +771,7 @@ namespace
 
         // Restore the game's standard event/decision response so managed
         // mission peds can perceive and react to nearby world events.
-        if (g_pedSetDefaultDecisionMaker)
-            g_pedSetDefaultDecisionMaker(ped);
+        RestoreDefaultDecisionMakerForHandle(pedHandle);
 
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
@@ -840,7 +912,7 @@ namespace
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return 0;
 
         int used = 0;
@@ -866,7 +938,7 @@ namespace
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return 0;
 
         int used = 0;
@@ -892,7 +964,7 @@ namespace
             return;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return;
 
         for (int32_t index = 0; index < size; ++index)
@@ -924,7 +996,7 @@ namespace
             return;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return;
 
         int liveSwatModelPeds = 0;
@@ -1019,7 +1091,7 @@ namespace
 
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return -1;
 
         const Vec3 origin = PedPosition(player);
@@ -1107,7 +1179,7 @@ namespace
         if (!pool) return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return -1;
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return -1;
         const int playerHandle = g_getPedRef(protectedPlayer);
         if (playerHandle < 0) return -1;
         const int8_t area = *(int8_t*)((uint8_t*)protectedPlayer + kPedArea);
@@ -1146,6 +1218,7 @@ namespace
     // SA:COOP changes a remote player's model for skins, not its ped type.
     std::vector<int> CollectProtectedPlayerHandles(void* localPlayer)
     {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_PLAYER_ENUMERATION);
         std::vector<int> players;
         if (!localPlayer || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
             return players;
@@ -1156,7 +1229,7 @@ namespace
         if (!pool) return players;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return players;
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return players;
         for (int i = 0; i < size; ++i)
         {
             if (map[i] < 0) continue;
@@ -1261,6 +1334,7 @@ namespace
 
     void ReconcileSharedOfficerSquads(void* localPlayer)
     {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SHARED_SQUADS);
         if (!localPlayer || !g_getPed || !g_getPedRef)
             return;
         const std::vector<int> connectedPlayers = CollectProtectedPlayerHandles(localPlayer);
@@ -1359,7 +1433,7 @@ namespace
         if (!pool) return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0) return -1;
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return -1;
         const int victimHandle = g_getPedRef(victim);
         if (victimHandle < 0) return -1;
         const Vec3 origin = PedPosition(victim);
@@ -1411,7 +1485,7 @@ namespace
             return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return -1;
 
         const int victimHandle = g_getPedRef(victim);
@@ -3084,7 +3158,7 @@ namespace
             return false;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return false;
 
         Vec3 vehiclePosition{};
@@ -3135,7 +3209,7 @@ namespace
             return -1.0f;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return -1.0f;
 
         Vec3 vehiclePosition{};
@@ -3998,7 +4072,7 @@ namespace
             return false;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return false;
 
         const float maxDistanceSquared = maxDistance * maxDistance;
@@ -4931,7 +5005,7 @@ namespace
             return false;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || size <= 0)
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle))
             return false;
 
         // A living, on-duty cop that the mod does not already manage.
@@ -6301,34 +6375,54 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
-        if (!player || g_officers.empty()) return;
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_COLLISION_SUPPRESSION);
+        if (!player || g_officers.empty())
+        {
+            g_collisionResponseClearedHandles.clear();
+            return;
+        }
 
-        // Collision damage must be cleared on every Police AI game-thread
-        // update. Keeping this behind the slower threat-scan throttle allowed
-        // GTA's default decision maker time to react to a vehicle collision.
+        // Collision attribution is checked every game-thread update, but task
+        // cleanup is edge-triggered. Repeating 0687 and the native decision
+        // maker reset every 120 ms can continually replace an officer's tasks.
         UpdateProtectedPlayerVehicleHistory(player, now);
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+        std::vector<int> currentlySuppressedHandles;
+        currentlySuppressedHandles.reserve(g_officers.size());
         for (int officerHandle : g_officers)
         {
             void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
-            if (!officer || officer == player || ScriptCommand(0x0118).I(officerHandle).Run())
+            if (!officer || officer == player || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+                ScriptCommand(0x0118).I(officerHandle).Run())
                 continue;
-            if (SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
+
+            if (!SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers))
+                continue;
+
+            // Resolve the handle again after SCM commands. Never pass a
+            // pointer retained across script-interpreter calls to a native
+            // CPed method because callbacks may have changed the pool.
+            void* currentOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (!currentOfficer || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(currentOfficer)) ||
+                IsInVehicle(currentOfficer))
+                continue;
+
+            currentlySuppressedHandles.push_back(officerHandle);
+            const bool alreadyCleared = std::find(
+                g_collisionResponseClearedHandles.begin(),
+                g_collisionResponseClearedHandles.end(),
+                officerHandle) != g_collisionResponseClearedHandles.end();
+            if (policeai::ShouldClearCollisionRetaliationTasks(true, alreadyCleared))
             {
-                // GTA may already have queued a pull-out or combat response
-                // before the AML tick observes the collision event. Remove
-                // that reaction for on-foot officers, then restore the normal
-                // decision maker so their follow/guard controller can resume.
-                if (!IsInVehicle(officer))
-                {
-                    ScriptCommand(0x0687).I(officerHandle).Run();
-                    if (g_pedSetDefaultDecisionMaker)
-                        g_pedSetDefaultDecisionMaker(officer);
-                }
-                WriteLog("INFO", "Immediately suppressed collision damage and cleared any queued on-foot retaliation from a protected local/remote SA:COOP player or recently occupied vehicle. officer=%d.",
+                ScriptCommand(0x0687).I(officerHandle).Run();
+                RestoreDefaultDecisionMakerForHandle(officerHandle);
+                WriteLog("INFO", "Suppressed protected-player collision damage and cleared the officer's queued on-foot retaliation once for this damage event. officer=%d.",
                     officerHandle);
             }
         }
+        g_collisionResponseClearedHandles.swap(currentlySuppressedHandles);
 
         if (g_lastAutomaticDefenseScanMs && now >= g_lastAutomaticDefenseScanMs &&
             now - g_lastAutomaticDefenseScanMs < 200)
@@ -6964,8 +7058,7 @@ namespace
                         // AML application-tick hook. The native task constructor is the
                         // suspected crash point on Android 2.11.311. Reapply the ped's
                         // original decision maker and let GTA's own combat AI react.
-                        if (g_pedSetDefaultDecisionMaker)
-                            g_pedSetDefaultDecisionMaker(officer);
+                        RestoreDefaultDecisionMakerForHandle(handle);
                         g_protectTaskIssuedHandles.push_back(handle);
                         WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker for connected player %d. hostile=%d explicit_kill_task=disabled.",
                             handle, assignment.playerHandle, assignment.suspectHandle);
@@ -7029,8 +7122,7 @@ namespace
                 // Avoid the native TASK_KILL_CHAR_ON_FOOT constructor here.
                 // GTA's default decision maker is restored instead so its own
                 // combat event system can handle the confirmed attacker.
-                if (g_pedSetDefaultDecisionMaker)
-                    g_pedSetDefaultDecisionMaker(officer);
+                RestoreDefaultDecisionMakerForHandle(handle);
                 g_protectTaskIssuedHandles.push_back(handle);
                 WriteLog("INFO", "Backup officer %d defensive response delegated to GTA default decision maker. hostile=%d explicit_kill_task=disabled.",
                     handle, suspectHandle);
@@ -7245,6 +7337,73 @@ namespace
         g_lapd1VehicleIdlePoseActive = false;
     }
 
+    void HookObjectRender(void* object)
+    {
+        if (!object)
+            return;
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_OBJECT_RENDER);
+        void* rwObject = *reinterpret_cast<void**>((uint8_t*)object + 0x20);
+        if (!policeai::ShouldRenderObjectWithRwInstance(true, rwObject != nullptr))
+        {
+            static std::atomic_flag warningLogged = ATOMIC_FLAG_INIT;
+            if (!warningLogged.test_and_set(std::memory_order_relaxed))
+            {
+                WriteLog("WARN", "Skipped CObject::Render because the object's RenderWare instance is null. object=%p.",
+                    object);
+            }
+            return;
+        }
+        if (g_originalObjectRender)
+            g_originalObjectRender(object);
+    }
+
+    void* HookCreateUpgradeAtomic(void* vehicle, void* modelInfo, const void* upgradePosn,
+        void* parentComponent, bool isDamaged)
+    {
+        PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_VEHICLE_UPGRADE);
+        if (!vehicle || !modelInfo)
+            return nullptr;
+
+        // The exact 2.11.311 CreateUpgradeAtomic implementation calls the
+        // model-info virtual CreateInstance() and immediately dereferences its
+        // result at +0x08 without checking for null. Atomic model info stores
+        // its source RenderWare object at +0x40. Damage-atomic model info uses
+        // +0x40 normally and +0x48 while the damaged-version flag is active.
+        void** vtable = *reinterpret_cast<void***>(modelInfo);
+        void* createInstanceMethod = vtable ? vtable[11] : nullptr;
+        void* sourceRwObject = nullptr;
+        bool recognizedModelInfo = false;
+        if ((uintptr_t)createInstanceMethod == g_atomicModelInfoCreateInstance)
+        {
+            recognizedModelInfo = true;
+            sourceRwObject = *reinterpret_cast<void**>((uint8_t*)modelInfo + 0x40);
+        }
+        else if ((uintptr_t)createInstanceMethod == g_damageAtomicModelInfoCreateInstance)
+        {
+            recognizedModelInfo = true;
+            const bool createDamagedVersion = g_damageAtomicCreateDamagedVersion &&
+                *g_damageAtomicCreateDamagedVersion != 0;
+            const size_t sourceOffset = createDamagedVersion ? 0x48 : 0x40;
+            sourceRwObject = *reinterpret_cast<void**>((uint8_t*)modelInfo + sourceOffset);
+        }
+
+        if (recognizedModelInfo &&
+            !policeai::ShouldCreateVehicleUpgradeAtomic(true, true, sourceRwObject != nullptr))
+        {
+            static std::atomic_flag warningLogged = ATOMIC_FLAG_INIT;
+            if (!warningLogged.test_and_set(std::memory_order_relaxed))
+            {
+                WriteLog("WARN", "Skipped CVehicle::CreateUpgradeAtomic because the upgrade model's source RenderWare instance is not loaded. vehicle=%p model_info=%p damaged=%d.",
+                    vehicle, modelInfo, isDamaged ? 1 : 0);
+            }
+            return nullptr;
+        }
+
+        return g_originalCreateUpgradeAtomic
+            ? g_originalCreateUpgradeAtomic(vehicle, modelInfo, upgradePosn, parentComponent, isDamaged)
+            : nullptr;
+    }
+
     void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
     {
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
@@ -7428,7 +7587,7 @@ namespace
             {
                 int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
                 const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-                if (map && size > 0)
+                if (map && IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
                 {
                     for (int i = 0; i < size; ++i)
                     {
@@ -8422,6 +8581,28 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+        WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
+            g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
+            g_getPed ? (size_t)((uintptr_t)g_getPed - g_gameBase) : 0,
+            g_getPedRef ? (size_t)((uintptr_t)g_getPedRef - g_gameBase) : 0,
+            g_processOneCommand ? (size_t)((uintptr_t)g_processOneCommand - g_gameBase) : 0);
+#if defined(__aarch64__)
+        // These guards use field offsets verified from the exact 2.11.311 ARM64
+        // Build ID. Do not install them on ARMv7 where class layouts differ.
+        const uintptr_t objectRenderAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN7CObject6RenderEv");
+        const uintptr_t createUpgradeAtomicAddress = (uintptr_t)aml->GetSym(g_gameBase,
+            "_ZN8CVehicle19CreateUpgradeAtomicEP14CBaseModelInfoPK15UpgradePosnDescP7RwFrameb");
+        g_atomicModelInfoCreateInstance = (uintptr_t)aml->GetSym(g_gameBase, "_ZN16CAtomicModelInfo14CreateInstanceEv");
+        g_damageAtomicModelInfoCreateInstance = (uintptr_t)aml->GetSym(g_gameBase,
+            "_ZN22CDamageAtomicModelInfo14CreateInstanceEv");
+        g_damageAtomicCreateDamagedVersion = (uint8_t*)aml->GetSym(g_gameBase,
+            "_ZN22CDamageAtomicModelInfo23m_bCreateDamagedVersionE");
+        WriteLog("INFO", "Native crash guard symbol offsets: CObject::Render=0x%zx CVehicle::CreateUpgradeAtomic=0x%zx CAtomicModelInfo::CreateInstance=0x%zx CDamageAtomicModelInfo::CreateInstance=0x%zx.",
+            objectRenderAddress ? (size_t)(objectRenderAddress - g_gameBase) : 0,
+            createUpgradeAtomicAddress ? (size_t)(createUpgradeAtomicAddress - g_gameBase) : 0,
+            g_atomicModelInfoCreateInstance ? (size_t)(g_atomicModelInfoCreateInstance - g_gameBase) : 0,
+            g_damageAtomicModelInfoCreateInstance ? (size_t)(g_damageAtomicModelInfoCreateInstance - g_gameBase) : 0);
+#endif
         if (g_pedSayScript)
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
         else
@@ -8485,6 +8666,25 @@ namespace
         {
             WriteLog("WARN", "CVehicle::ProcessDrivingAnims hook unavailable. LAPD1 keeps the game's normal driving animation.");
         }
+#if defined(__aarch64__)
+        if (objectRenderAddress &&
+            aml->Hook((void*)objectRenderAddress, (void*)HookObjectRender,
+                      (void**)&g_originalObjectRender))
+            WriteLog("INFO", "CObject::Render null-RenderWare guard installed for verified Android 2.11.311 ARM64.");
+        else
+            WriteLog("WARN", "CObject::Render null-RenderWare guard could not be installed.");
+
+        if (createUpgradeAtomicAddress && g_atomicModelInfoCreateInstance &&
+            g_damageAtomicModelInfoCreateInstance && g_damageAtomicCreateDamagedVersion &&
+            aml->Hook((void*)createUpgradeAtomicAddress, (void*)HookCreateUpgradeAtomic,
+                      (void**)&g_originalCreateUpgradeAtomic))
+            WriteLog("INFO", "CVehicle::CreateUpgradeAtomic null-source guard installed for verified Android 2.11.311 ARM64.");
+        else
+            WriteLog("WARN", "CVehicle::CreateUpgradeAtomic null-source guard unavailable. The native upgrade path remains unchanged.");
+#else
+        WriteLog("WARN", "Native render and vehicle-upgrade crash guards are disabled on ARMv7 because only the exact ARM64 class offsets were verified.");
+#endif
+
 
         WriteLog("INFO", "Native Colt COP weapon-skill override: %s.",
             g_coltCopWeaponSkillHookInstalled ? "INSTALLED" : "MISSING");
@@ -8589,8 +8789,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.69 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.69 native backend ready.");
+    logger->Info("Police AI 0.9.76 initialized. backup officer radar blips are enabled with SA:COOP marker synchronization.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.76 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

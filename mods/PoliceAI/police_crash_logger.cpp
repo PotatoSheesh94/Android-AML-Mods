@@ -1,5 +1,6 @@
 #include "police_crash_logger.h"
 
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
@@ -14,13 +15,17 @@ namespace
 {
     constexpr int kFatalSignals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE};
     constexpr const char* kLogPaths[] = {
-        "/storage/emulated/0/Download/policeai.log",
-        "/sdcard/Download/policeai.log"
+        "/storage/emulated/0/Download/policeai_crash.log",
+        "/sdcard/Download/policeai_crash.log"
     };
 
     int g_crashLogFd = -1;
     struct sigaction g_previousActions[NSIG]{};
     volatile sig_atomic_t g_installed[NSIG]{};
+    volatile sig_atomic_t g_handlingCrash = 0;
+    std::atomic<sig_atomic_t> g_crashContext{0};
+    static_assert(std::atomic<sig_atomic_t>::is_always_lock_free,
+        "Crash context must remain lock-free for signal-handler reads.");
 
     void AppendText(char* output, size_t capacity, size_t& length, const char* value);
     void AppendUnsigned(char* output, size_t capacity, size_t& length, uint64_t value, unsigned base);
@@ -110,9 +115,13 @@ namespace
 
     void PoliceFatalSignalHandler(int signalNumber, siginfo_t* info, void* context)
     {
+        if (g_handlingCrash)
+            _exit(128 + signalNumber);
+        g_handlingCrash = 1;
+
         if (g_crashLogFd >= 0)
         {
-            char line[512];
+            char line[1024];
             size_t length = 0;
             AppendText(line, sizeof(line), length, "FATAL: native crash captured. signal=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)signalNumber, 10);
@@ -125,6 +134,13 @@ namespace
             uintptr_t pc = 0;
             uintptr_t lr = 0;
             uintptr_t sp = 0;
+            uintptr_t fp = 0;
+#if defined(__aarch64__)
+            uintptr_t argumentRegisters[9]{};
+#endif
+#if defined(__arm__)
+            uintptr_t argumentRegisters[4]{};
+#endif
             if (context)
             {
                 const ucontext_t* uc = static_cast<const ucontext_t*>(context);
@@ -132,10 +148,18 @@ namespace
                 pc = (uintptr_t)uc->uc_mcontext.pc;
                 lr = (uintptr_t)uc->uc_mcontext.regs[30];
                 sp = (uintptr_t)uc->uc_mcontext.sp;
+                fp = (uintptr_t)uc->uc_mcontext.regs[29];
+                for (size_t i = 0; i < sizeof(argumentRegisters) / sizeof(argumentRegisters[0]); ++i)
+                    argumentRegisters[i] = (uintptr_t)uc->uc_mcontext.regs[i];
 #elif defined(__arm__)
                 pc = (uintptr_t)uc->uc_mcontext.arm_pc;
                 lr = (uintptr_t)uc->uc_mcontext.arm_lr;
                 sp = (uintptr_t)uc->uc_mcontext.arm_sp;
+                fp = (uintptr_t)uc->uc_mcontext.arm_fp;
+                argumentRegisters[0] = (uintptr_t)uc->uc_mcontext.arm_r0;
+                argumentRegisters[1] = (uintptr_t)uc->uc_mcontext.arm_r1;
+                argumentRegisters[2] = (uintptr_t)uc->uc_mcontext.arm_r2;
+                argumentRegisters[3] = (uintptr_t)uc->uc_mcontext.arm_r3;
 #endif
             }
             AppendText(line, sizeof(line), length, " pc=0x");
@@ -144,8 +168,40 @@ namespace
             AppendUnsigned(line, sizeof(line), length, (uint64_t)lr, 16);
             AppendText(line, sizeof(line), length, " sp=0x");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)sp, 16);
+            AppendText(line, sizeof(line), length, " fp=0x");
+            AppendUnsigned(line, sizeof(line), length, (uint64_t)fp, 16);
+#if defined(__aarch64__) || defined(__arm__)
+            for (size_t i = 0; i < sizeof(argumentRegisters) / sizeof(argumentRegisters[0]); ++i)
+            {
+#if defined(__aarch64__)
+                AppendText(line, sizeof(line), length, " x");
+#else
+                AppendText(line, sizeof(line), length, " r");
+#endif
+                AppendUnsigned(line, sizeof(line), length, (uint64_t)i, 10);
+                AppendText(line, sizeof(line), length, "=0x");
+                AppendUnsigned(line, sizeof(line), length, (uint64_t)argumentRegisters[i], 16);
+            }
+#endif
             AppendModuleAddress(line, sizeof(line), length, pc, " pc_image=");
             AppendModuleAddress(line, sizeof(line), length, lr, " lr_image=");
+            const unsigned int crashContext = (unsigned int)g_crashContext.load(std::memory_order_relaxed);
+            const unsigned int crashStage = (crashContext >> 16) & 0xFFu;
+            const unsigned int scriptOpcode = crashContext & 0xFFFFu;
+            AppendText(line, sizeof(line), length, " crash_stage=");
+            switch (crashStage)
+            {
+                case 1: AppendText(line, sizeof(line), length, "script_opcode"); break;
+                case 2: AppendText(line, sizeof(line), length, "native_decision_maker"); break;
+                case 3: AppendText(line, sizeof(line), length, "player_enumeration"); break;
+                case 4: AppendText(line, sizeof(line), length, "shared_squads"); break;
+                case 5: AppendText(line, sizeof(line), length, "collision_suppression"); break;
+                case 6: AppendText(line, sizeof(line), length, "object_render"); break;
+                case 7: AppendText(line, sizeof(line), length, "vehicle_upgrade"); break;
+                default: AppendText(line, sizeof(line), length, "idle_or_other"); break;
+            }
+            AppendText(line, sizeof(line), length, " script_opcode=0x");
+            AppendUnsigned(line, sizeof(line), length, scriptOpcode, 16);
             AppendText(line, sizeof(line), length, " pid=");
             AppendUnsigned(line, sizeof(line), length, (uint64_t)getpid(), 10);
             AppendText(line, sizeof(line), length, " tid=");
@@ -173,13 +229,25 @@ namespace
             }
 
             if (previous.sa_flags & SA_SIGINFO)
-                previous.sa_sigaction(signalNumber, info, nullptr);
+                previous.sa_sigaction(signalNumber, info, context);
             else
                 previous.sa_handler(signalNumber);
         }
 
         _exit(128 + signalNumber);
     }
+}
+
+int SetPoliceCrashContext(int stage, unsigned int opcode)
+{
+    const sig_atomic_t encoded = (sig_atomic_t)((((unsigned int)stage & 0xFFu) << 16) |
+        (opcode & 0xFFFFu));
+    return (int)g_crashContext.exchange(encoded, std::memory_order_relaxed);
+}
+
+void RestorePoliceCrashContext(int previous)
+{
+    g_crashContext.store((sig_atomic_t)previous, std::memory_order_relaxed);
 }
 
 void InitializePoliceCrashLogger()
@@ -199,7 +267,7 @@ void InitializePoliceCrashLogger()
 
     dl_iterate_phdr(CollectModuleRanges, nullptr);
 
-    static const char ready[] = "INFO: native crash signal logger installed.\n";
+    static const char ready[] = "INFO: native crash signal logger installed. Fatal reports append to Download/policeai_crash.log.\n";
     WriteAll(g_crashLogFd, ready, sizeof(ready) - 1);
 
     struct sigaction action{};

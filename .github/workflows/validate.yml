@@ -52,6 +52,8 @@ jobs:
           test -f mods/PoliceAI/include/officer_combat_policy.h
           test -f mods/PoliceAI/include/shared_protection_policy.h
           test -f mods/PoliceAI/include/backup_blip_policy.h
+          test -f mods/PoliceAI/include/collision_suppression_policy.h
+          test -f mods/PoliceAI/include/native_crash_guard_policy.h
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
@@ -262,7 +264,28 @@ jobs:
           defense_end = source.index("bool EnsureAnimationLoaded", defense_start)
           defense_block = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense_block
-          assert "Immediately suppressed collision damage" in defense_block
+          assert "ShouldClearCollisionRetaliationTasks" in defense_block
+          assert "ScriptCommand(0x0687).I(officerHandle).Run()" in defense_block
+          assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" in defense_block, "Collision cleanup must restore the default decision maker only on the edge-triggered path"
+          assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("RestoreDefaultDecisionMakerForHandle(officerHandle)")
+          crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
+          assert "HookObjectRender" in source and "+ 0x20" in source
+          assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_OBJECT_RENDER)" in source
+          assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_VEHICLE_UPGRADE)" in source
+          assert "object_render" in crash_logger and "vehicle_upgrade" in crash_logger
+          assert "policeai_crash.log" in crash_logger, "Fatal crash reports must survive normal session log resets"
+          assert "SetPoliceCrashContext" in crash_logger and "script_opcode" in crash_logger
+          assert "std::atomic<sig_atomic_t> g_crashContext" in crash_logger
+          assert "is_always_lock_free" in crash_logger
+          assert "static std::atomic_flag warningLogged = ATOMIC_FLAG_INIT" in source
+          assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode)" in source
+          assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER)" in source
+          assert "Resolved native offsets: CPed::SetPedDefaultDecisionMaker" in source
+          assert "IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)" in source
+          assert "IsValidEntityPoolCapacity(size, EntityPoolKind::Vehicle)" in source
+          assert source.count("IsValidEntityPoolCapacity(size, EntityPoolKind::") >= 14, "Every ped and vehicle pool scan must reject implausible capacities"
+          assert "HookCreateUpgradeAtomic" in source and "vtable[11]" in source
+          assert "sourceRwObject" in source and "0x48" in source
           assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
           assert defense_block.index("SuppressProtectedPlayerDamageResponse") < defense_block.index("now - g_lastAutomaticDefenseScanMs < 200"), "Collision suppression must run before the slower threat-scan throttle"
           assert "FindNearestPreemptiveThreatForPlayer(protectedPed, 60.0f, claimedThreats)" not in defense_block, "Unverified relationship scans must remain disabled"
@@ -396,7 +419,7 @@ jobs:
           apply_end = source.index('    bool IsLAPD1Player(void* player)', apply_start)
           controller = source[apply_start:apply_end]
           assert 'ScriptCommand(0x05E2)' not in controller, 'Defensive controller must not issue the crash-prone native kill-on-foot task'
-          assert 'g_pedSetDefaultDecisionMaker(officer)' in controller, 'Defensive response must delegate to GTA default pedestrian decision maker'
+          assert 'RestoreDefaultDecisionMakerForHandle(handle)' in controller, 'Defensive response must delegate through a revalidated GTA ped handle'
           assert 'explicit_kill_task=disabled' in controller, 'Defensive response must log its safe combat fallback'
           print('Police AI defensive combat crash mitigation contract passed.')
           PY

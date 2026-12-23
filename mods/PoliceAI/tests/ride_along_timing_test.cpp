@@ -10,6 +10,8 @@
 #include "backup_teleport_policy.h"
 #include "backup_road_node_policy.h"
 #include "backup_blip_policy.h"
+#include "collision_suppression_policy.h"
+#include "native_crash_guard_policy.h"
 
 #include <cassert>
 #include <cstdint>
@@ -142,6 +144,24 @@ int main()
     assert(policeai::IsBackupOfficerBlipModel(286));
     assert(policeai::IsBackupOfficerBlipModel(287));
     assert(!policeai::IsBackupOfficerBlipModel(281));
+
+    // Collision attribution stays active, but queued task cleanup is edge-triggered.
+    using policeai::ShouldClearCollisionRetaliationTasks;
+    assert(!ShouldClearCollisionRetaliationTasks(false, false));
+    assert(ShouldClearCollisionRetaliationTasks(true, false));
+    assert(!ShouldClearCollisionRetaliationTasks(true, true));
+    assert(!ShouldClearCollisionRetaliationTasks(false, true));
+
+    // Null native RenderWare objects must not enter engine render/upgrade code.
+    using policeai::ShouldRenderObjectWithRwInstance;
+    assert(!ShouldRenderObjectWithRwInstance(false, true));
+    assert(!ShouldRenderObjectWithRwInstance(true, false));
+    assert(ShouldRenderObjectWithRwInstance(true, true));
+    using policeai::ShouldCreateVehicleUpgradeAtomic;
+    assert(!ShouldCreateVehicleUpgradeAtomic(false, true, true));
+    assert(!ShouldCreateVehicleUpgradeAtomic(true, false, true));
+    assert(!ShouldCreateVehicleUpgradeAtomic(true, true, false));
+    assert(ShouldCreateVehicleUpgradeAtomic(true, true, true));
 
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
