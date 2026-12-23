@@ -659,6 +659,11 @@ jobs:
           grep -Fq 'SharedProtectionPlayerIndex' mods/PoliceAI/main.cpp
           grep -Fq 'IsUnclaimedSharedThreatTarget' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerPedType' mods/PoliceAI/main.cpp
+          grep -Fq 'UpdateSharedPlayerRideAlong(player, now)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x05CA)' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x0633)' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldBoardSharedPlayerVehicle' mods/PoliceAI/main.cpp
+          grep -Fq 'SharedPlayerRideAlongState' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
           start = source.index("int FindNearestPreemptiveThreatForPlayer")
@@ -679,6 +684,16 @@ jobs:
           assert "SharedProtectionPlayerIndex" in controller
           assert "assignment.suspectHandle" in controller
           assert "assignment.playerHandle" in controller
+          ridealong_start = source.index("void UpdateSharedPlayerRideAlong")
+          ridealong_end = source.index("void OrderOfficersExitVehicles", ridealong_start)
+          ridealong = source[ridealong_start:ridealong_end]
+          assert "CollectProtectedPlayerHandles(localPlayer)" in ridealong
+          assert "GetVehicleDriverHandle(occupiedVehicle) == state.playerHandle" in ridealong
+          assert "ShouldBoardSharedPlayerVehicle" in ridealong
+          assert "GetVehiclePassengerCapacity(state.vehicleHandle)" in ridealong
+          assert "ScriptCommand(0x05CA)" in ridealong
+          assert "ScriptCommand(0x0633)" in ridealong
+          assert "state.disembarking" in ridealong
           assert "sharedAssignmentsChanged" in controller
           assert "FindNearestPreemptiveThreatForPlayer(" in controller
           assert "claimedThreats" in controller
