@@ -30,7 +30,7 @@ diff --git a/src/android/entities/ped/Peds.cpp b/src/android/entities/ped/Peds.c
          np.blip = 0;
      }
 
-@@ -1012,1 +1012,11 @@
+@@ -1012,1 +1015,11 @@
 -    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
 +    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
 +    // Police AI creates its managed backup officers as PEDTYPE_MISSION4 (27).
