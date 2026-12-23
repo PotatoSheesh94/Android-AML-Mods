@@ -333,6 +333,17 @@ jobs:
           grep -Fq 'ShouldRetaliateToPed(true, false, false, true, true)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'IsHostileMissionRelationship(5)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'Officers entering defensive response. Confirmed attacker=' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path('mods/PoliceAI/main.cpp').read_text()
+          apply_start = source.index('    void ApplyMode(void* player, uint64_t now)')
+          apply_end = source.index('    bool IsLAPD1Player(void* player)', apply_start)
+          controller = source[apply_start:apply_end]
+          assert 'ScriptCommand(0x05E2)' not in controller, 'Defensive controller must not issue the crash-prone native kill-on-foot task'
+          assert 'g_pedSetDefaultDecisionMaker(officer)' in controller, 'Defensive response must delegate to GTA default pedestrian decision maker'
+          assert 'explicit_kill_task=disabled' in controller, 'Defensive response must log its safe combat fallback'
+          print('Police AI defensive combat crash mitigation contract passed.')
+          PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
           grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsProtectedPlayerPedType(pedType)' mods/PoliceAI/main.cpp
