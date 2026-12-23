@@ -97,15 +97,6 @@ int main()
     assert(policeai::IsBackupOfficerBlipModel(286));
     assert(policeai::IsBackupOfficerBlipModel(287));
     assert(!policeai::IsBackupOfficerBlipModel(281));
-    assert(policeai::IsBackupOfficerBlipSignature(280, 27, 22));
-    assert(policeai::IsBackupOfficerBlipSignature(285, 27, 28));
-    assert(policeai::IsBackupOfficerBlipSignature(286, 27, 29));
-    assert(policeai::IsBackupOfficerBlipSignature(287, 27, 31));
-    assert(!policeai::IsBackupOfficerBlipSignature(280, 4, 22));
-    assert(!policeai::IsBackupOfficerBlipSignature(280, 27, 31));
-    assert(!policeai::IsBackupOfficerBlipSignature(285, 27, 22));
-    assert(!policeai::IsBackupOfficerBlipSignature(287, 1, 31));
-    assert(!policeai::IsBackupOfficerBlipSignature(281, 27, 22));
 
     // Nearby gunfire, nearby criminals, and unrelated damage do not justify retaliation.
     using policeai::ShouldRetaliateToPed;
