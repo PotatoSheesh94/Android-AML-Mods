@@ -2289,7 +2289,7 @@ namespace
 
     void UpdateSharedPlayerRideAlong(void* localPlayer, uint64_t now)
     {
-        if (!localPlayer || g_officers.empty() || !g_getPed || !g_getPedRef)
+        if (!localPlayer || !g_getPed || !g_getPedRef)
             return;
 
         const int localPlayerHandle = g_getPedRef(localPlayer);
