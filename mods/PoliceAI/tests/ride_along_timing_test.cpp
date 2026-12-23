@@ -276,6 +276,27 @@ int main()
     assert(policeai::ShouldSuppressPlayerDamageResponse(false, true));
     assert(!policeai::ShouldSuppressPlayerDamageResponse(false, false));
 
+    // Defensive shooting uses a ten-second native task and refreshes before
+    // expiry without spamming task creation on every controller update.
+    using policeai::kDefensiveShootTaskDurationMs;
+    using policeai::kDefensiveShootTaskRefreshMs;
+    using policeai::ShouldIssueDefensiveShootTask;
+    assert(kDefensiveShootTaskDurationMs == 10000);
+    assert(kDefensiveShootTaskRefreshMs == 8000);
+    assert(ShouldIssueDefensiveShootTask(false, 1000, 0, kDefensiveShootTaskRefreshMs));
+    assert(!ShouldIssueDefensiveShootTask(true, 8999, 1000, kDefensiveShootTaskRefreshMs));
+    assert(ShouldIssueDefensiveShootTask(true, 9000, 1000, kDefensiveShootTaskRefreshMs));
+    assert(ShouldIssueDefensiveShootTask(true, 999, 1000, kDefensiveShootTaskRefreshMs));
+
+    using policeai::kConfirmedThreatRetentionMs;
+    using policeai::ShouldRetainConfirmedThreat;
+    assert(kConfirmedThreatRetentionMs == 15000);
+    assert(ShouldRetainConfirmedThreat(10000, 5000, kConfirmedThreatRetentionMs));
+    assert(ShouldRetainConfirmedThreat(20000, 5000, kConfirmedThreatRetentionMs));
+    assert(!ShouldRetainConfirmedThreat(20001, 5000, kConfirmedThreatRetentionMs));
+    assert(!ShouldRetainConfirmedThreat(4000, 5000, kConfirmedThreatRetentionMs));
+    assert(!ShouldRetainConfirmedThreat(10000, 0, kConfirmedThreatRetentionMs));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));

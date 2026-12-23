@@ -1,9 +1,11 @@
-## Police AI 0.9.79: reference-audited LAPD1 voice diagnostics
+## Police AI 0.9.80: defensive combat and LAPD1 speech repair
 
-- Added a low-frequency runtime diagnostic for LAPD1 speech. It records the initialized model-derived audio type and voice ID, native CPed::Say availability, whether GTA reports the player as already talking, on-foot/vehicle state, measured movement speed, nearby criminal handle, and pending kill-response state.
-- Added explicit logging when a requested context is deferred because the player is already talking. Existing native sound-resolution failure logs remain in place.
-- Corrected the speech documentation after comparing the code with SA:COOP's player-skin initialization and GTA's speech-context lookup tables. PEDTYPE_PLAYER and the speech entity's model-derived audio type are separate values. Model 280 initialization is intended to select the emergency voice table without changing the player's network identity.
-- This is a diagnostic build, not a claim that the silent LAPD1 voice is fixed. Use the runtime log to determine whether initialization, context lookup, movement detection, suspect detection, or speech occupancy is blocking playback.
+- Replaced the passive default-decision-maker fallback in confirmed defensive responses with GTA's native TASK_SHOOT_AT_CHAR opcode 0x0634. The previously crash-associated complex TASK_KILL_CHAR_ON_FOOT opcode 0x05E2 remains disabled.
+- Defensive shooting tasks run for 10 seconds and refresh after 8 seconds. This prevents officers from standing idle after a confirmed attack while avoiding a task command every game tick.
+- Shared squads retain the actual damage victim, whether that was the protected player or one of their backup officers. They preserve the original damage attribution and keep a confirmed attacker active for a bounded 15-second window, rather than clearing the evidence before the squad can respond. Attacker handles are revalidated against the assigned player's area before issuing the task.
+- LAPD1 speech contexts now pass native overrideSilence=true and forceAudible=true, matching the flags used by the known-working native Officer in need of backup line. Native voice contexts and SA:COOP PedSpeech synchronization are preserved.
+- Added regression coverage for defensive task refresh timing and CI source checks for the new native task and speech flags.
+- This build is CI-validated but still requires in-game testing for shooting behavior, crash stability, and two-player voice synchronization. CI success is not a substitute for runtime testing.
 
 ### Reference repositories used
 
