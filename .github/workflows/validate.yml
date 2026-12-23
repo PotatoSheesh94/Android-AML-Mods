@@ -212,8 +212,7 @@ jobs:
           assert "IsMissionPedType" not in scan, "Ambient non-mission NPCs must also be scanned"
           assert "IsProtectedPlayerPedType" in scan
           assert "IsOfficerHandle" in scan
-          assert "IsHostileMissionPedTypeToBackup(pedType)" in scan
-          assert "IsHostileMissionPedTypeToPlayerType(pedType, 1)" in scan
+          assert "IsInVehicle(candidate)" not in scan, "Hostile NPCs inside vehicles must also be considered"
           assert "protectedTargets.push_back(handle)" in scan
           defense = source.index("const int preemptiveThreatHandle = FindNearestPreemptiveThreat")
           damage = source.index("const int attackerHandle = FindNearestAttacker(player, 55.0f)", defense)
