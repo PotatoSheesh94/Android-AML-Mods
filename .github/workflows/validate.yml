@@ -265,8 +265,16 @@ jobs:
           defense_block = source[defense_start:defense_end]
           assert "CollectProtectedPlayerHandles(player)" in defense_block
           assert "ShouldClearCollisionRetaliationTasks" in defense_block
-          assert "RestoreDefaultDecisionMakerForHandle(handle)" in defense_block or "RestoreDefaultDecisionMakerForHandle(officerHandle)" in defense_block
+          assert "ScriptCommand(0x0687).I(officerHandle).Run()" in defense_block
+          assert "RestoreDefaultDecisionMakerForHandle(officerHandle)" not in defense_block, "Collision cleanup must not re-enter the native decision-maker"
           assert "HookObjectRender" in source and "+ 0x20" in source
+          crash_logger = Path("mods/PoliceAI/police_crash_logger.cpp").read_text()
+          assert "policeai_crash.log" in crash_logger, "Fatal crash reports must survive normal session log resets"
+          assert "SetPoliceCrashContext" in crash_logger and "script_opcode" in crash_logger
+          assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_SCRIPT_OPCODE, opcode)" in source
+          assert "PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER)" in source
+          assert "Resolved native offsets: CPed::SetPedDefaultDecisionMaker" in source
+          assert "if (size > 4096)" in source, "Ped-pool scans must reject implausible pool capacities"
           assert "HookCreateUpgradeAtomic" in source and "vtable[11]" in source
           assert "sourceRwObject" in source and "0x48" in source
           assert "SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers)" in defense_block
