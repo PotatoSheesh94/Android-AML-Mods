@@ -6782,7 +6782,16 @@ namespace
                         sharedRideAlongPending = true;
                         break;
                     }
-                if (!officer || !targetPlayer || officer == targetPlayer || IsInVehicle(officer) || sharedRideAlongPending ||
+                if (officer && IsInVehicle(officer))
+                {
+                    // A later dismount needs a fresh native follow task.
+                    g_followFootstepsIssuedHandles.erase(
+                        std::remove(g_followFootstepsIssuedHandles.begin(),
+                            g_followFootstepsIssuedHandles.end(), handle),
+                        g_followFootstepsIssuedHandles.end());
+                    continue;
+                }
+                if (!officer || !targetPlayer || officer == targetPlayer || sharedRideAlongPending ||
                     (g_nativeWantedLevel > 0 && IsNativePursuitEligibleOfficer(officer)) ||
                     (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
                     (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
