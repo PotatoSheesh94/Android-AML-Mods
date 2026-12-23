@@ -3238,8 +3238,8 @@ namespace
                 if (!FindClosestBackupRoadNode(probe, candidate, heading, 14.0f))
                     continue;
                 const float playerDistanceSquared = DistanceSquared(candidate, playerPosition);
-                if (playerDistanceSquared > kMaxPlayerDistanceSquared ||
-                    DistanceSquared(candidate, currentNode) < kMinNodeSeparationSquared)
+                if (!policeai::IsUsableAlternateResponseNode(
+                        playerDistanceSquared, DistanceSquared(candidate, currentNode)))
                     continue;
                 const float vehicleDistance = std::sqrt(DistanceSquared(candidate, vehiclePosition));
                 const float playerDistance = std::sqrt(playerDistanceSquared);
@@ -6209,6 +6209,7 @@ namespace
                 g_backupArrivalNode = alternateNode;
                 g_backupAlternateRouteActive = true;
                 g_backupAlternateRoutePlayerPosition = currentPlayerPosition;
+                ++g_backupStallRecoveryCount;
                 target = alternateNode;
                 remainingDistanceSquared = DistanceSquared(vehiclePosition, target);
                 g_backupStalledSinceMs = 0;
