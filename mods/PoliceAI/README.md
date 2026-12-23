@@ -1,3 +1,13 @@
+## Police AI: protect nearby SA:COOP players
+
+- Backup officers scan the GTA pedestrian pool for live remote-player copies using player ped types 0 and 1.
+- A remote player must be in the same area and within 55 metres of the local player to qualify for protection.
+- Officers respond only when GTA damage attribution confirms that an on-foot attacker damaged the remote player.
+- Connected player copies are excluded from attacker selection, preventing backup officers from targeting teammates.
+- Automatic protection respects Follow, Guard, and Hold modes and does not override manually selected orders.
+- The scan uses the existing 200 ms damage-response throttle.
+- In-game SA:COOP testing is required to verify remote-player damage attribution across player slots.
+
 ## Police AI: protect mission characters from backup retaliation
 
 - GTA mission actors are classified using all eight mission ped types and the active GTA acquaintance relationships.
