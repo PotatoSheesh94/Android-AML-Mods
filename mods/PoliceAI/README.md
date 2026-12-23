@@ -470,3 +470,13 @@ In-game verification is still required across mission start, mission cutscenes, 
 ### Distant backup officer recovery
 
 When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from the player are moved near the player so they can rejoin the team. Recovered officers are placed around the player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
+
+
+### Ground backup road-node search in hilly districts
+
+- Ground backup spawning samples 16 directions at five distances around the player instead of checking only seven points behind the player's heading.
+- The native GTA closest-car-node query remains responsible for selecting actual road nodes. The acceptance policy allows a larger elevation difference for hilly areas such as Garcia while keeping the selected node within a safe distance of the player.
+- Off-screen road nodes are preferred to reduce visible vehicle pop-in. If all valid nearby road nodes are visible, the best valid node can still be used instead of incorrectly declaring the district unreachable.
+- If no usable car-path node exists, Police AI retains its on-foot fallback and logs the number of probes and valid candidates.
+
+CI tests the road-node distance and elevation limits and verifies the expanded multi-direction search. In-game checks are still required across Garcia, other San Fierro hills, Los Santos, countryside roads, and interior transitions.
