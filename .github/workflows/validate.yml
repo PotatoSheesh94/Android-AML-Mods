@@ -308,10 +308,14 @@ jobs:
           grep -Fq 'kEmergencyResponseRecoverySpeed = 22.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'ShouldRecoverStalledResponseVehicle' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'ResponseCruiseSpeed' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsPedestrianInResponsePath' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'HasPedestrianInResponsePath' mods/PoliceAI/main.cpp
+          grep -Fq 'ResponseCruiseSpeed(remainingDistanceSquared, g_backupStallRecoveryCount, pedestrianAhead)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupStalledSinceMs' mods/PoliceAI/main.cpp
           grep -Fq 'reissued its native road route at reduced speed' mods/PoliceAI/main.cpp
           grep -Fq '0.9.73' mods/PoliceAI/main.cpp
           grep -Fq 'ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsPedestrianInResponsePath(17.9f, 2.9f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'safer emergency vehicle driving' mods/PoliceAI/README.md
           echo "Police AI safer emergency driving contracts passed."
 
