@@ -715,7 +715,7 @@ jobs:
           assert "g_protectTaskIssuedHandles.clear()" in controller
           assert "SharedOfficerSquad" in source
           assert "CanAssignSharedSquadOfficer(squad->officerHandles.size())" in source
-          assert "squad.lastTeleportAtMs" in recovery
+          assert "squad.lastTeleportAtMs" in source
           prune_start = source.index("void PruneOfficers")
           prune_end = source.index("void UpdatePoliceAI", prune_start)
           prune = source[prune_start:prune_end]
