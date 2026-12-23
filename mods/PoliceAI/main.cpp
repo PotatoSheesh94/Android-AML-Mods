@@ -6703,7 +6703,7 @@ namespace
             return;
 
         std::vector<int> candidates;
-        candidates.reserve(g_officers.size() + g_backupRappelHandles.size());
+        candidates.reserve(g_officers.size() + g_backupOfficerHandles.size() + g_backupRappelHandles.size());
         auto addCandidate = [&](int handle)
         {
             if (handle < 0)
@@ -6724,6 +6724,8 @@ namespace
         // Police AI creates blips only for its own backup officers. SA:COOP
         // creates remote-player blips from the synchronized X_BACKUP marker.
         for (int handle : g_officers)
+            addCandidate(handle);
+        for (int handle : g_backupOfficerHandles)
             addCandidate(handle);
         for (int handle : g_backupRappelHandles)
             addCandidate(handle);
