@@ -5,7 +5,7 @@
 - Each squad independently monitors its distance from its assigned player. Officers more than 80 metres away are recovered to nearby GTA road nodes with a per-squad cooldown. Recovery runs outside the Follow controller, including during Guard and Protect and while the assigned player is driving.
 - Officers in a different vehicle are ordered to leave before on-foot recovery. Officers already riding in their assigned player's vehicle are left aboard. Convoy-managed officers and pending passenger entries are not interrupted.
 - Recovery is deferred while the assigned player is inside an interior because a safe interior landing point cannot be verified. It resumes outdoors. A missing ped lookup is treated as streaming rather than death, and only confirmed-dead officers are removed from squad records.
-- If a player handle is recycled, the old squad is detached rather than reassigned to the new player. Disconnected players' surviving officers are not transferred to unrelated players.
+- If a player disconnects and later reconnects with a new ped handle, the old squad remains attached to its original handle and the new connection receives a separate squad. Surviving officers are never transferred to unrelated players.
 
 ## Police AI 0.9.59: shared protection for connected SA:COOP players
 
