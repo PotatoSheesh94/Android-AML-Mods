@@ -368,3 +368,12 @@ ARM64 and ARMv7 CI compilation and regression checks are required. Actual vehicl
 - Existing vehicle reservations continue to prevent two officers from selecting the same escort car. Player vehicle passengers remain unaffected.
 
 The CI build verifies compilation and regression contracts. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP, especially when the player vehicle is full and several empty police vehicles are nearby.
+
+## LAPD1 native movement animation recovery (Police AI 0.9.48)
+
+- Fixed the vehicle idle pose using GTA's non-interruptible animation opcode. That task could remain active after leaving the driver's seat and compete with the player's native walking, running, and exit animations.
+- LAPD1's stopped-vehicle `CAR/Sit_relaxed` and `CAR/Tap_hand` poses now use the normal interruptible `TASK_PLAY_ANIM` opcode. GTA can interrupt the idle pose naturally when the player exits, starts moving, or transitions to another native task.
+- The existing driving-animation hook still holds the selected idle pose only while the player is stopped or crawling. It returns to the game's original driving animation processing when vehicle speed rises above 8.0.
+- No custom on-foot walk, run, sprint, jump, or movement animation is installed. LAPD1 uses the game's native movement task and animation system.
+
+CI checks that the LAPD1 vehicle idle path uses the interruptible opcode and does not use the non-interruptible opcode. In-game verification is still required on GTA SA Android 2.11.311, including exiting after each idle pose and immediately walking, running, sprinting, and changing direction.
