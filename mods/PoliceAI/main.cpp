@@ -5475,6 +5475,8 @@ namespace
         if (g_lastOrderMs != 0 && now - g_lastOrderMs < interval)
             return;
 
+        if (g_mode == OfficerMode::Follow)
+            RecoverDistantFollowOfficers(player, now);
 
         if (g_mode == OfficerMode::Follow)
         {
