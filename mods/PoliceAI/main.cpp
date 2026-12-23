@@ -7345,12 +7345,11 @@ namespace
         void* rwObject = *reinterpret_cast<void**>((uint8_t*)object + 0x20);
         if (!policeai::ShouldRenderObjectWithRwInstance(true, rwObject != nullptr))
         {
-            static bool warningLogged = false;
-            if (!warningLogged)
+            static std::atomic_flag warningLogged = ATOMIC_FLAG_INIT;
+            if (!warningLogged.test_and_set(std::memory_order_relaxed))
             {
                 WriteLog("WARN", "Skipped CObject::Render because the object's RenderWare instance is null. object=%p.",
                     object);
-                warningLogged = true;
             }
             return;
         }
@@ -7391,12 +7390,11 @@ namespace
         if (recognizedModelInfo &&
             !policeai::ShouldCreateVehicleUpgradeAtomic(true, true, sourceRwObject != nullptr))
         {
-            static bool warningLogged = false;
-            if (!warningLogged)
+            static std::atomic_flag warningLogged = ATOMIC_FLAG_INIT;
+            if (!warningLogged.test_and_set(std::memory_order_relaxed))
             {
                 WriteLog("WARN", "Skipped CVehicle::CreateUpgradeAtomic because the upgrade model's source RenderWare instance is not loaded. vehicle=%p model_info=%p damaged=%d.",
                     vehicle, modelInfo, isDamaged ? 1 : 0);
-                warningLogged = true;
             }
             return nullptr;
         }
