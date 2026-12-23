@@ -42,7 +42,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.69, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.71, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -73,6 +73,8 @@ namespace
     constexpr int kBackupOfficerPedType = 27; // PEDTYPE_MISSION4
     constexpr int kMicroSmgWeaponType = 28; // WEAPONTYPE_MICRO_UZI
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
+    constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
+    constexpr int kMp5WeaponModel = 353; // weapon model for WEAPONTYPE_MP5
     constexpr float kBackupResponseCruiseSpeed = 45.0f;
     // All ground emergency response vehicles use native GTA driving style 2.
     // It avoids obstructing traffic without obeying red traffic lights.
@@ -496,7 +498,7 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.70", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.71", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
             logger->Print(LogP_Warn, "Police AI 0.9.69 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
@@ -643,7 +645,7 @@ namespace
         }
         else
         {
-            ScriptCommand(0x01B2).I(pedHandle).I(29).I(999999).Run();
+            ScriptCommand(0x01B2).I(pedHandle).I(kMp5WeaponType).I(999999).Run();
         }
     }
 
@@ -652,7 +654,7 @@ namespace
         switch (agency)
         {
             case BackupAgency::SWAT: return kMicroSmgWeaponType;
-            case BackupAgency::FBI: return 29; // MP5
+            case BackupAgency::FBI: return kMp5WeaponType;
             case BackupAgency::Military: return kM4WeaponType;
             case BackupAgency::LAPD: return kColt45WeaponType;
             default: return kColt45WeaponType;
@@ -5010,7 +5012,11 @@ namespace
             }
             return;
         }
-        const int requiredWeaponModel = g_backupAgency == BackupAgency::SWAT ? kMicroSmgWeaponModel :
+        // Stream every agency's firearm before creating its officers. FBI agents
+        // use MP5 weapon type 29, whose model 353 must be resident or the weapon
+        // can fire invisibly when GTA has not streamed its world model yet.
+        const int requiredWeaponModel = g_backupAgency == BackupAgency::FBI ? kMp5WeaponModel :
+            g_backupAgency == BackupAgency::SWAT ? kMicroSmgWeaponModel :
             g_backupAgency == BackupAgency::Military ? kM4WeaponModel : 0;
         if (requiredWeaponModel > 0 && !ScriptCommand(0x0248).I(requiredWeaponModel).Run())
         {
