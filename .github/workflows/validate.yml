@@ -110,6 +110,15 @@ jobs:
           grep -Fq 'unit.unseatedSinceMs, 8000' mods/PoliceAI/main.cpp
           grep -Fq 'if (occupiedVehicle >= 0)' mods/PoliceAI/main.cpp
           grep -Fq 'Escort assignment lost after officer remained on foot' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          start = source.index("void UpdateLAPD1VehiclePresentation")
+          end = source.index("void HookProcessDrivingAnims", start)
+          idle_path = source[start:end]
+          assert "ScriptCommand(0x0605)" in idle_path, "LAPD1 vehicle idle must use interruptible TASK_PLAY_ANIM"
+          assert "ScriptCommand(0x0812)" not in idle_path, "Non-interruptible vehicle idle animation can block native movement"
+          print("LAPD1 native movement animation recovery contract passed.")
+          PY
 
       - name: Check for accidental empty project files
         shell: bash
