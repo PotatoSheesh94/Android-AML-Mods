@@ -4043,6 +4043,22 @@ namespace
                 WriteLog("INFO", "Escort assignment issued one exit task and is waiting for GTA to complete it. officer=%d vehicle=%d.",
                     handle, occupiedVehicle);
             }
+            else if (policeai::HasTimedOut(now, state->lastIssuedAtMs, 12000))
+            {
+                // A failed native exit must not keep this officer trapped in
+                // the pending queue forever. Cancel the stale task and return
+                // the officer to the regular Follow controller.
+                WriteLog("WARN", "Escort vehicle exit timed out. Releasing pending driver assignment and restoring Follow. officer=%d vehicle=%d.",
+                    handle, occupiedVehicle);
+                ScriptCommand(0x05E1).I(handle).Run();
+                g_convoyPendingOfficerHandles.erase(
+                    std::remove(g_convoyPendingOfficerHandles.begin(),
+                        g_convoyPendingOfficerHandles.end(), handle),
+                    g_convoyPendingOfficerHandles.end());
+                g_convoyExitStates.erase(state);
+                SetMode(OfficerMode::Follow);
+                continue;
+            }
         }
 
         // Keep passenger assignments up to date.
