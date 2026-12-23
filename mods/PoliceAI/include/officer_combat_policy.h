@@ -4,6 +4,21 @@
 
 namespace policeai
 {
+    // TASK_SHOOT_AT_CHAR is the bounded native shooting response. Refresh it
+    // before its duration expires so officers keep defending without issuing
+    // a new task every game tick.
+    constexpr uint64_t kDefensiveShootTaskDurationMs = 10000;
+    constexpr uint64_t kDefensiveShootTaskRefreshMs = 8000;
+    inline bool ShouldIssueDefensiveShootTask(
+        bool alreadyIssued,
+        uint64_t now,
+        uint64_t lastIssuedAt,
+        uint64_t refreshMs) noexcept
+    {
+        return !alreadyIssued || lastIssuedAt == 0 || now < lastIssuedAt ||
+            now - lastIssuedAt >= refreshMs;
+    }
+
     // GTA reserves ped types 24 through 31 for mission actors.
     inline bool IsMissionPedType(int pedType) noexcept
     {
