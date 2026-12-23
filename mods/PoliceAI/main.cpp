@@ -2286,8 +2286,7 @@ namespace
 
     void UpdateSharedPlayerRideAlong(void* localPlayer, uint64_t now)
     {
-        if (!localPlayer || g_officers.empty() || !g_getPed || !g_getPedRef ||
-            g_backupTransportMode == BackupTransportMode::RideWithPlayer)
+        if (!localPlayer || g_officers.empty() || !g_getPed || !g_getPedRef)
             return;
 
         const int localPlayerHandle = g_getPedRef(localPlayer);
@@ -2296,8 +2295,8 @@ namespace
 
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
         const bool sharedFollowMode =
-            g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard ||
-            g_mode == OfficerMode::Protect;
+            (g_mode == OfficerMode::Follow || g_mode == OfficerMode::Guard) &&
+            g_backupTransportMode != BackupTransportMode::RideWithPlayer;
         std::vector<int> activeRemotePlayers;
         for (int playerHandle : protectedPlayers)
         {
@@ -5819,7 +5818,14 @@ namespace
                 const int targetHandle = protectedPlayers[playerIndex];
                 void* targetPlayer = g_getPed ? g_getPed(targetHandle) : nullptr;
                 void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (!officer || !targetPlayer || officer == targetPlayer || IsInVehicle(officer) ||
+                bool sharedRideAlongPending = false;
+                for (const SharedPlayerRideAlongState& rideState : g_sharedPlayerRideAlongStates)
+                    if (std::find(rideState.pendingHandles.begin(), rideState.pendingHandles.end(), handle) != rideState.pendingHandles.end())
+                    {
+                        sharedRideAlongPending = true;
+                        break;
+                    }
+                if (!officer || !targetPlayer || officer == targetPlayer || IsInVehicle(officer) || sharedRideAlongPending ||
                     (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
                     (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
                         g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
@@ -5868,7 +5874,14 @@ namespace
                 const float angle = ((float)squadSlot / (float)perPlayerCount) * 6.2831853f;
                 if (g_convoyModeActive && IsAssignedConvoyOfficer(g_officers[i])) continue;
                 void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
-                if (!officer || !targetPlayer || IsInVehicle(officer)) continue;
+                bool sharedRideAlongPending = false;
+                for (const SharedPlayerRideAlongState& rideState : g_sharedPlayerRideAlongStates)
+                    if (std::find(rideState.pendingHandles.begin(), rideState.pendingHandles.end(), g_officers[i]) != rideState.pendingHandles.end())
+                    {
+                        sharedRideAlongPending = true;
+                        break;
+                    }
+                if (!officer || !targetPlayer || IsInVehicle(officer) || sharedRideAlongPending) continue;
                 const Vec3 anchor = PedPosition(targetPlayer);
                 const Vec3 target{anchor.x + std::cos(angle) * 4.5f,
                     anchor.y + std::sin(angle) * 4.5f, anchor.z};
