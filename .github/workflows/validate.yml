@@ -439,6 +439,8 @@ jobs:
           assert 'explicit_kill_task=disabled' not in controller, 'Passive fallback must not be presented as active combat'
           assert 'assignment.victimHandle' in controller, 'Shared defense must preserve the actual damage victim'
           assert 'ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle)' in controller, 'Vehicle attackers must be revalidated against damage attribution'
+          assert 'ShouldRetainConfirmedThreat' in controller, 'A confirmed attacker must survive brief attribution loss'
+          assert 'alreadyAssigned' in defense_block, 'Officer damage attribution must not reset the same protection assignment repeatedly'
           attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
           attacker_end = source.index('bool IsInVehicle(void* ped);', attacker_start)
           attacker_scan = source[attacker_start:attacker_end]
