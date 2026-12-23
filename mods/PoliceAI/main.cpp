@@ -20,6 +20,7 @@
 #include "include/backup_wanted_policy.h"
 #include "include/backup_follow_policy.h"
 #include "include/backup_teleport_policy.h"
+#include "include/backup_road_node_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -2761,10 +2762,8 @@ namespace
         // instead of probing only seven points behind the player's heading.
         // The native closest-car-node query is still the authority for road
         // placement. We only widen its search and rank the returned nodes.
-        constexpr float kMinimumSpawnDistance = 90.0f;
-        constexpr float kMaximumSpawnDistance = 260.0f;
         constexpr float kPreferredSpawnDistance = 165.0f;
-        constexpr float kRoadNodeHeightTolerance = 14.0f;
+        constexpr float kRoadNodeHeightTolerance = policeai::kBackupRoadNodeMaxHeightDifference;
         const float radii[] = {105.0f, 145.0f, 185.0f, 225.0f, 255.0f};
         constexpr int kDirectionCount = 16;
         const float twoPi = 6.2831853f;
@@ -2793,9 +2792,8 @@ namespace
                     continue;
 
                 const float distanceSquared = DistanceSquared(origin, candidate);
-                const float minDistanceSquared = kMinimumSpawnDistance * kMinimumSpawnDistance;
-                const float maxDistanceSquared = kMaximumSpawnDistance * kMaximumSpawnDistance;
-                if (distanceSquared < minDistanceSquared || distanceSquared > maxDistanceSquared)
+                if (!policeai::IsUsableBackupRoadNode(
+                        distanceSquared, std::fabs(candidate.z - origin.z)))
                     continue;
 
                 ++valid;
