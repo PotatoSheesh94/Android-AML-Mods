@@ -6374,7 +6374,7 @@ namespace
 
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
-        if (!player || g_officers.empty()) return;
+        if (!player || g_officers.empty() || g_nativeWantedLevel > 0) return;
 
         // Collision damage must be cleared on every Police AI game-thread
         // update. Keeping this behind the slower threat-scan throttle allowed
@@ -6763,6 +6763,8 @@ namespace
         const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
+        if (g_nativeWantedLevel > 0)
+            return; // Native COP pursuit owns police backup behavior until wanted level clears.
 
         // Do not replace a vehicle-exit task while an officer is still seated
         // in the arriving response cruiser. Once each living officer is on foot,
