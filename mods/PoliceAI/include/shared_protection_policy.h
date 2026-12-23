@@ -29,4 +29,22 @@ namespace policeai
                 return false;
         return true;
     }
+
+    // Select the player with the fewest currently assigned backup officers.
+    // The caller can break ties by choosing the nearest player position.
+    inline std::size_t SelectLeastCoveredPlayerIndex(
+        const std::size_t* assignmentCounts,
+        std::size_t playerCount) noexcept
+    {
+        if (!assignmentCounts || playerCount == 0)
+            return playerCount;
+
+        std::size_t selected = 0;
+        for (std::size_t i = 1; i < playerCount; ++i)
+        {
+            if (assignmentCounts[i] < assignmentCounts[selected])
+                selected = i;
+        }
+        return selected;
+    }
 }
