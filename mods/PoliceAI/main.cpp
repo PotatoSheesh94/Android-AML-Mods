@@ -999,11 +999,15 @@ namespace
             if (!ped || *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 IsInVehicle(ped) || *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (pedType <= 1 || pedType == kCopPedType) continue;
+            if (pedType <= 1 || pedType == kCopPedType ||
+                policeai::IsMissionPedType(pedType))
+                continue;
             const float distance = DistanceSquared(origin, PedPosition(ped));
             if (distance >= bestDistance) continue;
             const bool damagedVictim = ScriptCommand(0x051A).I(victimHandle).I(handle).Run();
-            if (!policeai::ShouldRetaliateToPed(damagedVictim, handle == victimHandle, IsOfficerHandle(handle)))
+            if (!policeai::ShouldRetaliateToPed(
+                damagedVictim, handle == victimHandle, IsOfficerHandle(handle),
+                policeai::IsMissionPedType(pedType)))
                 continue;
             bestDistance = distance;
             bestHandle = handle;
@@ -1102,7 +1106,8 @@ namespace
                 continue;
 
             const int driverType = *(int32_t*)((uint8_t*)driver + kPedType);
-            if (driverType <= 1 || driverType == kCopPedType)
+            if (driverType <= 1 || driverType == kCopPedType ||
+                policeai::IsMissionPedType(driverType))
                 continue;
 
             bestDistance = distance;
