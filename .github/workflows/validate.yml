@@ -266,6 +266,9 @@ jobs:
           assert "IsPedAimingAtTarget" in scan
           assert "kTaskUseGunTarget = 0x28" in source
           assert "kTaskGangDriveByTarget = 0x48" in source
+          assert "kTaskUseGunTargetAt = 0x30" in source
+          assert "kTaskGangDriveByTargetAt = 0x50" in source
+          assert "kAimPointProtectionRadius = 3.0f" in source
           assert "_ZNK16CPedIntelligence13GetTaskUseGunEv" in source
           assert "_ZNK12CTaskManager20FindActiveTaskByTypeEi" in source
           defense_start = source.index("void UpdateAutomaticPlayerDefense")
