@@ -5912,6 +5912,7 @@ namespace
             g_rideAlongPlayerExited = false;
             g_rideAlongNextExitTaskAtMs = 0;
             g_followFootstepsIssuedHandles.clear();
+            g_followMovementStates.clear();
             g_lastRideAlongOrderMs = 0;
             g_swatRappellersCreated = 0;
             g_backupRappelReleaseAtMs = 0;
@@ -6459,7 +6460,8 @@ namespace
                 g_mode = OfficerMode::Follow;
                 g_suspectHandle = -1;
                 g_followFootstepsIssuedHandles.clear();
-                        g_protectTaskIssuedHandles.clear();
+                g_followMovementStates.clear();
+                g_protectTaskIssuedHandles.clear();
                 g_protectTaskIssuedAtMs.clear();
                 g_lastOrderMs = 0;
 
@@ -6985,7 +6987,10 @@ namespace
     void SetMode(OfficerMode mode, int suspect)
     {
         if (mode != g_mode)
+        {
             g_followFootstepsIssuedHandles.clear();
+            g_followMovementStates.clear();
+        }
         g_protectTaskIssuedHandles.clear();
         g_protectTaskIssuedAtMs.clear();
         g_sharedProtectionAssignments.clear();
