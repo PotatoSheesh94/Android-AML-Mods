@@ -761,6 +761,8 @@ jobs:
           auto_ride_end = source.index("void UpdateSharedPlayerRideAlong", source.index("void UpdateAutomaticRideAlong"))
           auto_ride = source[source.index("void UpdateAutomaticRideAlong"):auto_ride_end]
           assert "for (int handle : localSquad)" in auto_ride
+          assert "if (IsAssignedConvoyOfficer(handle) ||" in auto_ride, "Ordinary Ride With Me scheduler must not eject assigned convoy crew"
+          assert "g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end())" in auto_ride, "Pending escort officers must remain controlled by convoy scheduler"
           assert "for (int handle : g_officers)" not in auto_ride
           convoy_start = source.index("void UpdateBackupConvoy")
           convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
@@ -790,7 +792,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.67" in source, "Police AI version must be 0.9.67"
+          assert "0.9.68" in source, "Police AI version must be 0.9.68"
           print("Police AI unlimited independent squads with fair distribution and per-player recovery contracts passed.")
           print("Police AI shared player distribution, roster changes, and distinct hostile target contracts passed.")
           PY
