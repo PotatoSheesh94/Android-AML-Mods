@@ -9,6 +9,22 @@
 - Added monitoring and duplicate-command suppression for GTA's 128-entry scripted task-record table. Repeated active tasks are not reissued every game tick, reducing task-record pressure that can affect SA:COOP's own remote-ped tasks.
 - Police AI-created mission peds and vehicles continue to use SA:COOP's existing entity replication. The creator client simulates their AI. Other clients receive position, movement, health, weapon, animation, vehicle, and seat-state snapshots. The complete GTA task tree is not transmitted, so this is owner-authoritative AI with synchronized entity state, not deterministic multi-client AI.
 - No SA:COOP protocol fields, APK code, or launcher code are changed.
+- Source revision audited: [SA:COOP main at `4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8`](https://github.com/Karimov-Akbar/sa-coop-android/commit/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8), with release `v0.3.6.1`.
+
+### Synchronization matrix
+
+| Police AI state | SA:COOP behavior |
+|---|---|
+| Backup pedestrians | Replicated as owned ped entities within SA:COOP's sharing range |
+| Ped position, movement, health, armour, weapon, animation, and vehicle seat | Replicated as ped-state snapshots |
+| Backup cars and helicopters | Replicated as vehicle entities |
+| Sirens, lights, horn, helicopter searchlight, and occupants | Included in vehicle/occupant state synchronization |
+| Wanted level | Included in on-foot and in-vehicle player state |
+| AI decision maker and complete task tree | Not replicated. The creating client simulates the AI and other clients see its resulting state |
+| Backup officer blips | Local in free roam. SA:COOP's host story-blip sender can relay eligible blips only during supported host activities |
+| Voice | Mission audio is host-sent. Native LAPD1 speech contexts remain local |
+| Overlay buttons and mode selection | Local to the client that presses them |
+| Squad/task ownership after the creator disconnects | Not transferred by Police AI. SA:COOP may adopt or remove the entities, but not this mod's private controller |
 
 ### Multiplayer requirements and known limits
 
