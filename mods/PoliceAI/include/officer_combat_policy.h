@@ -77,6 +77,32 @@ namespace policeai
             now - lastIssuedAt >= refreshMs;
     }
 
+    // Story-character models that must never be selected as defensive targets.
+    // Includes the alternate mission models used for Ryder and Big Smoke.
+    inline bool IsProtectedMissionFriendlyModel(int modelId) noexcept
+    {
+        return modelId == 269 || modelId == 270 || modelId == 271 ||
+            modelId == 300 || modelId == 301 || modelId == 311;
+    }
+
+    // Grove Street's nearby rival factions in Los Santos. Keep this explicit
+    // instead of treating every gang ped type as hostile.
+    inline bool IsRivalGangModel(int modelId) noexcept
+    {
+        return (modelId >= 102 && modelId <= 104) ||
+            (modelId >= 108 && modelId <= 110);
+    }
+
+    inline bool ShouldEngageRivalGangModel(
+        int modelId,
+        bool isProtectedPlayer,
+        bool isCop,
+        bool isManagedOfficer) noexcept
+    {
+        return IsRivalGangModel(modelId) && !isProtectedPlayer &&
+            !isCop && !isManagedOfficer;
+    }
+
     // GTA reserves ped types 24 through 31 for mission actors.
     inline bool IsMissionPedType(int pedType) noexcept
     {
