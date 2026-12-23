@@ -33,6 +33,10 @@ int main()
     assert(ResponseCruiseSpeed(10000.0f, 1) == 12.0f);
     assert(ResponseCruiseSpeed(100.0f, 0) == 8.0f);
     assert(ResponseCruiseSpeed(10000.0f, 0, true) == 4.0f);
+    using policeai::IsUsableAlternateResponseNode;
+    assert(!IsUsableAlternateResponseNode(39.0f * 39.0f, 20.0f * 20.0f));
+    assert(!IsUsableAlternateResponseNode(20.0f * 20.0f, 7.0f * 7.0f));
+    assert(IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f));
     using policeai::ResponseObstacleSpeed;
     assert(ResponseObstacleSpeed(4.0f) == 0.0f);
     assert(ResponseObstacleSpeed(8.0f) == 5.0f);
