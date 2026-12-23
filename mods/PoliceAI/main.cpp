@@ -1496,6 +1496,7 @@ namespace
         }
         g_officers.clear();
         g_sharedPlayerRideAlongStates.clear();
+        g_passengerDriveByStates.clear();
         g_sharedOfficerSquads.clear();
         g_backupOfficerHandles.clear();
         for (int handle : g_backupRappelHandles)
