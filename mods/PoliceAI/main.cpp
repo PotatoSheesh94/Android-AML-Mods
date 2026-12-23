@@ -5790,7 +5790,7 @@ namespace
             if (localPlayerHandle >= 0)
                 g_sharedProtectionAssignments.push_back({localPlayerHandle, attackerHandle});
             SetMode(OfficerMode::Protect, attackerHandle);
-            WriteLog("INFO", "Local player's assigned squad entering defensive response. Confirmed attacker=%d.", attackerHandle);
+            WriteLog("INFO", "Officers entering defensive response. Confirmed attacker=%d. Assigned squad owner=%d.", attackerHandle, localPlayerHandle);
             Toast("Police AI: officers responding to an attacker who damaged you.");
         }
     }
