@@ -15,6 +15,16 @@ namespace policeai
     constexpr uint64_t kResponseStallTimeoutMs = 7000;
     constexpr float kResponseMinimumProgressMeters = 2.0f;
     constexpr float kResponseMinimumRemainingMeters = 25.0f;
+    constexpr float kConvoyRoadTargetMaxOffsetSquared = 22.0f * 22.0f;
+    constexpr float kConvoyRoadTargetMaxHeightDifference = 8.0f;
+    constexpr float kConvoyRoadTargetRefreshDistanceSquared = 12.0f * 12.0f;
+
+    inline bool IsUsableConvoyRoadTarget(float targetOffsetSquared,
+        float heightDifference) noexcept
+    {
+        return targetOffsetSquared <= kConvoyRoadTargetMaxOffsetSquared &&
+            heightDifference <= kConvoyRoadTargetMaxHeightDifference;
+    }
 
     constexpr float kAlternateResponseNodeMinSeparationSquared = 8.0f * 8.0f;
     constexpr float kAlternateResponseNodeMaxPlayerDistanceSquared = 38.0f * 38.0f;
