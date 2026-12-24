@@ -45,6 +45,18 @@ namespace policeai
         return score - (distanceSquared * 0.02f);
     }
 
+    constexpr int kMaxCoordinatedCombatTargets = 4;
+
+    // Stable squad order distributes officers across distinct hostile targets.
+    // When there are fewer targets than officers, multiple officers reinforce
+    // each target evenly instead of leaving a threat unattended.
+    inline std::size_t SelectCoordinatedCombatTargetIndex(
+        std::size_t officerIndex,
+        std::size_t threatCount) noexcept
+    {
+        return threatCount == 0 ? 0 : officerIndex % threatCount;
+    }
+
     // Passenger drive-by must never alter an officer's agency loadout.
     // LAPD, SWAT, FBI, and military retain their currently selected weapon.
     inline bool ShouldIssuePassengerDriveByWithAssignedWeapon() noexcept
