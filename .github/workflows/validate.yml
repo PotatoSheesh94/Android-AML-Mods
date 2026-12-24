@@ -132,7 +132,7 @@ jobs:
           grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'RecoverDistantSharedSquadOfficers(player, now)' mods/PoliceAI/main.cpp
           grep -Fq 'FindSafeSharedSquadTeleportPosition' mods/PoliceAI/main.cpp
-          grep -Fq 'ScriptCommand(0x00A1).I(handle)' mods/PoliceAI/main.cpp
+          grep -Fq 'teleportCommand.I(handle)' mods/PoliceAI/main.cpp
           grep -Fq 'IsInVehicle(officer)' mods/PoliceAI/main.cpp
           grep -Fq 'IsAssignedConvoyOfficer(handle)' mods/PoliceAI/main.cpp
           python3 - <<'PY'
@@ -151,12 +151,13 @@ jobs:
           assert "assignedPlayerHasActiveThreat" in recovery
           assert "g_mode == OfficerMode::Protect" in recovery
           assert "IsInVehicle(targetPlayer)" in recovery
-          assert "IsSafeInteriorSquadTeleportLanding" in landing
           assert "kDistantOfficerTeleportCooldownMs" in recovery
           assert "reservedTeleportPositions" in recovery
           landing_start = source.index("bool FindSafeSharedSquadTeleportPosition")
           landing_end = source.index("void RecoverDistantSharedSquadOfficers", landing_start)
           landing = source[landing_start:landing_end]
+          assert "IsSafeInteriorSquadTeleportLanding" in landing
+          assert "0x02CE" in landing
           assert "kSafeTeleportMinPlayerDistanceSquared" not in landing or "IsSafeSquadTeleportLanding" in landing
           assert "reservedPositions" in landing and "kSafeTeleportSquadSpacingSquared" in landing
           assert "IsInVehicle(targetPlayer)" in landing
