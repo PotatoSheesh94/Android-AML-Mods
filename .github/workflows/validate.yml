@@ -142,6 +142,24 @@ jobs:
           print("Police AI regional radar blips and Coast Guard Predator arrival/disembark contracts passed.")
           PY
 
+      - name: Verify remote-player backup response against hostile GTA police
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          start = source.index("int FindNearestPoliceOfficerTargetingPed")
+          end = source.index("int FindNearestTaskTargetingPed", start)
+          police_scan = source[start:end]
+          assert "kCopPedType" in police_scan, "Only original GTA cop ped types may enter the police-threat path"
+          assert "IsPedTaskTargetingPed(candidate, protectedTarget)" in police_scan, "Police must be actively targeting the assigned player"
+          assert "IsSaCoopPlayerCopy(candidate)" in police_scan and "IsOfficerHandle(candidateHandle)" in police_scan, "Remote players and managed backup must never become targets"
+          assert "FindNearestPoliceOfficerTargetingPed" in source[source.index("for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)", source.index("void ApplyMode")):], "Shared player protection must scan for hostile GTA police"
+          assert "IsPedTaskTargetingPed(rawAttacker, protectedPed)" in source, "Police targets must be revalidated before retaining and issuing combat tasks"
+          print("Remote-player hostile police defense source contracts passed.")
+          PY
+
       - name: Verify Police AI native NPC CPR revival contract
         shell: bash
         run: |
