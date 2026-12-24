@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.96, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.97, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -4479,29 +4479,59 @@ namespace
         Toast("Maverick air support dismissed. Helicopter is flying away.");
     }
 
+    // Resolve confirmed attackers and their current vehicles for air support.
+    // GTA's 051B vehicle-damage attribution catches cars hitting on-foot victims.
+    int FindAirSupportThreat(void* player, int& targetVehicleHandle)
+    {
+        targetVehicleHandle = -1;
+        if (!player) return -1;
+        int targetHandle = FindNearestAttacker(player, policeai::kAirSupportThreatScanRadius);
+        if (targetHandle >= 0)
+        {
+            targetVehicleHandle = policeai::ResolveAirSupportTargetVehicleHandle(-1, GetPedVehicleHandle(targetHandle));
+            return targetHandle;
+        }
+        if (!IsInVehicle(player))
+        {
+            targetHandle = FindNearestVehicleAttacker(player, policeai::kAirSupportThreatScanRadius, targetVehicleHandle);
+            if (targetHandle >= 0) return targetHandle;
+        }
+        for (int officerHandle : g_officers)
+        {
+            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f) continue;
+            targetHandle = FindNearestAttacker(officer, policeai::kAirSupportThreatScanRadius);
+            if (targetHandle >= 0)
+            {
+                targetVehicleHandle = policeai::ResolveAirSupportTargetVehicleHandle(-1, GetPedVehicleHandle(targetHandle));
+                return targetHandle;
+            }
+            if (!IsInVehicle(officer))
+            {
+                targetHandle = FindNearestVehicleAttacker(officer, policeai::kAirSupportThreatScanRadius, targetVehicleHandle);
+                if (targetHandle >= 0) return targetHandle;
+            }
+        }
+        return -1;
+    }
+
     // The native police helicopter gun does not reliably engage NPCs, so fire
     // aimed shots at whoever has actually hurt the player or a managed officer.
     void FireAirSupportGun(void* player, const Vec3& helicopterPosition, uint64_t now)
     {
         static uint64_t lastShotMs = 0;
-        if (lastShotMs && now >= lastShotMs && now - lastShotMs < 200)
+        if (lastShotMs && now >= lastShotMs && now - lastShotMs < policeai::kAirSupportManualShotIntervalMs)
             return;
-        if (DistanceSquared(helicopterPosition, PedPosition(player)) > 10000.0f)
+        if (DistanceSquared(helicopterPosition, PedPosition(player)) > policeai::kAirSupportPlayerEngagementRadiusSquared)
             return;
-
-        int targetHandle = FindNearestAttacker(player, 80.0f);
-        for (size_t i = 0; targetHandle < 0 && i < g_officers.size(); ++i)
-        {
-            void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
-            if (officer)
-                targetHandle = FindNearestAttacker(officer, 60.0f);
-        }
+        int ignoredVehicleHandle = -1;
+        const int targetHandle = FindAirSupportThreat(player, ignoredVehicleHandle);
         void* target = targetHandle >= 0 ? g_getPed(targetHandle) : nullptr;
         if (!target || targetHandle == g_airSupportPilotHandle)
             return;
 
         const Vec3 aim = PedPosition(target);
-        if (DistanceSquared(aim, PedPosition(player)) < 36.0f)
+        if (DistanceSquared(aim, PedPosition(player)) < policeai::kAirSupportMinimumPlayerClearanceSquared)
             return; // too close: the shot could hit the player or their car
         const float muzzleZ = helicopterPosition.z - 3.0f; // below the fuselage
         // Buildings and objects only: do not shoot through walls.
@@ -4816,14 +4846,26 @@ namespace
         // managed backup officer. Never scan gang or criminal ped types.
         int suspectVehicleHandle = -1;
         int suspectHandle = -1;
-        if (DistanceSquared(helicopterPosition, PedPosition(player)) < 10000.0f)
+        if (DistanceSquared(helicopterPosition, PedPosition(player)) < policeai::kAirSupportPlayerEngagementRadiusSquared)
+            suspectHandle = FindAirSupportThreat(player, suspectVehicleHandle);
+        if (suspectHandle >= 0)
         {
-            suspectHandle = FindNearestAttacker(player, 80.0f);
-            for (size_t i = 0; suspectHandle < 0 && i < g_officers.size(); ++i)
+            void* suspect = g_getPed ? g_getPed(suspectHandle) : nullptr;
+            if (!suspect || !policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef ? g_getPedRef(suspect) : -1) ||
+                *(float*)((uint8_t*)suspect + kPedHealth) <= 0.0f ||
+                IsSaCoopPlayerCopy(suspect) || IsMirroredPoliceOfficerPed(suspect))
             {
-                void* officer = g_getPed ? g_getPed(g_officers[i]) : nullptr;
-                if (officer)
-                    suspectHandle = FindNearestAttacker(officer, 60.0f);
+                suspectHandle = -1;
+                suspectVehicleHandle = -1;
+            }
+            else
+            {
+                suspectVehicleHandle = policeai::ResolveAirSupportTargetVehicleHandle(suspectVehicleHandle, GetPedVehicleHandle(suspectHandle));
+                if (IsProtectedPlayerVehicle(suspectVehicleHandle))
+                {
+                    suspectHandle = -1;
+                    suspectVehicleHandle = -1;
+                }
             }
         }
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
@@ -4834,7 +4876,7 @@ namespace
              suspectHandle != g_airSupportTargetHandle ||
              suspectVehicleHandle != g_airSupportTargetVehicleHandle) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
-             now - g_airSupportLastOrderMs >= 2500))
+             now - g_airSupportLastOrderMs >= policeai::kAirSupportOrderRefreshMs))
         {
             ScriptCommand(0x0727)
                 .I(g_airSupportVehicleHandle)
@@ -4855,7 +4897,7 @@ namespace
              g_airSupportTargetHandle != playerHandle ||
              g_airSupportTargetVehicleHandle != playerVehicleHandle) &&
             (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
-             now - g_airSupportLastOrderMs >= 2500))
+             now - g_airSupportLastOrderMs >= policeai::kAirSupportOrderRefreshMs))
         {
             IssueAirSupportApproach(player, now);
         }
