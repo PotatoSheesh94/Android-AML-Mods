@@ -35,6 +35,38 @@ int main()
     assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);
     assert(policeai::kEmergencyResponseRecoverySpeed == 24.0f);
     assert(policeai::kEscortMaximumSpeed == 55.0f);
+    assert(policeai::kConvoyRoadTargetMaxOffsetSquared == 22.0f * 22.0f);
+    assert(policeai::kConvoyRoadTargetMaxHeightDifference == 8.0f);
+    assert(policeai::kConvoyRoadTargetRefreshDistanceSquared == 12.0f * 12.0f);
+    using policeai::IsUsableConvoyRoadTarget;
+    assert(IsUsableConvoyRoadTarget(0.0f, 0.0f));
+    assert(IsUsableConvoyRoadTarget(22.0f * 22.0f, 8.0f));
+    assert(!IsUsableConvoyRoadTarget(22.1f * 22.1f, 0.0f));
+    assert(!IsUsableConvoyRoadTarget(10.0f * 10.0f, 8.1f));
+
+    // Close-range escort vehicles may approach the player's actual formation
+    // point over same-level open ground. Distant or elevated targets stay on
+    // the GTA road graph, with stalled direct approaches using road recovery.
+    using policeai::IsUsableDirectEscortTarget;
+    using policeai::kDirectEscortTargetMaxDistanceSquared;
+    using policeai::kDirectEscortTargetMaxHeightDifference;
+    assert(IsUsableDirectEscortTarget(0.0f, 0.0f));
+    assert(IsUsableDirectEscortTarget(28.0f * 28.0f, 3.5f));
+    assert(!IsUsableDirectEscortTarget(28.1f * 28.1f, 0.0f));
+    assert(!IsUsableDirectEscortTarget(10.0f * 10.0f, 3.6f));
+    assert(kDirectEscortTargetMaxDistanceSquared == 28.0f * 28.0f);
+    assert(kDirectEscortTargetMaxHeightDifference == 3.5f);
+    using policeai::ShouldRecoverStalledEscortVehicle;
+    using policeai::kDirectEscortStallMinimumRemainingDistanceSquared;
+    assert(!ShouldRecoverStalledEscortVehicle(10000, 3000, 7.9f * 7.9f, 0.0f));
+    assert(!ShouldRecoverStalledEscortVehicle(10000, 3000, 10.0f * 10.0f, 2.0f * 2.0f));
+    assert(!ShouldRecoverStalledEscortVehicle(9999, 3000, 10.0f * 10.0f, 0.0f));
+    assert(ShouldRecoverStalledEscortVehicle(10000, 3000, 10.0f * 10.0f, 0.0f));
+    assert(kDirectEscortStallMinimumRemainingDistanceSquared == 8.0f * 8.0f);
+    using policeai::kFlexibleEscortRoadTargetMaxPlayerOffset;
+    using policeai::kFlexibleEscortAlternateMaxPlayerOffset;
+    assert(kFlexibleEscortRoadTargetMaxPlayerOffset == 70.0f);
+    assert(kFlexibleEscortAlternateMaxPlayerOffset == 88.0f);
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));

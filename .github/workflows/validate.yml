@@ -393,6 +393,46 @@ jobs:
           fi
           echo "Police AI native local backup blip contracts passed."
 
+      - name: Verify Police AI road-aware convoy routing
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'kConvoyRoadTargetMaxOffsetSquared = 22.0f * 22.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kConvoyRoadTargetMaxHeightDifference = 8.0f' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsUsableConvoyRoadTarget' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsUsableDirectEscortTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldRecoverStalledEscortVehicle' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsUsableDirectEscortTarget' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'FindSafeVehicleRoadTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'FindFlexibleBackupRoadTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'FindAlternateConvoyRoadNode' mods/PoliceAI/main.cpp
+          grep -Fq 'kFlexibleEscortRoadTargetMaxPlayerOffset' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kFlexibleEscortAlternateMaxPlayerOffset' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'FindAlternateBackupRoadNode' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          helper_start = source.index("bool FindSafeVehicleRoadTarget")
+          helper_end = source.index("bool FindAlternateBackupRoadNode", helper_start)
+          helper = source[helper_start:helper_end]
+          assert "FindClosestBackupRoadNode" in helper
+          assert "IsUsableConvoyRoadTarget" in helper
+          convoy_start = source.index("void UpdateBackupConvoy(void* player, uint64_t now)")
+          convoy_end = source.index("\n    }", convoy_start)
+          convoy = source[convoy_start:convoy_end]
+          assert "FindSafeVehicleRoadTarget(target, roadTarget)" in convoy
+          assert "FindAlternateBackupRoadNode" in convoy
+          assert "ShouldRecoverStalledEscortVehicle" in convoy
+          assert "routeTarget.x" in convoy and "routeTarget.y" in convoy and "routeTarget.z" in convoy
+          assert "Holding instead of ramming the obstruction" in convoy
+          assert ".F(target.x)" not in convoy, "Do not route convoy cars directly to arbitrary formation coordinates"
+          cruiser_start = source.index("void UpdateCruiser(void* player, uint64_t now)")
+          cruiser_end = source.index("\n    }", cruiser_start)
+          cruiser = source[cruiser_start:cruiser_end]
+          assert "FindSafeVehicleRoadTarget(target, roadTarget)" in cruiser
+          assert ".F(roadTarget.x)" in cruiser
+          print("Police AI road-aware convoy and patrol route contracts passed.")
+          PY
+
       - name: Verify Police AI safer emergency driving
         shell: bash
         run: |
@@ -414,7 +454,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.90' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.93' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -1018,7 +1058,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.90" in source, "Police AI version must be 0.9.90"
+          assert "0.9.93" in source, "Police AI version must be 0.9.93"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]

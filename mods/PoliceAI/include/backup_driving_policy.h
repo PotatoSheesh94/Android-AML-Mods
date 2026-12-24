@@ -15,6 +15,31 @@ namespace policeai
     constexpr uint64_t kResponseStallTimeoutMs = 7000;
     constexpr float kResponseMinimumProgressMeters = 2.0f;
     constexpr float kResponseMinimumRemainingMeters = 25.0f;
+    constexpr float kConvoyRoadTargetMaxOffsetSquared = 22.0f * 22.0f;
+    constexpr float kConvoyRoadTargetMaxHeightDifference = 8.0f;
+    constexpr float kConvoyRoadTargetRefreshDistanceSquared = 12.0f * 12.0f;
+    // Short-range escort targets may use open ground or a driveway when
+    // the vehicle is already close and both positions share the same level.
+    // A stalled direct approach falls back to the existing road-node recovery.
+    constexpr float kDirectEscortTargetMaxDistanceSquared = 28.0f * 28.0f;
+    constexpr float kDirectEscortTargetMaxHeightDifference = 3.5f;
+    constexpr float kDirectEscortStallMinimumRemainingDistanceSquared = 8.0f * 8.0f;
+    constexpr float kFlexibleEscortRoadTargetMaxPlayerOffset = 70.0f;
+    constexpr float kFlexibleEscortAlternateMaxPlayerOffset = 88.0f;
+
+    inline bool IsUsableDirectEscortTarget(float targetDistanceSquared,
+        float heightDifference) noexcept
+    {
+        return targetDistanceSquared <= kDirectEscortTargetMaxDistanceSquared &&
+            heightDifference <= kDirectEscortTargetMaxHeightDifference;
+    }
+
+    inline bool IsUsableConvoyRoadTarget(float targetOffsetSquared,
+        float heightDifference) noexcept
+    {
+        return targetOffsetSquared <= kConvoyRoadTargetMaxOffsetSquared &&
+            heightDifference <= kConvoyRoadTargetMaxHeightDifference;
+    }
 
     constexpr float kAlternateResponseNodeMinSeparationSquared = 8.0f * 8.0f;
     constexpr float kAlternateResponseNodeMaxPlayerDistanceSquared = 38.0f * 38.0f;
@@ -31,6 +56,16 @@ namespace policeai
     {
         if (stalledSince == 0 || now < stalledSince ||
             remainingDistanceSquared <= kResponseMinimumRemainingMeters * kResponseMinimumRemainingMeters ||
+            progressDistanceSquared >= kResponseMinimumProgressMeters * kResponseMinimumProgressMeters)
+            return false;
+        return now - stalledSince >= kResponseStallTimeoutMs;
+    }
+
+    inline bool ShouldRecoverStalledEscortVehicle(uint64_t now, uint64_t stalledSince,
+        float remainingDistanceSquared, float progressDistanceSquared) noexcept
+    {
+        if (stalledSince == 0 || now < stalledSince ||
+            remainingDistanceSquared <= kDirectEscortStallMinimumRemainingDistanceSquared ||
             progressDistanceSquared >= kResponseMinimumProgressMeters * kResponseMinimumProgressMeters)
             return false;
         return now - stalledSince >= kResponseStallTimeoutMs;

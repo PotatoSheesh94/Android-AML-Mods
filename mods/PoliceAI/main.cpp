@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.90, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.93, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -203,6 +203,14 @@ namespace
         // A brief GTA seat/driver-handle mismatch must not release a working
         // escort assignment and send the officer to another nearby police car.
         uint64_t unseatedSinceMs = 0;
+        Vec3 routeTarget{};
+        Vec3 routeAnchor{};
+        Vec3 lastProgressPosition{};
+        uint64_t lastProgressSampleMs = 0;
+        uint64_t stalledSinceMs = 0;
+        uint64_t lastRouteWarningMs = 0;
+        int routeRecoveryCount = 0;
+        bool routeTargetValid = false;
     };
 
 
@@ -4041,6 +4049,114 @@ namespace
         return true;
     }
 
+    // Project managed escort and parking destinations onto GTA's actual
+    // car-path network. A formation offset is not necessarily a drivable point.
+    bool FindSafeVehicleRoadTarget(const Vec3& desiredTarget, Vec3& roadTarget,
+        float* roadHeading = nullptr)
+    {
+        Vec3 candidate{};
+        float heading = 0.0f;
+        if (!FindClosestBackupRoadNode(desiredTarget, candidate, heading,
+                policeai::kConvoyRoadTargetMaxHeightDifference))
+            return false;
+        if (!policeai::IsUsableConvoyRoadTarget(
+                DistanceSquared(desiredTarget, candidate),
+                std::fabs(candidate.z - desiredTarget.z)))
+            return false;
+        roadTarget = candidate;
+        if (roadHeading)
+            *roadHeading = heading;
+        return true;
+    }
+
+    // Search a wider area around the moving player for a usable road node.
+    // This is the fallback when the player is on a different street, has
+    // turned around, or is following a road that is not close to the convoy's
+    // original formation slot. The native car task still calculates the
+    // connected route from the cruiser's current road network.
+    bool FindFlexibleBackupRoadTarget(const Vec3& vehiclePosition,
+        const Vec3& playerPosition, Vec3& routeNode)
+    {
+        const float radii[] = {0.0f, 8.0f, 16.0f, 24.0f, 32.0f, 44.0f, 56.0f};
+        constexpr int kDirectionCount = 16;
+        constexpr float kMaximumPlayerOffset = policeai::kFlexibleEscortRoadTargetMaxPlayerOffset;
+        float bestScore = std::numeric_limits<float>::max();
+        bool found = false;
+        for (float radius : radii)
+        {
+            for (int direction = 0; direction < (radius == 0.0f ? 1 : kDirectionCount); ++direction)
+            {
+                const float angle = 6.2831853f * static_cast<float>(direction) /
+                    static_cast<float>(kDirectionCount);
+                const Vec3 probe{
+                    playerPosition.x + std::cos(angle) * radius,
+                    playerPosition.y + std::sin(angle) * radius,
+                    playerPosition.z
+                };
+                Vec3 candidate{};
+                float heading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, heading, 14.0f))
+                    continue;
+                const float playerDistanceSquared = DistanceSquared(candidate, playerPosition);
+                if (playerDistanceSquared > kMaximumPlayerOffset * kMaximumPlayerOffset)
+                    continue;
+                const float vehicleDistance = std::sqrt(DistanceSquared(candidate, vehiclePosition));
+                const float playerDistance = std::sqrt(playerDistanceSquared);
+                const float score = vehicleDistance + playerDistance * 0.8f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    routeNode = candidate;
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
+    bool FindAlternateConvoyRoadNode(const Vec3& vehiclePosition,
+        const Vec3& playerPosition, const Vec3& currentNode,
+        Vec3& alternateNode, float& alternateHeading)
+    {
+        const float radii[] = {8.0f, 16.0f, 24.0f, 32.0f, 44.0f, 56.0f, 68.0f, 80.0f};
+        constexpr int kDirectionCount = 16;
+        constexpr float kMaximumPlayerOffset = policeai::kFlexibleEscortAlternateMaxPlayerOffset;
+        float bestScore = std::numeric_limits<float>::max();
+        bool found = false;
+        for (float radius : radii)
+        {
+            for (int direction = 0; direction < kDirectionCount; ++direction)
+            {
+                const float angle = 6.2831853f * static_cast<float>(direction) /
+                    static_cast<float>(kDirectionCount);
+                const Vec3 probe{
+                    playerPosition.x + std::cos(angle) * radius,
+                    playerPosition.y + std::sin(angle) * radius,
+                    playerPosition.z
+                };
+                Vec3 candidate{};
+                float heading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, heading, 16.0f))
+                    continue;
+                const float playerDistanceSquared = DistanceSquared(candidate, playerPosition);
+                if (playerDistanceSquared > kMaximumPlayerOffset * kMaximumPlayerOffset ||
+                    DistanceSquared(candidate, currentNode) < 8.0f * 8.0f)
+                    continue;
+                const float vehicleDistance = std::sqrt(DistanceSquared(candidate, vehiclePosition));
+                const float playerDistance = std::sqrt(playerDistanceSquared);
+                const float score = vehicleDistance + playerDistance * 0.75f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    alternateNode = candidate;
+                    alternateHeading = heading;
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
     // If the nearest destination node is unreachable from the current road,
     // probe nearby road nodes around the player's position and choose a
     // different approach node. The car task still uses GTA's native road
@@ -5053,13 +5169,25 @@ namespace
                     onFootPosition.y - forwardY * backDistance - forwardX * sideDistance,
                     onFootPosition.z
                 };
-                ScriptCommand(0x05D1)
-                    .I(unit.officerHandle).I(unit.vehicleHandle)
-                    .F(parkingTarget.x).F(parkingTarget.y).F(parkingTarget.z)
-                    .F(12.0f).I(0).I(unit.vehicleModel)
-                    .I(policeai::kEmergencyDrivingStyle).Run();
-                unit.lastTarget = parkingTarget;
-                unit.taskIssued = true;
+                Vec3 parkingRoadTarget{};
+                if (FindSafeVehicleRoadTarget(parkingTarget, parkingRoadTarget))
+                {
+                    ScriptCommand(0x05D1)
+                        .I(unit.officerHandle).I(unit.vehicleHandle)
+                        .F(parkingRoadTarget.x).F(parkingRoadTarget.y).F(parkingRoadTarget.z)
+                        .F(12.0f).I(0).I(unit.vehicleModel)
+                        .I(policeai::kEmergencyDrivingStyle).Run();
+                    unit.lastTarget = parkingRoadTarget;
+                    unit.routeTarget = parkingRoadTarget;
+                    unit.routeAnchor = parkingTarget;
+                    unit.routeTargetValid = true;
+                    unit.taskIssued = true;
+                }
+                else
+                {
+                    ScriptCommand(0x00AD).I(unit.vehicleHandle).F(0.0f).Run();
+                    WriteLog("WARN", "Escort cruiser parking target has no nearby valid GTA road node. Holding instead of cutting across buildings. vehicle=%d.", unit.vehicleHandle);
+                }
             }
             g_convoyDisembarkIssuedVehicleHandles.clear();
             g_convoyDisembarkPending = !g_convoyCruisers.empty();
@@ -5481,6 +5609,140 @@ namespace
                 .Out(reinterpret_cast<int32_t*>(&carPosition.y))
                 .Out(reinterpret_cast<int32_t*>(&carPosition.z))
                 .Run();
+
+            // Formation offsets are desired positions, not guaranteed road
+            // locations. Route only to a nearby GTA car-path node so the native
+            // driver follows connected streets instead of cutting through lots.
+            if (!unit.routeTargetValid && unit.lastRouteWarningMs &&
+                now >= unit.lastRouteWarningMs && now - unit.lastRouteWarningMs < 1000)
+            {
+                ScriptCommand(0x00AD).I(unit.vehicleHandle).F(0.0f).Run();
+                ++i;
+                continue;
+            }
+            if (!unit.routeTargetValid ||
+                DistanceSquared(target, unit.routeAnchor) >=
+                    policeai::kConvoyRoadTargetRefreshDistanceSquared)
+            {
+                Vec3 roadTarget{};
+                const float directTargetDistanceSquared = DistanceSquared(carPosition, target);
+                const float directTargetHeightDifference = std::fabs(carPosition.z - target.z);
+                // At close range, let GTA's native driving task approach the
+                // actual formation point. This permits usable open-ground
+                // shortcuts and driveways instead of forcing every escort onto
+                // a car-path node. Long approaches still use the road graph.
+                if (policeai::IsUsableDirectEscortTarget(
+                        directTargetDistanceSquared, directTargetHeightDifference))
+                {
+                    unit.routeTarget = target;
+                    unit.routeAnchor = target;
+                    unit.routeTargetValid = true;
+                    unit.taskIssued = false;
+                    unit.stalledSinceMs = 0;
+                    unit.lastProgressSampleMs = 0;
+                    unit.lastRouteWarningMs = 0;
+                }
+                else if (FindSafeVehicleRoadTarget(target, roadTarget) ||
+                    FindFlexibleBackupRoadTarget(carPosition, playerPosition, roadTarget))
+                {
+                    unit.routeTarget = roadTarget;
+                    unit.routeAnchor = target;
+                    unit.routeTargetValid = true;
+                    unit.taskIssued = false;
+                    unit.stalledSinceMs = 0;
+                    unit.lastProgressSampleMs = 0;
+                    unit.lastRouteWarningMs = 0;
+                    if (DistanceSquared(roadTarget, target) >
+                        policeai::kConvoyRoadTargetMaxOffsetSquared)
+                        WriteLog("INFO", "Escort cruiser selected a wider-area road approach to follow the player's current route. vehicle=%d player=(%.1f,%.1f,%.1f) route=(%.1f,%.1f,%.1f).",
+                            unit.vehicleHandle, playerPosition.x, playerPosition.y,
+                            playerPosition.z, roadTarget.x, roadTarget.y, roadTarget.z);
+                }
+                else
+                {
+                    unit.routeTargetValid = false;
+                    unit.taskIssued = false;
+                    ScriptCommand(0x00AD).I(unit.vehicleHandle).F(0.0f).Run();
+                    if (!unit.lastRouteWarningMs ||
+                        policeai::HasTimedOut(now, unit.lastRouteWarningMs, 10000))
+                        WriteLog("WARN", "Escort cruiser has no safe nearby car-path node or close-range accessible target. Holding instead of driving through structures. vehicle=%d target=(%.1f,%.1f,%.1f).",
+                            unit.vehicleHandle, target.x, target.y, target.z);
+                    unit.lastRouteWarningMs = now;
+                    ++i;
+                    continue;
+                }
+            }
+
+            Vec3 routeTarget = unit.routeTarget;
+            // Detect a blocked route and try another nearby node on the GTA
+            // road network. If no safe alternative exists, stop rather than
+            // repeatedly applying throttle against the obstruction.
+            if (!unit.lastProgressSampleMs || now < unit.lastProgressSampleMs ||
+                now - unit.lastProgressSampleMs >= policeai::kResponseProgressSampleMs)
+            {
+                const float remainingSquared = DistanceSquared(carPosition, routeTarget);
+                if (unit.lastProgressSampleMs &&
+                    remainingSquared > policeai::kDirectEscortStallMinimumRemainingDistanceSquared)
+                {
+                    const float progressSquared =
+                        DistanceSquared(carPosition, unit.lastProgressPosition);
+                    if (progressSquared < policeai::kResponseMinimumProgressMeters *
+                            policeai::kResponseMinimumProgressMeters)
+                    {
+                        if (!unit.stalledSinceMs)
+                            unit.stalledSinceMs = now;
+                    }
+                    else
+                    {
+                        unit.stalledSinceMs = 0;
+                        unit.routeRecoveryCount = 0;
+                    }
+                }
+                else
+                    unit.stalledSinceMs = 0;
+                unit.lastProgressPosition = carPosition;
+                unit.lastProgressSampleMs = now;
+            }
+
+            if (unit.stalledSinceMs &&
+                policeai::ShouldRecoverStalledEscortVehicle(
+                    now, unit.stalledSinceMs,
+                    DistanceSquared(carPosition, routeTarget), 0.0f))
+            {
+                Vec3 alternateNode{};
+                float alternateHeading = 0.0f;
+                if (FindAlternateConvoyRoadNode(
+                        carPosition, playerPosition, routeTarget,
+                        alternateNode, alternateHeading) ||
+                    FindAlternateBackupRoadNode(
+                        carPosition, target, routeTarget,
+                        alternateNode, alternateHeading))
+                {
+                    unit.routeTarget = alternateNode;
+                    unit.routeAnchor = target;
+                    unit.taskIssued = false;
+                    unit.stalledSinceMs = 0;
+                    unit.lastProgressSampleMs = 0;
+                    ++unit.routeRecoveryCount;
+                    routeTarget = alternateNode;
+                    WriteLog("WARN", "Escort cruiser selected an alternate GTA road approach after stalling. vehicle=%d recovery=%d alternate=(%.1f,%.1f,%.1f).",
+                        unit.vehicleHandle, unit.routeRecoveryCount,
+                        alternateNode.x, alternateNode.y, alternateNode.z);
+                }
+                else
+                {
+                    ScriptCommand(0x00AD).I(unit.vehicleHandle).F(0.0f).Run();
+                    if (!unit.lastRouteWarningMs ||
+                        policeai::HasTimedOut(now, unit.lastRouteWarningMs, 10000))
+                        WriteLog("WARN", "Escort cruiser is blocked and no safe alternate GTA road node was found. Holding instead of ramming the obstruction. vehicle=%d waypoint=(%.1f,%.1f,%.1f).",
+                            unit.vehicleHandle, routeTarget.x, routeTarget.y, routeTarget.z);
+                    unit.lastRouteWarningMs = now;
+                    unit.stalledSinceMs = now;
+                    ++i;
+                    continue;
+                }
+            }
+
             float carDegrees = 0.0f;
             ScriptCommand(0x0174).I(unit.vehicleHandle)
                 .Out(reinterpret_cast<int32_t*>(&carDegrees)).Run();
@@ -5519,13 +5781,17 @@ namespace
             const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
             const float obstacleSpeed = policeai::EscortObstacleSpeed(pedestrianAhead, nearestVehicleAhead);
             const float escortSpeed = std::min(policeai::kEscortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
-                std::sqrt(DistanceSquared(carPosition, target)),
+                std::sqrt(DistanceSquared(carPosition, routeTarget)),
                 std::sqrt(DistanceSquared(carPosition, playerPosition)),
                 backDistance, carAhead));
-            const float speed = waitingForRiders ? 0.0f : std::min(escortSpeed, obstacleSpeed);
+            const float recoveryLimitedSpeed = unit.routeRecoveryCount > 0
+                ? std::min(escortSpeed, policeai::kEmergencyResponseRecoverySpeed)
+                : escortSpeed;
+            const float speed = waitingForRiders ? 0.0f :
+                std::min(recoveryLimitedSpeed, obstacleSpeed);
 
             const bool targetMoved = !unit.taskIssued ||
-                DistanceSquared(target, unit.lastTarget) >= 16.0f;
+                DistanceSquared(routeTarget, unit.lastTarget) >= 16.0f;
             const bool orderDue = !unit.lastOrderMs || now - unit.lastOrderMs >= 1000;
             const bool orderExpired = !unit.lastOrderMs || now - unit.lastOrderMs >= 5000;
             if (!waitingForRiders && ((targetMoved && orderDue) || orderExpired))
@@ -5533,15 +5799,15 @@ namespace
                 ScriptCommand(0x05D1)
                     .I(unit.officerHandle)
                     .I(unit.vehicleHandle)
-                    .F(target.x)
-                    .F(target.y)
-                    .F(target.z)
+                    .F(routeTarget.x)
+                    .F(routeTarget.y)
+                    .F(routeTarget.z)
                     .F(speed)
                     .I(0)
                     .I(unit.vehicleModel)
                     .I(policeai::kEmergencyDrivingStyle)
                     .Run();
-                unit.lastTarget = target;
+                unit.lastTarget = routeTarget;
                 unit.lastOrderMs = now;
                 unit.taskIssued = true;
             }
@@ -8845,6 +9111,16 @@ namespace
                 playerPosition.y + std::sin(spawnAngle) * 18.0f,
                 playerPosition.z
             };
+            float spawnHeadingDegrees = 0.0f;
+            Vec3 roadSpawn{};
+            if (!FindSafeVehicleRoadTarget(spawn, roadSpawn, &spawnHeadingDegrees))
+            {
+                WriteLog("WARN", "Patrol cruiser spawn has no nearby valid GTA car-path node. Skipping unsafe off-road spawn.");
+                Toast("No safe nearby road position is available for the patrol cruiser.");
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+            spawn = roadSpawn;
 
             int carHandle = -1;
             ScriptCommand(0x00A5)
@@ -8888,7 +9164,7 @@ namespace
                 return;
             }
 
-            ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run(); // SET_CAR_HEADING
+            ScriptCommand(0x0175).I(carHandle).F(spawnHeadingDegrees).Run(); // Align the cruiser with the selected GTA road node
             ScriptCommand(0x072A).I(driverHandle).I(carHandle).Run(); // PUT_CHAR_INTO_CAR_DRIVER_SEAT
 
             void* driverPed = g_getPed ? g_getPed(driverHandle) : nullptr;
@@ -8949,18 +9225,26 @@ namespace
             playerPosition.z
         };
         const float speed = 12.0f;
+        Vec3 roadTarget{};
+        if (!FindSafeVehicleRoadTarget(target, roadTarget))
+        {
+            ScriptCommand(0x00AD).I(g_cruiserHandle).F(0.0f).Run();
+            WriteLog("WARN", "Patrol cruiser has no safe nearby GTA car-path node for its escort position. Holding rather than cutting across structures. vehicle=%d.", g_cruiserHandle);
+            g_lastCruiserOrderMs = now;
+            return;
+        }
 
         ScriptCommand(0x05D1)
             .I(g_cruiserDriverHandle)
             .I(g_cruiserHandle)
-            .F(target.x)
-            .F(target.y)
-            .F(target.z)
+            .F(roadTarget.x)
+            .F(roadTarget.y)
+            .F(roadTarget.z)
             .F(speed)
             .I(0)
             .I(kLAPDCruiserModel)
             .I(policeai::kEmergencyDrivingStyle)
-            .Run(); // TASK_CAR_DRIVE_TO_COORD
+            .Run(); // Native GTA pathfinding to a validated car-path node
         g_lastCruiserOrderMs = now;
     }
 

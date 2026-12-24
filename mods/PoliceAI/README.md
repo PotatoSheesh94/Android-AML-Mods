@@ -1,12 +1,12 @@
-## Police AI 0.9.90: preserve agency weapons during passenger drive-bys
+## Police AI 0.9.93: adaptive off-route escort following
 
-- Backup officers now keep their own assigned weapon while performing passenger drive-bys. The controller no longer grants, selects, removes, or restores a Micro SMG as part of the drive-by sequence.
-- LAPD officers retain their Colt .45, SWAT officers retain their single Micro SMG, FBI officers retain their MP5, and military soldiers retain their M4-only loadout.
-- Native GTA passenger drive-by tasks are still used against confirmed or actively targeting hostile NPCs. The task is issued without changing the officer's current weapon.
-- Added regression coverage and CI source checks to ensure passenger drive-by code never changes an officer's weapon inventory or selection.
-- This source/build correction still requires live GTA SA Android 2.11.311 and SA:COOP testing to verify native drive-by behavior with each agency weapon.
-
-
+- Escort convoy cruisers use validated GTA car-path nodes for longer approaches, but can approach nearby formation points directly over same-level open ground.
+- If the player is on a different street, has turned around, or is following a road away from the original formation slot, the convoy searches a wider area around the player's current position for a better road approach instead of requiring a node within 22 metres of the slot.
+- Wider-area route selection searches around the player up to a 70-metre node offset. If an approach stalls, convoy recovery searches up to an 88-metre offset for a different road node before holding.
+- Native GTA car-driving tasks still calculate the route between road targets. This lets escorts take connected alternate streets and catch up when the player changes direction, without issuing arbitrary long-distance straight-line destinations through buildings.
+- Close-range direct approaches retain progress monitoring and fall back to alternate road nodes when blocked. Parking and long-distance dispatch remain road-node based. Remote-player-owned vehicles remain untouched.
+- Added regression checks for direct-target bounds, stall recovery, and wider-area road-search limits.
+- Requires live GTA SA Android 2.11.311 and SA:COOP testing, especially when the player drives the wrong way, changes streets, turns around, uses alleys, or moves through open lots.
 ## Police AI 0.9.80: defensive combat and LAPD1 speech repair
 
 - Replaced the passive default-decision-maker fallback in confirmed defensive responses with GTA's native TASK_SHOOT_AT_CHAR opcode 0x0634. The previously crash-associated complex TASK_KILL_CHAR_ON_FOOT opcode 0x05E2 remains disabled.
