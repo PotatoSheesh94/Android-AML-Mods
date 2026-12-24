@@ -1,3 +1,12 @@
+## Police AI 0.9.108: combined LAPD and motorcycle dispatch, Predator blip
+
+- A standard Call Backup request now schedules the LAPD cruiser and Motor Division HPV-1000 together. The motorcycle no longer waits for the primary cruiser response to finish. It waits for the newly requested LAPD cruiser to spawn, then creates the bike on a nearby road node approximately 22 to 38 metres from that cruiser.
+- The motorcycle companion is paired only with a precinct LAPD/SFPD/LVPD cruiser. It is not incorrectly attached to a Coast Guard Predator or rural Sheriff Ranger dispatch.
+- Coast Guard Predator boats now receive their own local radar blip through the vehicle-blip path. The blip is removed when the managed boat is no longer active.
+- Sheriff model 283 and Motor Division model 284 remain included in the managed officer blip scan, alongside the other police backup models.
+- Added regression coverage for Sheriff, Motor Division, and Predator blip eligibility, plus CI checks for concurrent cruiser/bike dispatch and nearby motorcycle placement.
+- Live radar visibility and simultaneous vehicle arrival still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.107: regional backup radar blips and Coast Guard disembarkation
 
 - SFPD (model 281), LVPD (282), County Sheriff (283), and Motor Division (284) backup officers now receive the same local radar blips as the other managed backup units. Blips are removed when the tracked officer is no longer valid and are recreated by the normal scan.
