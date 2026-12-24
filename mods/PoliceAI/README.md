@@ -1,3 +1,12 @@
+## Police AI 0.9.107: regional backup radar blips and Coast Guard disembarkation
+
+- SFPD (model 281), LVPD (282), County Sheriff (283), and Motor Division (284) backup officers now receive the same local radar blips as the other managed backup units. Blips are removed when the tracked officer is no longer valid and are recreated by the normal scan.
+- Coast Guard Predator navigation now approaches a closer water-side point at a reduced cruise speed and uses horizontal distance checks to avoid Z-height differences causing missed arrival detection.
+- The Predator no longer abandons the response just because the player is standing on shore. It searches for nearby valid water, holds position if none is currently available, and stops once it reaches the arrival radius.
+- After stopping, the existing guarded native leave-any-car task is issued to each crew member. The controller confirms that the crew has left before retiring the empty boat, and preserves the boat if an external occupant has entered it.
+- Added a regression test for every managed backup officer blip model and CI source-contract checks for Predator stopping, shoreline approach, and crew disembarkation.
+- Live radar visibility, boat pathing, and exit animations still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.104: persistent separated Motor Division escort
 
 - The Motor Division waits for the main patrol response to finish spawning, then selects a different GTA road node at least 22 metres from the primary backup vehicle.
