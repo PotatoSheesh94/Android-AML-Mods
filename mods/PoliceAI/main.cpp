@@ -6568,6 +6568,242 @@ namespace
         Toast("LAPD motorcycle officer is responding.");
     }
 
+    bool GetWaterHeightAtCoords(float x, float y, float& waterHeight)
+    {
+        waterHeight = -1000.0f;
+        ScriptCommand(0x092E).F(x).F(y).I(0).Out(&waterHeight).Run();
+        return std::isfinite(waterHeight) && waterHeight > -999.0f;
+    }
+
+    bool FindCoastGuardBoatSpawn(const Vec3& origin, float playerHeading,
+        Vec3& spawn, float& spawnHeading)
+    {
+        constexpr float kPi = 3.14159265358979323846f;
+        const float distances[] = {65.0f, 85.0f, 110.0f, 135.0f};
+        for (float distance : distances)
+        {
+            for (int direction = 0; direction < 8; ++direction)
+            {
+                const float angle = (playerHeading + (float)(direction * 45)) * (kPi / 180.0f);
+                const float x = origin.x + std::sin(angle) * distance;
+                const float y = origin.y + std::cos(angle) * distance;
+                float waterHeight = -1000.0f;
+                if (!GetWaterHeightAtCoords(x, y, waterHeight))
+                    continue;
+                spawn = {x, y, waterHeight};
+                const float dx = origin.x - x;
+                const float dy = origin.y - y;
+                spawnHeading = std::atan2(dx, dy) * (180.0f / kPi);
+                if (spawnHeading < 0.0f)
+                    spawnHeading += 360.0f;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void SpawnCoastGuardPredatorBackup(void* player, uint64_t now)
+    {
+        if (!player || g_pendingBackup <= 0 || g_backupVehicleHandle >= 0)
+            return;
+        if (!ScriptCommand(0x0248).I(kPredatorModel).Run())
+        {
+            if (!g_lastBackupModelRequestMs || now < g_lastBackupModelRequestMs ||
+                now - g_lastBackupModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(kPredatorModel).Run();
+                g_lastBackupModelRequestMs = now;
+            }
+            return;
+        }
+        if (!VehiclePoolHasRoom() || PedPoolFreeSlots() <= kPedPoolKeepFree + 2)
+        {
+            if (!g_poolWarning)
+            {
+                Toast("Coast Guard backup is waiting for free game entity slots.");
+                g_poolWarning = true;
+            }
+            return;
+        }
+
+        const Vec3 origin = PedPosition(player);
+        const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
+        Vec3 spawn{};
+        float spawnHeading = 0.0f;
+        if (!FindCoastGuardBoatSpawn(origin, playerHeading, spawn, spawnHeading))
+        {
+            if (!g_poolWarning)
+            {
+                Toast("No safe water spawn was found for Coast Guard backup. Move farther offshore and call again.");
+                WriteLog("WARN", "Coast Guard dispatch is waiting for a valid water spawn near the player.");
+                g_poolWarning = true;
+            }
+            return;
+        }
+
+        int boatHandle = -1;
+        ScriptCommand(0x00A5).I(kPredatorModel)
+            .F(spawn.x).F(spawn.y).F(spawn.z)
+            .Out(&boatHandle).Run();
+        void* boat = boatHandle >= 0 && g_getVehicle ? g_getVehicle(boatHandle) : nullptr;
+        if (!boat)
+        {
+            if (boatHandle >= 0)
+                ScriptCommand(0x00A6).I(boatHandle).Run();
+            Toast("Coast Guard Predator could not be created.");
+            WriteLog("ERROR", "Coast Guard Predator creation failed. handle=%d spawn=(%.1f,%.1f,%.1f).",
+                boatHandle, spawn.x, spawn.y, spawn.z);
+            g_pendingBackup = 0;
+            return;
+        }
+
+        ScriptCommand(0x020A).I(boatHandle).I(1).Run();
+        ScriptCommand(0x0175).I(boatHandle).F(spawnHeading).Run();
+        ScriptCommand(0x0397).I(boatHandle).I(1).Run();
+
+        int driverHandle = -1;
+        ScriptCommand(0x0129).I(boatHandle).I(kBackupOfficerPedType)
+            .I(g_backupPedModel).Out(&driverHandle).Run();
+        void* driver = driverHandle >= 0 && g_getPed ? g_getPed(driverHandle) : nullptr;
+        if (!driver)
+        {
+            ScriptCommand(0x00A6).I(boatHandle).Run();
+            Toast("Coast Guard crew could not be created. Dispatch cancelled.");
+            WriteLog("ERROR", "Coast Guard Predator driver creation failed. boat=%d model=%d.",
+                boatHandle, g_backupPedModel);
+            g_pendingBackup = 0;
+            return;
+        }
+
+        GrantBackupAgencyLoadout(driverHandle, BackupAgency::LAPD);
+        ApplyBackupCombatProfile(driverHandle, BackupAgency::LAPD);
+        g_officers.push_back(driverHandle);
+        g_backupOfficerHandles.clear();
+        g_backupPassengerSeats.clear();
+        g_backupOfficerHandles.push_back(driverHandle);
+
+        int created = 1;
+        if (GetVehiclePassengerCapacity(boatHandle) > 0 &&
+            PedPoolFreeSlots() > kPedPoolKeepFree + 1)
+        {
+            int passengerHandle = -1;
+            ScriptCommand(0x01C8).I(boatHandle).I(kBackupOfficerPedType)
+                .I(g_backupPedModel).I(0).Out(&passengerHandle).Run();
+            void* passenger = passengerHandle >= 0 && g_getPed ? g_getPed(passengerHandle) : nullptr;
+            if (passenger)
+            {
+                GrantBackupAgencyLoadout(passengerHandle, BackupAgency::LAPD);
+                ApplyBackupCombatProfile(passengerHandle, BackupAgency::LAPD);
+                g_officers.push_back(passengerHandle);
+                g_backupOfficerHandles.push_back(passengerHandle);
+                g_backupPassengerSeats.push_back(0);
+                ++created;
+            }
+        }
+
+        g_backupVehicleHandle = boatHandle;
+        g_backupDriverHandle = driverHandle;
+        g_backupRequestedCount = created;
+        g_pendingBackup = 0;
+        g_backupSpawnedAtMs = now;
+        g_backupArrivalHandled = false;
+        g_backupArrivalHandledAtMs = 0;
+        g_backupArrivalNodeValid = false;
+        g_backupDriveTaskIssued = false;
+        g_backupProgressSampleValid = false;
+        g_backupLastOrderMs = 0;
+        g_lastBackupOrderMs = 0;
+        g_poolWarning = false;
+        g_backupOnFootFallbackActive = false;
+        g_swatTeamActive = false;
+        SetMode(OfficerMode::Follow);
+        WriteLog("INFO", "Coast Guard Predator dispatched. boat=%d crew=%d ped_model=%d vehicle_model=%d spawn=(%.1f,%.1f,%.1f).",
+            boatHandle, created, g_backupPedModel, kPredatorModel, spawn.x, spawn.y, spawn.z);
+        Toast(created == 2
+            ? "Coast Guard Predator arrived with two officers."
+            : "Coast Guard Predator arrived with its pilot.");
+    }
+
+    void UpdateCoastGuardPredatorBoat(void* player, uint64_t now)
+    {
+        if (!player || g_backupVehicleHandle < 0)
+            return;
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const bool playerInWater = playerHandle >= 0 && ScriptCommand(0x04AD).I(playerHandle).Run();
+        const bool playerInBoat = playerHandle >= 0 && ScriptCommand(0x04A7).I(playerHandle).Run();
+        if (!playerInWater && !playerInBoat)
+        {
+            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+                now - g_lastBackupOrderMs >= 2500)
+            {
+                ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+                g_lastBackupOrderMs = now;
+            }
+            return;
+        }
+
+        constexpr float kPi = 3.14159265358979323846f;
+        const Vec3 origin = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4) * (kPi / 180.0f);
+        Vec3 target{
+            origin.x - std::sin(heading) * 28.0f,
+            origin.y + std::cos(heading) * 28.0f,
+            origin.z
+        };
+        float waterHeight = -1000.0f;
+        bool targetOnWater = GetWaterHeightAtCoords(target.x, target.y, waterHeight);
+        for (int direction = 0; !targetOnWater && direction < 8; ++direction)
+        {
+            const float angle = (float)(direction * 45) * (kPi / 180.0f);
+            for (float distance : {18.0f, 30.0f, 45.0f})
+            {
+                const float x = origin.x + std::sin(angle) * distance;
+                const float y = origin.y + std::cos(angle) * distance;
+                if (GetWaterHeightAtCoords(x, y, waterHeight))
+                {
+                    target.x = x;
+                    target.y = y;
+                    targetOnWater = true;
+                    break;
+                }
+            }
+        }
+        if (!targetOnWater)
+        {
+            ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+            return;
+        }
+        target.z = waterHeight;
+
+        Vec3 boatPosition{};
+        ScriptCommand(0x00AA).I(g_backupVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.x))
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.y))
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.z)).Run();
+        const float playerDistanceSquared = DistanceSquared(boatPosition, origin);
+        if (playerDistanceSquared <= 45.0f * 45.0f && !g_backupArrivalHandled)
+        {
+            g_backupArrivalHandled = true;
+            Toast("Coast Guard Predator is alongside you.");
+            WriteLog("INFO", "Coast Guard Predator reached the player's water position. distance=%.1f.",
+                std::sqrt(playerDistanceSquared));
+        }
+
+        if (DistanceSquared(boatPosition, target) <= 30.0f * 30.0f)
+        {
+            ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+            return;
+        }
+        if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+            now - g_lastBackupOrderMs >= 1800)
+        {
+            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(22.0f).Run();
+            ScriptCommand(0x02D3).I(g_backupVehicleHandle)
+                .F(target.x).F(target.y).F(target.z).Run();
+            g_lastBackupOrderMs = now;
+        }
+    }
+
     void UpdateBackupSpawning(void* player, uint64_t now)
     {
         if (!player)
