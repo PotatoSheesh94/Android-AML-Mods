@@ -193,6 +193,12 @@ jobs:
           assert "IsInVehicle(player)" in revive, "CPR must require the player to be on foot"
           assert "distanceSquared > policeai::kNpcReviveMaximumDistance" in source, "The player must remain within the close CPR radius while MEDIC animations load"
           assert "FindNearestNpcReviveAccident" in revive, "The button must select a nearby native accident record"
+          finder = source[source.index("void* FindNearestNpcReviveAccident"):source.index("bool StartNativeNpcReviveTask")]
+          assert "std::sort(candidates.begin(), candidates.end()" in finder, "CPR must consider the closest dead NPC first"
+          assert "g_accidentManagerReportAccident(manager, ped)" in finder, "Each candidate must be registered with GTA's native accident manager"
+          assert "nearby_dead_candidates=%zu" in finder, "CPR failure diagnostics must distinguish no candidates from failed native registration"
+          assert "IssueBackupArrivalExitTasks" in source and "now + 4500" in source, "Backup officers still seated after arrival must receive a retry"
+          assert "Retrying backup disembarkation for officers still seated" in source, "Disembark retries must be observable in the log"
           assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
           assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
           assert "if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))" not in source, "Do not inspect a constructor return register as a success pointer"
