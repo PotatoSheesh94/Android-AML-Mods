@@ -20,7 +20,7 @@ namespace policeai
 
     // Passenger drive-by must never alter an officer's agency loadout.
     // LAPD, SWAT, FBI, and military retain their currently selected weapon.
-    inline bool ShouldPreserveAssignedPassengerWeapon() noexcept
+    inline bool ShouldIssuePassengerDriveByWithAssignedWeapon() noexcept
     {
         return true;
     }
