@@ -9,7 +9,7 @@ namespace policeai
     constexpr int kLAPDMotorOfficerPedModel = 284;
     constexpr float kMotorcycleBackupMinimumVehicleSeparation = 22.0f;
     constexpr float kMotorcycleBackupFollowStopDistance = 18.0f;
-    constexpr float kNpcReviveMaximumDistance = 2.5f;
+    constexpr float kNpcReviveMaximumDistance = 1.0f;
     constexpr uint64_t kNpcReviveAnimationLoadTimeoutMs = 10000;
     constexpr uint64_t kNpcReviveTaskStartGraceMs = 1500;
     constexpr int kTaskComplexTreatAccidentType = 101;
