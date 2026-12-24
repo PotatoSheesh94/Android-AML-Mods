@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.107, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.108, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11152,7 +11152,7 @@ namespace
         g_nextBackupVehicleBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
 
         std::vector<int> candidates;
-        if (g_backupVehicleHandle >= 0 && g_backupVehicleModel == kPredatorModel &&
+        if (g_backupVehicleHandle >= 0 && policeai::IsBackupVehicleBlipModel(g_backupVehicleModel) &&
             g_getVehicle && g_getVehicle(g_backupVehicleHandle))
             candidates.push_back(g_backupVehicleHandle);
 
