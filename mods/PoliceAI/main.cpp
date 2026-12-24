@@ -428,6 +428,7 @@ namespace
     std::deque<BackupRequest> g_backupRequestQueue;
     bool g_policeBikeBackupPending = false;
     uint64_t g_policeBikeModelRequestAtMs = 0;
+    int g_policeBikePedModel = kLAPD1Model;
     uint64_t g_lastBackupRequestAtMs = 0;
     BackupAgency g_backupAgency = BackupAgency::LAPD;
     BackupTransportMode g_backupTransportMode = BackupTransportMode::AwaitingChoice;
@@ -1265,8 +1266,6 @@ namespace
             .Out(&cityId).Run();
         const policeai::LAPDBackupCityProfile profile =
             policeai::GetLAPDBackupCityProfile(cityId);
-        WriteLog("INFO", "Selected local LAPD backup precinct. city_id=%d ped_model=%d cruiser_model=%d.",
-            cityId, profile.pedModel, profile.cruiserModel);
         return profile;
     }
 
@@ -6457,6 +6456,8 @@ namespace
             Toast("Police bike backup is on the dispatch cooldown.");
             return;
         }
+        const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
+        g_policeBikePedModel = cityProfile.pedModel;
         g_policeBikeBackupPending = true;
         g_policeBikeModelRequestAtMs = 0;
         g_lastBackupRequestAtMs = now;
@@ -6464,22 +6465,22 @@ namespace
         RequestBackupVoiceLine(player);
         Toast("LAPD motorcycle officer requested. The HPV-1000 is approaching.");
         WriteLog("INFO", "LAPD motorcycle backup request accepted. vehicle_model=%d ped_model=%d.",
-            kPoliceBikeModel, cityProfile.pedModel);
+            kPoliceBikeModel, bikeOfficerPedModel);
     }
 
     void UpdatePoliceBikeBackup(void* player, uint64_t now)
     {
         if (!player || !g_policeBikeBackupPending)
             return;
-        const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
+        const int bikeOfficerPedModel = g_policeBikePedModel;
         if (!ScriptCommand(0x0248).I(kPoliceBikeModel).Run() ||
-            !ScriptCommand(0x0248).I(cityProfile.pedModel).Run())
+            !ScriptCommand(0x0248).I(bikeOfficerPedModel).Run())
         {
             if (!g_policeBikeModelRequestAtMs || now < g_policeBikeModelRequestAtMs ||
                 now - g_policeBikeModelRequestAtMs >= 1000)
             {
                 ScriptCommand(0x0247).I(kPoliceBikeModel).Run();
-                ScriptCommand(0x0247).I(cityProfile.pedModel).Run();
+                ScriptCommand(0x0247).I(bikeOfficerPedModel).Run();
                 g_policeBikeModelRequestAtMs = now;
             }
             return;
@@ -6515,7 +6516,7 @@ namespace
         ScriptCommand(0x0397).I(bikeHandle).I(1).Run();
         int officerHandle = -1;
         ScriptCommand(0x0129).I(bikeHandle).I(kBackupOfficerPedType)
-            .I(cityProfile.pedModel).Out(&officerHandle).Run();
+            .I(bikeOfficerPedModel).Out(&officerHandle).Run();
         void* officer = officerHandle >= 0 && g_getPed ? g_getPed(officerHandle) : nullptr;
         if (!officer)
         {
@@ -6540,6 +6541,7 @@ namespace
         SetMode(OfficerMode::Follow);
         g_policeBikeBackupPending = false;
         g_policeBikeModelRequestAtMs = 0;
+        g_policeBikePedModel = kLAPD1Model;
         WriteLog("INFO", "LAPD motorcycle backup spawned and assigned to the native road-follow controller. officer=%d bike=%d model=%d.",
             officerHandle, bikeHandle, kPoliceBikeModel);
         Toast("LAPD motorcycle officer is responding.");
@@ -6590,6 +6592,9 @@ namespace
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
             const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
+            if (request.agency == BackupAgency::LAPD)
+                WriteLog("INFO", "Selected local LAPD precinct for backup dispatch. ped_model=%d cruiser_model=%d.",
+                    cityProfile.pedModel, cityProfile.cruiserModel);
             g_backupPedModel = request.agency == BackupAgency::SWAT ? 285 :
                 request.agency == BackupAgency::FBI ? 286 :
                 request.agency == BackupAgency::Military ? kMilitarySoldierModel : cityProfile.pedModel;
