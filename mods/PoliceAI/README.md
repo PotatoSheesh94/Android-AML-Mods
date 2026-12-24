@@ -1,3 +1,9 @@
+## Police AI 0.9.110: more reliable nearby NPC CPR selection
+
+- Increased the native CPR candidate search and treatment-distance limit from 1 metre to 3 metres. This accounts for the gap between the visible ragdoll and the ped's stored position, which could cause a body beside CJ to be rejected.
+- Kept the same-area, dead-ped, non-player, non-managed-officer, and on-foot eligibility checks. CPR still uses GTA's native accident manager and treatment task rather than faking a health change.
+- Added policy regression coverage for bodies within the expanded radius and rejection beyond it. ARM64 and ARMv7 builds and repository validation are pending.
+
 ## Police AI 0.9.109: remote-player defense against hostile GTA police
 
 - Shared remote-player protection now scans original GTA police peds separately from ordinary criminal threats. A cop is eligible only while its live native combat task is actively targeting the assigned remote player.
