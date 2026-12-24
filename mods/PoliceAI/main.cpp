@@ -2508,6 +2508,7 @@ namespace
         DeleteConvoyCruisers();
         g_backupRequestQueue.clear();
         g_policeBikeBackupPending = false;
+        g_policeBikePreviousBackupVehicleHandle = -1;
         g_policeBikeModelRequestAtMs = 0;
         g_lastBackupRequestAtMs = 0;
         g_swatTeamActive = false;
@@ -6708,6 +6709,7 @@ namespace
                 ScriptCommand(0x00A6).I(bikeHandle).Run();
             WriteLog("WARN", "Motor Division HPV-1000 creation failed.");
             g_policeBikeBackupPending = false;
+            g_policeBikePreviousBackupVehicleHandle = -1;
             return;
         }
 
@@ -6725,6 +6727,7 @@ namespace
             ScriptCommand(0x00A6).I(bikeHandle).Run();
             WriteLog("WARN", "Motor Division officer could not be seated on the HPV-1000. bike=%d.", bikeHandle);
             g_policeBikeBackupPending = false;
+            g_policeBikePreviousBackupVehicleHandle = -1;
             return;
         }
 
