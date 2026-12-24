@@ -1,3 +1,11 @@
+## Police AI 0.9.109: remote-player defense against hostile GTA police
+
+- Shared remote-player protection now scans original GTA police peds separately from ordinary criminal threats. A cop is eligible only while its live native combat task is actively targeting the assigned remote player.
+- The controller retains and revalidates that narrow police threat exception when assigning GTA's native bounded shooting task. Generic police nearby, police merely pursuing another player, and managed backup officers are not treated as hostile targets.
+- When the police threat clears or leaves the player's response area, the squad returns to its assigned player-follow behavior.
+- Added CI source-contract checks for police-only target eligibility, active target-task validation, and exclusions for SA:COOP player copies and managed backup.
+- ARM64 and ARMv7 builds plus all repository validation jobs passed. Actual multiplayer combat behavior still requires in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.108: combined LAPD and motorcycle dispatch, Predator blip
 
 - A standard Call Backup request now schedules the LAPD cruiser and Motor Division HPV-1000 together. The motorcycle no longer waits for the primary cruiser response to finish. It waits for the newly requested LAPD cruiser to spawn, then creates the bike on a nearby road node approximately 22 to 38 metres from that cruiser.
