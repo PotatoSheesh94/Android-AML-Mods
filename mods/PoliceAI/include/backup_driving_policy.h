@@ -86,6 +86,35 @@ namespace policeai
         return kEscortMaximumSpeed;
     }
 
+    // Only cars really in our lane count. A wider corridor made escorts brake
+    // for parked cars at the kerb and for oncoming traffic.
+    constexpr float kVehicleCorridorHalfWidth = 2.6f;
+    constexpr uint64_t kBlockedCreepAfterMs = 2000;
+    constexpr float kBlockedCreepSpeed = 8.0f;
+    constexpr float kMovingRouteRefreshDistanceSquared = 6.0f * 6.0f;
+
+    // Behind a car moving our way, flow with it instead of braking to a stop.
+    inline float TrafficFlowSpeed(float obstacleSpeed, float leaderSpeed) noexcept
+    {
+        return std::max(obstacleSpeed, leaderSpeed - 1.0f);
+    }
+
+    // After waiting behind a stationary obstacle, creep so GTA's AVOID_CARS
+    // driver can steer around it. A zero cruise speed never gets past.
+    inline float CreepPastSpeed(float speed, uint64_t blockedMs) noexcept
+    {
+        return blockedMs >= kBlockedCreepAfterMs ? std::max(speed, kBlockedCreepSpeed) : speed;
+    }
+
+    // Brake before a sharp turn toward a close waypoint.
+    inline float CornerSpeed(float speed, float angleDegrees, float distance) noexcept
+    {
+        if (distance > 40.0f || distance < 6.0f) return speed;
+        if (angleDegrees > 90.0f) return std::min(speed, 12.0f);
+        if (angleDegrees > 45.0f) return std::min(speed, 20.0f);
+        return speed;
+    }
+
     inline float ResponseCruiseSpeed(float remainingDistanceSquared, int recoveryCount,
         bool pedestrianAhead = false, float nearestVehicleAhead = -1.0f) noexcept
     {

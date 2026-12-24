@@ -1,4 +1,113 @@
-## Police AI 0.9.101: four-officer LAPD backup and motorcycle unit
+## Police AI 0.9.118: arrival and multiplayer squad fixes
+
+**0.9.118 driving:** escorts and response cruisers ignore cars outside their lane, flow with traffic ahead, creep so they can steer around a long blockage, brake for sharp turns and refresh the follow route sooner while you move.
+
+- A dispatched crew still driving in is no longer ordered out by remote-player squad logic.
+- Backup also arrives when it is beside the player or stopped nearby; stuck officers are placed beside the cruiser.
+- A crew with remote-player officers gets out instead of escorting the local player.
+- Officer self-defence keeps other players' protection assignments.
+
+## Police AI 0.9.116: SA:COOP-safe native CPR target ownership
+
+- Fixed a multiplayer CPR selection problem where the pool scan could treat another player's mirrored pedestrian or a script-owned mission pedestrian as a locally controllable corpse.
+- SA:COOP's public Android source explains that each networked pedestrian has one owner and other games keep a local copy. Its Peds.cpp creates mirror copies with CREATE_CHAR, and its Peds.h documents MirrorHandles, NetIdOf, and OwnedByUs. The ownership functions are private to libcoop.so and are not exported as a stable AML API, so Police AI does not call or link against hidden SA:COOP internals.
+- Instead, the CPR scan uses the exact 2.11.311 CPed::m_nCreatedBy field at offset 0x548, corroborated by SA:COOP's source. It only gives native CPR tasks to game-created ambient pedestrians (PED_GAME, value 1). Script-created or mirrored peds (PED_MISSION, value 2) are skipped because their AI/task ownership is not local to this mod. Managed Police AI backup officers remain eligible through a temporary creator-type change, and the original value is restored exactly.
+- The failure log now distinguishes dead peds in range, rejected script/mirror peds, and locally eligible candidates. The on-screen message now says "No eligible locally controlled dead NPC is within 3 metres" when no safe target exists.
+- Added isolated ownership-policy regression tests and CI source-contract checks.
+- References: https://github.com/Karimov-Akbar/sa-coop-android/blob/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8/src/android/entities/ped/Peds.h and https://github.com/Karimov-Akbar/sa-coop-android/blob/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8/src/android/entities/ped/Peds.cpp.
+- In-game multiplayer testing is still required to confirm that local ambient corpses are selected correctly and mirrored corpses are ignored.
+
+## Police AI 0.9.115: distant backup recovery and separated teleport landings
+
+- Increased the shared backup recovery threshold from 150 to 250 metres. Officers now have much more time to catch up naturally before recovery is considered.
+- Increased the per-squad recovery cooldown from 8 to 30 seconds to prevent repeated warps while an officer is still far away.
+- Recovery now reserves the live positions of all squad officers, not only officers already inside the landing ring. This prevents a teleported officer from being placed on top of a teammate who is still approaching.
+- Outdoor landing positions are 14 to 28 metres from the assigned player with at least 10 metres between squad members. Interior landing positions are 5 to 12 metres away with at least 6 metres between squad members.
+- If GTA cannot find a valid separated landing position, that officer is left where they are rather than being teleported into an occupied position.
+- Updated regression tests and CI source contracts for the higher threshold, cooldown, and spacing.
+- In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP to confirm the road-node availability and actual ped collision spacing.
+
+## Police AI 0.9.114: ambient patrol police defend attacked players
+
+- Nearby world-spawned police officers now respond when GTA confirms an NPC damaged a protected player or the verified ARM64 task reader confirms an NPC is actively targeting them.
+- The response is independent of spawned Police AI backup squads. It includes ambient COP ped types such as regular foot patrol officers and the model 284 motorcycle officer when present in the world.
+- Eligible patrol officers must be alive, in the same interior/area, within 70 metres of the attacked player, and within 90 metres of the confirmed hostile. Nearby unrelated NPCs do not trigger a response.
+- Patrol officers already in a police vehicle or on a motorcycle receive GTA's native leave-vehicle task first. Once on foot, they receive the bounded native defensive shooting task against the confirmed attacker.
+- Response scans are throttled and shooting tasks are refreshed at the existing defensive-task interval. Managed Police AI backup officers remain handled by their separate squad logic.
+- Added CI source-contract checks for ambient COP filtering, attack confirmation, local response range, dismount, and defensive task issuance.
+- In-game behavior still requires testing on GTA SA Android 2.11.311 with SA:COOP. On ARMv7, the response relies on native damage attribution because the verified task-target reader is ARM64-only.
+
+## Police AI 0.9.113: nearest-first CPR registration and reliable backup disembarkation
+
+- CPR now gathers eligible dead pedestrians first, sorts them by actual ped distance, and asks GTA's native accident manager to register candidates nearest-first. It no longer registers every nearby corpse in pool order, which could consume the 16 native accident slots before the closest victim was checked.
+- Each candidate is accepted only when GTA exposes a matching, unhealed, unreserved native accident record for that exact ped. If GTA cannot register a candidate, the scan tries the next-nearest eligible body.
+- Backup arrival exit tasks are now retried every 4.5 seconds for officers that are still physically inside the response vehicle. An accepted task is no longer treated as proof that the officer actually disembarked.
+- Added CI source-contract checks for nearest-first registration and the retry lifecycle. Runtime CPR and disembark animations still require testing in GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.111: repeatable native CPR accident records
+
+- Fixed a CPR lifecycle bug where successful treatment left GTA's native accident record marked as reserved. The same pedestrian can now be reported and selected again if it dies after being revived.
+- The reservation is released only when the stored accident record still points to the exact target ped, avoiding writes through a stale or recycled record.
+- Kept the existing 3-metre range and native GTA CPR task. Managed backup officers remain excluded pending a separate verified mission-ped-compatible registration path.
+
+## Police AI 0.9.110: more reliable nearby NPC CPR selection
+
+- Increased the native CPR candidate search and treatment-distance limit from 1 metre to 3 metres. This accounts for the gap between the visible ragdoll and the ped's stored position, which could cause a body beside CJ to be rejected.
+- Kept the same-area, dead-ped, non-player, non-managed-officer, and on-foot eligibility checks. CPR still uses GTA's native accident manager and treatment task rather than faking a health change.
+- Added policy regression coverage for bodies within the expanded radius and rejection beyond it. ARM64 and ARMv7 builds and repository validation are pending.
+
+## Police AI 0.9.109: remote-player defense against hostile GTA police
+
+- Shared remote-player protection now scans original GTA police peds separately from ordinary criminal threats. A cop is eligible only while its live native combat task is actively targeting the assigned remote player.
+- The controller retains and revalidates that narrow police threat exception when assigning GTA's native bounded shooting task. Generic police nearby, police merely pursuing another player, and managed backup officers are not treated as hostile targets.
+- When the police threat clears or leaves the player's response area, the squad returns to its assigned player-follow behavior.
+- Added CI source-contract checks for police-only target eligibility, active target-task validation, and exclusions for SA:COOP player copies and managed backup.
+- ARM64 and ARMv7 builds plus all repository validation jobs passed. Actual multiplayer combat behavior still requires in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.108: combined LAPD and motorcycle dispatch, Predator blip
+
+- A standard Call Backup request now schedules the LAPD cruiser and Motor Division HPV-1000 together. The motorcycle no longer waits for the primary cruiser response to finish. It waits for the newly requested LAPD cruiser to spawn, then creates the bike on a nearby road node approximately 22 to 38 metres from that cruiser.
+- The motorcycle companion is paired only with a precinct LAPD/SFPD/LVPD cruiser. It is not incorrectly attached to a Coast Guard Predator or rural Sheriff Ranger dispatch.
+- Coast Guard Predator boats now receive their own local radar blip through the vehicle-blip path. The blip is removed when the managed boat is no longer active.
+- Sheriff model 283 and Motor Division model 284 remain included in the managed officer blip scan, alongside the other police backup models.
+- Added regression coverage for Sheriff, Motor Division, and Predator blip eligibility, plus CI checks for concurrent cruiser/bike dispatch and nearby motorcycle placement.
+- Live radar visibility and simultaneous vehicle arrival still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.107: regional backup radar blips and Coast Guard disembarkation
+
+- SFPD (model 281), LVPD (282), County Sheriff (283), and Motor Division (284) backup officers now receive the same local radar blips as the other managed backup units. Blips are removed when the tracked officer is no longer valid and are recreated by the normal scan.
+- Coast Guard Predator navigation now approaches a closer water-side point at a reduced cruise speed and uses horizontal distance checks to avoid Z-height differences causing missed arrival detection.
+- The Predator no longer abandons the response just because the player is standing on shore. It searches for nearby valid water, holds position if none is currently available, and stops once it reaches the arrival radius.
+- After stopping, the existing guarded native leave-any-car task is issued to each crew member. The controller confirms that the crew has left before retiring the empty boat, and preserves the boat if an external occupant has entered it.
+- Added a regression test for every managed backup officer blip model and CI source-contract checks for Predator stopping, shoreline approach, and crew disembarkation.
+- Live radar visibility, boat pathing, and exit animations still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.104: persistent separated Motor Division escort
+
+- The Motor Division waits for the main patrol response to finish spawning, then selects a different GTA road node at least 22 metres from the primary backup vehicle.
+- The HPV-1000 and its rider now use a dedicated escort controller instead of the cruiser convoy lifecycle. The motorcycle remains assigned while the player is on foot or in a vehicle and stops near the player without being retired by cruiser disembark cleanup.
+- The dedicated controller follows road nodes and never uses cruiser passenger or parking cleanup logic.
+- Added regression coverage for minimum motorcycle spawn separation and follow stop distance.
+
+## Police AI 0.9.103: unified LAPD and Motor Division dispatch
+
+- The existing CALL BACKUP button now requests the regular regional response and a Motor Division officer together. The normal unit still follows the current city, rural, or water dispatch rules.
+- The Motor Division officer uses the original LAPDM1 pedestrian model (284), including its black leather motorcycle uniform and helmet, and rides an HPV-1000 (523).
+- The motorcycle request shares the CALL BACKUP dispatch acceptance and cooldown. It does not require a second button press or a second phone-call animation.
+- Removed the separate POLICE BIKE BACKUP overlay button. Existing saved positions for the other controls and the EDIT BUTTONS slot are preserved.
+- The motor officer is included in the managed LAPD officer checks and retains the native COP Colt .45 skill.
+- Host-side tests and CI source contracts verify model 284, HPV-1000 model 523, and the unified dispatch wiring. Live motorcycle riding, traffic behavior, and SA:COOP synchronization still require in-game testing on GTA SA Android 2.11.311.
+
+## Police AI 0.9.102: rural Sheriff and Coast Guard dispatch
+
+- Standard LAPD CALL BACKUP now checks the player's water state and native GTA city classification before choosing a response.
+- In rural countryside and desert areas, it dispatches four County Sheriff deputies using the County Sheriff skin (model 283) and the Ranger patrol vehicle (model 599).
+- When the player is swimming or aboard a boat, Coast Guard backup takes priority. It dispatches a two-officer crew in a Predator police boat (model 430).
+- GTA San Andreas has no separate dedicated Coast Guard pedestrian model. The Predator crew therefore uses the local police skin for the nearest city, or the County Sheriff skin in countryside waters, while the Predator identifies the response as Coast Guard.
+- Predator boats spawn only at coordinates where GTA reports a valid water surface. The native boat navigation commands steer the Predator toward the player's water position. If no safe water spawn is available, the dispatch waits instead of creating a boat on land.
+- Rural Sheriff and Coast Guard response selection is covered by host-side policy tests. Live water routing, shoreline spawn placement, Ranger driving, and SA:COOP synchronization still require in-game testing on GTA SA Android 2.11.311.
+
+## Police AI 0.9.102: four-officer LAPD backup and motorcycle unit
 
 - Standard CALL BACKUP now requests four regional police officers, filling the patrol cruiser's driver and passenger seats when all seats are available. Existing patrol cruisers are adopted only when they already contain three or four police officers, so a smaller patrol cannot silently reduce the backup detail.
 - Standard CALL BACKUP now selects the precinct appearance from GTA's native city lookup. Los Santos uses LAPD1 and Police LS, San Fierro uses SFPD and Police SF, and Las Venturas uses LVPD and Police LV. On-foot fallback and motorcycle backup use the matching local officer skin too.
@@ -535,7 +644,7 @@ In-game verification is required with Police AI backups active. Test melee punch
 
 ### 0.8.9 original native SWAT helicopter deployment
 - Replaced manual SCM opcode 0503 rappeller creation with the game's original CHeli::ProcessControl and CHeli::SendDownSwat path. With POLICE_HELI_CHASE_ENTITY active, GTA itself creates the four SWAT officers, attaches each rope to the helicopter, disables ped collision during descent, starts the original abseil animation, and assigns the native rope task followed by normal cop wandering.
-- This restores the original deployment safety checks: helicopter within 50 metres of its target, total 3D movement speed no greater than 0.1 m/s, ground below the rope point within 2.5 metres of the target's height, and no water beneath the rope. The native function also checks rope registration before creating each officer.
+- This restores the original deployment safety checks: helicopter within 50 metres of its target, total 3D movement speed no greater than 0.1 m/s, ground below the rope point within 1 metre of the target's height, and no water beneath the rope. The native function also checks rope registration before creating each officer.
 - Matched CHeli::GenerateHeli response settings: initial spawn 250 metres away and 50 metres above the player, minimum terrain clearance 12 metres, and cruise speed 70. This replaces the previous 35-metre clearance and 100 cruise speed that kept the helicopter unnecessarily high and fast.
 - The mod now detects the four newly created native SWAT peds and waits for their descent before sending the helicopter away. It no longer creates generic rope tasks or manually positions officers outside the helicopter's own rope system.
 - The original wanted-level code marks SWAT as required at exactly four stars and requests two helicopters at wanted levels four through six. This standalone SWAT backup action manages the Police Maverick only. It does not create the separate News Chopper that the full wanted-level helicopter manager may add.
@@ -881,3 +990,34 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Remote-player squads can recover even while another player's squad is in Protect mode. Only the squad assigned to a player with an active threat is held back from teleport recovery. Outdoor recovery keeps the 12–24 metre road-node spacing. Interior recovery uses GTA's ground-height opcode and 4.5–10 metre landing positions with 3.5 metre squad spacing, and only runs when the officer and assigned player are in the same area.
 - The implementation uses model-specific rival classification rather than changing global acquaintance relationships. It does not use the unverified 07E8 relationship mutation opcode as a query.
 - Host-side regression tests and CI source contracts cover the new behavior. Live GTA SA Android 2.11.311 and two-device SA:COOP testing is still required, especially for interior ground probes, mission transitions, and simultaneous gang encounters.
+
+
+## Police AI 0.9.105: Motor Division arrival dismount
+
+- The Motor Division officer now stops the HPV-1000 when it reaches the existing 18 metre arrival radius around the player, then receives GTA's native `TASK_LEAVE_CAR` task.
+- The controller confirms that the officer has actually left the motorcycle before marking the dismount complete. If GTA does not complete the exit within eight seconds, the leave-car task is retried.
+- After dismounting, the officer remains managed as an on-foot backup ped and the HPV-1000 stays parked. The motorcycle remains outside cruiser convoy cleanup.
+- Added regression coverage for the arrival-radius dismount decision and CI source checks for the native leave-car task and confirmed seat exit.
+
+
+## Police AI 0.9.106: native NPC CPR revival
+
+- Added a new **Revive NPC** overlay button. It works independently of the Police AI backup team and does not require officers to be assigned.
+- The player must be alive, on foot, and out of the water. A dead NPC must be within 2.5 metres and in the same GTA area.
+- Candidate registration and filtering use GTA's native `CAccidentManager`. Mission-created peds, SA:COOP player copies, managed backup officers, already-treated victims, submerged victims, and headless victims are not selected.
+- The player receives GTA's original `CTaskComplexTreatAccident` task. This performs the native heading step and original MEDIC/CPR animation, then the original `CTaskSimpleGiveCPR` completion triggers GTA's `CEventRevived` event on the target.
+- No health value is directly forced by the mod. GTA's own CPR task and revive event perform the recovery.
+- If the animation fails to load or the CPR task is interrupted, the accident reservation is released so the NPC can be treated again.
+- The native task-manager and ped-intelligence layouts are enabled only on the verified GTA SA Android 2.11.311 ARM64 build. ARMv7 safely reports the feature as unavailable rather than using unverified layouts.
+- Added policy tests for the 2.5 metre range, area matching, dead-state requirement, and player/officer/vehicle exclusions.
+
+
+## Police AI 0.9.112: direct native accident selection and backup-officer CPR
+
+- CPR now scans the verified Android ARM64 `CAccidentManager` array directly after GTA's `ReportAccident` call. It matches the exact victim pointer and chooses the nearest eligible record, avoiding the native nearest-accident vertical selection heuristic that could reject a nearby body.
+- The accident record layout is checked against AML PSDK: 16 records, each 0x10 bytes on ARM64, with separate `m_bBeingDealtWith` and `m_bHealed` flags.
+- When a previously revived pedestrian dies again, the mod clears that exact record's healed flag before re-registration. The treatment reservation and healed state are no longer treated as the same byte.
+- Managed Police AI backup officers can be registered by temporarily switching their created-by classification to `PED_GAME` for the synchronous native registration call, then restoring `PED_MISSION` immediately. Their persistent mission ownership is preserved.
+- GTA's original `CTaskComplexTreatAccident`, MEDIC animation, and native revive event remain responsible for CPR. No direct health modification is used.
+- ARMv7 continues to compile with native CPR disabled because the required native task and accident layouts are only enabled for the verified ARM64 build.
+- CI source contracts now check the native record scan, repeat-death healed-state reset, and temporary created-by restoration. In-game verification on Android 2.11.311 is still required.

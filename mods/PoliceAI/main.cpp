@@ -28,6 +28,7 @@
 #include "include/native_crash_guard_policy.h"
 #include "include/scripted_task_guard.h"
 #include "include/shared_squad_lifecycle.h"
+#include "include/npc_revive_ownership_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -46,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.101, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.118, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -65,16 +66,20 @@ namespace
     constexpr int kSwatPedModel = 285;
     constexpr int kFbiPedModel = 286;
     constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
+    constexpr int kPedCreatedBy = 0x548; // CPed::m_nCreatedBy in SA:COOP's exact 2.11.311 source
     constexpr uint64_t kSharedSquadDisconnectGraceMs = 10000;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kSFPDCruiserModel = 597;
     constexpr int kLVPDCruiserModel = 598;
+    constexpr int kRangerVehicleModel = 599;
+    constexpr int kPredatorModel = 430;
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
     constexpr int kPoliceBikeModel = 523; // HPV-1000 police motorcycle
+    constexpr int kMotorOfficerPedModel = 284; // LAPDM1 motor officer with leather jacket and helmet
     constexpr int kMilitaryPatriotModel = 470; // GTA SA Patriot, four seats
     constexpr int kMilitarySoldierModel = 287;
     constexpr int kM4WeaponType = 31;
@@ -222,6 +227,7 @@ namespace
         uint64_t lastRouteWarningMs = 0;
         int routeRecoveryCount = 0;
         bool routeTargetValid = false;
+        uint64_t blockedSinceMs = 0;
     };
 
 
@@ -276,9 +282,17 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
+    using PedSetCharCreatedByFn = void (*)(void*, uint8_t);
     using PedGetTaskUseGunFn = void* (*)(void*);
     using PedGetTaskFightingFn = void* (*)(void*);
     using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
+    using TaskManagerFindTaskByTypeFn = void* (*)(void*, int, int);
+    using TaskOperatorNewFn = void* (*)(size_t);
+    using TaskManagerSetTaskFn = void (*)(void*, void*, int, bool);
+    using AccidentManagerGetInstanceFn = void* (*)();
+    using AccidentManagerReportAccidentFn = void (*)(void*, void*);
+    using AccidentManagerGetNearestFreeAccidentExceptThisOneFn = void* (*)(void*, const Vec3*, void*, bool);
+    using TreatAccidentTaskConstructorFn = void (*)(void*, void*);
     using ObjectRenderFn = void (*)(void*);
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
@@ -306,9 +320,26 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    PedSetCharCreatedByFn g_pedSetCharCreatedBy = nullptr;
     PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
     PedGetTaskFightingFn g_pedGetTaskFighting = nullptr;
     TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
+    TaskManagerFindTaskByTypeFn g_taskManagerFindTaskByType = nullptr;
+    TaskOperatorNewFn g_taskOperatorNew = nullptr;
+    TaskManagerSetTaskFn g_taskManagerSetTask = nullptr;
+    AccidentManagerGetInstanceFn g_accidentManagerGetInstance = nullptr;
+    AccidentManagerReportAccidentFn g_accidentManagerReportAccident = nullptr;
+    AccidentManagerGetNearestFreeAccidentExceptThisOneFn g_accidentManagerGetNearestFreeAccidentExceptThisOne = nullptr;
+    TreatAccidentTaskConstructorFn g_treatAccidentTaskConstructor = nullptr;
+    enum class NpcRevivePhase { Idle, LoadingAnimation, PerformingCpr };
+    NpcRevivePhase g_npcRevivePhase = NpcRevivePhase::Idle;
+    int g_npcReviveTargetHandle = -1;
+    void* g_npcReviveAccident = nullptr;
+    void* g_npcReviveTask = nullptr;
+    uint64_t g_npcReviveStartedAtMs = 0;
+    uint64_t g_npcReviveNextAnimationCheckAtMs = 0;
+    uint64_t g_npcReviveTaskIssuedAtMs = 0;
+    uint64_t g_npcReviveLastTaskSeenAtMs = 0;
     ObjectRenderFn g_originalObjectRender = nullptr;
     CreateUpgradeAtomicFn g_originalCreateUpgradeAtomic = nullptr;
     uintptr_t g_atomicModelInfoCreateInstance = 0;
@@ -344,6 +375,7 @@ namespace
 
     std::atomic_flag g_scriptCommandActive = ATOMIC_FLAG_INIT;
     uint64_t g_lastAutomaticDefenseScanMs = 0;
+    uint64_t g_lastAmbientPoliceDefenseScanMs = 0;
     jobject g_overlay = nullptr;
     jobject g_activity = nullptr;
 
@@ -356,8 +388,15 @@ namespace
         int pedHandle = -1;
         int blipHandle = -1;
     };
+    struct BackupVehicleBlip
+    {
+        int vehicleHandle = -1;
+        int blipHandle = -1;
+    };
     std::vector<BackupOfficerBlip> g_backupOfficerBlips;
+    std::vector<BackupVehicleBlip> g_backupVehicleBlips;
     uint64_t g_nextBackupBlipScanMs = 0;
+    uint64_t g_nextBackupVehicleBlipScanMs = 0;
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
@@ -423,14 +462,25 @@ namespace
     {
         BackupAgency agency;
         int requestedCount;
+        policeai::LAPDBackupDispatchType dispatchType;
     };
 
     std::deque<BackupRequest> g_backupRequestQueue;
     bool g_policeBikeBackupPending = false;
     uint64_t g_policeBikeModelRequestAtMs = 0;
-    int g_policeBikePedModel = kLAPD1Model;
+    int g_policeBikePedModel = kMotorOfficerPedModel;
+    int g_policeBikeVehicleHandle = -1;
+    int g_policeBikeOfficerHandle = -1;
+    int g_policeBikePreviousBackupVehicleHandle = -1;
+    uint64_t g_policeBikeLastOrderMs = 0;
+    Vec3 g_policeBikeLastTarget{};
+    bool g_policeBikeTargetValid = false;
+    bool g_policeBikeDismountIssued = false;
+    bool g_policeBikeDismounted = false;
+    uint64_t g_policeBikeDismountOrderMs = 0;
     uint64_t g_lastBackupRequestAtMs = 0;
     BackupAgency g_backupAgency = BackupAgency::LAPD;
+    policeai::LAPDBackupDispatchType g_backupDispatchType = policeai::LAPDBackupDispatchType::Precinct;
     BackupTransportMode g_backupTransportMode = BackupTransportMode::AwaitingChoice;
     bool g_backupPatrolWanderIssued = false;
 
@@ -487,6 +537,7 @@ namespace
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<FollowMovementState> g_followMovementStates;
     std::vector<int> g_protectTaskIssuedHandles;
+    std::vector<int> g_ambientPoliceDismountingHandles;
     std::vector<uint64_t> g_protectTaskIssuedAtMs;
     std::vector<TaskCommandStamp> g_taskCommandStamps;
     uint64_t g_lastTaskRecordDiagnosticMs = 0;
@@ -1259,14 +1310,17 @@ namespace
         return result;
     }
 
-    policeai::LAPDBackupCityProfile GetLAPDBackupCityProfile(const Vec3& position)
+    int GetCityIdAtPosition(const Vec3& position)
     {
         int cityId = 0;
         ScriptCommand(0x07EF).F(position.x).F(position.y).F(position.z)
             .Out(&cityId).Run();
-        const policeai::LAPDBackupCityProfile profile =
-            policeai::GetLAPDBackupCityProfile(cityId);
-        return profile;
+        return cityId;
+    }
+
+    policeai::LAPDBackupCityProfile GetLAPDBackupCityProfile(const Vec3& position)
+    {
+        return policeai::GetLAPDBackupCityProfile(GetCityIdAtPosition(position));
     }
 
     int GetPoliceVehicleModelForPedModel(int pedModel)
@@ -1274,6 +1328,7 @@ namespace
         if (pedModel == kSFPDModel) return kSFPDCruiserModel;
         if (pedModel == kLVPDModel) return kLVPDCruiserModel;
         if (pedModel == kLAPD1Model) return kLAPDCruiserModel;
+        if (policeai::IsRuralSheriffPedModel(pedModel)) return kRangerVehicleModel;
         if (pedModel == kSwatPedModel) return kSWATEnforcerModel;
         if (pedModel == kFbiPedModel) return kFBIRancherModel;
         return kMilitaryPatriotModel;
@@ -1327,7 +1382,8 @@ namespace
 
     bool IsManagedPoliceOfficerModel(int model)
     {
-        return policeai::IsLAPDBackupPedModel(model) || model == kSwatPedModel ||
+        return policeai::IsLAPDBackupPedModel(model) || policeai::IsRuralSheriffPedModel(model) ||
+            model == kSwatPedModel ||
             model == kFbiPedModel || model == kMilitarySoldierModel;
     }
 
@@ -1714,6 +1770,15 @@ namespace
         return false;
     }
 
+    // A dispatched crew still driving in. Nothing else may order it out of
+    // its cruiser, or the entry retry and that order loop forever.
+    bool IsDispatchCrewEnRoute(int handle)
+    {
+        return g_backupVehicleHandle >= 0 && !g_backupArrivalHandled && !g_backupIsHelicopter &&
+            std::find(g_backupOfficerHandles.begin(), g_backupOfficerHandles.end(), handle) !=
+                g_backupOfficerHandles.end();
+    }
+
     std::vector<int> GetSharedSquadOfficerHandles(int playerHandle)
     {
         const auto squad = std::find_if(g_sharedOfficerSquads.begin(), g_sharedOfficerSquads.end(),
@@ -2024,6 +2089,56 @@ namespace
         (void)protectedTarget;
 #endif
         return false;
+    }
+
+    // GTA police are normally excluded from hostile-target selection. For a
+    // connected remote player with wanted stars, an original police ped
+    // actively targeting that player is a valid defensive target.
+    int FindNearestPoliceOfficerTargetingPed(
+        void* protectedTarget,
+        float maxDistance,
+        const std::vector<int>& claimedTargets)
+    {
+        if (!protectedTarget || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return -1;
+        const int protectedHandle = g_getPedRef(protectedTarget);
+        if (protectedHandle < 0)
+            return -1;
+        const Vec3 origin = PedPosition(protectedTarget);
+        const int8_t area = *(int8_t*)((uint8_t*)protectedTarget + kPedArea);
+        float nearestDistanceSquared = maxDistance * maxDistance;
+        int nearestHandle = -1;
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int candidateHandle = (index << 8) | (uint8_t)map[index];
+            if (candidateHandle == protectedHandle || IsOfficerHandle(candidateHandle) ||
+                !policeai::IsUnclaimedSharedThreatTarget(
+                    candidateHandle, claimedTargets.data(), claimedTargets.size()))
+                continue;
+            void* candidate = g_getPed(candidateHandle);
+            if (!candidate || IsSaCoopPlayerCopy(candidate) || IsMirroredPoliceOfficerPed(candidate) ||
+                !policeai::IsCurrentPedHandle(candidateHandle, g_getPedRef(candidate)) ||
+                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)candidate + kPedArea) != area ||
+                *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType ||
+                !IsPedTaskTargetingPed(candidate, protectedTarget))
+                continue;
+            const float distanceSquared = DistanceSquared(origin, PedPosition(candidate));
+            if (distanceSquared > nearestDistanceSquared)
+                continue;
+            nearestDistanceSquared = distanceSquared;
+            nearestHandle = candidateHandle;
+        }
+        return nearestHandle;
     }
 
     int FindNearestTaskTargetingPed(
@@ -2459,6 +2574,7 @@ namespace
         DeleteConvoyCruisers();
         g_backupRequestQueue.clear();
         g_policeBikeBackupPending = false;
+        g_policeBikePreviousBackupVehicleHandle = -1;
         g_policeBikeModelRequestAtMs = 0;
         g_lastBackupRequestAtMs = 0;
         g_swatTeamActive = false;
@@ -2476,6 +2592,20 @@ namespace
             if (ped && ped != player)
                 ScriptCommand(0x009B).I(handle).Run();
         }
+        if (g_policeBikeVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_policeBikeVehicleHandle))
+        {
+            ScriptCommand(0x00A6).I(g_policeBikeVehicleHandle).Run();
+            WriteLog("INFO", "Removed managed Motor Division HPV-1000 during STOP AI. vehicle=%d.", g_policeBikeVehicleHandle);
+        }
+        g_policeBikeVehicleHandle = -1;
+        g_policeBikeOfficerHandle = -1;
+        g_policeBikePreviousBackupVehicleHandle = -1;
+        g_policeBikeLastOrderMs = 0;
+        g_policeBikeLastTarget = {};
+        g_policeBikeTargetValid = false;
+        g_policeBikeDismountIssued = false;
+        g_policeBikeDismounted = false;
+        g_policeBikeDismountOrderMs = 0;
         g_officers.clear();
         g_taskCommandStamps.clear();
         g_suppressedTaskCommandCount = 0;
@@ -2581,21 +2711,27 @@ namespace
             Toast("Backup dispatch queue is full. Wait for a unit to respond.");
             return;
         }
+        policeai::LAPDBackupDispatchType dispatchType = policeai::LAPDBackupDispatchType::Precinct;
         int requested = 2;
         if (agency == BackupAgency::LAPD)
         {
-            requested = policeai::kLAPDBackupOfficerCount; // Four LAPD1 officers fit in the four-seat patrol cruiser.
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            const bool playerInWater = playerHandle >= 0 && ScriptCommand(0x04AD).I(playerHandle).Run();
+            const bool playerInBoat = playerHandle >= 0 && ScriptCommand(0x04A7).I(playerHandle).Run();
+            const int cityId = GetCityIdAtPosition(PedPosition(player));
+            dispatchType = policeai::SelectLAPDBackupDispatchType(playerInWater, playerInBoat, cityId);
+            requested = policeai::GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount;
         }
         else if (agency == BackupAgency::SWAT)
-            requested = 4; // SWAT ground response always requests four officers.
+            requested = 4;
         else if (agency == BackupAgency::FBI)
             requested = 3;
         else
-            requested = 8; // Fill the Barracks with as many soldiers as its passenger capacity allows.
+            requested = 8;
 
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
-        g_backupRequestQueue.push_back({agency, requested});
+        g_backupRequestQueue.push_back({agency, requested, dispatchType});
         g_lastBackupRequestAtMs = now;
         const bool queuedBehindAnotherUnit =
             g_pendingBackup > 0 || g_backupVehicleHandle >= 0 || g_backupRequestQueue.size() > 1;
@@ -2605,10 +2741,14 @@ namespace
             Toast("SWAT truck backup request accepted.");
         else if (agency == BackupAgency::FBI)
             Toast("FBI backup request accepted.");
+        else if (dispatchType == policeai::LAPDBackupDispatchType::CoastGuard)
+            Toast("Coast Guard backup request accepted. A Predator boat is being dispatched.");
+        else if (dispatchType == policeai::LAPDBackupDispatchType::RuralSheriff)
+            Toast("County Sheriff backup request accepted. A Ranger patrol is being dispatched.");
         else
             Toast("LAPD backup request accepted.");
-        WriteLog("INFO", "Backup request accepted. agency=%d requested_officers=%d queued=%d cooldown_ms=%llu.",
-            (int)agency, requested, queuedBehindAnotherUnit ? 1 : 0,
+        WriteLog("INFO", "Backup request accepted. agency=%d dispatch_type=%d requested_officers=%d queued=%d cooldown_ms=%llu.",
+            (int)agency, (int)dispatchType, requested, queuedBehindAnotherUnit ? 1 : 0,
             (unsigned long long)policeai::kBackupRequestCooldownMs);
     }
 
@@ -2842,6 +2982,25 @@ namespace
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
 
+        // An accepted SCM task is not proof that GTA completed the exit.
+        // Re-arm officers still seated after a short grace period so a blocked
+        // or dropped leave task cannot strand the whole backup crew forever.
+        if (!g_backupNextExitTaskAtMs || now >= g_backupNextExitTaskAtMs)
+        {
+            const size_t before = g_backupArrivalExitIssuedHandles.size();
+            g_backupArrivalExitIssuedHandles.erase(
+                std::remove_if(g_backupArrivalExitIssuedHandles.begin(),
+                    g_backupArrivalExitIssuedHandles.end(),
+                    [](int handle)
+                    {
+                        return GetPedVehicleHandle(handle) == g_backupVehicleHandle;
+                    }),
+                g_backupArrivalExitIssuedHandles.end());
+            if (before != g_backupArrivalExitIssuedHandles.size())
+                WriteLog("WARN", "Retrying backup disembarkation for officers still seated after the previous exit task.");
+            g_backupNextExitTaskAtMs = now + 4500;
+        }
+
         std::size_t issuedThisFrame = 0;
         constexpr std::size_t kMaxSimultaneousBackupExits = 8;
         for (int handle : g_backupOfficerHandles)
@@ -2862,7 +3021,6 @@ namespace
                 continue;
             ++issuedThisFrame;
             g_backupArrivalExitIssuedHandles.push_back(handle);
-            g_backupNextExitTaskAtMs = now;
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
             {
@@ -2871,8 +3029,9 @@ namespace
             }
         }
         if (issuedThisFrame > 0)
-            WriteLog("INFO", "Backup arrival disembark batch completed in one game tick. issued=%zu limit=%zu vehicle=%d.",
-                issuedThisFrame, kMaxSimultaneousBackupExits, g_backupVehicleHandle);
+            WriteLog("INFO", "Backup arrival disembark batch issued. issued=%zu limit=%zu vehicle=%d next_retry_ms=%llu.",
+                issuedThisFrame, kMaxSimultaneousBackupExits, g_backupVehicleHandle,
+                (unsigned long long)g_backupNextExitTaskAtMs);
     }
 
     void OrderRideAlong(void* player)
@@ -3623,9 +3782,10 @@ namespace
             assignedOfficers.erase(std::remove_if(assignedOfficers.begin(), assignedOfficers.end(),
                 [&](int officerHandle)
                 {
-                    return g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                    return IsDispatchCrewEnRoute(officerHandle) ||
+                        (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
                         (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end()));
+                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())));
                 }), assignedOfficers.end());
             if (assignedOfficers.empty())
                 continue;
@@ -3662,9 +3822,10 @@ namespace
                 currentAssignedOfficers.erase(std::remove_if(currentAssignedOfficers.begin(), currentAssignedOfficers.end(),
                     [&](int officerHandle)
                     {
-                        return g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                        return IsDispatchCrewEnRoute(officerHandle) ||
+                            (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
                             (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                                g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end()));
+                                g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())));
                     }), currentAssignedOfficers.end());
             }
 
@@ -4088,8 +4249,11 @@ namespace
         return false;
     }
 
-    float GetNearestVehicleInResponsePath(int vehicleHandle, int driverHandle)
+    float GetNearestVehicleInResponsePath(int vehicleHandle, int driverHandle,
+        float* leaderSpeed = nullptr)
     {
+        if (leaderSpeed)
+            *leaderSpeed = 0.0f;
         if (vehicleHandle < 0 || driverHandle < 0 || !g_getVehicle || !g_vehiclePoolSlotAddress)
             return -1.0f;
         void* driver = g_getPed ? g_getPed(driverHandle) : nullptr;
@@ -4115,6 +4279,7 @@ namespace
         const float forwardX = -std::sin(heading);
         const float forwardY = std::cos(heading);
         float nearestAhead = -1.0f;
+        int nearestHandle = -1;
 
         for (int i = 0; i < size; ++i)
         {
@@ -4137,12 +4302,53 @@ namespace
             const float lateral = dx * forwardY - dy * forwardX;
             if (candidatePosition.z - vehiclePosition.z > 4.0f ||
                 vehiclePosition.z - candidatePosition.z > 4.0f ||
-                ahead <= 0.0f || ahead > 26.0f || lateral < -4.0f || lateral > 4.0f)
+                ahead <= 0.0f || ahead > 26.0f ||
+                std::fabs(lateral) > policeai::kVehicleCorridorHalfWidth)
                 continue;
             if (nearestAhead < 0.0f || ahead < nearestAhead)
+            {
                 nearestAhead = ahead;
+                nearestHandle = candidateHandle;
+            }
+        }
+        if (leaderSpeed && nearestHandle >= 0)
+        {
+            float otherDegrees = 0.0f;
+            ScriptCommand(0x0174).I(nearestHandle)
+                .Out(reinterpret_cast<int32_t*>(&otherDegrees)).Run();
+            if (std::cos((otherDegrees - headingDegrees) * 0.0174532925f) > 0.7f)
+                ScriptCommand(0x02E3).I(nearestHandle)
+                    .Out(reinterpret_cast<int32_t*>(leaderSpeed)).Run(); // GET_CAR_SPEED
         }
         return nearestAhead;
+    }
+
+    // Adjust a cruise speed for traffic flow, long blockages and sharp turns.
+    float SmartDriveSpeed(int vehicleHandle, const Vec3& position, const Vec3& target,
+        float speed, float wantedSpeed, float leaderSpeed, bool mayCreep,
+        uint64_t& blockedSinceMs, uint64_t now)
+    {
+        if (leaderSpeed > 1.0f)
+            speed = std::min(wantedSpeed, policeai::TrafficFlowSpeed(speed, leaderSpeed));
+        const bool blocked = mayCreep && leaderSpeed <= 1.0f && speed < 1.0f && wantedSpeed > 1.0f;
+        if (!blocked && !(blockedSinceMs && mayCreep && speed < wantedSpeed))
+            blockedSinceMs = 0;
+        else if (!blockedSinceMs || now < blockedSinceMs)
+            blockedSinceMs = now;
+        if (blockedSinceMs)
+            speed = policeai::CreepPastSpeed(speed, now - blockedSinceMs);
+
+        float degrees = 0.0f;
+        ScriptCommand(0x0174).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&degrees)).Run();
+        const float dx = target.x - position.x, dy = target.y - position.y;
+        const float distance = std::sqrt(dx * dx + dy * dy);
+        if (distance < 0.1f)
+            return speed;
+        const float dot = (-std::sin(degrees * 0.0174532925f) * dx +
+            std::cos(degrees * 0.0174532925f) * dy) / distance;
+        const float angle = std::acos(std::max(-1.0f, std::min(1.0f, dot))) * 57.2957795f;
+        return policeai::CornerSpeed(speed, angle, distance);
     }
 
     bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
@@ -4959,6 +5165,96 @@ namespace
         }
     }
 
+    bool FindMotorcycleBackupRoadSpawn(const Vec3& origin, float playerHeading,
+        int referenceVehicleHandle, Vec3& spawn, float& spawnHeading)
+    {
+        Vec3 referencePosition{};
+        const bool hasReferenceVehicle = referenceVehicleHandle >= 0 &&
+            g_getVehicle && g_getVehicle(referenceVehicleHandle);
+        if (hasReferenceVehicle)
+        {
+            ScriptCommand(0x00AA).I(referenceVehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&referencePosition.x))
+                .Out(reinterpret_cast<int32_t*>(&referencePosition.y))
+                .Out(reinterpret_cast<int32_t*>(&referencePosition.z)).Run();
+        }
+
+        // When the primary LAPD cruiser has spawned, place the HPV-1000 on a
+        // nearby road node beside that car rather than creating a second,
+        // distant response around the player.
+        const Vec3 searchOrigin = hasReferenceVehicle ? referencePosition : origin;
+        const float nearbyRadii[] = {22.0f, 26.0f, 30.0f, 34.0f, 38.0f};
+        const float defaultRadii[] = {30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f};
+        const float* radii = hasReferenceVehicle ? nearbyRadii : defaultRadii;
+        const size_t radiusCount = hasReferenceVehicle
+            ? sizeof(nearbyRadii) / sizeof(nearbyRadii[0])
+            : sizeof(defaultRadii) / sizeof(defaultRadii[0]);
+        constexpr int kDirectionCount = 16;
+        constexpr float kTwoPi = 6.2831853f;
+        float bestScore = std::numeric_limits<float>::max();
+        bool foundOffScreen = false;
+        bool found = false;
+        int validCandidates = 0;
+
+        for (size_t radiusIndex = 0; radiusIndex < radiusCount; ++radiusIndex)
+        {
+            const float radius = radii[radiusIndex];
+            for (int direction = 0; direction < kDirectionCount; ++direction)
+            {
+                const float angle = playerHeading + kTwoPi *
+                    (static_cast<float>(direction) / static_cast<float>(kDirectionCount));
+                const Vec3 probe{
+                    searchOrigin.x + std::cos(angle) * radius,
+                    searchOrigin.y + std::sin(angle) * radius,
+                    searchOrigin.z
+                };
+                Vec3 candidate{};
+                float candidateHeading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, candidateHeading,
+                    policeai::kBackupRoadNodeMaxHeightDifference))
+                    continue;
+
+                const float searchDistanceSquared = DistanceSquared(searchOrigin, candidate);
+                if (!policeai::IsUsableBackupRoadNode(searchDistanceSquared,
+                    std::fabs(candidate.z - searchOrigin.z)))
+                    continue;
+                const float referenceDistanceSquared = hasReferenceVehicle
+                    ? DistanceSquared(candidate, referencePosition) : 0.0f;
+                if (!policeai::IsSeparatedMotorcycleBackupSpawn(
+                    hasReferenceVehicle, referenceDistanceSquared))
+                    continue;
+
+                ++validCandidates;
+                const bool onScreen = ScriptCommand(0x00C2)
+                    .F(candidate.x).F(candidate.y).F(candidate.z).F(2.0f).Run();
+                if (onScreen && foundOffScreen)
+                    continue;
+                const float distance = std::sqrt(searchDistanceSquared);
+                const float preferredDistance = hasReferenceVehicle ? 28.0f : 55.0f;
+                const float score = std::fabs(distance - preferredDistance) + (onScreen ? 1000.0f : 0.0f);
+                if (!found || score < bestScore)
+                {
+                    found = true;
+                    bestScore = score;
+                    foundOffScreen = !onScreen;
+                    spawn = candidate;
+                    spawnHeading = candidateHeading;
+                }
+            }
+        }
+
+        if (!found)
+        {
+            WriteLog("INFO", "Motor Division spawn is waiting for a separate road node. reference_vehicle=%d valid_separated_nodes=%d origin=(%.1f,%.1f,%.1f).",
+                referenceVehicleHandle, validCandidates, origin.x, origin.y, origin.z);
+            return false;
+        }
+        WriteLog("INFO", "Motor Division selected a separate HPV-1000 road spawn. reference_vehicle=%d spawn=(%.1f,%.1f,%.1f) separation=%.1f.",
+            referenceVehicleHandle, spawn.x, spawn.y, spawn.z,
+            hasReferenceVehicle ? std::sqrt(DistanceSquared(spawn, referencePosition)) : -1.0f);
+        return true;
+    }
+
     bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
         // San Fierro and other hilly districts have sparse road nodes and
@@ -5063,8 +5359,19 @@ namespace
             [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
     }
 
+    // Officers assigned to a remote player stay with that player.
+    bool IsRemoteSquadOfficer(int handle)
+    {
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const int local = player && g_getPedRef ? g_getPedRef(player) : -1;
+        const int owner = GetSharedSquadPlayerHandle(handle);
+        return local >= 0 && owner >= 0 && owner != local;
+    }
+
     void QueueConvoyOfficer(int handle)
     {
+        if (IsDispatchCrewEnRoute(handle))
+            return;
         void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         const int localPlayerHandle = localPlayer && g_getPedRef ? g_getPedRef(localPlayer) : -1;
         if (handle < 0 || localPlayerHandle < 0 ||
@@ -5106,7 +5413,8 @@ namespace
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
         // Officers only take police ground vehicles, never civilian cars.
         if (model != kLAPDCruiserModel && model != kSFPDCruiserModel &&
-            model != kLVPDCruiserModel && model != kFBIRancherModel &&
+            model != kLVPDCruiserModel && model != kRangerVehicleModel &&
+            model != kFBIRancherModel &&
             model != kSWATEnforcerModel && model != kMilitaryPatriotModel)
             return false;
 
@@ -5814,7 +6122,8 @@ namespace
             }
             if (!unit.routeTargetValid ||
                 DistanceSquared(target, unit.routeAnchor) >=
-                    policeai::kConvoyRoadTargetRefreshDistanceSquared)
+                    (g_playerSpeed < 2.0f ? policeai::kConvoyRoadTargetRefreshDistanceSquared
+                        : policeai::kMovingRouteRefreshDistanceSquared))
             {
                 Vec3 roadTarget{};
                 const float directTargetDistanceSquared = DistanceSquared(carPosition, target);
@@ -5970,7 +6279,9 @@ namespace
                         !policeai::HasTimedOut(now, rider.startedAtMs, 12000);
                 });
             const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
-            const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
+            float leaderSpeed = 0.0f;
+            const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
+                unit.vehicleHandle, unit.officerHandle, &leaderSpeed);
             const float obstacleSpeed = policeai::EscortObstacleSpeed(pedestrianAhead, nearestVehicleAhead);
             const float escortSpeed = std::min(policeai::kEscortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
                 std::sqrt(DistanceSquared(carPosition, routeTarget)),
@@ -5979,8 +6290,13 @@ namespace
             const float recoveryLimitedSpeed = unit.routeRecoveryCount > 0
                 ? std::min(escortSpeed, policeai::kEmergencyResponseRecoverySpeed)
                 : escortSpeed;
-            const float speed = waitingForRiders ? 0.0f :
-                std::min(recoveryLimitedSpeed, obstacleSpeed);
+            // Never creep toward the player or another escort car.
+            const bool mayCreep = !carAhead && !pedestrianAhead &&
+                DistanceSquared(carPosition, playerPosition) > 144.0f;
+            const float speed = waitingForRiders ? 0.0f : SmartDriveSpeed(
+                unit.vehicleHandle, carPosition, routeTarget,
+                std::min(recoveryLimitedSpeed, obstacleSpeed), recoveryLimitedSpeed,
+                leaderSpeed, mayCreep, unit.blockedSinceMs, now);
 
             const bool targetMoved = !unit.taskIssued ||
                 DistanceSquared(routeTarget, unit.lastTarget) >= 16.0f;
@@ -6439,39 +6755,65 @@ namespace
     void GrantBackupAgencyLoadout(int handle, BackupAgency agency);
     void ApplyBackupCombatProfile(int handle, BackupAgency agency);
 
-    void RequestPoliceBikeBackup(void* player)
+    void RequestPoliceBikeBackup(void* player, bool combinedDispatch = false)
     {
         if (!player)
             return;
         if (g_policeBikeBackupPending ||
-            std::any_of(g_convoyCruisers.begin(), g_convoyCruisers.end(),
-                [](const ConvoyCruiser& unit) { return unit.vehicleModel == kPoliceBikeModel; }))
+            (g_policeBikeVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_policeBikeVehicleHandle)))
         {
-            Toast("A police motorcycle backup is already active or responding.");
+            Toast("A Motor Division officer is already active or responding.");
             return;
         }
         const uint64_t now = NowMs();
-        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
+        if (!combinedDispatch && policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
         {
-            Toast("Police bike backup is on the dispatch cooldown.");
+            Toast("Motor Division backup is on the dispatch cooldown.");
             return;
         }
-        const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
-        g_policeBikePedModel = cityProfile.pedModel;
+        g_policeBikePedModel = kMotorOfficerPedModel;
+        g_policeBikePreviousBackupVehicleHandle = g_backupVehicleHandle;
         g_policeBikeBackupPending = true;
         g_policeBikeModelRequestAtMs = 0;
-        g_lastBackupRequestAtMs = now;
-        PlayPlayerPhoneCallAnimation(player);
-        RequestBackupVoiceLine(player);
-        Toast("LAPD motorcycle officer requested. The HPV-1000 is approaching.");
-        WriteLog("INFO", "LAPD motorcycle backup request accepted. vehicle_model=%d ped_model=%d.",
-            kPoliceBikeModel, cityProfile.pedModel);
+        if (!combinedDispatch)
+        {
+            g_lastBackupRequestAtMs = now;
+            PlayPlayerPhoneCallAnimation(player);
+            RequestBackupVoiceLine(player);
+        }
+        Toast(combinedDispatch
+            ? "Motor Division officer added to the backup response."
+            : "Motor Division officer requested. The HPV-1000 is approaching.");
+        WriteLog("INFO", "Motor Division backup request accepted. vehicle_model=%d ped_model=%d combined=%d.",
+            kPoliceBikeModel, kMotorOfficerPedModel, combinedDispatch ? 1 : 0);
     }
 
     void UpdatePoliceBikeBackup(void* player, uint64_t now)
     {
         if (!player || !g_policeBikeBackupPending)
             return;
+        // Wait only until this Call Backup request's LAPD cruiser exists.
+        // The motorcycle is then created in parallel with the cruiser's drive
+        // response, using that exact vehicle as its nearby spawn reference.
+        if (g_backupVehicleHandle < 0 ||
+            g_backupVehicleHandle == g_policeBikePreviousBackupVehicleHandle)
+            return;
+
+        const bool isLAPDCruiser = g_backupVehicleModel == kLAPDCruiserModel ||
+            g_backupVehicleModel == kSFPDCruiserModel ||
+            g_backupVehicleModel == kLVPDCruiserModel;
+        if (!isLAPDCruiser)
+        {
+            if (g_backupVehicleModel == kPredatorModel || g_backupVehicleModel == kRangerVehicleModel)
+            {
+                WriteLog("INFO", "Motor Division companion unit skipped because this dispatch uses a Predator or Ranger rather than an LAPD cruiser. vehicle=%d model=%d.",
+                    g_backupVehicleHandle, g_backupVehicleModel);
+                g_policeBikeBackupPending = false;
+                g_policeBikePreviousBackupVehicleHandle = -1;
+            }
+            return;
+        }
+
         const int bikeOfficerPedModel = g_policeBikePedModel;
         if (!ScriptCommand(0x0248).I(kPoliceBikeModel).Run() ||
             !ScriptCommand(0x0248).I(bikeOfficerPedModel).Run())
@@ -6486,15 +6828,25 @@ namespace
             return;
         }
         if (!VehiclePoolHasRoom() || PedPoolFreeSlots() <= kPedPoolKeepFree + 1)
-        {
-            Toast("Police bike backup is waiting for free game entity slots.");
             return;
+
+        int referenceVehicleHandle = g_backupVehicleHandle;
+        for (auto it = g_convoyCruisers.rbegin(); referenceVehicleHandle < 0 && it != g_convoyCruisers.rend(); ++it)
+        {
+            if (it->vehicleModel != kPoliceBikeModel && it->vehicleHandle >= 0 &&
+                g_getVehicle && g_getVehicle(it->vehicleHandle))
+            {
+                referenceVehicleHandle = it->vehicleHandle;
+                break;
+            }
         }
+
         Vec3 spawn{};
         float heading = 0.0f;
         const Vec3 origin = PedPosition(player);
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
-        if (!FindBackupRoadSpawn(origin, playerHeading, spawn, heading))
+        if (!FindMotorcycleBackupRoadSpawn(origin, playerHeading,
+            referenceVehicleHandle, spawn, heading))
             return;
 
         int bikeHandle = -1;
@@ -6506,8 +6858,9 @@ namespace
         {
             if (bikeHandle >= 0)
                 ScriptCommand(0x00A6).I(bikeHandle).Run();
-            WriteLog("WARN", "LAPD motorcycle backup vehicle creation failed.");
+            WriteLog("WARN", "Motor Division HPV-1000 creation failed.");
             g_policeBikeBackupPending = false;
+            g_policeBikePreviousBackupVehicleHandle = -1;
             return;
         }
 
@@ -6523,8 +6876,9 @@ namespace
             if (officerHandle >= 0)
                 ScriptCommand(0x009B).I(officerHandle).Run();
             ScriptCommand(0x00A6).I(bikeHandle).Run();
-            WriteLog("WARN", "LAPD motorcycle backup officer could not be seated. bike=%d.", bikeHandle);
+            WriteLog("WARN", "Motor Division officer could not be seated on the HPV-1000. bike=%d.", bikeHandle);
             g_policeBikeBackupPending = false;
+            g_policeBikePreviousBackupVehicleHandle = -1;
             return;
         }
 
@@ -6532,19 +6886,480 @@ namespace
         ApplyBackupCombatProfile(officerHandle, BackupAgency::LAPD);
         g_officers.push_back(officerHandle);
         g_backupOfficerHandles.push_back(officerHandle);
-        g_convoyCruisers.push_back({officerHandle, bikeHandle, kPoliceBikeModel,
-            g_convoyNextFormationSlot++, now, {}, false, false, true});
-        g_convoyModeActive = true;
-        g_convoyForceAll = false;
-        g_convoyNextSpawnAtMs = now;
-        g_convoyPoolWarning = false;
+        g_policeBikeVehicleHandle = bikeHandle;
+        g_policeBikeOfficerHandle = officerHandle;
+        g_policeBikeLastOrderMs = 0;
+        g_policeBikeLastTarget = {};
+        g_policeBikeTargetValid = false;
+        g_policeBikeDismountIssued = false;
+        g_policeBikeDismounted = false;
+        g_policeBikeDismountOrderMs = 0;
         SetMode(OfficerMode::Follow);
         g_policeBikeBackupPending = false;
         g_policeBikeModelRequestAtMs = 0;
-        g_policeBikePedModel = kLAPD1Model;
-        WriteLog("INFO", "LAPD motorcycle backup spawned and assigned to the native road-follow controller. officer=%d bike=%d model=%d.",
-            officerHandle, bikeHandle, kPoliceBikeModel);
-        Toast("LAPD motorcycle officer is responding.");
+        g_policeBikePedModel = kMotorOfficerPedModel;
+        g_policeBikePreviousBackupVehicleHandle = -1;
+        WriteLog("INFO", "Motor Division HPV-1000 spawned beside the active LAPD cruiser while the primary response is still approaching. officer=%d bike=%d model=%d reference_vehicle=%d.",
+            officerHandle, bikeHandle, kPoliceBikeModel, referenceVehicleHandle);
+        Toast("Motor Division officer arrived on an HPV-1000.");
+    }
+
+    void UpdatePoliceBikeEscort(void* player, uint64_t now)
+    {
+        if (!player || g_policeBikeVehicleHandle < 0 || g_policeBikeOfficerHandle < 0)
+            return;
+        void* bike = g_getVehicle ? g_getVehicle(g_policeBikeVehicleHandle) : nullptr;
+        void* officer = g_getPed ? g_getPed(g_policeBikeOfficerHandle) : nullptr;
+        if (!bike || !officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+        {
+            WriteLog("WARN", "Motor Division escort entity is no longer available. officer=%d bike=%d vehicle_valid=%d ped_valid=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle, bike ? 1 : 0, officer ? 1 : 0);
+            g_policeBikeVehicleHandle = -1;
+            g_policeBikeOfficerHandle = -1;
+            g_policeBikeLastOrderMs = 0;
+            g_policeBikeTargetValid = false;
+            return;
+        }
+
+        // Once the officer has completed the arrival dismount, leave the HPV-1000
+        // parked and let the officer continue as an ordinary on-foot backup ped.
+        if (g_policeBikeDismounted)
+            return;
+
+        const int occupiedVehicle = GetPedVehicleHandle(g_policeBikeOfficerHandle);
+        if (g_policeBikeDismountIssued)
+        {
+            if (occupiedVehicle != g_policeBikeVehicleHandle)
+            {
+                g_policeBikeDismounted = true;
+                g_policeBikeDismountIssued = false;
+                WriteLog("INFO", "Motor Division officer successfully dismounted after reaching the player. officer=%d bike=%d.",
+                    g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
+                Toast("Motor Division officer has arrived and dismounted.");
+                return;
+            }
+            if (!policeai::HasTimedOut(now, g_policeBikeDismountOrderMs, 8000))
+                return;
+            g_policeBikeDismountIssued = false;
+            WriteLog("WARN", "Motor Division arrival dismount timed out. Retrying leave-car task. officer=%d bike=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
+        }
+        if (occupiedVehicle != g_policeBikeVehicleHandle)
+        {
+            if (occupiedVehicle >= 0)
+                return;
+            g_policeBikeDismounted = true;
+            WriteLog("INFO", "Motor Division officer was already on foot at arrival. officer=%d bike=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
+            return;
+        }
+
+        Vec3 bikePosition{};
+        ScriptCommand(0x00AA).I(g_policeBikeVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&bikePosition.x))
+            .Out(reinterpret_cast<int32_t*>(&bikePosition.y))
+            .Out(reinterpret_cast<int32_t*>(&bikePosition.z)).Run();
+        const Vec3 playerPosition = PedPosition(player);
+        const float distanceSquared = DistanceSquared(bikePosition, playerPosition);
+        if (policeai::ShouldDismountMotorcycleOfficer(distanceSquared,
+            g_policeBikeDismounted))
+        {
+            if (!g_policeBikeLastOrderMs ||
+                policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 3000))
+            {
+                ScriptCommand(0x00A9).I(g_policeBikeVehicleHandle).Run();
+                g_policeBikeLastOrderMs = now;
+                g_policeBikeTargetValid = false;
+            }
+
+            // TASK_LEAVE_CAR is the native GTA task used by the existing
+            // officer disembark controller. Only issue it after the bike has
+            // reached its stop radius, and confirm the seat actually clears.
+            if (!g_policeBikeDismountIssued)
+            {
+                ScriptCommand dismountCommand(0x05CD);
+                dismountCommand.I(g_policeBikeOfficerHandle)
+                    .I(g_policeBikeVehicleHandle).Run();
+                if (dismountCommand.WasAccepted())
+                {
+                    g_policeBikeDismountIssued = true;
+                    g_policeBikeDismountOrderMs = now;
+                    WriteLog("INFO", "Motor Division officer reached arrival radius. Native TASK_LEAVE_CAR issued. officer=%d bike=%d distance=%.1f.",
+                        g_policeBikeOfficerHandle, g_policeBikeVehicleHandle,
+                        std::sqrt(distanceSquared));
+                }
+            }
+            return;
+        }
+
+        const float playerHeading = *(float*)((uint8_t*)player + 0x6C4) * 0.0174532925f;
+        const float trailingDistance = 22.0f;
+        const Vec3 desiredTarget{
+            playerPosition.x + std::sin(playerHeading) * trailingDistance,
+            playerPosition.y - std::cos(playerHeading) * trailingDistance,
+            playerPosition.z
+        };
+        Vec3 roadTarget{};
+        if (!FindSafeVehicleRoadTarget(desiredTarget, roadTarget) &&
+            !FindFlexibleBackupRoadTarget(bikePosition, playerPosition, roadTarget))
+            return;
+
+        const bool targetMoved = !g_policeBikeTargetValid ||
+            DistanceSquared(roadTarget, g_policeBikeLastTarget) >= 12.0f * 12.0f;
+        const bool orderDue = !g_policeBikeLastOrderMs ||
+            policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 4500);
+        if (targetMoved || orderDue)
+        {
+            ScriptCommand(0x05D1)
+                .I(g_policeBikeOfficerHandle).I(g_policeBikeVehicleHandle)
+                .F(roadTarget.x).F(roadTarget.y).F(roadTarget.z)
+                .F(20.0f).I(0).I(kPoliceBikeModel)
+                .I(policeai::kEmergencyDrivingStyle).Run();
+            g_policeBikeLastTarget = roadTarget;
+            g_policeBikeTargetValid = true;
+            g_policeBikeLastOrderMs = now;
+            WriteLog("INFO", "Motor Division HPV-1000 following player on GTA road paths. officer=%d bike=%d distance=%.1f target=(%.1f,%.1f,%.1f).",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle,
+                std::sqrt(distanceSquared), roadTarget.x, roadTarget.y, roadTarget.z);
+        }
+    }
+
+
+    bool GetWaterHeightAtCoords(float x, float y, float& waterHeight)
+    {
+        waterHeight = -1000.0f;
+        ScriptCommand(0x092E).F(x).F(y).I(0).Out(reinterpret_cast<int32_t*>(&waterHeight)).Run();
+        return std::isfinite(waterHeight) && waterHeight > -999.0f;
+    }
+
+    bool FindCoastGuardBoatSpawn(const Vec3& origin, float playerHeading,
+        Vec3& spawn, float& spawnHeading)
+    {
+        constexpr float kPi = 3.14159265358979323846f;
+        const float distances[] = {65.0f, 85.0f, 110.0f, 135.0f};
+        for (float distance : distances)
+        {
+            for (int direction = 0; direction < 8; ++direction)
+            {
+                const float angle = (playerHeading + (float)(direction * 45)) * (kPi / 180.0f);
+                const float x = origin.x + std::sin(angle) * distance;
+                const float y = origin.y + std::cos(angle) * distance;
+                float waterHeight = -1000.0f;
+                if (!GetWaterHeightAtCoords(x, y, waterHeight))
+                    continue;
+                spawn = {x, y, waterHeight};
+                const float dx = origin.x - x;
+                const float dy = origin.y - y;
+                spawnHeading = std::atan2(dx, dy) * (180.0f / kPi);
+                if (spawnHeading < 0.0f)
+                    spawnHeading += 360.0f;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void SpawnCoastGuardPredatorBackup(void* player, uint64_t now)
+    {
+        if (!player || g_pendingBackup <= 0 || g_backupVehicleHandle >= 0)
+            return;
+        if (!ScriptCommand(0x0248).I(kPredatorModel).Run())
+        {
+            if (!g_lastBackupModelRequestMs || now < g_lastBackupModelRequestMs ||
+                now - g_lastBackupModelRequestMs >= 1000)
+            {
+                ScriptCommand(0x0247).I(kPredatorModel).Run();
+                g_lastBackupModelRequestMs = now;
+            }
+            return;
+        }
+        if (!VehiclePoolHasRoom() || PedPoolFreeSlots() <= kPedPoolKeepFree + 2)
+        {
+            if (!g_poolWarning)
+            {
+                Toast("Coast Guard backup is waiting for free game entity slots.");
+                g_poolWarning = true;
+            }
+            return;
+        }
+
+        const Vec3 origin = PedPosition(player);
+        const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
+        Vec3 spawn{};
+        float spawnHeading = 0.0f;
+        if (!FindCoastGuardBoatSpawn(origin, playerHeading, spawn, spawnHeading))
+        {
+            if (!g_poolWarning)
+            {
+                Toast("No safe water spawn was found for Coast Guard backup. Move farther offshore and call again.");
+                WriteLog("WARN", "Coast Guard dispatch is waiting for a valid water spawn near the player.");
+                g_poolWarning = true;
+            }
+            return;
+        }
+
+        int boatHandle = -1;
+        ScriptCommand(0x00A5).I(kPredatorModel)
+            .F(spawn.x).F(spawn.y).F(spawn.z)
+            .Out(&boatHandle).Run();
+        void* boat = boatHandle >= 0 && g_getVehicle ? g_getVehicle(boatHandle) : nullptr;
+        if (!boat)
+        {
+            if (boatHandle >= 0)
+                ScriptCommand(0x00A6).I(boatHandle).Run();
+            Toast("Coast Guard Predator could not be created.");
+            WriteLog("ERROR", "Coast Guard Predator creation failed. handle=%d spawn=(%.1f,%.1f,%.1f).",
+                boatHandle, spawn.x, spawn.y, spawn.z);
+            g_pendingBackup = 0;
+            return;
+        }
+
+        ScriptCommand(0x020A).I(boatHandle).I(1).Run();
+        ScriptCommand(0x0175).I(boatHandle).F(spawnHeading).Run();
+        ScriptCommand(0x0397).I(boatHandle).I(1).Run();
+
+        int driverHandle = -1;
+        ScriptCommand(0x0129).I(boatHandle).I(kBackupOfficerPedType)
+            .I(g_backupPedModel).Out(&driverHandle).Run();
+        void* driver = driverHandle >= 0 && g_getPed ? g_getPed(driverHandle) : nullptr;
+        if (!driver)
+        {
+            ScriptCommand(0x00A6).I(boatHandle).Run();
+            Toast("Coast Guard crew could not be created. Dispatch cancelled.");
+            WriteLog("ERROR", "Coast Guard Predator driver creation failed. boat=%d model=%d.",
+                boatHandle, g_backupPedModel);
+            g_pendingBackup = 0;
+            return;
+        }
+
+        GrantBackupAgencyLoadout(driverHandle, BackupAgency::LAPD);
+        ApplyBackupCombatProfile(driverHandle, BackupAgency::LAPD);
+        g_officers.push_back(driverHandle);
+        g_backupOfficerHandles.clear();
+        g_backupPassengerSeats.clear();
+        g_backupOfficerHandles.push_back(driverHandle);
+
+        int created = 1;
+        if (GetVehiclePassengerCapacity(boatHandle) > 0 &&
+            PedPoolFreeSlots() > kPedPoolKeepFree + 1)
+        {
+            int passengerHandle = -1;
+            ScriptCommand(0x01C8).I(boatHandle).I(kBackupOfficerPedType)
+                .I(g_backupPedModel).I(0).Out(&passengerHandle).Run();
+            void* passenger = passengerHandle >= 0 && g_getPed ? g_getPed(passengerHandle) : nullptr;
+            if (passenger)
+            {
+                GrantBackupAgencyLoadout(passengerHandle, BackupAgency::LAPD);
+                ApplyBackupCombatProfile(passengerHandle, BackupAgency::LAPD);
+                g_officers.push_back(passengerHandle);
+                g_backupOfficerHandles.push_back(passengerHandle);
+                g_backupPassengerSeats.push_back(0);
+                ++created;
+            }
+        }
+
+        g_backupVehicleHandle = boatHandle;
+        g_backupDriverHandle = driverHandle;
+        g_backupRequestedCount = created;
+        g_pendingBackup = 0;
+        g_backupSpawnedAtMs = now;
+        g_backupArrivalHandled = false;
+        g_backupArrivalHandledAtMs = 0;
+        g_backupArrivalNodeValid = false;
+        g_backupDriveTaskIssued = false;
+        g_backupProgressSampleValid = false;
+        g_lastBackupOrderMs = 0;
+        g_poolWarning = false;
+        g_backupOnFootFallbackActive = false;
+        g_swatTeamActive = false;
+        SetMode(OfficerMode::Follow);
+        WriteLog("INFO", "Coast Guard Predator dispatched. boat=%d crew=%d ped_model=%d vehicle_model=%d spawn=(%.1f,%.1f,%.1f).",
+            boatHandle, created, g_backupPedModel, kPredatorModel, spawn.x, spawn.y, spawn.z);
+        Toast(created == 2
+            ? "Coast Guard Predator arrived with two officers."
+            : "Coast Guard Predator arrived with its pilot.");
+    }
+
+    void UpdateCoastGuardPredatorBoat(void* player, uint64_t now)
+    {
+        if (!player || g_backupVehicleHandle < 0)
+            return;
+
+        const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const bool playerInWater = playerHandle >= 0 && ScriptCommand(0x04AD).I(playerHandle).Run();
+        const bool playerInBoat = playerHandle >= 0 && ScriptCommand(0x04A7).I(playerHandle).Run();
+        const Vec3 origin = PedPosition(player);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4) * 0.0174532925f;
+
+        // Approach the nearest safe water point beside the player. This also
+        // supports players standing on a shoreline instead of abandoning the
+        // response whenever the player is not technically swimming or boating.
+        Vec3 target{
+            origin.x - std::sin(heading) * 14.0f,
+            origin.y + std::cos(heading) * 14.0f,
+            origin.z
+        };
+        float waterHeight = -1000.0f;
+        bool targetOnWater = GetWaterHeightAtCoords(target.x, target.y, waterHeight);
+        if (!targetOnWater)
+        {
+            constexpr float kPi = 3.14159265358979323846f;
+            const float distances[] = {12.0f, 20.0f, 30.0f, 40.0f};
+            for (int direction = 0; direction < 8 && !targetOnWater; ++direction)
+            {
+                const float angle = heading + (float)(direction * 45) * (kPi / 180.0f);
+                for (float distance : distances)
+                {
+                    const float x = origin.x + std::sin(angle) * distance;
+                    const float y = origin.y + std::cos(angle) * distance;
+                    if (GetWaterHeightAtCoords(x, y, waterHeight))
+                    {
+                        target.x = x;
+                        target.y = y;
+                        targetOnWater = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        Vec3 boatPosition{};
+        if (!ScriptCommand(0x00AA).I(g_backupVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.x))
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.y))
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.z)).Run())
+            return;
+
+        if (!targetOnWater)
+        {
+            // No reachable water point is currently loaded. Hold position and
+            // retry rather than sending the Predator wandering away from shore.
+            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+                now - g_lastBackupOrderMs >= 2200)
+            {
+                ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
+                ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+                g_lastBackupOrderMs = now;
+            }
+            return;
+        }
+        target.z = waterHeight;
+
+        const float playerDx = boatPosition.x - origin.x;
+        const float playerDy = boatPosition.y - origin.y;
+        const float playerDistanceSquared = playerDx * playerDx + playerDy * playerDy;
+        const float targetDx = boatPosition.x - target.x;
+        const float targetDy = boatPosition.y - target.y;
+        const float targetDistanceSquared = targetDx * targetDx + targetDy * targetDy;
+
+        // Stop close to the player or the selected shoreline waypoint. Use
+        // horizontal distance because the boat's waterline and the ped's
+        // submerged/standing Z coordinates are not the same.
+        constexpr float kBoatArrivalRadius = 24.0f;
+        constexpr float kBoatTargetArrivalRadius = 12.0f;
+        const bool arrived = playerDistanceSquared <= kBoatArrivalRadius * kBoatArrivalRadius ||
+            targetDistanceSquared <= kBoatTargetArrivalRadius * kBoatTargetArrivalRadius;
+        if (arrived && !g_backupArrivalHandled)
+        {
+            g_backupArrivalHandled = true;
+            g_backupArrivalHandledAtMs = now;
+            g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+            g_backupChoiceDeadlineAtMs = 0;
+            g_backupNextExitTaskAtMs = 0;
+            g_backupArrivalExitIssuedHandles.clear();
+            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
+            ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+            g_lastBackupOrderMs = now;
+            Toast("Coast Guard Predator has arrived. Officers are disembarking.");
+            WriteLog("INFO", "Coast Guard Predator reached its water-side arrival radius. player_distance=%.1f target_distance=%.1f player_in_water=%d player_in_boat=%d. Stopping boat and disembarking crew.",
+                std::sqrt(playerDistanceSquared), std::sqrt(targetDistanceSquared),
+                playerInWater ? 1 : 0, playerInBoat ? 1 : 0);
+        }
+
+        if (g_backupArrivalHandled)
+        {
+            // Keep the boat stationary while GTA processes the native
+            // TASK_LEAVE_ANY_CAR orders. Retry only after a timeout so the
+            // controller does not continually replace an active exit task.
+            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+                now - g_lastBackupOrderMs >= 1800)
+            {
+                ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
+                ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+                g_lastBackupOrderMs = now;
+            }
+
+            void* boat = g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr;
+            if (!boat)
+                return;
+
+            bool crewStillAboard = false;
+            bool crewTemporarilyUnavailable = false;
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer)
+                {
+                    crewTemporarilyUnavailable = true;
+                    continue;
+                }
+                if (*(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    crewStillAboard = true;
+            }
+
+            if (crewStillAboard &&
+                (!g_backupNextExitTaskAtMs || now < g_backupNextExitTaskAtMs ||
+                 now - g_backupNextExitTaskAtMs >= 4500))
+            {
+                g_backupArrivalExitIssuedHandles.clear();
+                IssueBackupArrivalExitTasks(boat);
+                g_backupNextExitTaskAtMs = now;
+                WriteLog("WARN", "Coast Guard crew exit task refreshed after arrival timeout. boat=%d crew=%zu.",
+                    g_backupVehicleHandle, g_backupOfficerHandles.size());
+            }
+
+            if (!crewStillAboard && !crewTemporarilyUnavailable)
+            {
+                const int oldBoatHandle = g_backupVehicleHandle;
+                const bool preserveOccupiedBoat = HasExternalVehicleOccupant(oldBoatHandle);
+                if (!preserveOccupiedBoat)
+                    ScriptCommand(0x00A6).I(oldBoatHandle).Run();
+                else
+                    WriteLog("INFO", "Coast Guard Predator retained because an external occupant entered it. boat=%d.", oldBoatHandle);
+
+                g_backupVehicleHandle = -1;
+                g_backupDriverHandle = -1;
+                g_backupVehicleModel = 0;
+                g_backupPedModel = kLAPD1Model;
+                g_backupAgency = BackupAgency::LAPD;
+                g_backupRequestedCount = 0;
+                g_backupSpawnedAtMs = 0;
+                g_backupArrivalHandled = false;
+                g_backupArrivalHandledAtMs = 0;
+                g_backupArrivalExitIssuedHandles.clear();
+                g_backupPassengerSeats.clear();
+                g_backupOfficerHandles.clear();
+                g_backupNextExitTaskAtMs = 0;
+                g_lastBackupOrderMs = 0;
+                Toast("Coast Guard officers have disembarked and are ready to assist.");
+                WriteLog("INFO", "Coast Guard crew fully disembarked. boat=%d preserved=%d. Officers remain registered as on-foot backup.",
+                    oldBoatHandle, preserveOccupiedBoat ? 1 : 0);
+            }
+            return;
+        }
+
+        if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+            now - g_lastBackupOrderMs >= 2600)
+        {
+            // A slower cruise speed and a tighter water-side waypoint reduce
+            // overshoot and the repeated orbiting seen with the previous 22m/s
+            // order and 28m offset.
+            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(12.0f).Run();
+            ScriptCommand(0x02D3).I(g_backupVehicleHandle)
+                .F(target.x).F(target.y).F(target.z).Run();
+            g_lastBackupOrderMs = now;
+        }
     }
 
     void UpdateBackupSpawning(void* player, uint64_t now)
@@ -6552,6 +7367,7 @@ namespace
         if (!player)
             return;
         UpdatePoliceBikeBackup(player, now);
+        UpdatePoliceBikeEscort(player, now);
         if (g_backupOnFootFallbackActive)
         {
             bool livingFallbackOfficer = false;
@@ -6585,22 +7401,26 @@ namespace
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();
             g_pendingBackup = request.requestedCount;
+            g_backupDispatchType = request.dispatchType;
             // SWAT now uses the same ground-response path as other agencies.
             // Four model-285 officers ride in an Enforcer (model 427).
             g_backupRequestedCount = request.agency == BackupAgency::SWAT ? 4 : request.requestedCount;
             g_backupAgency = request.agency;
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
-            const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
+            const int cityId = GetCityIdAtPosition(PedPosition(player));
+            const policeai::LAPDBackupDispatchProfile lapdDispatchProfile =
+                policeai::GetLAPDBackupDispatchProfile(g_backupDispatchType, cityId);
             if (request.agency == BackupAgency::LAPD)
-                WriteLog("INFO", "Selected local LAPD precinct for backup dispatch. ped_model=%d cruiser_model=%d.",
-                    cityProfile.pedModel, cityProfile.cruiserModel);
+                WriteLog("INFO", "Selected LAPD response. dispatch_type=%d city_id=%d ped_model=%d vehicle_model=%d officers=%d.",
+                    (int)g_backupDispatchType, cityId, lapdDispatchProfile.pedModel,
+                    lapdDispatchProfile.vehicleModel, lapdDispatchProfile.officerCount);
             g_backupPedModel = request.agency == BackupAgency::SWAT ? 285 :
                 request.agency == BackupAgency::FBI ? 286 :
-                request.agency == BackupAgency::Military ? kMilitarySoldierModel : cityProfile.pedModel;
+                request.agency == BackupAgency::Military ? kMilitarySoldierModel : lapdDispatchProfile.pedModel;
             g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 427 :
                 request.agency == BackupAgency::FBI ? 490 :
-                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : cityProfile.cruiserModel;
+                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : lapdDispatchProfile.vehicleModel;
             g_lastBackupModelRequestMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
@@ -6659,6 +7479,7 @@ namespace
         const bool playerInsideInterior = *(int8_t*)((uint8_t*)player + kPedArea) != 0;
         // LAPD backup may adopt a nearby patrol cruiser only in the exterior world.
         if (!playerInsideInterior && g_backupAgency == BackupAgency::LAPD &&
+            g_backupDispatchType != policeai::LAPDBackupDispatchType::CoastGuard &&
             !g_backupIsHelicopter && AdoptPatrolCruiser(player, now))
             return;
 
@@ -6684,6 +7505,12 @@ namespace
                 ScriptCommand(0x0247).I(requiredWeaponModel).Run();
                 g_lastBackupModelRequestMs = now;
             }
+            return;
+        }
+
+        if (g_backupDispatchType == policeai::LAPDBackupDispatchType::CoastGuard)
+        {
+            SpawnCoastGuardPredatorBackup(player, now);
             return;
         }
 
@@ -6897,12 +7724,16 @@ namespace
         }
         else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
+        else if (g_backupDispatchType == policeai::LAPDBackupDispatchType::RuralSheriff)
+            Toast(created == 2 ? "Two County Sheriff deputies are responding in a Ranger."
+                : created == 3 ? "Three County Sheriff deputies are responding in a Ranger."
+                : "Four County Sheriff deputies are responding in a Ranger.");
         else
             Toast(created == 2
-                ? "Two LAPD1 officers are responding in a patrol car."
+                ? "Two LAPD officers are responding in a patrol car."
                 : created == 3
-                    ? "Three LAPD1 officers are responding in a police vehicle."
-                    : "Four LAPD1 officers are responding in a police vehicle.");
+                    ? "Three LAPD officers are responding in a police vehicle."
+                    : "Four LAPD officers are responding in a police vehicle.");
         WriteLog("INFO", "Native backup vehicle %d created with %d officers. agency=%d ped_model=%d vehicle_model=%d.",
             carHandle, created, (int)g_backupAgency, g_backupPedModel, g_backupVehicleModel);
     }
@@ -7039,6 +7870,12 @@ namespace
             g_backupRappelReleaseAtMs = 0;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
+            return;
+        }
+
+        if (g_backupVehicleModel == kPredatorModel)
+        {
+            UpdateCoastGuardPredatorBoat(player, now);
             return;
         }
 
@@ -7220,7 +8057,23 @@ namespace
                     if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                         continue;
                     if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    {
                         everyoneOut = false;
+                        // The leave task was dropped or blocked for too long.
+                        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
+                        if (g_backupTransportMode == BackupTransportMode::PatrolCruiser &&
+                            g_backupArrivalHandledAtMs && now - g_backupArrivalHandledAtMs > 10000 &&
+                            GetVehicleDriverHandle(g_backupVehicleHandle) != localHandle)
+                        {
+                            Vec3 at{};
+                            ScriptCommand(0x00AA).I(g_backupVehicleHandle)
+                                .Out(reinterpret_cast<int32_t*>(&at.x))
+                                .Out(reinterpret_cast<int32_t*>(&at.y))
+                                .Out(reinterpret_cast<int32_t*>(&at.z)).Run();
+                            ScriptCommand(0x0362).I(handle).F(at.x + 2.5f).F(at.y).F(at.z).Run();
+                            WriteLog("WARN", "Officer stuck in arrived cruiser; placed beside it. officer=%d.", handle);
+                        }
+                    }
                 }
 
                 if (everyoneOut)
@@ -7556,12 +8409,38 @@ namespace
                 playerVehicle != g_backupVehicleHandle &&
                 DistanceSquared(vehiclePosition, PedPosition(player)) <= 1600.0f)
             {
-                EscortWithDispatchCar(now);
-                return;
+                if (std::none_of(g_backupOfficerHandles.begin(),
+                        g_backupOfficerHandles.end(), IsRemoteSquadOfficer))
+                {
+                    EscortWithDispatchCar(now);
+                    return;
+                }
+                // Mixed crew: arrive normally so remote squads can get out;
+                // local officers then take cruisers and follow.
+                g_convoyModeActive = true;
+                g_convoyForceAll = true;
             }
         }
-        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
+        // The road node can be out of reach (player off road, traffic). Also
+        // arrive when the cruiser is right by the player, or sits stopped near.
+        const float playerDistanceSq = DistanceSquared(vehiclePosition, PedPosition(player));
+        static uint64_t stoppedNearSinceMs = 0;
+        if (playerDistanceSq <= 900.0f && ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run())
         {
+            if (!stoppedNearSinceMs || now < stoppedNearSinceMs)
+                stoppedNearSinceMs = now;
+        }
+        else
+            stoppedNearSinceMs = 0;
+        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const bool playerOnFoot = localHandle >= 0 && GetPedVehicleHandle(localHandle) < 0;
+        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f ||
+            (playerOnFoot && playerDistanceSq <= 144.0f) ||
+            (stoppedNearSinceMs && now - stoppedNearSinceMs >= 3000))
+        {
+            stoppedNearSinceMs = 0;
+            ScriptCommand(0x00A9).I(g_backupVehicleHandle).Run(); // end the drive
+            ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
@@ -7693,10 +8572,16 @@ namespace
         // Obstacle checks below can reduce speed further or bring the cruiser to a stop.
         const bool pedestrianAhead = HasPedestrianInResponsePath(
             g_backupVehicleHandle, g_backupDriverHandle);
+        float leaderSpeed = 0.0f;
         const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
-            g_backupVehicleHandle, g_backupDriverHandle);
-        const float cruiseSpeed = policeai::ResponseCruiseSpeed(
-            remainingDistanceSquared, g_backupStallRecoveryCount, pedestrianAhead, nearestVehicleAhead);
+            g_backupVehicleHandle, g_backupDriverHandle, &leaderSpeed);
+        static uint64_t blockedSinceMs = 0;
+        const float cruiseSpeed = SmartDriveSpeed(g_backupVehicleHandle, vehiclePosition, target,
+            policeai::ResponseCruiseSpeed(remainingDistanceSquared, g_backupStallRecoveryCount,
+                pedestrianAhead, nearestVehicleAhead),
+            policeai::ResponseCruiseSpeed(remainingDistanceSquared, g_backupStallRecoveryCount,
+                pedestrianAhead),
+            leaderSpeed, !pedestrianAhead && playerDistanceSq > 144.0f, blockedSinceMs, now);
         ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(cruiseSpeed).Run();
     }
 
@@ -7718,6 +8603,167 @@ namespace
         g_guardAnimated.clear();
     }
 
+    void UpdateAmbientPoliceDefense(void* localPlayer, uint64_t now)
+    {
+        if (!localPlayer || !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+            return;
+
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
+        if (protectedPlayers.empty())
+            return;
+
+        struct Threat
+        {
+            int playerHandle;
+            int attackerHandle;
+            Vec3 playerPosition;
+            int8_t area;
+        };
+        std::vector<Threat> threats;
+        threats.reserve(protectedPlayers.size());
+
+        // Ambient patrol officers only respond after GTA confirms damage or
+        // the verified task reader confirms an NPC is actively targeting a
+        // protected player. Do not dispatch police against merely nearby NPCs.
+        for (int playerHandle : protectedPlayers)
+        {
+            void* protectedPed = g_getPed(playerHandle);
+            if (!protectedPed || !policeai::IsCurrentPedHandle(
+                    playerHandle, g_getPedRef(protectedPed)) ||
+                *(float*)((uint8_t*)protectedPed + kPedHealth) <= 0.0f)
+                continue;
+
+            int attackerHandle = FindNearestAttacker(protectedPed, 55.0f);
+            if (attackerHandle < 0)
+                attackerHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, {});
+            if (attackerHandle < 0)
+                continue;
+
+            threats.push_back({playerHandle, attackerHandle,
+                PedPosition(protectedPed),
+                *(int8_t*)((uint8_t*)protectedPed + kPedArea)});
+        }
+        if (threats.empty())
+            return;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return;
+
+        constexpr float kAmbientPoliceResponseRadiusSquared = 4900.0f; // 70 metres
+        constexpr float kAmbientPoliceThreatRadiusSquared = 8100.0f; // 90 metres
+        std::size_t responding = 0;
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int officerHandle = (index << 8) | (uint8_t)map[index];
+            if (IsOfficerHandle(officerHandle))
+                continue;
+
+            void* officer = g_getPed(officerHandle);
+            if (!officer || !policeai::IsCurrentPedHandle(
+                    officerHandle, g_getPedRef(officer)) ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                *(int32_t*)((uint8_t*)officer + kPedType) != kCopPedType ||
+                IsSaCoopPlayerCopy(officer))
+                continue;
+
+            const Vec3 officerPosition = PedPosition(officer);
+            const int8_t officerArea = *(int8_t*)((uint8_t*)officer + kPedArea);
+            const Threat* selectedThreat = nullptr;
+            float bestDistanceSquared = std::numeric_limits<float>::max();
+            for (const Threat& threat : threats)
+            {
+                if (threat.area != officerArea)
+                    continue;
+                const float playerDistanceSquared =
+                    DistanceSquared(officerPosition, threat.playerPosition);
+                if (playerDistanceSquared > kAmbientPoliceResponseRadiusSquared)
+                    continue;
+                void* attacker = g_getPed(threat.attackerHandle);
+                if (!attacker || !policeai::IsCurrentPedHandle(
+                        threat.attackerHandle, g_getPedRef(attacker)) ||
+                    *(float*)((uint8_t*)attacker + kPedHealth) <= 0.0f ||
+                    *(int8_t*)((uint8_t*)attacker + kPedArea) != officerArea)
+                    continue;
+                const float attackerDistanceSquared =
+                    DistanceSquared(officerPosition, PedPosition(attacker));
+                if (attackerDistanceSquared > kAmbientPoliceThreatRadiusSquared ||
+                    attackerDistanceSquared >= bestDistanceSquared)
+                    continue;
+                selectedThreat = &threat;
+                bestDistanceSquared = attackerDistanceSquared;
+            }
+            if (!selectedThreat)
+                continue;
+
+            const auto dismountState = std::find(
+                g_ambientPoliceDismountingHandles.begin(),
+                g_ambientPoliceDismountingHandles.end(), officerHandle);
+            if (!IsInVehicle(officer) && dismountState !=
+                    g_ambientPoliceDismountingHandles.end())
+            {
+                g_ambientPoliceDismountingHandles.erase(dismountState);
+                const auto issued = std::find(g_protectTaskIssuedHandles.begin(),
+                    g_protectTaskIssuedHandles.end(), officerHandle);
+                if (issued != g_protectTaskIssuedHandles.end())
+                {
+                    const size_t issuedIndex = static_cast<size_t>(
+                        issued - g_protectTaskIssuedHandles.begin());
+                    g_protectTaskIssuedHandles.erase(issued);
+                    if (issuedIndex < g_protectTaskIssuedAtMs.size())
+                        g_protectTaskIssuedAtMs.erase(
+                            g_protectTaskIssuedAtMs.begin() + issuedIndex);
+                }
+            }
+
+            if (!ShouldIssueProtectTaskForOfficer(officerHandle, now))
+                continue;
+
+            if (IsInVehicle(officer))
+            {
+                // Patrol cars and model 284 motorcycle officers dismount to
+                // engage on foot instead of remaining passive in their seats.
+                ScriptCommand(0x0633).I(officerHandle).Run();
+                if (std::find(g_ambientPoliceDismountingHandles.begin(),
+                        g_ambientPoliceDismountingHandles.end(), officerHandle) ==
+                    g_ambientPoliceDismountingHandles.end())
+                    g_ambientPoliceDismountingHandles.push_back(officerHandle);
+                MarkProtectTaskIssued(officerHandle, now);
+                WriteLog("INFO", "Nearby ambient police officer ordered to dismount and protect an attacked player. officer=%d model=%d player=%d attacker=%d.",
+                    officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
+                    selectedThreat->playerHandle, selectedThreat->attackerHandle);
+                ++responding;
+                continue;
+            }
+
+            void* attacker = g_getPed(selectedThreat->attackerHandle);
+            officer = g_getPed(officerHandle);
+            if (!attacker || !officer ||
+                !policeai::IsCurrentPedHandle(selectedThreat->attackerHandle,
+                    g_getPedRef(attacker)) ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+                IsInVehicle(officer))
+                continue;
+
+            ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)
+                .I(static_cast<int>(policeai::kDefensiveShootTaskDurationMs)).Run();
+            MarkProtectTaskIssued(officerHandle, now);
+            WriteLog("INFO", "Nearby ambient police officer defending an attacked player. officer=%d model=%d player=%d attacker=%d.",
+                officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
+                selectedThreat->playerHandle, selectedThreat->attackerHandle);
+            ++responding;
+        }
+
+        if (responding > 0)
+            WriteLog("INFO", "Ambient police protection update issued %zu response task(s).", responding);
+    }
+
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_COLLISION_SUPPRESSION);
@@ -7726,6 +8772,17 @@ namespace
             g_collisionResponseClearedHandles.clear();
             return;
         }
+        // Native world police patrols are independent of Police AI backup
+        // squads. Let nearby ambient COP peds respond even when no backup has
+        // been requested or spawned.
+        if (g_lastAmbientPoliceDefenseScanMs == 0 ||
+            now < g_lastAmbientPoliceDefenseScanMs ||
+            now - g_lastAmbientPoliceDefenseScanMs >= 250)
+        {
+            g_lastAmbientPoliceDefenseScanMs = now;
+            UpdateAmbientPoliceDefense(player, now);
+        }
+
         const std::vector<int> managedOfficers = CollectManagedBackupOfficerHandles();
         if (managedOfficers.empty())
         {
@@ -7844,8 +8901,12 @@ namespace
                         });
                 if (alreadyAssigned)
                     return;
+                std::vector<SharedProtectionAssignment> others = g_sharedProtectionAssignments;
+                others.erase(std::remove_if(others.begin(), others.end(),
+                    [protectedHandle](const SharedProtectionAssignment& item)
+                    { return item.playerHandle == protectedHandle; }), others.end());
                 SetMode(OfficerMode::Protect, vehicleDriverHandle);
-                g_sharedProtectionAssignments.clear();
+                g_sharedProtectionAssignments = others;
                 if (protectedHandle >= 0)
                     g_sharedProtectionAssignments.push_back({protectedHandle, vehicleDriverHandle, officerHandle, now});
                 g_protectVehicleHandle = attackingVehicleHandle;
@@ -7879,8 +8940,12 @@ namespace
                     });
             if (alreadyAssigned)
                 return;
+            std::vector<SharedProtectionAssignment> others = g_sharedProtectionAssignments;
+            others.erase(std::remove_if(others.begin(), others.end(),
+                [protectedHandle](const SharedProtectionAssignment& item)
+                { return item.playerHandle == protectedHandle; }), others.end());
             SetMode(OfficerMode::Protect, attackerHandle);
-            g_sharedProtectionAssignments.clear();
+            g_sharedProtectionAssignments = others;
             if (protectedHandle >= 0)
                 g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle, officerHandle, now, officerThreats});
             WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Assigned squad owner=%d.", officerHandle, attackerHandle, protectedHandle);
@@ -7968,6 +9033,448 @@ namespace
             return true;
         ScriptCommand(0x04ED).S(block).Run();
         return false;
+    }
+
+    struct NativeTaskBaseLayout
+    {
+        void* vtable;
+        void* parent;
+    };
+
+    struct NativeTaskComplexLayout
+    {
+        NativeTaskBaseLayout base;
+        void* subTask;
+    };
+
+    struct NativeAccidentRecordLayout
+    {
+        void* injuredPed;
+        uint8_t beingDealtWith;
+        uint8_t healed;
+        uint8_t padding[6];
+    };
+
+    struct NativeTreatAccidentTaskLayout
+    {
+        NativeTaskComplexLayout base;
+        void* accident;
+    };
+
+#if defined(__aarch64__)
+    static_assert(sizeof(NativeAccidentRecordLayout) == 0x10,
+        "GTA SA Android 2.11.311 ARM64 CAccident layout mismatch");
+    static_assert(sizeof(NativeTreatAccidentTaskLayout) == 0x20,
+        "GTA SA Android 2.11.311 ARM64 CTaskComplexTreatAccident layout mismatch");
+#endif
+
+    void ResetNpcReviveState(bool releaseAccident)
+    {
+        if (releaseAccident && g_npcReviveAccident && g_getPed)
+        {
+            void* target = g_npcReviveTargetHandle >= 0
+                ? g_getPed(g_npcReviveTargetHandle) : nullptr;
+            void* accidentTarget = *reinterpret_cast<void**>(g_npcReviveAccident);
+            if (target && target == accidentTarget)
+            {
+                // CAccident::m_bBeingDealtWith is the byte immediately after the
+                // victim pointer. Release the treatment reservation after both
+                // interrupted and successful CPR. Keep m_bHealed intact until
+                // the same ped dies again, when candidate scanning clears it.
+                *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 0;
+            }
+        }
+
+        g_npcRevivePhase = NpcRevivePhase::Idle;
+        g_npcReviveTargetHandle = -1;
+        g_npcReviveAccident = nullptr;
+        g_npcReviveTask = nullptr;
+        g_npcReviveStartedAtMs = 0;
+        g_npcReviveNextAnimationCheckAtMs = 0;
+        g_npcReviveTaskIssuedAtMs = 0;
+        g_npcReviveLastTaskSeenAtMs = 0;
+    }
+
+#if defined(__aarch64__)
+    void* FindNearestNpcReviveAccident(void* player, int& targetHandle)
+    {
+        targetHandle = -1;
+        if (!player || !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef ||
+            !g_accidentManagerGetInstance || !g_accidentManagerReportAccident)
+            return nullptr;
+
+        void* manager = g_accidentManagerGetInstance();
+        if (!manager)
+            return nullptr;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return nullptr;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return nullptr;
+
+        // AML PSDK verifies 0x10-byte ARM64 CAccident records and 16 manager slots.
+        auto* accidents = reinterpret_cast<NativeAccidentRecordLayout*>(manager);
+        const int playerHandle = g_getPedRef(player);
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        struct Candidate
+        {
+            int handle;
+            void* ped;
+            float distanceSquared;
+            bool managedOfficer;
+            uint8_t createdBy;
+        };
+        std::vector<Candidate> candidates;
+        candidates.reserve(16);
+        size_t nearbyDeadPedCount = 0;
+        size_t rejectedNonLocalPedCount = 0;
+
+        // SA:COOP represents another game's NPC as a local CREATE_CHAR copy.
+        // Its owner runs the real ped and the other clients only keep a mirror.
+        // The mirror must never receive our local GTA CPR task or it will
+        // desynchronize. The exact 2.11.311 SA:COOP source documents
+        // m_nCreatedBy at 0x548 and uses value 1 for game-created passers-by.
+        // Mission/script-created peds (value 2), including network mirrors,
+        // are not safe local CPR targets. Managed backup officers are the
+        // exception because this mod temporarily changes their creator type
+        // while registering the native accident.
+        //
+        // Collect first and sort by distance. Registering every corpse in pool
+        // order can consume the manager's 16 slots on distant/older bodies
+        // before the nearest victim is considered.
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            if (handle == playerHandle)
+                continue;
+
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+                policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)))
+                continue;
+
+            const bool managedOfficer = IsOfficerHandle(handle);
+            if (managedOfficer && !g_pedSetCharCreatedBy)
+                continue;
+
+            const float health = *(float*)((uint8_t*)ped + kPedHealth);
+            const float distanceSquared = DistanceSquared(origin, PedPosition(ped));
+            const bool sameArea = *(int8_t*)((uint8_t*)ped + kPedArea) == area;
+            const bool deadAndNearby = health <= 0.0f && sameArea &&
+                distanceSquared <= policeai::kNpcReviveMaximumDistance *
+                    policeai::kNpcReviveMaximumDistance;
+            if (deadAndNearby)
+                ++nearbyDeadPedCount;
+
+            const uint8_t createdBy = *(uint8_t*)((uint8_t*)ped + kPedCreatedBy);
+            if (!policeai::IsLocallyReviveablePed(createdBy, managedOfficer))
+            {
+                if (deadAndNearby)
+                    ++rejectedNonLocalPedCount;
+                continue;
+            }
+
+            if (!policeai::IsNpcReviveCandidate(
+                distanceSquared,
+                sameArea,
+                health <= 0.0f,
+                false,
+                false, // Managed backup officers are intentionally CPR-eligible.
+                IsInVehicle(ped)))
+                continue;
+
+            candidates.push_back({handle, ped, distanceSquared, managedOfficer, createdBy});
+        }
+
+        std::sort(candidates.begin(), candidates.end(),
+            [](const Candidate& left, const Candidate& right)
+            {
+                return left.distanceSquared < right.distanceSquared;
+            });
+
+        for (const Candidate& candidate : candidates)
+        {
+            void* ped = candidate.ped;
+            // A revived ped's accident record stays healed. Make it eligible
+            // again only after that exact ped has died for a second time.
+            for (int slot = 0; slot < 16; ++slot)
+                if (accidents[slot].injuredPed == ped)
+                    accidents[slot].healed = 0;
+
+            // Register only the nearest candidate currently being tested.
+            // This avoids filling the limited native array with every nearby
+            // body before the player has a chance to treat the closest one.
+            if (candidate.managedOfficer)
+                g_pedSetCharCreatedBy(ped, 1);
+            g_accidentManagerReportAccident(manager, ped);
+            if (candidate.managedOfficer)
+                g_pedSetCharCreatedBy(ped, candidate.createdBy);
+
+            for (int slot = 0; slot < 16; ++slot)
+            {
+                NativeAccidentRecordLayout& accident = accidents[slot];
+                if (accident.injuredPed != ped || accident.beingDealtWith ||
+                    accident.healed)
+                    continue;
+
+                targetHandle = candidate.handle;
+                WriteLog("INFO", "Native CPR selected nearest registered accident. target=%d distance=%.2f manager=%p record=%p candidates=%zu.",
+                    targetHandle, std::sqrt(candidate.distanceSquared), manager,
+                    &accident, candidates.size());
+                return &accident;
+            }
+        }
+
+        WriteLog("WARN", "Native CPR found no usable local accident record. dead_nearby=%zu rejected_script_or_mirror=%zu locally_eligible=%zu native_slots=16 range=%.1f.",
+            nearbyDeadPedCount, rejectedNonLocalPedCount, candidates.size(),
+            policeai::kNpcReviveMaximumDistance);
+        return nullptr;
+    }
+
+    bool StartNativeNpcReviveTask(void* player, uint64_t now)
+    {
+        if (!player || !g_taskOperatorNew || !g_taskManagerSetTask ||
+            !g_treatAccidentTaskConstructor || !g_taskManagerFindTaskByType ||
+            !g_npcReviveAccident || g_npcReviveTargetHandle < 0)
+            return false;
+
+        void* target = g_getPed ? g_getPed(g_npcReviveTargetHandle) : nullptr;
+        if (!target || !g_getPedRef || g_getPedRef(target) != g_npcReviveTargetHandle ||
+            *reinterpret_cast<void**>(g_npcReviveAccident) != target ||
+            *(float*)((uint8_t*)target + kPedHealth) > 0.0f)
+            return false;
+
+        constexpr int kPedIntelligenceOffset = 0x538;
+        constexpr int kTaskManagerOffsetInIntelligence = 8;
+        constexpr int kPrimaryTaskSlot = 3; // TASK_PRIMARY_PRIMARY
+        void* intelligence = *reinterpret_cast<void**>(
+            (uint8_t*)player + kPedIntelligenceOffset);
+        if (!intelligence)
+            return false;
+        void* taskManager = (uint8_t*)intelligence + kTaskManagerOffsetInIntelligence;
+
+        if (g_taskManagerFindTaskByType(taskManager, 3,
+                policeai::kTaskComplexTreatAccidentType) ||
+            g_taskManagerFindTaskByType(taskManager, 3,
+                policeai::kTaskSimpleGiveCprType))
+        {
+            Toast("You are already performing CPR.");
+            return false;
+        }
+
+        void* task = g_taskOperatorNew(sizeof(NativeTreatAccidentTaskLayout));
+        if (!task)
+            return false;
+
+        // C++ constructors return void under the Itanium ABI. Do not inspect
+        // the return register as a success pointer. The resolved symbol and
+        // allocated task are validated before invoking the constructor.
+        g_treatAccidentTaskConstructor(task, g_npcReviveAccident);
+
+        *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 1;
+        g_taskManagerSetTask(taskManager, task, kPrimaryTaskSlot, false);
+
+        g_npcReviveTask = task;
+        g_npcRevivePhase = NpcRevivePhase::PerformingCpr;
+        g_npcReviveTaskIssuedAtMs = now;
+        g_npcReviveLastTaskSeenAtMs = now;
+        WriteLog("INFO", "Started GTA native CTaskComplexTreatAccident for nearby NPC. player=%d target=%d task=%p accident=%p.",
+            g_getPedRef(player), g_npcReviveTargetHandle, task, g_npcReviveAccident);
+        Toast("CPR started. Stay still until the treatment finishes.");
+        return true;
+    }
+#endif
+
+    void RequestNpcRevive(void* player)
+    {
+#if defined(__aarch64__)
+        if (!player || !g_getPedRef)
+        {
+            Toast("The player is not ready for CPR.");
+            return;
+        }
+        if (g_npcRevivePhase != NpcRevivePhase::Idle)
+        {
+            Toast("CPR is already in progress.");
+            return;
+        }
+        if (!g_taskOperatorNew || !g_taskManagerSetTask ||
+            !g_taskManagerFindTaskByType || !g_accidentManagerGetInstance ||
+            !g_accidentManagerReportAccident ||
+            !g_treatAccidentTaskConstructor)
+        {
+            WriteLog("WARN", "Revive NPC rejected because one or more verified native CPR symbols are unavailable.");
+            Toast("Native GTA CPR support is unavailable on this build.");
+            return;
+        }
+        if (IsInVehicle(player))
+        {
+            Toast("Exit your vehicle before performing CPR.");
+            return;
+        }
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0 ||
+            *(float*)((uint8_t*)player + kPedHealth) <= 0.0f ||
+            ScriptCommand(0x04AD).I(playerHandle).Run())
+        {
+            Toast("You must be alive and out of the water to perform CPR.");
+            return;
+        }
+
+        constexpr int kPedIntelligenceOffset = 0x538;
+        void* intelligence = *reinterpret_cast<void**>(
+            (uint8_t*)player + kPedIntelligenceOffset);
+        if (!intelligence)
+        {
+            Toast("The player task system is not ready.");
+            return;
+        }
+        void* taskManager = (uint8_t*)intelligence + 8;
+        if (g_taskManagerFindTaskByType(taskManager, 3,
+                policeai::kTaskComplexTreatAccidentType) ||
+            g_taskManagerFindTaskByType(taskManager, 3,
+                policeai::kTaskSimpleGiveCprType))
+        {
+            Toast("You are already performing CPR.");
+            return;
+        }
+
+        int targetHandle = -1;
+        void* accident = FindNearestNpcReviveAccident(player, targetHandle);
+        if (!accident || targetHandle < 0)
+        {
+            Toast("No eligible locally controlled dead NPC is within 3 metres.");
+            return;
+        }
+
+        g_npcReviveTargetHandle = targetHandle;
+        g_npcReviveAccident = accident;
+        g_npcReviveTask = nullptr;
+        g_npcReviveStartedAtMs = NowMs();
+        g_npcReviveNextAnimationCheckAtMs = 0;
+        g_npcReviveTaskIssuedAtMs = 0;
+        g_npcReviveLastTaskSeenAtMs = 0;
+        g_npcRevivePhase = NpcRevivePhase::LoadingAnimation;
+        *((uint8_t*)accident + sizeof(void*)) = 1;
+
+        ScriptCommand(0x04ED).S("MEDIC").Run();
+        WriteLog("INFO", "Reserved eligible nearby NPC for native CPR. player=%d target=%d accident=%p.",
+            playerHandle, targetHandle, accident);
+        Toast("Preparing the original GTA CPR animation.");
+#else
+        (void)player;
+        Toast("Native GTA CPR is supported on the verified ARM64 build only.");
+#endif
+    }
+
+    void UpdateNpcRevive(void* player, uint64_t now)
+    {
+        if (g_npcRevivePhase == NpcRevivePhase::Idle)
+            return;
+
+        void* target = g_npcReviveTargetHandle >= 0 && g_getPed
+            ? g_getPed(g_npcReviveTargetHandle) : nullptr;
+        if (!target || !g_getPedRef ||
+            g_getPedRef(target) != g_npcReviveTargetHandle ||
+            !g_npcReviveAccident ||
+            *reinterpret_cast<void**>(g_npcReviveAccident) != target)
+        {
+            WriteLog("WARN", "NPC CPR reservation ended because the target ped or native accident record is no longer valid. target=%d.",
+                g_npcReviveTargetHandle);
+            ResetNpcReviveState(false);
+            return;
+        }
+
+        if (*(float*)((uint8_t*)target + kPedHealth) > 0.0f)
+        {
+            WriteLog("INFO", "Native GTA CPR revived the nearby NPC. Releasing its accident reservation for future CPR requests. target=%d.", g_npcReviveTargetHandle);
+            ResetNpcReviveState(true);
+            Toast("NPC revived successfully.");
+            return;
+        }
+
+        if (g_npcRevivePhase == NpcRevivePhase::LoadingAnimation)
+        {
+#if defined(__aarch64__)
+            if (policeai::HasTimedOut(now, g_npcReviveStartedAtMs,
+                policeai::kNpcReviveAnimationLoadTimeoutMs))
+            {
+                ResetNpcReviveState(true);
+                Toast("CPR animation did not load. Try again.");
+                return;
+            }
+
+            if (player && now >= g_npcReviveNextAnimationCheckAtMs)
+            {
+                g_npcReviveNextAnimationCheckAtMs = now + 500;
+                const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+                const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+                const int8_t targetArea = *(int8_t*)((uint8_t*)target + kPedArea);
+                const float distanceSquared = DistanceSquared(
+                    PedPosition(player), PedPosition(target));
+                if (playerHandle < 0 ||
+                    *(float*)((uint8_t*)player + kPedHealth) <= 0.0f ||
+                    IsInVehicle(player) || playerArea != targetArea ||
+                    distanceSquared > policeai::kNpcReviveMaximumDistance *
+                        policeai::kNpcReviveMaximumDistance ||
+                    ScriptCommand(0x04AD).I(playerHandle).Run())
+                {
+                    ResetNpcReviveState(true);
+                    Toast("Stay within three metres of the NPC and remain on foot to perform CPR.");
+                    return;
+                }
+                if (EnsureAnimationLoaded("MEDIC"))
+                {
+                    if (!StartNativeNpcReviveTask(player, now))
+                    {
+                        ResetNpcReviveState(true);
+                        Toast("Could not start the native CPR task.");
+                    }
+                }
+            }
+#else
+            ResetNpcReviveState(true);
+#endif
+            return;
+        }
+
+#if defined(__aarch64__)
+        if (!player || !g_taskManagerFindTaskByType)
+            return;
+
+        constexpr int kPedIntelligenceOffset = 0x538;
+        void* intelligence = *reinterpret_cast<void**>(
+            (uint8_t*)player + kPedIntelligenceOffset);
+        if (!intelligence)
+            return;
+        void* taskManager = (uint8_t*)intelligence + 8;
+        void* activeTreatmentTask = g_taskManagerFindTaskByType(
+            taskManager, 3, policeai::kTaskComplexTreatAccidentType);
+        const bool treatmentActive = activeTreatmentTask == g_npcReviveTask;
+        const bool cprActive = g_taskManagerFindTaskByType(
+            taskManager, 3, policeai::kTaskSimpleGiveCprType) != nullptr;
+        if (treatmentActive || cprActive)
+        {
+            g_npcReviveLastTaskSeenAtMs = now;
+            return;
+        }
+
+        const uint64_t lastTaskTime = g_npcReviveLastTaskSeenAtMs
+            ? g_npcReviveLastTaskSeenAtMs : g_npcReviveTaskIssuedAtMs;
+        if (policeai::HasTimedOut(now, lastTaskTime,
+            policeai::kNpcReviveTaskStartGraceMs))
+        {
+            ResetNpcReviveState(true);
+            Toast("CPR was interrupted. You can try again.");
+        }
+#endif
     }
 
     bool PlayPlayerPhoneCallAnimation(void* player)
@@ -8146,7 +9653,7 @@ namespace
         const float twoPi = 6.2831853f;
         if (area == 0)
         {
-            const float radii[] = {12.0f, 14.0f, 16.0f, 18.0f, 20.0f};
+            const float radii[] = {14.0f, 18.0f, 22.0f, 26.0f, 28.0f};
             for (size_t attempt = 0; attempt < 8; ++attempt)
             {
                 const float angle = twoPi * static_cast<float>(squadSlot + attempt * std::max<size_t>(1, squadSize)) /
@@ -8259,7 +9766,7 @@ namespace
                 if (!officer || officer == targetPlayer ||
                     !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                    ScriptCommand(0x0118).I(handle).Run() ||
+                    ScriptCommand(0x0118).I(handle).Run() || IsDispatchCrewEnRoute(handle) ||
                     *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)targetPlayer + kPedArea) ||
                     (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
@@ -8268,8 +9775,11 @@ namespace
                 const float distanceSquared = DistanceSquared(officerPosition, PedPosition(targetPlayer));
                 if (!policeai::ShouldTeleportDistantOfficer(distanceSquared))
                 {
-                    if (distanceSquared <= policeai::kSafeTeleportMaxPlayerDistanceSquared)
-                        reservedTeleportPositions.push_back(officerPosition);
+                    // Reserve every officer's live position, not only officers
+                    // already within the landing ring. Otherwise a recovery can
+                    // place a distant squad member on top of a teammate who is
+                    // still approaching on foot.
+                    reservedTeleportPositions.push_back(officerPosition);
                     continue;
                 }
                 checkedDistantOfficer = true;
@@ -8486,6 +9996,14 @@ namespace
                         void* rawAttacker = g_getPed ? g_getPed(suspectHandle) : nullptr;
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = GetAttackerByHandle(suspectHandle, victimPed, allowVehicleAttacker);
+                        // The generic attacker validator excludes cops. Re-admit
+                        // only a live GTA cop actively targeting this player.
+                        if (!attacker && rawAttacker && g_getPedRef &&
+                            policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(rawAttacker)) &&
+                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
+                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
+                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            attacker = rawAttacker;
                         bool damageStillAttributed = attacker &&
                             ScriptCommand(0x051A).I(victimHandle).I(suspectHandle).Run();
                         if (allowVehicleAttacker && attacker && g_protectVehicleHandle >= 0)
@@ -8561,6 +10079,9 @@ namespace
                         int threatHandle = FindNearestAttacker(victimPed, 60.0f, &claimedThreats);
                         if (threatHandle < 0)
                             threatHandle = FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats);
+                        if (threatHandle < 0)
+                            threatHandle = FindNearestPoliceOfficerTargetingPed(
+                                protectedPed, 60.0f, claimedThreats);
                         if (threatHandle < 0 && assignment.suspectHandles.empty())
                             threatHandle = FindNearestRivalGangMember(victimPed, 45.0f, claimedThreats);
                         if (threatHandle < 0 ||
@@ -8647,6 +10168,12 @@ namespace
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = assignedThreatHandle >= 0
                             ? GetAttackerByHandle(assignedThreatHandle, victimPed, allowVehicleAttacker) : nullptr;
+                        if (!attacker && assignedThreatHandle >= 0 && rawAttacker && g_getPedRef &&
+                            policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(rawAttacker)) &&
+                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
+                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
+                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            attacker = rawAttacker;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(attacker)) &&
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
@@ -9067,12 +10594,12 @@ namespace
             : 0;
 
         // Native COP weapon skill selects GTA's colt_cop aiming and firing
-        // associations. Apply it to the player and every managed city police
-        // backup officer carrying the Colt .45, without changing other agencies.
+        // associations. Apply it to the LAPD1 player, precinct officers, and
+        // managed County Sheriff deputies carrying the Colt .45.
         const int pedModel = ped ? *(int16_t*)((uint8_t*)ped + kPedModel) : -1;
         const int pedHandle = ped && g_getPedRef ? g_getPedRef(ped) : -1;
         const bool isManagedLAPDOfficer = pedHandle >= 0 && IsOfficerHandle(pedHandle) &&
-            policeai::IsLAPDBackupPedModel(pedModel);
+            (policeai::IsLAPDBackupPedModel(pedModel) || policeai::IsRuralSheriffPedModel(pedModel));
         const bool isLAPD1Player = ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
             IsLAPD1Player(ped);
         if (g_enabled && g_colt45AnimationLoaded && weaponType == kColt45WeaponType &&
@@ -9080,7 +10607,7 @@ namespace
         {
             if (!g_coltCopSkillUseLogged)
             {
-                WriteLog("INFO", "LAPD1 player or managed precinct officer requested native COP Colt .45 skill 3 for default aiming and shooting animations.");
+                WriteLog("INFO", "LAPD1 player, precinct officer, or County Sheriff deputy requested native COP Colt .45 skill 3 for default aiming and shooting animations.");
                 g_coltCopSkillUseLogged = true;
             }
             return kColt45CopWeaponSkill;
@@ -9629,6 +11156,12 @@ namespace
 
     void HandleAction(int action, void* player)
     {
+        if (action == 30)
+        {
+            RequestNpcRevive(player);
+            return;
+        }
+
         const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         if (action == 0)
         {
@@ -9679,8 +11212,13 @@ namespace
         switch (action)
         {
             case 2:
+            {
+                const size_t queuedBefore = g_backupRequestQueue.size();
                 RequestBackup(player);
+                if (g_backupRequestQueue.size() > queuedBefore)
+                    RequestPoliceBikeBackup(player, true);
                 break;
+            }
             case 25:
                 RequestBackup(player, BackupAgency::SWAT);
                 break;
@@ -9689,9 +11227,6 @@ namespace
                 break;
             case 29:
                 RequestBackup(player, BackupAgency::Military);
-                break;
-            case 30:
-                RequestPoliceBikeBackup(player);
                 break;
             case 27:
                 RequestAirSupport(player);
@@ -10075,12 +11610,59 @@ namespace
         }
     }
 
+    void UpdateBackupVehicleBlips(uint64_t now)
+    {
+        if (now < g_nextBackupVehicleBlipScanMs)
+            return;
+        g_nextBackupVehicleBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
+
+        std::vector<int> candidates;
+        if (g_backupVehicleHandle >= 0 && policeai::IsBackupVehicleBlipModel(g_backupVehicleModel) &&
+            g_getVehicle && g_getVehicle(g_backupVehicleHandle))
+            candidates.push_back(g_backupVehicleHandle);
+
+        for (auto it = g_backupVehicleBlips.begin(); it != g_backupVehicleBlips.end();)
+        {
+            if (std::find(candidates.begin(), candidates.end(), it->vehicleHandle) == candidates.end())
+            {
+                RemoveBackupOfficerBlip(it->blipHandle);
+                it = g_backupVehicleBlips.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        for (int handle : candidates)
+        {
+            const auto existing = std::find_if(g_backupVehicleBlips.begin(), g_backupVehicleBlips.end(),
+                [handle](const BackupVehicleBlip& entry) { return entry.vehicleHandle == handle; });
+            if (existing != g_backupVehicleBlips.end())
+                continue;
+
+            int blip = -1;
+            ScriptCommand(0x0186).I(handle).Out(&blip).Run(); // ADD_BLIP_FOR_CAR, also supports boats
+            if (blip < 0)
+                continue;
+            ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor).Run();
+            ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale).Run();
+            ScriptCommand(0x018B).I(blip).I(3).Run();
+            g_backupVehicleBlips.push_back({handle, blip});
+            WriteLog("INFO", "Created local radar blip for Coast Guard Predator. vehicle=%d blip=%d.", handle, blip);
+        }
+    }
+
     void ClearBackupOfficerBlips()
     {
         for (const BackupOfficerBlip& entry : g_backupOfficerBlips)
             RemoveBackupOfficerBlip(entry.blipHandle);
+        for (const BackupVehicleBlip& entry : g_backupVehicleBlips)
+            RemoveBackupOfficerBlip(entry.blipHandle);
         g_backupOfficerBlips.clear();
+        g_backupVehicleBlips.clear();
         g_nextBackupBlipScanMs = 0;
+        g_nextBackupVehicleBlipScanMs = 0;
     }
 
     void GameThreadTick()
@@ -10099,6 +11681,7 @@ namespace
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
+        UpdateNpcRevive(player, NowMs());
         // Actions can create timed tasks using NowMs(). Refresh the tick time
         // after processing them so every scheduler sees a timestamp that is
         // not older than the work just queued in this same frame.
@@ -10108,6 +11691,7 @@ namespace
         UpdatePoliceAI(updateNow);
         UpdateTaskRecordDiagnostics(updateNow);
         UpdateBackupOfficerBlips(updateNow);
+        UpdateBackupVehicleBlips(updateNow);
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
         UpdateAirSupport(player, updateNow);
@@ -10249,12 +11833,26 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+        g_pedSetCharCreatedBy = Resolve<PedSetCharCreatedByFn>("_ZN4CPed16SetCharCreatedByEh");
 #if defined(__aarch64__)
         // These read-only task accessors and layouts are verified against SA:COOP's
         // GTA SA Android 2.11.311 ARM64 reference. ARMv7 deliberately stays damage-only.
         g_pedGetTaskUseGun = Resolve<PedGetTaskUseGunFn>("_ZNK16CPedIntelligence13GetTaskUseGunEv");
         g_pedGetTaskFighting = Resolve<PedGetTaskFightingFn>("_ZNK16CPedIntelligence15GetTaskFightingEv");
         g_taskManagerFindActiveTaskByType = Resolve<TaskManagerFindActiveTaskByTypeFn>("_ZNK12CTaskManager20FindActiveTaskByTypeEi");
+        g_taskManagerFindTaskByType = Resolve<TaskManagerFindTaskByTypeFn>("_ZNK12CTaskManager14FindTaskByTypeEii");
+        g_taskOperatorNew = Resolve<TaskOperatorNewFn>("_ZN5CTasknwEm");
+        g_taskManagerSetTask = Resolve<TaskManagerSetTaskFn>("_ZN12CTaskManager7SetTaskEP5CTaskib");
+        g_accidentManagerGetInstance = Resolve<AccidentManagerGetInstanceFn>("_Z18GetAccidentManagerv");
+        g_accidentManagerReportAccident = Resolve<AccidentManagerReportAccidentFn>("_ZN16CAccidentManager14ReportAccidentEP4CPed");
+        g_accidentManagerGetNearestFreeAccidentExceptThisOne =
+            Resolve<AccidentManagerGetNearestFreeAccidentExceptThisOneFn>(
+                "_ZN16CAccidentManager35GetNearestFreeAccidentExceptThisOneERK7CVectorP9CAccidentb");
+        g_treatAccidentTaskConstructor =
+            Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC1EP9CAccident");
+        if (!g_treatAccidentTaskConstructor)
+            g_treatAccidentTaskConstructor =
+                Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC2EP9CAccident");
 #endif
         WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
             g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
@@ -10266,6 +11864,14 @@ namespace
             g_pedGetTaskFighting ? "ready" : "unavailable",
             g_pedGetTaskUseGun ? "ready" : "unavailable",
             g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
+        WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s find_task_by_type=%s accident_manager=%s report_accident=%s created_by_setter=%s treat_accident_task=%s.",
+            g_taskOperatorNew ? "ready" : "unavailable",
+            g_taskManagerSetTask ? "ready" : "unavailable",
+            g_taskManagerFindTaskByType ? "ready" : "unavailable",
+            g_accidentManagerGetInstance ? "ready" : "unavailable",
+            g_accidentManagerReportAccident ? "ready" : "unavailable",
+            g_pedSetCharCreatedBy ? "ready" : "unavailable",
+            g_treatAccidentTaskConstructor ? "ready" : "unavailable");
 #endif
 #if defined(__aarch64__)
         // These guards use field offsets verified from the exact 2.11.311 ARM64

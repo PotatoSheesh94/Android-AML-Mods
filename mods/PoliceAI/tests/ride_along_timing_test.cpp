@@ -47,7 +47,56 @@ int main()
     assert(policeai::IsLAPDBackupPedModel(280));
     assert(policeai::IsLAPDBackupPedModel(281));
     assert(policeai::IsLAPDBackupPedModel(282));
+    assert(policeai::kLAPDMotorOfficerPedModel == 284);
+    assert(policeai::kMotorcycleBackupMinimumVehicleSeparation == 22.0f);
+    assert(policeai::IsSeparatedMotorcycleBackupSpawn(false, 0.0f));
+    assert(policeai::IsSeparatedMotorcycleBackupSpawn(true, 22.0f * 22.0f));
+    assert(!policeai::IsSeparatedMotorcycleBackupSpawn(true, 21.9f * 21.9f));
+    assert(policeai::kMotorcycleBackupFollowStopDistance == 18.0f);
+
+    // NPC revival only accepts a nearby dead NPC in the same area. Player
+    // entities, managed backup officers, and vehicle occupants are excluded.
+    assert(policeai::IsNpcReviveCandidate(0.0f, true, true, false, false, false));
+    assert(policeai::IsNpcReviveCandidate(1.0f * 1.0f, true, true, false, false, false));
+    assert(policeai::IsNpcReviveCandidate(2.5f * 2.5f, true, true, false, false, false));
+    assert(!policeai::IsNpcReviveCandidate(3.01f * 3.01f, true, true, false, false, false));
+    assert(!policeai::IsNpcReviveCandidate(1.0f, false, true, false, false, false));
+    assert(!policeai::IsNpcReviveCandidate(1.0f, true, false, false, false, false));
+    assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, true, false, false));
+    assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, false, true, false));
+    assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, false, false, true));
+    assert(policeai::ShouldDismountMotorcycleOfficer(18.0f * 18.0f, false));
+    assert(policeai::ShouldDismountMotorcycleOfficer(10.0f * 10.0f, false));
+    assert(!policeai::ShouldDismountMotorcycleOfficer(18.1f * 18.1f, false));
+    assert(!policeai::ShouldDismountMotorcycleOfficer(0.0f, true));
+    assert(policeai::IsLAPDBackupPedModel(policeai::kLAPDMotorOfficerPedModel));
     assert(!policeai::IsLAPDBackupPedModel(285));
+
+    assert(policeai::SelectLAPDBackupDispatchType(false, false, 1) ==
+        policeai::LAPDBackupDispatchType::Precinct);
+    assert(policeai::SelectLAPDBackupDispatchType(false, false, 0) ==
+        policeai::LAPDBackupDispatchType::RuralSheriff);
+    assert(policeai::SelectLAPDBackupDispatchType(true, false, 0) ==
+        policeai::LAPDBackupDispatchType::CoastGuard);
+    assert(policeai::SelectLAPDBackupDispatchType(false, true, 1) ==
+        policeai::LAPDBackupDispatchType::CoastGuard);
+    const auto sheriffDispatch = policeai::GetLAPDBackupDispatchProfile(
+        policeai::LAPDBackupDispatchType::RuralSheriff, 0);
+    const auto coastGuardDispatch = policeai::GetLAPDBackupDispatchProfile(
+        policeai::LAPDBackupDispatchType::CoastGuard, 2);
+    const auto ruralCoastGuardDispatch = policeai::GetLAPDBackupDispatchProfile(
+        policeai::LAPDBackupDispatchType::CoastGuard, 0);
+    assert(sheriffDispatch.pedModel == 283 && sheriffDispatch.vehicleModel == 599);
+    assert(sheriffDispatch.officerCount == 4);
+    assert(coastGuardDispatch.pedModel == 281 && coastGuardDispatch.vehicleModel == 430);
+    assert(coastGuardDispatch.officerCount == 2);
+    assert(ruralCoastGuardDispatch.pedModel == 283 && ruralCoastGuardDispatch.vehicleModel == 430);
+    assert(ruralCoastGuardDispatch.officerCount == 2);
+    assert(policeai::IsRuralSheriffPedModel(283));
+    assert(!policeai::IsRuralSheriffPedModel(288));
+    assert(policeai::IsCoastGuardPredatorModel(430));
+    assert(!policeai::IsCoastGuardPredatorModel(599));
+
 
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
@@ -93,6 +142,12 @@ int main()
     assert(!ShouldRecoverStalledResponseVehicle(7999, 1000, 10000.0f, 0.0f));
     assert(ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f));
     using policeai::ResponseCruiseSpeed;
+    assert(policeai::TrafficFlowSpeed(0.0f, 15.0f) == 14.0f);
+    assert(policeai::CreepPastSpeed(0.0f, 1999) == 0.0f);
+    assert(policeai::CreepPastSpeed(0.0f, 2000) == 8.0f);
+    assert(policeai::CornerSpeed(40.0f, 120.0f, 20.0f) == 12.0f);
+    assert(policeai::CornerSpeed(40.0f, 60.0f, 20.0f) == 20.0f);
+    assert(policeai::CornerSpeed(40.0f, 120.0f, 80.0f) == 40.0f);
     assert(ResponseCruiseSpeed(10000.0f, 0) == 38.0f);
     assert(ResponseCruiseSpeed(10000.0f, 1) == 24.0f);
     assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);
@@ -160,26 +215,27 @@ int main()
     using policeai::kSafeTeleportMaxPlayerDistanceSquared;
     using policeai::kSafeTeleportSquadSpacingSquared;
     using policeai::kDistantOfficerTeleportCooldownMs;
-    assert(kFollowTeleportDistanceSquared == 150.0f * 150.0f);
+    assert(kFollowTeleportDistanceSquared == 250.0f * 250.0f);
     assert(!ShouldTeleportDistantOfficer(0.0f));
-    assert(!ShouldTeleportDistantOfficer(149.0f * 149.0f));
-    assert(!ShouldTeleportDistantOfficer(150.0f * 150.0f));
-    assert(ShouldTeleportDistantOfficer(151.0f * 151.0f));
-    assert(IsSafeSquadTeleportLanding(12.0f * 12.0f, true));
-    assert(IsSafeSquadTeleportLanding(24.0f * 24.0f, true));
-    assert(!IsSafeSquadTeleportLanding(11.9f * 11.9f, true));
-    assert(!IsSafeSquadTeleportLanding(24.1f * 24.1f, true));
+    assert(!ShouldTeleportDistantOfficer(200.0f * 200.0f));
+    assert(!ShouldTeleportDistantOfficer(249.0f * 249.0f));
+    assert(!ShouldTeleportDistantOfficer(250.0f * 250.0f));
+    assert(ShouldTeleportDistantOfficer(251.0f * 251.0f));
+    assert(IsSafeSquadTeleportLanding(14.0f * 14.0f, true));
+    assert(IsSafeSquadTeleportLanding(28.0f * 28.0f, true));
+    assert(!IsSafeSquadTeleportLanding(13.9f * 13.9f, true));
+    assert(!IsSafeSquadTeleportLanding(28.1f * 28.1f, true));
     assert(!IsSafeSquadTeleportLanding(16.0f * 16.0f, false));
-    assert(kSafeTeleportMinPlayerDistanceSquared == 144.0f);
-    assert(kSafeTeleportMaxPlayerDistanceSquared == 576.0f);
-    assert(kSafeTeleportSquadSpacingSquared == 49.0f);
-    assert(kDistantOfficerTeleportCooldownMs == 8000);
-    assert(policeai::IsSafeInteriorSquadTeleportLanding(4.5f * 4.5f, true));
-    assert(policeai::IsSafeInteriorSquadTeleportLanding(10.0f * 10.0f, true));
-    assert(!policeai::IsSafeInteriorSquadTeleportLanding(4.4f * 4.4f, true));
-    assert(!policeai::IsSafeInteriorSquadTeleportLanding(10.1f * 10.1f, true));
+    assert(kSafeTeleportMinPlayerDistanceSquared == 196.0f);
+    assert(kSafeTeleportMaxPlayerDistanceSquared == 784.0f);
+    assert(kSafeTeleportSquadSpacingSquared == 100.0f);
+    assert(kDistantOfficerTeleportCooldownMs == 30000);
+    assert(policeai::IsSafeInteriorSquadTeleportLanding(5.0f * 5.0f, true));
+    assert(policeai::IsSafeInteriorSquadTeleportLanding(12.0f * 12.0f, true));
+    assert(!policeai::IsSafeInteriorSquadTeleportLanding(4.9f * 4.9f, true));
+    assert(!policeai::IsSafeInteriorSquadTeleportLanding(12.1f * 12.1f, true));
     assert(!policeai::IsSafeInteriorSquadTeleportLanding(7.0f * 7.0f, false));
-    assert(policeai::kSafeInteriorTeleportSquadSpacingSquared == 3.5f * 3.5f);
+    assert(policeai::kSafeInteriorTeleportSquadSpacingSquared == 6.0f * 6.0f);
 
     // Follow footsteps is issued once, not replaced with repeated coordinate movement.
     using policeai::ShouldIssueFollowFootsteps;
@@ -223,10 +279,15 @@ int main()
     assert(policeai::kBackupOfficerBlipColor == 2);
     assert(policeai::kBackupOfficerBlipScale == 2);
     assert(policeai::IsBackupOfficerBlipModel(280));
+    assert(policeai::IsBackupOfficerBlipModel(281));
+    assert(policeai::IsBackupOfficerBlipModel(282));
+    assert(policeai::IsBackupOfficerBlipModel(283));
+    assert(policeai::IsBackupOfficerBlipModel(284));
     assert(policeai::IsBackupOfficerBlipModel(285));
     assert(policeai::IsBackupOfficerBlipModel(286));
     assert(policeai::IsBackupOfficerBlipModel(287));
-    assert(!policeai::IsBackupOfficerBlipModel(281));
+    assert(!policeai::IsBackupOfficerBlipModel(279));
+    assert(!policeai::IsBackupOfficerBlipModel(288));
 
     // Maverick target acquisition preserves damage-attributed and occupied vehicle handles.
     assert(policeai::kAirSupportThreatScanRadius == 80.0f);

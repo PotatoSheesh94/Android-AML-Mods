@@ -52,10 +52,13 @@ jobs:
           test -f mods/PoliceAI/include/officer_combat_policy.h
           test -f mods/PoliceAI/include/shared_protection_policy.h
           test -f mods/PoliceAI/include/backup_blip_policy.h
+          test -f mods/PoliceAI/tests/backup_blip_policy_test.cpp
           test -f mods/PoliceAI/include/collision_suppression_policy.h
           test -f mods/PoliceAI/include/native_crash_guard_policy.h
           test -f mods/PoliceAI/include/scripted_task_guard.h
           test -f mods/PoliceAI/include/shared_squad_lifecycle.h
+          test -f mods/PoliceAI/include/npc_revive_ownership_policy.h
+          test -f mods/PoliceAI/tests/npc_revive_ownership_test.cpp
           test -f mods/PoliceAI/tests/scripted_task_guard_test.cpp
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/include/backup_request_policy.h
@@ -98,6 +101,142 @@ jobs:
             mods/PoliceAI/tests/scripted_task_guard_test.cpp \
             -o build/tests/policeai-scripted-task-guard-test
           ./build/tests/policeai-scripted-task-guard-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/npc_revive_ownership_test.cpp \
+            -o build/tests/policeai-npc-revive-ownership-test
+          ./build/tests/policeai-npc-revive-ownership-test
+
+      - name: Run Police AI regional backup blip regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tests
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/backup_blip_policy_test.cpp \
+            -o build/tests/policeai-backup-blip-policy-test
+          ./build/tests/policeai-backup-blip-policy-test
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          policy = open("mods/PoliceAI/include/backup_blip_policy.h", encoding="utf-8").read()
+          assert "model == 281" in policy and "model == 282" in policy, "SFPD and LVPD models must receive backup radar blips"
+          assert "model == 283" in policy and "model == 284" in policy, "Sheriff and Motor Division officers must retain radar blips"
+          assert "IsBackupVehicleBlipModel" in policy and "return model == 430" in policy, "Coast Guard Predator must have a vehicle blip policy"
+          assert "ScriptCommand(0x0186).I(handle).Out(&blip).Run()" in source, "Predator must receive a vehicle radar blip"
+          assert "UpdateBackupVehicleBlips(updateNow)" in source, "Predator vehicle blips must be updated every game tick"
+          bike_start = source.index("void UpdatePoliceBikeBackup")
+          bike_end = source.index("void UpdatePoliceBikeEscort", bike_start)
+          bike = source[bike_start:bike_end]
+          assert "g_backupVehicleHandle == g_policeBikePreviousBackupVehicleHandle" in bike, "Motorcycle must wait for the new Call Backup cruiser"
+          assert "g_pendingBackup > 0" not in bike and "!g_backupRequestQueue.empty()" not in bike, "Motorcycle must not wait for the cruiser response to finish"
+          assert "g_backupVehicleModel == kLAPDCruiserModel" in bike, "Motorcycle companion must be paired with an LAPD cruiser"
+          assert "referenceVehicleHandle = g_backupVehicleHandle" in bike, "Motorcycle must use the active cruiser as its spawn reference"
+          assert "referenceVehicleHandle, spawn, heading" in bike, "Motorcycle spawn must be resolved relative to the cruiser"
+          spawn_start = source.index("bool FindMotorcycleBackupRoadSpawn")
+          spawn_end = source.index("void RequestPoliceBikeBackup", spawn_start)
+          spawn = source[spawn_start:spawn_end]
+          assert "nearbyRadii" in spawn and "preferredDistance = hasReferenceVehicle ? 28.0f" in spawn, "Motorcycle must spawn on a nearby road node beside the cruiser"
+          boat_start = source.index("void UpdateCoastGuardPredatorBoat")
+          boat_end = source.index("void UpdateBackupSpawning", boat_start)
+          boat = source[boat_start:boat_end]
+          assert "kBoatArrivalRadius = 24.0f" in boat, "Predator arrival must use a close horizontal player radius"
+          assert "targetDistanceSquared" in boat and "playerDistanceSquared" in boat, "Predator arrival must use horizontal distance"
+          assert "ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f)" in boat, "Predator must stop at arrival"
+          assert "IssueBackupArrivalExitTasks(boat)" in boat, "Coast Guard crew must receive the guarded native disembark task"
+          assert "crewStillAboard" in boat and "crewTemporarilyUnavailable" in boat, "Boat cleanup must wait for confirmed crew disembarkation"
+          assert "F(12.0f)" in boat, "Predator approach speed must be reduced to prevent overshooting"
+          assert "if (!playerInWater && !playerInBoat)" not in boat, "Predator must still approach a player standing on the shoreline"
+          print("Police AI regional radar blips and Coast Guard Predator arrival/disembark contracts passed.")
+          PY
+
+      - name: Verify remote-player backup response against hostile GTA police
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          start = source.index("int FindNearestPoliceOfficerTargetingPed")
+          end = source.index("int FindNearestTaskTargetingPed", start)
+          police_scan = source[start:end]
+          assert "kCopPedType" in police_scan, "Only original GTA cop ped types may enter the police-threat path"
+          assert "IsPedTaskTargetingPed(candidate, protectedTarget)" in police_scan, "Police must be actively targeting the assigned player"
+          assert "IsSaCoopPlayerCopy(candidate)" in police_scan and "IsOfficerHandle(candidateHandle)" in police_scan, "Remote players and managed backup must never become targets"
+          assert "FindNearestPoliceOfficerTargetingPed" in source[source.index("for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)", source.index("void ApplyMode")):], "Shared player protection must scan for hostile GTA police"
+          assert "IsPedTaskTargetingPed(rawAttacker, protectedPed)" in source, "Police targets must be revalidated before retaining and issuing combat tasks"
+          print("Remote-player hostile police defense source contracts passed.")
+          PY
+
+      - name: Verify Police AI native NPC CPR revival contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '"Revive NPC"' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -Fq '29, 30' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
+          grep -Fq '_ZN25CTaskComplexTreatAccidentC1EP9CAccident' mods/PoliceAI/main.cpp
+          grep -Fq 'using TreatAccidentTaskConstructorFn = void (*)(void*, void*)' mods/PoliceAI/main.cpp
+          grep -Fq '"_Z18GetAccidentManagerv"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN16CAccidentManager14ReportAccidentEP4CPed"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN16CAccidentManager35GetNearestFreeAccidentExceptThisOneERK7CVectorP9CAccidentb"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZNK12CTaskManager14FindTaskByTypeEii"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN12CTaskManager7SetTaskEP5CTaskib"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN25CTaskComplexTreatAccidentC1EP9CAccident"' mods/PoliceAI/main.cpp
+          ! grep -Fq 'ChangeTaskInSlot' mods/PoliceAI/main.cpp
+          ! grep -Fq '_ZN16CAccidentManager11GetInstanceEv' mods/PoliceAI/main.cpp
+          grep -Fq 'CAccidentManager' mods/PoliceAI/main.cpp
+          grep -Fq 'ScriptCommand(0x04ED).S("MEDIC")' mods/PoliceAI/main.cpp
+          grep -Fq 'kNpcReviveMaximumDistance = 3.0f' mods/PoliceAI/include/backup_request_policy.h
+          grep -Fq 'kPedCreatedBy = 0x548' mods/PoliceAI/main.cpp
+          grep -Fq 'IsLocallyReviveablePed(createdBy, managedOfficer)' mods/PoliceAI/main.cpp
+          grep -Fq 'candidate.createdBy' mods/PoliceAI/main.cpp
+          grep -Fq 'IsNpcReviveCandidate' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'UpdateNpcRevive(player, NowMs())' mods/PoliceAI/main.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("mods/PoliceAI/main.cpp").read_text()
+          overlay = Path("mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java").read_text()
+          start = source.index("void HandleAction(int action, void* player)")
+          end = source.index("void ProcessActionQueue", start)
+          action = source[start:end]
+          assert action.index("if (action == 30)") < action.index("if (!g_enabled || !IsLAPD1Player(player))"), "Revive NPC must not require Police AI or a backup team"
+          revive = source[source.index("void RequestNpcRevive"):source.index("void UpdateNpcRevive")]
+          assert "IsInVehicle(player)" in revive, "CPR must require the player to be on foot"
+          assert "distanceSquared > policeai::kNpcReviveMaximumDistance" in source, "The player must remain within the close CPR radius while MEDIC animations load"
+          assert "FindNearestNpcReviveAccident" in revive, "The button must select a nearby native accident record"
+          finder = source[source.index("void* FindNearestNpcReviveAccident"):source.index("bool StartNativeNpcReviveTask")]
+          assert "std::sort(candidates.begin(), candidates.end()" in finder, "CPR must consider the closest dead NPC first"
+          assert "g_accidentManagerReportAccident(manager, ped)" in finder, "Each candidate must be registered with GTA's native accident manager"
+          assert "dead_nearby=%zu rejected_script_or_mirror=%zu locally_eligible=%zu" in finder, "CPR diagnostics must distinguish mirrored/script peds from local corpses"
+          assert "IsLocallyReviveablePed(createdBy, managedOfficer)" in finder, "CPR must reject remote SA:COOP mirror peds and non-local script peds"
+          assert "g_pedSetCharCreatedBy(ped, candidate.createdBy)" in finder, "Temporary creator-type changes must restore the exact original value"
+          assert "IssueBackupArrivalExitTasks" in source and "now + 4500" in source, "Backup officers still seated after arrival must receive a retry"
+          assert "Retrying backup disembarkation for officers still seated" in source, "Disembark retries must be observable in the log"
+          ambient = source[source.index("void UpdateAmbientPoliceDefense"):source.index("void UpdateAutomaticPlayerDefense")]
+          assert "FindNearestAttacker(protectedPed, 55.0f)" in ambient, "Ambient patrols must respond to confirmed attacks on the protected player"
+          assert "kCopPedType" in ambient and "IsOfficerHandle(officerHandle)" in ambient, "Only real ambient police peds, not managed backups, should enter this response"
+          assert "kAmbientPoliceResponseRadiusSquared = 4900.0f" in ambient, "Ambient police response must remain local to the attacked player"
+          assert 'ScriptCommand(0x0633).I(officerHandle).Run()' in ambient, "Patrol car and motorcycle officers must dismount before engaging"
+          assert 'ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)' in ambient, "Ambient officers must use GTA's bounded native defensive shooting task"
+          assert "g_lastAmbientPoliceDefenseScanMs" in source, "Ambient police response must be throttled"
+          assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
+          assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
+          assert "if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))" not in source, "Do not inspect a constructor return register as a success pointer"
+          assert "g_accidentManagerReportAccident" in source, "Use GTA's native accident registration"
+          assert "NativeAccidentRecordLayout" in source and "accidents[slot].healed = 0" in source, "Use verified native accident records and clear healed state when a previously revived ped dies again"
+          assert "g_pedSetCharCreatedBy(ped, 1)" in source and "g_pedSetCharCreatedBy(ped, candidate.createdBy)" in source, "Temporarily register managed backup officers as game-created and restore their exact original creator type"
+          assert "g_taskManagerSetTask(taskManager, task, kPrimaryTaskSlot, false)" in source, "Install the native task through GTA's verified SetTask API"
+          assert "g_taskManagerChangeTaskInSlot" not in source, "Do not call a nonexistent task-manager export"
+          assert "g_taskManagerFindTaskByType" in source, "Monitor the CPR task in its exact primary task slot"
+          assert 'ScriptCommand(0x04ED).S("MEDIC")' in revive, "Load GTA's original MEDIC CPR animation block"
+          assert "SetCharHealth" not in revive and "SET_CHAR_HEALTH" not in revive, "Do not fake revival by directly changing health"
+          assert "UpdateNpcRevive(player, NowMs())" in source, "The CPR task lifecycle must be monitored"
+          reset = source[source.index("void ResetNpcReviveState"):source.index("#if defined(__aarch64__)", source.index("void ResetNpcReviveState"))]
+          assert "if (target && target == accidentTarget)" in reset and "kPedHealth" not in reset, "Release the native accident reservation even after the target has been revived"
+          success_at = source.index('WriteLog("INFO", "Native GTA CPR revived the nearby NPC.')
+          success = source[success_at:success_at + 500]
+          assert "ResetNpcReviveState(true)" in success, "Successful CPR must release the accident record so the same ped can be revived again"
+          assert "29, 30" in overlay, "The Revive NPC action must be registered in the overlay"
+          print("Police AI native NPC CPR revival contract passed.")
+          PY
 
       - name: Verify Police AI mission cutscene backup persistence
         shell: bash
@@ -126,7 +265,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'kFollowTeleportDistanceSquared = 150.0f * 150.0f' mods/PoliceAI/include/backup_teleport_policy.h
+          grep -Fq 'kFollowTeleportDistanceSquared = 250.0f * 250.0f' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'kSafeInteriorTeleportSquadSpacingSquared' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'IsSafeInteriorSquadTeleportLanding' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
@@ -152,6 +291,8 @@ jobs:
           assert "g_mode == OfficerMode::Protect" in recovery
           assert "IsInVehicle(targetPlayer)" in recovery
           assert "kDistantOfficerTeleportCooldownMs" in recovery
+          assert "reservedTeleportPositions.push_back(officerPosition)" in recovery
+          assert "Reserve every officer" in recovery
           assert "reservedTeleportPositions" in recovery
           landing_start = source.index("bool FindSafeSharedSquadTeleportPosition")
           landing_end = source.index("void RecoverDistantSharedSquadOfficers", landing_start)
@@ -161,7 +302,7 @@ jobs:
           assert "kSafeTeleportMinPlayerDistanceSquared" not in landing or "IsSafeSquadTeleportLanding" in landing
           assert "reservedPositions" in landing and "kSafeTeleportSquadSpacingSquared" in landing
           assert "IsInVehicle(targetPlayer)" in landing
-          assert "12.0f, 14.0f, 16.0f, 18.0f, 20.0f" in landing
+          assert "14.0f, 18.0f, 22.0f, 26.0f, 28.0f" in landing
           print("Police AI distant and separated per-player recovery contract passed.")
           PY
 
@@ -463,7 +604,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.101' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.118' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -534,7 +675,7 @@ jobs:
           fi
           grep -Fq 'FindNearestAttacker(protectedPed, 55.0f, &claimedTargets)' mods/PoliceAI/main.cpp
           grep -Fq 'FindAirSupportThreat(player, suspectVehicleHandle)' mods/PoliceAI/main.cpp
-          grep -Fq 'requested = policeai::kLAPDBackupOfficerCount' mods/PoliceAI/main.cpp
+          grep -Fq 'requested = policeai::GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount' mods/PoliceAI/main.cpp
           grep -Fq 'Officer self-defense activated.' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
@@ -1084,8 +1225,8 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.101" in source, "Police AI version must be 0.9.101"
-          assert "kLAPDBackupOfficerCount" in source, "LAPD backup must request a four-officer detail"
+          assert "0.9.118" in source, "Police AI version must be 0.9.118"
+          assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
           assert "kSFPDModel = 281" in source and "kLVPDModel = 282" in source, "San Fierro and Las Venturas officer models must be declared"
@@ -1096,9 +1237,36 @@ jobs:
           assert "ScriptCommand(0x0634).I(handle).I(assignedThreatHandle)" in source, "LAPD officers must retain native GTA shooting tasks"
           assert "g_colt45AnimationLoaded" in source and "COLT45" in source, "COP shooting associations must wait for the original COLT45 animation block"
           assert "GetLAPDBackupCityProfile" in source, "LAPD backup city profiles must be selected from player coordinates"
-          assert "kPoliceBikeModel = 523" in source, "Police motorcycle backup must use the GTA HPV-1000"
-          assert "RequestPoliceBikeBackup(player)" in source, "Police bike backup action must be wired"
+          assert "SelectLAPDBackupDispatchType" in source, "LAPD calls must select precinct, rural Sheriff, or Coast Guard response"
+          assert "ScriptCommand(0x04AD)" in source and "ScriptCommand(0x04A7)" in source, "Water and boat states must be detected with native GTA opcodes"
+          dispatch_policy = open("mods/PoliceAI/include/backup_request_policy.h", encoding="utf-8").read()
+          assert "kCountySheriffPedModel = 283" in dispatch_policy and "kRangerVehicleModel = 599" in dispatch_policy, "Rural backup must use the County Sheriff and Ranger models"
+          assert "kPredatorModel = 430" in source, "Water backup must use the Predator police boat"
+          assert "ScriptCommand(0x092E)" in source, "Predator spawn positions must be validated against native water height"
+          assert "ScriptCommand(0x02D3)" in source and "ScriptCommand(0x02DB)" in source, "Predator boats must use native boat navigation and cruise speed"
+          assert "SpawnCoastGuardPredatorBackup" in source and "UpdateCoastGuardPredatorBoat" in source, "Coast Guard spawning and boat-follow updates must be connected"
+          assert "policeai::IsRuralSheriffPedModel(pedModel)" in source, "Sheriff deputies must be recognized as managed police officers"
+          assert "kPoliceBikeModel = 523" in source, "Motor Division backup must use the GTA HPV-1000"
+          assert "kMotorOfficerPedModel = 284" in source, "Motor Division must use the original LAPDM1 motor officer skin"
+          assert "RequestPoliceBikeBackup(player, true)" in source, "CALL BACKUP must include the Motor Division response"
+          assert "case 30:" not in source, "The separate police bike action must be removed"
+          policy = open("mods/PoliceAI/include/backup_request_policy.h", encoding="utf-8").read()
+          overlay = open("mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java", encoding="utf-8").read()
+          assert "POLICE BIKE BACKUP" not in overlay, "The overlay must not expose a separate bike backup button"
+          assert '"CALL BACKUP"' in overlay, "The unified backup button must remain available"
           assert "UpdatePoliceBikeBackup(player, now)" in source, "Police bike backup must be processed by the update loop"
+          assert "FindMotorcycleBackupRoadSpawn" in source, "Motorcycle spawn must use a separate road node from the patrol car"
+          assert "UpdatePoliceBikeEscort(player, now)" in source, "Motorcycle must use its independent persistent escort controller"
+          bike_escort_start = source.index("void UpdatePoliceBikeEscort")
+          bike_escort_end = source.index("bool GetWaterHeightAtCoords", bike_escort_start)
+          bike_escort = source[bike_escort_start:bike_escort_end]
+          assert "ScriptCommand dismountCommand(0x05CD)" in bike_escort, "Motor officer must receive native TASK_LEAVE_CAR on arrival"
+          assert "g_policeBikeDismounted" in bike_escort and "GetPedVehicleHandle" in bike_escort, "Motor officer dismount must be confirmed by vehicle occupancy"
+          assert "dismountCommand.WasAccepted()" in bike_escort, "Motor officer dismount must only track accepted task commands"
+          assert "ShouldDismountMotorcycleOfficer(distanceSquared" in bike_escort, "Motor officer must use the tested arrival-radius policy"
+          assert "ShouldDismountMotorcycleOfficer" in policy, "Motorcycle arrival dismount threshold must be policy-tested"
+          assert "g_convoyCruisers.push_back({officerHandle, bikeHandle" not in source, "Motorcycle must not enter the cruiser convoy cleanup path"
+          assert "kMotorcycleBackupMinimumVehicleSeparation" in policy, "Motorcycle spawn separation must be policy-tested"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
