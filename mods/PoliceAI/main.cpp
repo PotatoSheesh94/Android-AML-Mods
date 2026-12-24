@@ -534,6 +534,7 @@ namespace
     std::vector<int> g_followFootstepsIssuedHandles;
     std::vector<FollowMovementState> g_followMovementStates;
     std::vector<int> g_protectTaskIssuedHandles;
+    std::vector<int> g_ambientPoliceDismountingHandles;
     std::vector<uint64_t> g_protectTaskIssuedAtMs;
     std::vector<TaskCommandStamp> g_taskCommandStamps;
     uint64_t g_lastTaskRecordDiagnosticMs = 0;
@@ -8575,6 +8576,26 @@ namespace
             if (!selectedThreat)
                 continue;
 
+            const auto dismountState = std::find(
+                g_ambientPoliceDismountingHandles.begin(),
+                g_ambientPoliceDismountingHandles.end(), officerHandle);
+            if (!IsInVehicle(officer) && dismountState !=
+                    g_ambientPoliceDismountingHandles.end())
+            {
+                g_ambientPoliceDismountingHandles.erase(dismountState);
+                const auto issued = std::find(g_protectTaskIssuedHandles.begin(),
+                    g_protectTaskIssuedHandles.end(), officerHandle);
+                if (issued != g_protectTaskIssuedHandles.end())
+                {
+                    const size_t issuedIndex = static_cast<size_t>(
+                        issued - g_protectTaskIssuedHandles.begin());
+                    g_protectTaskIssuedHandles.erase(issued);
+                    if (issuedIndex < g_protectTaskIssuedAtMs.size())
+                        g_protectTaskIssuedAtMs.erase(
+                            g_protectTaskIssuedAtMs.begin() + issuedIndex);
+                }
+            }
+
             if (!ShouldIssueProtectTaskForOfficer(officerHandle, now))
                 continue;
 
@@ -8583,6 +8604,10 @@ namespace
                 // Patrol cars and model 284 motorcycle officers dismount to
                 // engage on foot instead of remaining passive in their seats.
                 ScriptCommand(0x0633).I(officerHandle).Run();
+                if (std::find(g_ambientPoliceDismountingHandles.begin(),
+                        g_ambientPoliceDismountingHandles.end(), officerHandle) ==
+                    g_ambientPoliceDismountingHandles.end())
+                    g_ambientPoliceDismountingHandles.push_back(officerHandle);
                 MarkProtectTaskIssued(officerHandle, now);
                 WriteLog("INFO", "Nearby ambient police officer ordered to dismount and protect an attacked player. officer=%d model=%d player=%d attacker=%d.",
                     officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
