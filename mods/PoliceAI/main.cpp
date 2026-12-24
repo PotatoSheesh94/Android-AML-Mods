@@ -28,6 +28,7 @@
 #include "include/native_crash_guard_policy.h"
 #include "include/scripted_task_guard.h"
 #include "include/shared_squad_lifecycle.h"
+#include "include/npc_revive_ownership_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -46,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.115, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.116, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -65,6 +66,7 @@ namespace
     constexpr int kSwatPedModel = 285;
     constexpr int kFbiPedModel = 286;
     constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
+    constexpr int kPedCreatedBy = 0x548; // CPed::m_nCreatedBy in SA:COOP's exact 2.11.311 source
     constexpr uint64_t kSharedSquadDisconnectGraceMs = 10000;
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
@@ -8992,10 +8994,23 @@ namespace
             void* ped;
             float distanceSquared;
             bool managedOfficer;
+            uint8_t createdBy;
         };
         std::vector<Candidate> candidates;
         candidates.reserve(16);
+        size_t nearbyDeadPedCount = 0;
+        size_t rejectedNonLocalPedCount = 0;
 
+        // SA:COOP represents another game's NPC as a local CREATE_CHAR copy.
+        // Its owner runs the real ped and the other clients only keep a mirror.
+        // The mirror must never receive our local GTA CPR task or it will
+        // desynchronize. The exact 2.11.311 SA:COOP source documents
+        // m_nCreatedBy at 0x548 and uses value 1 for game-created passers-by.
+        // Mission/script-created peds (value 2), including network mirrors,
+        // are not safe local CPR targets. Managed backup officers are the
+        // exception because this mod temporarily changes their creator type
+        // while registering the native accident.
+        //
         // Collect first and sort by distance. Registering every corpse in pool
         // order can consume the manager's 16 slots on distant/older bodies
         // before the nearest victim is considered.
@@ -9018,16 +9033,31 @@ namespace
 
             const float health = *(float*)((uint8_t*)ped + kPedHealth);
             const float distanceSquared = DistanceSquared(origin, PedPosition(ped));
+            const bool sameArea = *(int8_t*)((uint8_t*)ped + kPedArea) == area;
+            const bool deadAndNearby = health <= 0.0f && sameArea &&
+                distanceSquared <= policeai::kNpcReviveMaximumDistance *
+                    policeai::kNpcReviveMaximumDistance;
+            if (deadAndNearby)
+                ++nearbyDeadPedCount;
+
+            const uint8_t createdBy = *(uint8_t*)((uint8_t*)ped + kPedCreatedBy);
+            if (!policeai::IsLocallyReviveablePed(createdBy, managedOfficer))
+            {
+                if (deadAndNearby)
+                    ++rejectedNonLocalPedCount;
+                continue;
+            }
+
             if (!policeai::IsNpcReviveCandidate(
                 distanceSquared,
-                *(int8_t*)((uint8_t*)ped + kPedArea) == area,
+                sameArea,
                 health <= 0.0f,
                 false,
                 false, // Managed backup officers are intentionally CPR-eligible.
                 IsInVehicle(ped)))
                 continue;
 
-            candidates.push_back({handle, ped, distanceSquared, managedOfficer});
+            candidates.push_back({handle, ped, distanceSquared, managedOfficer, createdBy});
         }
 
         std::sort(candidates.begin(), candidates.end(),
@@ -9052,7 +9082,7 @@ namespace
                 g_pedSetCharCreatedBy(ped, 1);
             g_accidentManagerReportAccident(manager, ped);
             if (candidate.managedOfficer)
-                g_pedSetCharCreatedBy(ped, 2);
+                g_pedSetCharCreatedBy(ped, candidate.createdBy);
 
             for (int slot = 0; slot < 16; ++slot)
             {
@@ -9069,8 +9099,9 @@ namespace
             }
         }
 
-        WriteLog("WARN", "Native CPR found no usable accident record. nearby_dead_candidates=%zu native_slots=16 range=%.1f.",
-            candidates.size(), policeai::kNpcReviveMaximumDistance);
+        WriteLog("WARN", "Native CPR found no usable local accident record. dead_nearby=%zu rejected_script_or_mirror=%zu locally_eligible=%zu native_slots=16 range=%.1f.",
+            nearbyDeadPedCount, rejectedNonLocalPedCount, candidates.size(),
+            policeai::kNpcReviveMaximumDistance);
         return nullptr;
     }
 
@@ -9187,7 +9218,7 @@ namespace
         void* accident = FindNearestNpcReviveAccident(player, targetHandle);
         if (!accident || targetHandle < 0)
         {
-            Toast("No eligible dead NPC is within 3 metres.");
+            Toast("No eligible locally controlled dead NPC is within 3 metres.");
             return;
         }
 
