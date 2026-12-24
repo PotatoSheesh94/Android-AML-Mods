@@ -463,7 +463,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.96' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.97' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -592,6 +592,11 @@ jobs:
           print('Police AI defensive shooting and LAPD1 native speech repair contract passed.')
           PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
+          grep -Fq 'FindAirSupportThreat' mods/PoliceAI/main.cpp
+          grep -Fq 'FindNearestVehicleAttacker' mods/PoliceAI/main.cpp
+          grep -Fq 'ResolveAirSupportTargetVehicleHandle' mods/PoliceAI/main.cpp
+          grep -Fq 'kAirSupportThreatScanRadius = 80.0f' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'ResolveAirSupportTargetVehicleHandle' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'pedType == 0 || pedType == 1' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'IsProtectedPlayerPedType(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'IsProtectedPlayerPedType(driverType)' mods/PoliceAI/main.cpp
@@ -1076,7 +1081,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.96" in source, "Police AI version must be 0.9.96"
+          assert "0.9.97" in source, "Police AI version must be 0.9.97"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
