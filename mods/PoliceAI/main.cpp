@@ -3449,6 +3449,7 @@ namespace
                 if (occupiedVehicle >= 0 &&
                     GetVehicleDriverHandle(occupiedVehicle) != state.officerHandle)
                     ScriptCommand(0x0687).I(state.officerHandle).Run();
+            }
             g_passengerDriveByStates.erase(g_passengerDriveByStates.begin() + i);
         }
     }
