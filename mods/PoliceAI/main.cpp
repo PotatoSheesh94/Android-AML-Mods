@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.104, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.105, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -438,6 +438,9 @@ namespace
     uint64_t g_policeBikeLastOrderMs = 0;
     Vec3 g_policeBikeLastTarget{};
     bool g_policeBikeTargetValid = false;
+    bool g_policeBikeDismountIssued = false;
+    bool g_policeBikeDismounted = false;
+    uint64_t g_policeBikeDismountOrderMs = 0;
     uint64_t g_lastBackupRequestAtMs = 0;
     BackupAgency g_backupAgency = BackupAgency::LAPD;
     policeai::LAPDBackupDispatchType g_backupDispatchType = policeai::LAPDBackupDispatchType::Precinct;
@@ -2501,6 +2504,9 @@ namespace
         g_policeBikeLastOrderMs = 0;
         g_policeBikeLastTarget = {};
         g_policeBikeTargetValid = false;
+        g_policeBikeDismountIssued = false;
+        g_policeBikeDismounted = false;
+        g_policeBikeDismountOrderMs = 0;
         g_officers.clear();
         g_taskCommandStamps.clear();
         g_suppressedTaskCommandCount = 0;
@@ -6670,6 +6676,9 @@ namespace
         g_policeBikeLastOrderMs = 0;
         g_policeBikeLastTarget = {};
         g_policeBikeTargetValid = false;
+        g_policeBikeDismountIssued = false;
+        g_policeBikeDismounted = false;
+        g_policeBikeDismountOrderMs = 0;
         SetMode(OfficerMode::Follow);
         g_policeBikeBackupPending = false;
         g_policeBikeModelRequestAtMs = 0;
@@ -6696,18 +6705,36 @@ namespace
             return;
         }
 
-        // Do not hand the motorcycle to the cruiser controller. Keep its rider
-        // mounted and independently follow the player's current road position.
+        // Once the officer has completed the arrival dismount, leave the HPV-1000
+        // parked and let the officer continue as an ordinary on-foot backup ped.
+        if (g_policeBikeDismounted)
+            return;
+
         const int occupiedVehicle = GetPedVehicleHandle(g_policeBikeOfficerHandle);
+        if (g_policeBikeDismountIssued)
+        {
+            if (occupiedVehicle != g_policeBikeVehicleHandle)
+            {
+                g_policeBikeDismounted = true;
+                g_policeBikeDismountIssued = false;
+                WriteLog("INFO", "Motor Division officer successfully dismounted after reaching the player. officer=%d bike=%d.",
+                    g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
+                Toast("Motor Division officer has arrived and dismounted.");
+                return;
+            }
+            if (!policeai::HasTimedOut(now, g_policeBikeDismountOrderMs, 8000))
+                return;
+            g_policeBikeDismountIssued = false;
+            WriteLog("WARN", "Motor Division arrival dismount timed out. Retrying leave-car task. officer=%d bike=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
+        }
         if (occupiedVehicle != g_policeBikeVehicleHandle)
         {
             if (occupiedVehicle >= 0)
                 return;
-            if (g_policeBikeLastOrderMs &&
-                !policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 8000))
-                return;
-            WriteLog("WARN", "Motor Division officer is no longer driving the assigned HPV-1000. officer=%d bike=%d occupied_vehicle=%d.",
-                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle, occupiedVehicle);
+            g_policeBikeDismounted = true;
+            WriteLog("INFO", "Motor Division officer was already on foot at arrival. officer=%d bike=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
             return;
         }
 
@@ -6727,6 +6754,24 @@ namespace
                 ScriptCommand(0x00A9).I(g_policeBikeVehicleHandle).Run();
                 g_policeBikeLastOrderMs = now;
                 g_policeBikeTargetValid = false;
+            }
+
+            // TASK_LEAVE_CAR is the native GTA task used by the existing
+            // officer disembark controller. Only issue it after the bike has
+            // reached its stop radius, and confirm the seat actually clears.
+            if (!g_policeBikeDismountIssued)
+            {
+                ScriptCommand dismountCommand(0x05CD);
+                dismountCommand.I(g_policeBikeOfficerHandle)
+                    .I(g_policeBikeVehicleHandle).Run();
+                if (dismountCommand.WasAccepted())
+                {
+                    g_policeBikeDismountIssued = true;
+                    g_policeBikeDismountOrderMs = now;
+                    WriteLog("INFO", "Motor Division officer reached arrival radius. Native TASK_LEAVE_CAR issued. officer=%d bike=%d distance=%.1f.",
+                        g_policeBikeOfficerHandle, g_policeBikeVehicleHandle,
+                        std::sqrt(distanceSquared));
+                }
             }
             return;
         }
