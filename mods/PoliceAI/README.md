@@ -1,6 +1,6 @@
 ## Police AI 0.9.100: four-officer LAPD backup and motorcycle unit
 
-- Standard CALL BACKUP now requests four LAPD1 officers, filling the patrol cruiser's driver and passenger seats when all seats are available.
+- Standard CALL BACKUP now requests four LAPD1 officers, filling the patrol cruiser's driver and passenger seats when all seats are available. Existing patrol cruisers are adopted only when they already contain three or four police officers, so a smaller patrol cannot silently reduce the backup detail.
 - Added a separate POLICE BIKE BACKUP control that creates an LAPD1 officer on an HPV-1000 (model 523). The motorcycle is registered with the existing native road-follow convoy controller and retains the LAPD Colt .45 loadout.
 - Motorcycle spawning waits for streamed models, a safe road spawn, and free vehicle and pedestrian pool capacity. Failed creation cleans up the partially created entities.
 - Added regression coverage for the four-officer LAPD request and corrected the Maverick departure test that had contradictory on-screen assertions.
