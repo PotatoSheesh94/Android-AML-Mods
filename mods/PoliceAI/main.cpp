@@ -2968,6 +2968,25 @@ namespace
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
 
+        // An accepted SCM task is not proof that GTA completed the exit.
+        // Re-arm officers still seated after a short grace period so a blocked
+        // or dropped leave task cannot strand the whole backup crew forever.
+        if (!g_backupNextExitTaskAtMs || now >= g_backupNextExitTaskAtMs)
+        {
+            const size_t before = g_backupArrivalExitIssuedHandles.size();
+            g_backupArrivalExitIssuedHandles.erase(
+                std::remove_if(g_backupArrivalExitIssuedHandles.begin(),
+                    g_backupArrivalExitIssuedHandles.end(),
+                    [](int handle)
+                    {
+                        return GetPedVehicleHandle(handle) == g_backupVehicleHandle;
+                    }),
+                g_backupArrivalExitIssuedHandles.end());
+            if (before != g_backupArrivalExitIssuedHandles.size())
+                WriteLog("WARN", "Retrying backup disembarkation for officers still seated after the previous exit task.");
+            g_backupNextExitTaskAtMs = now + 4500;
+        }
+
         std::size_t issuedThisFrame = 0;
         constexpr std::size_t kMaxSimultaneousBackupExits = 8;
         for (int handle : g_backupOfficerHandles)
@@ -2988,7 +3007,6 @@ namespace
                 continue;
             ++issuedThisFrame;
             g_backupArrivalExitIssuedHandles.push_back(handle);
-            g_backupNextExitTaskAtMs = now;
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
             {
@@ -2997,8 +3015,9 @@ namespace
             }
         }
         if (issuedThisFrame > 0)
-            WriteLog("INFO", "Backup arrival disembark batch completed in one game tick. issued=%zu limit=%zu vehicle=%d.",
-                issuedThisFrame, kMaxSimultaneousBackupExits, g_backupVehicleHandle);
+            WriteLog("INFO", "Backup arrival disembark batch issued. issued=%zu limit=%zu vehicle=%d next_retry_ms=%llu.",
+                issuedThisFrame, kMaxSimultaneousBackupExits, g_backupVehicleHandle,
+                (unsigned long long)g_backupNextExitTaskAtMs);
     }
 
     void OrderRideAlong(void* player)
@@ -8793,11 +8812,19 @@ namespace
         const int playerHandle = g_getPedRef(player);
         const Vec3 origin = PedPosition(player);
         const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        float nearestDistanceSquared = policeai::kNpcReviveMaximumDistance *
-            policeai::kNpcReviveMaximumDistance;
-        void* nearestAccident = nullptr;
-        int nearestHandle = -1;
+        struct Candidate
+        {
+            int handle;
+            void* ped;
+            float distanceSquared;
+            bool managedOfficer;
+        };
+        std::vector<Candidate> candidates;
+        candidates.reserve(16);
 
+        // Collect first and sort by distance. Registering every corpse in pool
+        // order can consume the manager's 16 slots on distant/older bodies
+        // before the nearest victim is considered.
         for (int index = 0; index < size; ++index)
         {
             if (map[index] < 0)
@@ -8822,57 +8849,55 @@ namespace
                 *(int8_t*)((uint8_t*)ped + kPedArea) == area,
                 health <= 0.0f,
                 false,
-                false,
+                false, // Managed backup officers are intentionally CPR-eligible.
                 IsInVehicle(ped)))
                 continue;
 
+            candidates.push_back({handle, ped, distanceSquared, managedOfficer});
+        }
+
+        std::sort(candidates.begin(), candidates.end(),
+            [](const Candidate& left, const Candidate& right)
+            {
+                return left.distanceSquared < right.distanceSquared;
+            });
+
+        for (const Candidate& candidate : candidates)
+        {
+            void* ped = candidate.ped;
             // A revived ped's accident record stays healed. Make it eligible
             // again only after that exact ped has died for a second time.
-            if (health <= 0.0f)
-            {
-                for (int slot = 0; slot < 16; ++slot)
-                    if (accidents[slot].injuredPed == ped)
-                        accidents[slot].healed = 0;
-            }
+            for (int slot = 0; slot < 16; ++slot)
+                if (accidents[slot].injuredPed == ped)
+                    accidents[slot].healed = 0;
 
-            // GTA excludes mission-created peds from ReportAccident. Temporarily
-            // use PED_GAME for this synchronous registration call only.
-            if (managedOfficer)
+            // Register only the nearest candidate currently being tested.
+            // This avoids filling the limited native array with every nearby
+            // body before the player has a chance to treat the closest one.
+            if (candidate.managedOfficer)
                 g_pedSetCharCreatedBy(ped, 1);
             g_accidentManagerReportAccident(manager, ped);
-            if (managedOfficer)
+            if (candidate.managedOfficer)
                 g_pedSetCharCreatedBy(ped, 2);
 
-            // Scan the verified manager array directly. This avoids relying on
-            // the native nearest-accident vertical heuristic for a body on the
-            // ground and guarantees that the record belongs to this exact ped.
             for (int slot = 0; slot < 16; ++slot)
             {
                 NativeAccidentRecordLayout& accident = accidents[slot];
                 if (accident.injuredPed != ped || accident.beingDealtWith ||
                     accident.healed)
                     continue;
-                if ((!nearestAccident || distanceSquared <= nearestDistanceSquared))
-                {
-                    nearestDistanceSquared = distanceSquared;
-                    nearestAccident = &accident;
-                    nearestHandle = handle;
-                }
+
+                targetHandle = candidate.handle;
+                WriteLog("INFO", "Native CPR selected nearest registered accident. target=%d distance=%.2f manager=%p record=%p candidates=%zu.",
+                    targetHandle, std::sqrt(candidate.distanceSquared), manager,
+                    &accident, candidates.size());
+                return &accident;
             }
         }
 
-        if (nearestAccident)
-        {
-            targetHandle = nearestHandle;
-            WriteLog("INFO", "Native CPR selected registered accident directly. target=%d distance=%.2f manager=%p record=%p.",
-                targetHandle, std::sqrt(nearestDistanceSquared), manager, nearestAccident);
-        }
-        else
-        {
-            WriteLog("WARN", "Native CPR found no usable accident record within %.1f metres after checking GTA registration and all 16 native records.",
-                policeai::kNpcReviveMaximumDistance);
-        }
-        return nearestAccident;
+        WriteLog("WARN", "Native CPR found no usable accident record. nearby_dead_candidates=%zu native_slots=16 range=%.1f.",
+            candidates.size(), policeai::kNpcReviveMaximumDistance);
+        return nullptr;
     }
 
     bool StartNativeNpcReviveTask(void* player, uint64_t now)
