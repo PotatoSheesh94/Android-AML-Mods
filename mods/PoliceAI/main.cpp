@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.111, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.112, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -279,6 +279,7 @@ namespace
     using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
+    using PedSetCharCreatedByFn = void (*)(void*, uint8_t);
     using PedGetTaskUseGunFn = void* (*)(void*);
     using PedGetTaskFightingFn = void* (*)(void*);
     using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
@@ -316,6 +317,7 @@ namespace
     PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
+    PedSetCharCreatedByFn g_pedSetCharCreatedBy = nullptr;
     PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
     PedGetTaskFightingFn g_pedGetTaskFighting = nullptr;
     TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
@@ -8718,6 +8720,14 @@ namespace
         void* subTask;
     };
 
+    struct NativeAccidentRecordLayout
+    {
+        void* injuredPed;
+        uint8_t beingDealtWith;
+        uint8_t healed;
+        uint8_t padding[6];
+    };
+
     struct NativeTreatAccidentTaskLayout
     {
         NativeTaskComplexLayout base;
@@ -8725,6 +8735,8 @@ namespace
     };
 
 #if defined(__aarch64__)
+    static_assert(sizeof(NativeAccidentRecordLayout) == 0x10,
+        "GTA SA Android 2.11.311 ARM64 CAccident layout mismatch");
     static_assert(sizeof(NativeTreatAccidentTaskLayout) == 0x20,
         "GTA SA Android 2.11.311 ARM64 CTaskComplexTreatAccident layout mismatch");
 #endif
@@ -8761,8 +8773,7 @@ namespace
     {
         targetHandle = -1;
         if (!player || !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef ||
-            !g_accidentManagerGetInstance || !g_accidentManagerReportAccident ||
-            !g_accidentManagerGetNearestFreeAccidentExceptThisOne)
+            !g_accidentManagerGetInstance || !g_accidentManagerReportAccident)
             return nullptr;
 
         void* manager = g_accidentManagerGetInstance();
@@ -8777,74 +8788,91 @@ namespace
         if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
             return nullptr;
 
+        // AML PSDK verifies 0x10-byte ARM64 CAccident records and 16 manager slots.
+        auto* accidents = reinterpret_cast<NativeAccidentRecordLayout*>(manager);
         const int playerHandle = g_getPedRef(player);
         const Vec3 origin = PedPosition(player);
         const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        float nearestDistanceSquared = policeai::kNpcReviveMaximumDistance *
+            policeai::kNpcReviveMaximumDistance;
+        void* nearestAccident = nullptr;
+        int nearestHandle = -1;
+
         for (int index = 0; index < size; ++index)
         {
             if (map[index] < 0)
                 continue;
-
             const int handle = (index << 8) | (uint8_t)map[index];
             if (handle == playerHandle)
                 continue;
 
             void* ped = g_getPed(handle);
             if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
-                policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)) ||
-                IsOfficerHandle(handle))
+                policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)))
                 continue;
 
+            const bool managedOfficer = IsOfficerHandle(handle);
+            if (managedOfficer && !g_pedSetCharCreatedBy)
+                continue;
+
+            const float health = *(float*)((uint8_t*)ped + kPedHealth);
             const float distanceSquared = DistanceSquared(origin, PedPosition(ped));
             if (!policeai::IsNpcReviveCandidate(
                 distanceSquared,
                 *(int8_t*)((uint8_t*)ped + kPedArea) == area,
-                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f,
+                health <= 0.0f,
                 false,
                 false,
                 IsInVehicle(ped)))
                 continue;
 
-            // The original manager accepts only non-mission peds that allow
-            // medics to revive them. Existing accident records are left intact.
+            // A revived ped's accident record stays healed. Make it eligible
+            // again only after that exact ped has died for a second time.
+            if (health <= 0.0f)
+            {
+                for (int slot = 0; slot < 16; ++slot)
+                    if (accidents[slot].injuredPed == ped)
+                        accidents[slot].healed = 0;
+            }
+
+            // GTA excludes mission-created peds from ReportAccident. Temporarily
+            // use PED_GAME for this synchronous registration call only.
+            if (managedOfficer)
+                g_pedSetCharCreatedBy(ped, 1);
             g_accidentManagerReportAccident(manager, ped);
+            if (managedOfficer)
+                g_pedSetCharCreatedBy(ped, 2);
+
+            // Scan the verified manager array directly. This avoids relying on
+            // the native nearest-accident vertical heuristic for a body on the
+            // ground and guarantees that the record belongs to this exact ped.
+            for (int slot = 0; slot < 16; ++slot)
+            {
+                NativeAccidentRecordLayout& accident = accidents[slot];
+                if (accident.injuredPed != ped || accident.beingDealtWith ||
+                    accident.healed)
+                    continue;
+                if (distanceSquared < nearestDistanceSquared)
+                {
+                    nearestDistanceSquared = distanceSquared;
+                    nearestAccident = &accident;
+                    nearestHandle = handle;
+                }
+            }
         }
 
-        void* previousAccident = nullptr;
-        for (int attempt = 0; attempt < 16; ++attempt)
+        if (nearestAccident)
         {
-            void* accident = g_accidentManagerGetNearestFreeAccidentExceptThisOne(
-                manager, &origin, previousAccident, true);
-            if (!accident)
-                break;
-
-            previousAccident = accident;
-            void* target = *reinterpret_cast<void**>(accident);
-            if (!target)
-                continue;
-
-            const int handle = g_getPedRef(target);
-            if (handle < 0 || g_getPed(handle) != target || target == player ||
-                IsSaCoopPlayerCopy(target) ||
-                policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)target + kPedType)) ||
-                IsOfficerHandle(handle))
-                continue;
-
-            const float distanceSquared = DistanceSquared(origin, PedPosition(target));
-            if (!policeai::IsNpcReviveCandidate(
-                distanceSquared,
-                *(int8_t*)((uint8_t*)target + kPedArea) == area,
-                *(float*)((uint8_t*)target + kPedHealth) <= 0.0f,
-                false,
-                false,
-                IsInVehicle(target)))
-                continue;
-
-            targetHandle = handle;
-            return accident;
+            targetHandle = nearestHandle;
+            WriteLog("INFO", "Native CPR selected registered accident directly. target=%d distance=%.2f manager=%p record=%p.",
+                targetHandle, std::sqrt(nearestDistanceSquared), manager, nearestAccident);
         }
-
-        return nullptr;
+        else
+        {
+            WriteLog("WARN", "Native CPR found no usable accident record within %.1f metres after checking GTA registration and all 16 native records.",
+                policeai::kNpcReviveMaximumDistance);
+        }
+        return nearestAccident;
     }
 
     bool StartNativeNpcReviveTask(void* player, uint64_t now)
@@ -8917,7 +8945,6 @@ namespace
         if (!g_taskOperatorNew || !g_taskManagerSetTask ||
             !g_taskManagerFindTaskByType || !g_accidentManagerGetInstance ||
             !g_accidentManagerReportAccident ||
-            !g_accidentManagerGetNearestFreeAccidentExceptThisOne ||
             !g_treatAccidentTaskConstructor)
         {
             WriteLog("WARN", "Revive NPC rejected because one or more verified native CPR symbols are unavailable.");
@@ -11441,6 +11468,7 @@ namespace
         g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
+        g_pedSetCharCreatedBy = Resolve<PedSetCharCreatedByFn>("_ZN4CPed16SetCharCreatedByEh");
 #if defined(__aarch64__)
         // These read-only task accessors and layouts are verified against SA:COOP's
         // GTA SA Android 2.11.311 ARM64 reference. ARMv7 deliberately stays damage-only.
