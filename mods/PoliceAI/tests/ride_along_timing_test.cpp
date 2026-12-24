@@ -63,6 +63,10 @@ int main()
     assert(!ShouldRecoverStalledEscortVehicle(9999, 3000, 10.0f * 10.0f, 0.0f));
     assert(ShouldRecoverStalledEscortVehicle(10000, 3000, 10.0f * 10.0f, 0.0f));
     assert(kDirectEscortStallMinimumRemainingDistanceSquared == 8.0f * 8.0f);
+    using policeai::kFlexibleEscortRoadTargetMaxPlayerOffset;
+    using policeai::kFlexibleEscortAlternateMaxPlayerOffset;
+    assert(kFlexibleEscortRoadTargetMaxPlayerOffset == 70.0f);
+    assert(kFlexibleEscortAlternateMaxPlayerOffset == 88.0f);
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
