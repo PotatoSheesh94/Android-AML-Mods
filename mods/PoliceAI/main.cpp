@@ -6254,6 +6254,13 @@ namespace
                 crew.push_back({passenger, seat, modelOf(passenger)});
         }
 
+        if (!policeai::CanAdoptLAPDPatrolCrew((int)crew.size()))
+        {
+            WriteLog("INFO", "Nearby patrol cruiser is not being adopted because it has fewer than three officers. vehicle=%d crew=%zu.",
+                car, crew.size());
+            return false;
+        }
+
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
         for (const Seat& member : crew)
