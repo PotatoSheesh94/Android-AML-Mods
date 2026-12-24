@@ -114,6 +114,20 @@ jobs:
           policy = open("mods/PoliceAI/include/backup_blip_policy.h", encoding="utf-8").read()
           assert "model == 281" in policy and "model == 282" in policy, "SFPD and LVPD models must receive backup radar blips"
           assert "model == 283" in policy and "model == 284" in policy, "Sheriff and Motor Division officers must retain radar blips"
+          assert "IsBackupVehicleBlipModel" in policy and "return model == 430" in policy, "Coast Guard Predator must have a vehicle blip policy"
+          assert "ScriptCommand(0x0186).I(handle).Out(&blip).Run()" in source, "Predator must receive a vehicle radar blip"
+          assert "UpdateBackupVehicleBlips(updateNow)" in source, "Predator vehicle blips must be updated every game tick"
+          bike_start = source.index("void UpdatePoliceBikeBackup")
+          bike_end = source.index("void UpdatePoliceBikeEscort", bike_start)
+          bike = source[bike_start:bike_end]
+          assert "g_backupVehicleHandle == g_policeBikePreviousBackupVehicleHandle" in bike, "Motorcycle must wait for the new Call Backup cruiser"
+          assert "g_backupVehicleModel == kLAPDCruiserModel" in bike, "Motorcycle companion must be paired with an LAPD cruiser"
+          assert "referenceVehicleHandle = g_backupVehicleHandle" in bike, "Motorcycle must use the active cruiser as its spawn reference"
+          assert "referenceVehicleHandle, spawn, heading" in bike, "Motorcycle spawn must be resolved relative to the cruiser"
+          spawn_start = source.index("bool FindMotorcycleBackupRoadSpawn")
+          spawn_end = source.index("void RequestPoliceBikeBackup", spawn_start)
+          spawn = source[spawn_start:spawn_end]
+          assert "nearbyRadii" in spawn and "preferredDistance = hasReferenceVehicle ? 28.0f" in spawn, "Motorcycle must spawn on a nearby road node beside the cruiser"
           boat_start = source.index("void UpdateCoastGuardPredatorBoat")
           boat_end = source.index("void UpdateBackupSpawning", boat_start)
           boat = source[boat_start:boat_end]
@@ -538,7 +552,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.107' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.108' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
