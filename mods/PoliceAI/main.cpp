@@ -284,10 +284,10 @@ namespace
     using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
     using TaskManagerFindTaskByTypeFn = void* (*)(void*, int, int);
     using TaskOperatorNewFn = void* (*)(size_t);
-    using TaskManagerChangeTaskInSlotFn = void (*)(void*, void**, void*);
+    using TaskManagerSetTaskFn = void (*)(void*, void*, int, bool);
     using AccidentManagerGetInstanceFn = void* (*)();
     using AccidentManagerReportAccidentFn = void (*)(void*, void*);
-    using AccidentManagerGetNearestFreeAccidentExceptThisOneFn = void* (*)(void*, Vec3*, void*, bool);
+    using AccidentManagerGetNearestFreeAccidentExceptThisOneFn = void* (*)(void*, const Vec3*, void*, bool);
     using TreatAccidentTaskConstructorFn = void (*)(void*, void*);
     using ObjectRenderFn = void (*)(void*);
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
@@ -321,7 +321,7 @@ namespace
     TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
     TaskManagerFindTaskByTypeFn g_taskManagerFindTaskByType = nullptr;
     TaskOperatorNewFn g_taskOperatorNew = nullptr;
-    TaskManagerChangeTaskInSlotFn g_taskManagerChangeTaskInSlot = nullptr;
+    TaskManagerSetTaskFn g_taskManagerSetTask = nullptr;
     AccidentManagerGetInstanceFn g_accidentManagerGetInstance = nullptr;
     AccidentManagerReportAccidentFn g_accidentManagerReportAccident = nullptr;
     AccidentManagerGetNearestFreeAccidentExceptThisOneFn g_accidentManagerGetNearestFreeAccidentExceptThisOne = nullptr;
@@ -8627,7 +8627,7 @@ namespace
         for (int attempt = 0; attempt < 16; ++attempt)
         {
             void* accident = g_accidentManagerGetNearestFreeAccidentExceptThisOne(
-                manager, const_cast<Vec3*>(&origin), previousAccident, true);
+                manager, &origin, previousAccident, true);
             if (!accident)
                 break;
 
@@ -8662,7 +8662,7 @@ namespace
 
     bool StartNativeNpcReviveTask(void* player, uint64_t now)
     {
-        if (!player || !g_taskOperatorNew || !g_taskManagerChangeTaskInSlot ||
+        if (!player || !g_taskOperatorNew || !g_taskManagerSetTask ||
             !g_treatAccidentTaskConstructor || !g_taskManagerFindTaskByType ||
             !g_npcReviveAccident || g_npcReviveTargetHandle < 0)
             return false;
@@ -8701,9 +8701,7 @@ namespace
         g_treatAccidentTaskConstructor(task, g_npcReviveAccident);
 
         *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 1;
-        void** primaryTaskSlots = reinterpret_cast<void**>(taskManager);
-        g_taskManagerChangeTaskInSlot(taskManager,
-            &primaryTaskSlots[kPrimaryTaskSlot], task);
+        g_taskManagerSetTask(taskManager, task, kPrimaryTaskSlot, false);
 
         g_npcReviveTask = task;
         g_npcRevivePhase = NpcRevivePhase::PerformingCpr;
@@ -8729,7 +8727,7 @@ namespace
             Toast("CPR is already in progress.");
             return;
         }
-        if (!g_taskOperatorNew || !g_taskManagerChangeTaskInSlot ||
+        if (!g_taskOperatorNew || !g_taskManagerSetTask ||
             !g_taskManagerFindTaskByType || !g_accidentManagerGetInstance ||
             !g_accidentManagerReportAccident ||
             !g_accidentManagerGetNearestFreeAccidentExceptThisOne ||
@@ -11197,14 +11195,14 @@ namespace
         g_pedGetTaskUseGun = Resolve<PedGetTaskUseGunFn>("_ZNK16CPedIntelligence13GetTaskUseGunEv");
         g_pedGetTaskFighting = Resolve<PedGetTaskFightingFn>("_ZNK16CPedIntelligence15GetTaskFightingEv");
         g_taskManagerFindActiveTaskByType = Resolve<TaskManagerFindActiveTaskByTypeFn>("_ZNK12CTaskManager20FindActiveTaskByTypeEi");
-        g_taskManagerFindTaskByType = Resolve<TaskManagerFindTaskByTypeFn>("_ZNK12CTaskManager14FindTaskByTypeE13ePrimaryTasks9eTaskType");
+        g_taskManagerFindTaskByType = Resolve<TaskManagerFindTaskByTypeFn>("_ZNK12CTaskManager14FindTaskByTypeEii");
         g_taskOperatorNew = Resolve<TaskOperatorNewFn>("_ZN5CTasknwEm");
-        g_taskManagerChangeTaskInSlot = Resolve<TaskManagerChangeTaskInSlotFn>("_ZN12CTaskManager16ChangeTaskInSlotERP5CTaskS1_");
-        g_accidentManagerGetInstance = Resolve<AccidentManagerGetInstanceFn>("_ZN16CAccidentManager11GetInstanceEv");
+        g_taskManagerSetTask = Resolve<TaskManagerSetTaskFn>("_ZN12CTaskManager7SetTaskEP5CTaskib");
+        g_accidentManagerGetInstance = Resolve<AccidentManagerGetInstanceFn>("_Z18GetAccidentManagerv");
         g_accidentManagerReportAccident = Resolve<AccidentManagerReportAccidentFn>("_ZN16CAccidentManager14ReportAccidentEP4CPed");
         g_accidentManagerGetNearestFreeAccidentExceptThisOne =
             Resolve<AccidentManagerGetNearestFreeAccidentExceptThisOneFn>(
-                "_ZN16CAccidentManager35GetNearestFreeAccidentExceptThisOneER7CVectorP9CAccidentb");
+                "_ZN16CAccidentManager35GetNearestFreeAccidentExceptThisOneERK7CVectorP9CAccidentb");
         g_treatAccidentTaskConstructor =
             Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC1EP9CAccident");
         if (!g_treatAccidentTaskConstructor)
@@ -11223,7 +11221,7 @@ namespace
             g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
         WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s find_task_by_type=%s accident_manager=%s report_accident=%s nearest_accident=%s treat_accident_task=%s.",
             g_taskOperatorNew ? "ready" : "unavailable",
-            g_taskManagerChangeTaskInSlot ? "ready" : "unavailable",
+            g_taskManagerSetTask ? "ready" : "unavailable",
             g_taskManagerFindTaskByType ? "ready" : "unavailable",
             g_accidentManagerGetInstance ? "ready" : "unavailable",
             g_accidentManagerReportAccident ? "ready" : "unavailable",
