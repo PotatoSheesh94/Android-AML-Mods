@@ -6513,6 +6513,7 @@ namespace
     {
         if (!player)
             return;
+        UpdatePoliceBikeBackup(player, now);
         if (g_backupOnFootFallbackActive)
         {
             bool livingFallbackOfficer = false;
@@ -9641,6 +9642,9 @@ namespace
                 break;
             case 29:
                 RequestBackup(player, BackupAgency::Military);
+                break;
+            case 30:
+                RequestPoliceBikeBackup(player);
                 break;
             case 27:
                 RequestAirSupport(player);
