@@ -2075,6 +2075,56 @@ namespace
         return false;
     }
 
+    // GTA police are normally excluded from hostile-target selection. For a
+    // connected remote player with wanted stars, an original police ped
+    // actively targeting that player is a valid defensive target.
+    int FindNearestPoliceOfficerTargetingPed(
+        void* protectedTarget,
+        float maxDistance,
+        const std::vector<int>& claimedTargets)
+    {
+        if (!protectedTarget || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return -1;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return -1;
+        const int protectedHandle = g_getPedRef(protectedTarget);
+        if (protectedHandle < 0)
+            return -1;
+        const Vec3 origin = PedPosition(protectedTarget);
+        const int8_t area = *(int8_t*)((uint8_t*)protectedTarget + kPedArea);
+        float nearestDistanceSquared = maxDistance * maxDistance;
+        int nearestHandle = -1;
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int candidateHandle = (index << 8) | (uint8_t)map[index];
+            if (candidateHandle == protectedHandle || IsOfficerHandle(candidateHandle) ||
+                !policeai::IsUnclaimedSharedThreatTarget(
+                    candidateHandle, claimedTargets.data(), claimedTargets.size()))
+                continue;
+            void* candidate = g_getPed(candidateHandle);
+            if (!candidate || IsSaCoopPlayerCopy(candidate) || IsMirroredPoliceOfficerPed(candidate) ||
+                !policeai::IsCurrentPedHandle(candidateHandle, g_getPedRef(candidate)) ||
+                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)candidate + kPedArea) != area ||
+                *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType ||
+                !IsPedTaskTargetingPed(candidate, protectedTarget))
+                continue;
+            const float distanceSquared = DistanceSquared(origin, PedPosition(candidate));
+            if (distanceSquared > nearestDistanceSquared)
+                continue;
+            nearestDistanceSquared = distanceSquared;
+            nearestHandle = candidateHandle;
+        }
+        return nearestHandle;
+    }
+
     int FindNearestTaskTargetingPed(
         void* protectedTarget,
         float maxDistance,
@@ -9551,6 +9601,14 @@ namespace
                         void* rawAttacker = g_getPed ? g_getPed(suspectHandle) : nullptr;
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = GetAttackerByHandle(suspectHandle, victimPed, allowVehicleAttacker);
+                        // The generic attacker validator excludes cops. Re-admit
+                        // only a live GTA cop actively targeting this player.
+                        if (!attacker && rawAttacker && g_getPedRef &&
+                            policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(rawAttacker)) &&
+                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
+                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
+                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            attacker = rawAttacker;
                         bool damageStillAttributed = attacker &&
                             ScriptCommand(0x051A).I(victimHandle).I(suspectHandle).Run();
                         if (allowVehicleAttacker && attacker && g_protectVehicleHandle >= 0)
@@ -9626,6 +9684,9 @@ namespace
                         int threatHandle = FindNearestAttacker(victimPed, 60.0f, &claimedThreats);
                         if (threatHandle < 0)
                             threatHandle = FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats);
+                        if (threatHandle < 0)
+                            threatHandle = FindNearestPoliceOfficerTargetingPed(
+                                protectedPed, 60.0f, claimedThreats);
                         if (threatHandle < 0 && assignment.suspectHandles.empty())
                             threatHandle = FindNearestRivalGangMember(victimPed, 45.0f, claimedThreats);
                         if (threatHandle < 0 ||
@@ -9712,6 +9773,12 @@ namespace
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = assignedThreatHandle >= 0
                             ? GetAttackerByHandle(assignedThreatHandle, victimPed, allowVehicleAttacker) : nullptr;
+                        if (!attacker && assignedThreatHandle >= 0 && rawAttacker && g_getPedRef &&
+                            policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(rawAttacker)) &&
+                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
+                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
+                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            attacker = rawAttacker;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(attacker)) &&
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
