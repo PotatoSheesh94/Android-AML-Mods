@@ -10,6 +10,13 @@ namespace policeai
     constexpr float kMotorcycleBackupMinimumVehicleSeparation = 22.0f;
     constexpr float kMotorcycleBackupFollowStopDistance = 18.0f;
 
+    inline bool ShouldDismountMotorcycleOfficer(float distanceSquared,
+        bool alreadyDismounted) noexcept
+    {
+        return !alreadyDismounted && distanceSquared <=
+            kMotorcycleBackupFollowStopDistance * kMotorcycleBackupFollowStopDistance;
+    }
+
     inline bool IsSeparatedMotorcycleBackupSpawn(bool hasReferenceVehicle,
         float referenceVehicleDistanceSquared) noexcept
     {
