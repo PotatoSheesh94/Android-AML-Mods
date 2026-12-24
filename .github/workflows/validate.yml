@@ -1085,6 +1085,10 @@ jobs:
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
           assert "0.9.100" in source, "Police AI version must be 0.9.100"
+          assert "kLAPDBackupOfficerCount" in source, "LAPD backup must request a four-officer detail"
+          assert "kPoliceBikeModel = 523" in source, "Police motorcycle backup must use the GTA HPV-1000"
+          assert "RequestPoliceBikeBackup(player)" in source, "Police bike backup action must be wired"
+          assert "UpdatePoliceBikeBackup(player, now)" in source, "Police bike backup must be processed by the update loop"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
