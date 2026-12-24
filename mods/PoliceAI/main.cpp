@@ -4321,9 +4321,8 @@ namespace
         constexpr float kMaximumPlayerOffset = policeai::kFlexibleEscortAlternateMaxPlayerOffset;
         float bestScore = std::numeric_limits<float>::max();
         bool found = false;
-        for (size_t radiusIndex = 0; radiusIndex < radiusCount; ++radiusIndex)
+        for (float radius : radii)
         {
-            const float radius = radii[radiusIndex];
             for (int direction = 0; direction < kDirectionCount; ++direction)
             {
                 const float angle = 6.2831853f * static_cast<float>(direction) /
@@ -5065,8 +5064,9 @@ namespace
         bool found = false;
         int validCandidates = 0;
 
-        for (float radius : radii)
+        for (size_t radiusIndex = 0; radiusIndex < radiusCount; ++radiusIndex)
         {
+            const float radius = radii[radiusIndex];
             for (int direction = 0; direction < kDirectionCount; ++direction)
             {
                 const float angle = playerHeading + kTwoPi *
