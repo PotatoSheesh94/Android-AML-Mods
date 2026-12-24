@@ -1,3 +1,11 @@
+## Police AI 0.9.97: intelligent Maverick air support
+
+- Improved Maverick target acquisition. It checks confirmed attackers against the player and living managed backup officers, including GTA vehicle-damage attribution when a car hits an on-foot victim.
+- The helicopter passes the attacker's current vehicle handle into its native police-helicopter chase task, allowing GTA to pursue the actual hostile vehicle.
+- Manual helicopter gunfire uses the same confirmed-threat acquisition path and keeps a minimum safe distance from the protected player.
+- Added regression tests for vehicle-target resolution and bounded air-support scan, engagement, refresh, and firing intervals.
+- Random pedestrians and protected players remain invalid targets. No APK, launcher, or SA:COOP source changes are included. Live GTA SA Android 2.11.311 testing remains necessary.
+
 ## Police AI 0.9.96: coordinated multi-target combat
 
 - Defensive combat now builds a board of up to four distinct nearby hostile NPCs for each protected player or attacked backup officer. Targets must pass the existing hostile, active-task, damage-attribution, ped-handle, interior, and player/friendly safety checks.
