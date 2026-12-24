@@ -53,6 +53,10 @@ int main()
     assert(policeai::IsSeparatedMotorcycleBackupSpawn(true, 22.0f * 22.0f));
     assert(!policeai::IsSeparatedMotorcycleBackupSpawn(true, 21.9f * 21.9f));
     assert(policeai::kMotorcycleBackupFollowStopDistance == 18.0f);
+    assert(policeai::ShouldDismountMotorcycleOfficer(18.0f * 18.0f, false));
+    assert(policeai::ShouldDismountMotorcycleOfficer(10.0f * 10.0f, false));
+    assert(!policeai::ShouldDismountMotorcycleOfficer(18.1f * 18.1f, false));
+    assert(!policeai::ShouldDismountMotorcycleOfficer(0.0f, true));
     assert(policeai::IsLAPDBackupPedModel(policeai::kLAPDMotorOfficerPedModel));
     assert(!policeai::IsLAPDBackupPedModel(285));
 
