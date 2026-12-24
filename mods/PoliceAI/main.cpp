@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.109, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.110, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -8958,7 +8958,7 @@ namespace
         void* accident = FindNearestNpcReviveAccident(player, targetHandle);
         if (!accident || targetHandle < 0)
         {
-            Toast("No eligible dead NPC is within 1 metre.");
+            Toast("No eligible dead NPC is within 3 metres.");
             return;
         }
 
@@ -9035,7 +9035,7 @@ namespace
                     ScriptCommand(0x04AD).I(playerHandle).Run())
                 {
                     ResetNpcReviveState(true);
-                    Toast("Stay within one metre of the NPC and remain on foot to perform CPR.");
+                    Toast("Stay within three metres of the NPC and remain on foot to perform CPR.");
                     return;
                 }
                 if (EnsureAnimationLoaded("MEDIC"))
