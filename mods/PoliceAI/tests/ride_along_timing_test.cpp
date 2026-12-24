@@ -428,6 +428,23 @@ int main()
     assert(kFollowTaskRefreshMs == 2200);
     assert(kFollowTargetRefreshDistance == 4.0f);
 
+    // Running and sprinting use GTA's native pedestrian path network.
+    // Retry a blocked path only after sustained lack of progress while distant.
+    using policeai::IsFollowPathStalled;
+    using policeai::kFollowPathStallMinDistance;
+    using policeai::kFollowPathProgressThreshold;
+    using policeai::kFollowPathProgressSampleMs;
+    using policeai::kFollowPathStallRecoveryMs;
+    assert(kFollowPathStallMinDistance == 8.0f);
+    assert(kFollowPathProgressThreshold == 1.25f);
+    assert(kFollowPathProgressSampleMs == 1500);
+    assert(kFollowPathStallRecoveryMs == 4500);
+    assert(!IsFollowPathStalled(7.9f, 0.0f, 9000));
+    assert(!IsFollowPathStalled(12.0f, 1.25f, 9000));
+    assert(!IsFollowPathStalled(12.0f, 0.5f, 4499));
+    assert(IsFollowPathStalled(12.0f, 0.5f, 4500));
+    assert(!IsFollowPathStalled(30.0f, 2.0f, 9000));
+
     // Automatic defense only interrupts idle team modes.
     using policeai::ShouldAutoDefend;
     assert(ShouldAutoDefend(true, false, false));
