@@ -1,3 +1,12 @@
+## Police AI 0.9.94: intelligent on-foot squad following
+
+- Running and sprinting follow orders now use GTA's native 05F5 pedestrian path task, which routes officers through the game's pedestrian path network instead of sending them directly toward player coordinates through buildings or walls.
+- Officers continue to adapt their gait to the assigned player's live movement speed and catch-up distance. The path destination is refreshed when the player moves far enough or the task reaches its refresh interval, so officers can follow when the player changes direction or moves onto another street.
+- Walking retains GTA's native walk-alongside task. Both local and SA:COOP remote-player squads use the same adaptive follow controller, with the existing live-ped, health, vehicle, and interior-area checks preserved.
+- Added progress monitoring. If an officer remains more than 8 metres from the player and makes less than 1.25 metres of progress across repeated samples, the native path task is refreshed after 4.5 seconds rather than allowing the officer to remain stuck indefinitely.
+- Added regression tests for the blocked-path recovery thresholds and CI source checks for the native path task and task-record throttling.
+- Requires live GTA SA Android 2.11.311 and SA:COOP testing. GTA's pedestrian path network can still fail where no connected pedestrian route exists or where dynamic objects block the route.
+
 ## Police AI 0.9.93: adaptive off-route escort following
 
 - Escort convoy cruisers use validated GTA car-path nodes for longer approaches, but can approach nearby formation points directly over same-level open ground.

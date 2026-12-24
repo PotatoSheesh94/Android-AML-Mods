@@ -320,17 +320,20 @@ jobs:
           assert "ScriptCommand(0x06AC).I(actorHandle).Out(&speedBits)" in speed_reader, "Follow gait must read the assigned player's live movement speed"
           assert "GetActorMovementSpeed(targetHandle, targetSpeed)" in follow and "SelectFollowMoveMode(targetSpeed, distance)" in follow, "Follow gait must adapt to both player speed and catch-up distance"
           assert "ScriptCommand(0x0859).I(officerHandle).I(targetHandle)" in follow, "Walking must use GTA's native walk-alongside task"
-          assert "ScriptCommand(0x05D3)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's native coordinate task modes"
+          assert "ScriptCommand(0x05F5)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's pedestrian path network"
           assert "IsInVehicle(officer)" in follow and "IsInVehicle(target)" in follow, "Adaptive on-foot follow must not override vehicle behavior"
           assert "kPedArea" in follow, "Adaptive follow must respect interior/area boundaries"
           assert "kFollowTargetRefreshDistance" in follow and "kFollowTaskRefreshMs" in follow, "Run/sprint tasks must refresh only after meaningful target movement or task expiry"
           assert "case 0x0859" in source and "case 0x0859: return 5000" in source, "Walk-alongside tasks must be protected by the task-record guard"
-          assert "case 0x05D3: return 2200" in source, "Run/sprint task refreshes must respect the task-record guard"
+          assert "case 0x05F5: return 2200" in source, "Pedestrian path tasks must respect the task-record guard"
+          follow_policy = open("mods/PoliceAI/include/backup_follow_policy.h", encoding="utf-8").read()
+          assert "IsFollowPathStalled" in follow_policy and "kFollowPathStallRecoveryMs" in follow_policy, "Blocked on-foot routes must trigger bounded path-task recovery"
           apply_start = source.index("void ApplyMode")
           apply_end = source.index("bool IsLAPD1Player", apply_start)
           follow_controller = source[apply_start:apply_end]
           assert "IssueAdaptiveFollowOrder(handle, targetHandle, now)" in follow_controller, "The same adaptive gait controller must serve assigned local and remote squads"
           assert "ScriptCommand(0x05D9)" not in source, "No backup escort path should use the repeated run-to-actor task"
+          assert "ScriptCommand(0x05F5)" in follow, "Run and sprint must use GTA's path-based pedestrian movement task"
           assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("ScriptCommand(0x0687).I(officerHandle).Run()")
           crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "HookObjectRender" in source and "+ 0x20" in source
@@ -454,7 +457,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.93' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.94' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -1058,7 +1061,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.93" in source, "Police AI version must be 0.9.93"
+          assert "0.9.94" in source, "Police AI version must be 0.9.94"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
