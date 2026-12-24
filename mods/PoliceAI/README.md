@@ -1,3 +1,10 @@
+## Police AI 0.9.117: arrival and multiplayer squad fixes
+
+- A dispatched crew still driving in is no longer ordered out by remote-player squad logic.
+- Backup also arrives when it is beside the player or stopped nearby; stuck officers are placed beside the cruiser.
+- A crew with remote-player officers gets out instead of escorting the local player.
+- Officer self-defence keeps other players' protection assignments.
+
 ## Police AI 0.9.116: SA:COOP-safe native CPR target ownership
 
 - Fixed a multiplayer CPR selection problem where the pool scan could treat another player's mirrored pedestrian or a script-owned mission pedestrian as a locally controllable corpse.

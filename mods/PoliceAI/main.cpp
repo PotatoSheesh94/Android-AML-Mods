@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.116, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.117, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1767,6 +1767,15 @@ namespace
             return true;
         }
         return false;
+    }
+
+    // A dispatched crew still driving in. Nothing else may order it out of
+    // its cruiser, or the entry retry and that order loop forever.
+    bool IsDispatchCrewEnRoute(int handle)
+    {
+        return g_backupVehicleHandle >= 0 && !g_backupArrivalHandled && !g_backupIsHelicopter &&
+            std::find(g_backupOfficerHandles.begin(), g_backupOfficerHandles.end(), handle) !=
+                g_backupOfficerHandles.end();
     }
 
     std::vector<int> GetSharedSquadOfficerHandles(int playerHandle)
@@ -3772,9 +3781,10 @@ namespace
             assignedOfficers.erase(std::remove_if(assignedOfficers.begin(), assignedOfficers.end(),
                 [&](int officerHandle)
                 {
-                    return g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                    return IsDispatchCrewEnRoute(officerHandle) ||
+                        (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
                         (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end()));
+                            g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())));
                 }), assignedOfficers.end());
             if (assignedOfficers.empty())
                 continue;
@@ -3811,9 +3821,10 @@ namespace
                 currentAssignedOfficers.erase(std::remove_if(currentAssignedOfficers.begin(), currentAssignedOfficers.end(),
                     [&](int officerHandle)
                     {
-                        return g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
+                        return IsDispatchCrewEnRoute(officerHandle) ||
+                            (g_convoyModeActive && (IsAssignedConvoyOfficer(officerHandle) ||
                             (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
-                                g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end()));
+                                g_convoyPendingOfficerHandles.end(), officerHandle) != g_convoyPendingOfficerHandles.end())));
                     }), currentAssignedOfficers.end());
             }
 
@@ -5302,8 +5313,19 @@ namespace
             [handle](const ConvoyCruiser& unit) { return unit.officerHandle == handle; }) != g_convoyCruisers.end();
     }
 
+    // Officers assigned to a remote player stay with that player.
+    bool IsRemoteSquadOfficer(int handle)
+    {
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        const int local = player && g_getPedRef ? g_getPedRef(player) : -1;
+        const int owner = GetSharedSquadPlayerHandle(handle);
+        return local >= 0 && owner >= 0 && owner != local;
+    }
+
     void QueueConvoyOfficer(int handle)
     {
+        if (IsDispatchCrewEnRoute(handle))
+            return;
         void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         const int localPlayerHandle = localPlayer && g_getPedRef ? g_getPedRef(localPlayer) : -1;
         if (handle < 0 || localPlayerHandle < 0 ||
@@ -7981,7 +8003,23 @@ namespace
                     if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                         continue;
                     if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    {
                         everyoneOut = false;
+                        // The leave task was dropped or blocked for too long.
+                        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
+                        if (g_backupTransportMode == BackupTransportMode::PatrolCruiser &&
+                            g_backupArrivalHandledAtMs && now - g_backupArrivalHandledAtMs > 10000 &&
+                            GetVehicleDriverHandle(g_backupVehicleHandle) != localHandle)
+                        {
+                            Vec3 at{};
+                            ScriptCommand(0x00AA).I(g_backupVehicleHandle)
+                                .Out(reinterpret_cast<int32_t*>(&at.x))
+                                .Out(reinterpret_cast<int32_t*>(&at.y))
+                                .Out(reinterpret_cast<int32_t*>(&at.z)).Run();
+                            ScriptCommand(0x0362).I(handle).F(at.x + 2.5f).F(at.y).F(at.z).Run();
+                            WriteLog("WARN", "Officer stuck in arrived cruiser; placed beside it. officer=%d.", handle);
+                        }
+                    }
                 }
 
                 if (everyoneOut)
@@ -8317,12 +8355,38 @@ namespace
                 playerVehicle != g_backupVehicleHandle &&
                 DistanceSquared(vehiclePosition, PedPosition(player)) <= 1600.0f)
             {
-                EscortWithDispatchCar(now);
-                return;
+                if (std::none_of(g_backupOfficerHandles.begin(),
+                        g_backupOfficerHandles.end(), IsRemoteSquadOfficer))
+                {
+                    EscortWithDispatchCar(now);
+                    return;
+                }
+                // Mixed crew: arrive normally so remote squads can get out;
+                // local officers then take cruisers and follow.
+                g_convoyModeActive = true;
+                g_convoyForceAll = true;
             }
         }
-        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f)
+        // The road node can be out of reach (player off road, traffic). Also
+        // arrive when the cruiser is right by the player, or sits stopped near.
+        const float playerDistanceSq = DistanceSquared(vehiclePosition, PedPosition(player));
+        static uint64_t stoppedNearSinceMs = 0;
+        if (playerDistanceSq <= 900.0f && ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run())
         {
+            if (!stoppedNearSinceMs || now < stoppedNearSinceMs)
+                stoppedNearSinceMs = now;
+        }
+        else
+            stoppedNearSinceMs = 0;
+        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const bool playerOnFoot = localHandle >= 0 && GetPedVehicleHandle(localHandle) < 0;
+        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f ||
+            (playerOnFoot && playerDistanceSq <= 144.0f) ||
+            (stoppedNearSinceMs && now - stoppedNearSinceMs >= 3000))
+        {
+            stoppedNearSinceMs = 0;
+            ScriptCommand(0x00A9).I(g_backupVehicleHandle).Run(); // end the drive
+            ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
             g_backupArrivalHandled = true;
             g_backupArrivalHandledAtMs = now;
             g_backupNextExitTaskAtMs = now;
@@ -8777,8 +8841,12 @@ namespace
                         });
                 if (alreadyAssigned)
                     return;
+                std::vector<SharedProtectionAssignment> others = g_sharedProtectionAssignments;
+                others.erase(std::remove_if(others.begin(), others.end(),
+                    [protectedHandle](const SharedProtectionAssignment& item)
+                    { return item.playerHandle == protectedHandle; }), others.end());
                 SetMode(OfficerMode::Protect, vehicleDriverHandle);
-                g_sharedProtectionAssignments.clear();
+                g_sharedProtectionAssignments = others;
                 if (protectedHandle >= 0)
                     g_sharedProtectionAssignments.push_back({protectedHandle, vehicleDriverHandle, officerHandle, now});
                 g_protectVehicleHandle = attackingVehicleHandle;
@@ -8812,8 +8880,12 @@ namespace
                     });
             if (alreadyAssigned)
                 return;
+            std::vector<SharedProtectionAssignment> others = g_sharedProtectionAssignments;
+            others.erase(std::remove_if(others.begin(), others.end(),
+                [protectedHandle](const SharedProtectionAssignment& item)
+                { return item.playerHandle == protectedHandle; }), others.end());
             SetMode(OfficerMode::Protect, attackerHandle);
-            g_sharedProtectionAssignments.clear();
+            g_sharedProtectionAssignments = others;
             if (protectedHandle >= 0)
                 g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle, officerHandle, now, officerThreats});
             WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Assigned squad owner=%d.", officerHandle, attackerHandle, protectedHandle);
@@ -9634,7 +9706,7 @@ namespace
                 if (!officer || officer == targetPlayer ||
                     !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                    ScriptCommand(0x0118).I(handle).Run() ||
+                    ScriptCommand(0x0118).I(handle).Run() || IsDispatchCrewEnRoute(handle) ||
                     *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)targetPlayer + kPedArea) ||
                     (g_convoyModeActive && IsAssignedConvoyOfficer(handle)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
