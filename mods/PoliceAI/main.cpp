@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.113, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.114, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -372,6 +372,7 @@ namespace
 
     std::atomic_flag g_scriptCommandActive = ATOMIC_FLAG_INIT;
     uint64_t g_lastAutomaticDefenseScanMs = 0;
+    uint64_t g_lastAmbientPoliceDefenseScanMs = 0;
     jobject g_overlay = nullptr;
     jobject g_activity = nullptr;
 
@@ -8475,6 +8476,143 @@ namespace
         g_guardAnimated.clear();
     }
 
+    void UpdateAmbientPoliceDefense(void* localPlayer, uint64_t now)
+    {
+        if (!localPlayer || !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+            return;
+
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
+        if (protectedPlayers.empty())
+            return;
+
+        struct Threat
+        {
+            int playerHandle;
+            int attackerHandle;
+            Vec3 playerPosition;
+            int8_t area;
+        };
+        std::vector<Threat> threats;
+        threats.reserve(protectedPlayers.size());
+
+        // Ambient patrol officers only respond after GTA confirms damage or
+        // the verified task reader confirms an NPC is actively targeting a
+        // protected player. Do not dispatch police against merely nearby NPCs.
+        for (int playerHandle : protectedPlayers)
+        {
+            void* protectedPed = g_getPed(playerHandle);
+            if (!protectedPed || !policeai::IsCurrentPedHandle(
+                    playerHandle, g_getPedRef(protectedPed)) ||
+                *(float*)((uint8_t*)protectedPed + kPedHealth) <= 0.0f)
+                continue;
+
+            int attackerHandle = FindNearestAttacker(protectedPed, 55.0f);
+            if (attackerHandle < 0)
+                attackerHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, {});
+            if (attackerHandle < 0)
+                continue;
+
+            threats.push_back({playerHandle, attackerHandle,
+                PedPosition(protectedPed),
+                *(int8_t*)((uint8_t*)protectedPed + kPedArea)});
+        }
+        if (threats.empty())
+            return;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return;
+
+        constexpr float kAmbientPoliceResponseRadiusSquared = 4900.0f; // 70 metres
+        constexpr float kAmbientPoliceThreatRadiusSquared = 8100.0f; // 90 metres
+        std::size_t responding = 0;
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int officerHandle = (index << 8) | (uint8_t)map[index];
+            if (IsOfficerHandle(officerHandle))
+                continue;
+
+            void* officer = g_getPed(officerHandle);
+            if (!officer || !policeai::IsCurrentPedHandle(
+                    officerHandle, g_getPedRef(officer)) ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+                *(int32_t*)((uint8_t*)officer + kPedType) != kCopPedType ||
+                IsSaCoopPlayerCopy(officer))
+                continue;
+
+            const Vec3 officerPosition = PedPosition(officer);
+            const int8_t officerArea = *(int8_t*)((uint8_t*)officer + kPedArea);
+            const Threat* selectedThreat = nullptr;
+            float bestDistanceSquared = std::numeric_limits<float>::max();
+            for (const Threat& threat : threats)
+            {
+                if (threat.area != officerArea)
+                    continue;
+                const float playerDistanceSquared =
+                    DistanceSquared(officerPosition, threat.playerPosition);
+                if (playerDistanceSquared > kAmbientPoliceResponseRadiusSquared)
+                    continue;
+                void* attacker = g_getPed(threat.attackerHandle);
+                if (!attacker || !policeai::IsCurrentPedHandle(
+                        threat.attackerHandle, g_getPedRef(attacker)) ||
+                    *(float*)((uint8_t*)attacker + kPedHealth) <= 0.0f ||
+                    *(int8_t*)((uint8_t*)attacker + kPedArea) != officerArea)
+                    continue;
+                const float attackerDistanceSquared =
+                    DistanceSquared(officerPosition, PedPosition(attacker));
+                if (attackerDistanceSquared > kAmbientPoliceThreatRadiusSquared ||
+                    attackerDistanceSquared >= bestDistanceSquared)
+                    continue;
+                selectedThreat = &threat;
+                bestDistanceSquared = attackerDistanceSquared;
+            }
+            if (!selectedThreat)
+                continue;
+
+            if (!ShouldIssueProtectTaskForOfficer(officerHandle, now))
+                continue;
+
+            if (IsInVehicle(officer))
+            {
+                // Patrol cars and model 284 motorcycle officers dismount to
+                // engage on foot instead of remaining passive in their seats.
+                ScriptCommand(0x0633).I(officerHandle).Run();
+                MarkProtectTaskIssued(officerHandle, now);
+                WriteLog("INFO", "Nearby ambient police officer ordered to dismount and protect an attacked player. officer=%d model=%d player=%d attacker=%d.",
+                    officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
+                    selectedThreat->playerHandle, selectedThreat->attackerHandle);
+                ++responding;
+                continue;
+            }
+
+            void* attacker = g_getPed(selectedThreat->attackerHandle);
+            officer = g_getPed(officerHandle);
+            if (!attacker || !officer ||
+                !policeai::IsCurrentPedHandle(selectedThreat->attackerHandle,
+                    g_getPedRef(attacker)) ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+                IsInVehicle(officer))
+                continue;
+
+            ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)
+                .I(static_cast<int>(policeai::kDefensiveShootTaskDurationMs)).Run();
+            MarkProtectTaskIssued(officerHandle, now);
+            WriteLog("INFO", "Nearby ambient police officer defending an attacked player. officer=%d model=%d player=%d attacker=%d.",
+                officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
+                selectedThreat->playerHandle, selectedThreat->attackerHandle);
+            ++responding;
+        }
+
+        if (responding > 0)
+            WriteLog("INFO", "Ambient police protection update issued %zu response task(s).", responding);
+    }
+
     void UpdateAutomaticPlayerDefense(void* player, uint64_t now)
     {
         PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_COLLISION_SUPPRESSION);
@@ -8483,6 +8621,17 @@ namespace
             g_collisionResponseClearedHandles.clear();
             return;
         }
+        // Native world police patrols are independent of Police AI backup
+        // squads. Let nearby ambient COP peds respond even when no backup has
+        // been requested or spawned.
+        if (g_lastAmbientPoliceDefenseScanMs == 0 ||
+            now < g_lastAmbientPoliceDefenseScanMs ||
+            now - g_lastAmbientPoliceDefenseScanMs >= 250)
+        {
+            g_lastAmbientPoliceDefenseScanMs = now;
+            UpdateAmbientPoliceDefense(player, now);
+        }
+
         const std::vector<int> managedOfficers = CollectManagedBackupOfficerHandles();
         if (managedOfficers.empty())
         {
