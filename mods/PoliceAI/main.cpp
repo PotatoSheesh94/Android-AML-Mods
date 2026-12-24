@@ -8591,9 +8591,6 @@ namespace
         const int playerHandle = g_getPedRef(player);
         const Vec3 origin = PedPosition(player);
         const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
-        const float maxDistanceSquared =
-            policeai::kNpcReviveMaximumDistance * policeai::kNpcReviveMaximumDistance;
-
         for (int index = 0; index < size; ++index)
         {
             if (map[index] < 0)
