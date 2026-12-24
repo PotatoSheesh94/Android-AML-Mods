@@ -15,6 +15,22 @@ namespace policeai
     constexpr int kBackupOfficerPlayerAcquaintanceLike = 2;
     constexpr int kLocalPlayerPedType = 0;
     constexpr int kRemotePlayerPedType = 1;
+    constexpr int kSwatSingleMicroSmgSkill = 1;
+    constexpr int kBackupWeaponAccuracyPercent = 100;
+
+    // Military soldiers keep their M4-only loadout and therefore cannot
+    // switch to the SMG weapon class for a passenger drive-by.
+    inline bool ShouldUsePassengerDriveByWeapon(bool isMilitarySoldier) noexcept
+    {
+        return !isMilitarySoldier;
+    }
+
+    inline bool ShouldGrantTemporaryDriveByWeapon(
+        int originalWeapon,
+        int driveByWeapon) noexcept
+    {
+        return originalWeapon != driveByWeapon;
+    }
 
     // Follow gait uses the target ped's GTA movement_speed value. Native
     // TASK_GO_STRAIGHT_TO_COORD modes are 4=walk, 6=run, and 7=sprint.
