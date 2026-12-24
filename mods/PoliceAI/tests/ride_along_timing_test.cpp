@@ -231,7 +231,7 @@ int main()
     assert(policeai::kAirSupportFollowRecoveryIntervalMs == 8000);
     using policeai::ShouldFinishMaverickDeparture;
     assert(!ShouldFinishMaverickDeparture(300000.0f, 100000.0f, true));
-    assert(!ShouldFinishMaverickDeparture(300000.0f, 100000.0f, false));
+    assert(ShouldFinishMaverickDeparture(300000.0f, 100000.0f, false));
     assert(!ShouldFinishMaverickDeparture(200000.0f, 100000.0f, false));
     assert(!ShouldFinishMaverickDeparture(300000.0f, 80000.0f, false));
     assert(ShouldFinishMaverickDeparture(300000.0f, 100000.0f, false));
