@@ -58,7 +58,8 @@ int main()
     // entities, managed backup officers, and vehicle occupants are excluded.
     assert(policeai::IsNpcReviveCandidate(0.0f, true, true, false, false, false));
     assert(policeai::IsNpcReviveCandidate(1.0f * 1.0f, true, true, false, false, false));
-    assert(!policeai::IsNpcReviveCandidate(1.01f * 1.01f, true, true, false, false, false));
+    assert(policeai::IsNpcReviveCandidate(2.5f * 2.5f, true, true, false, false, false));
+    assert(!policeai::IsNpcReviveCandidate(3.01f * 3.01f, true, true, false, false, false));
     assert(!policeai::IsNpcReviveCandidate(1.0f, false, true, false, false, false));
     assert(!policeai::IsNpcReviveCandidate(1.0f, true, false, false, false, false));
     assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, true, false, false));
