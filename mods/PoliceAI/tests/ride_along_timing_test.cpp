@@ -30,6 +30,25 @@ int main()
     assert(ShouldExpireSharedSquad(false, 10000, 0, 10000));
     assert(!ShouldExpireSharedSquad(false, 5000, 10000, 10000));
 
+    // LAPD backup uses a full four-officer detail in its four-seat cruiser.
+    assert(policeai::kLAPDBackupOfficerCount == 4);
+    assert(!policeai::CanAdoptLAPDPatrolCrew(2));
+    assert(policeai::CanAdoptLAPDPatrolCrew(3));
+    assert(policeai::CanAdoptLAPDPatrolCrew(4));
+    assert(!policeai::CanAdoptLAPDPatrolCrew(5));
+    const auto lsPolice = policeai::GetLAPDBackupCityProfile(policeai::kLAPDCityLosSantos);
+    const auto sfPolice = policeai::GetLAPDBackupCityProfile(policeai::kLAPDCitySanFierro);
+    const auto lvPolice = policeai::GetLAPDBackupCityProfile(policeai::kLAPDCityLasVenturas);
+    const auto unknownPolice = policeai::GetLAPDBackupCityProfile(0);
+    assert(lsPolice.pedModel == 280 && lsPolice.cruiserModel == 596);
+    assert(sfPolice.pedModel == 281 && sfPolice.cruiserModel == 597);
+    assert(lvPolice.pedModel == 282 && lvPolice.cruiserModel == 598);
+    assert(unknownPolice.pedModel == 280 && unknownPolice.cruiserModel == 596);
+    assert(policeai::IsLAPDBackupPedModel(280));
+    assert(policeai::IsLAPDBackupPedModel(281));
+    assert(policeai::IsLAPDBackupPedModel(282));
+    assert(!policeai::IsLAPDBackupPedModel(285));
+
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
     assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);

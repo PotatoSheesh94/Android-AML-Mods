@@ -1,3 +1,13 @@
+## Police AI 0.9.101: four-officer LAPD backup and motorcycle unit
+
+- Standard CALL BACKUP now requests four regional police officers, filling the patrol cruiser's driver and passenger seats when all seats are available. Existing patrol cruisers are adopted only when they already contain three or four police officers, so a smaller patrol cannot silently reduce the backup detail.
+- Standard CALL BACKUP now selects the precinct appearance from GTA's native city lookup. Los Santos uses LAPD1 and Police LS, San Fierro uses SFPD and Police SF, and Las Venturas uses LVPD and Police LV. On-foot fallback and motorcycle backup use the matching local officer skin too.
+- LAPD officers use GTA's native COP Colt .45 weapon skill after the COLT45 animation block loads, allowing the original `colt_cop` aiming and firing associations to play during native shooting tasks.
+- Added a separate POLICE BIKE BACKUP control that creates an LAPD1 officer on an HPV-1000 (model 523). The motorcycle is registered with the existing native road-follow convoy controller and retains the LAPD Colt .45 loadout.
+- Motorcycle spawning waits for streamed models, a safe road spawn, and free vehicle and pedestrian pool capacity. Failed creation cleans up the partially created entities.
+- Added regression coverage for the four-officer LAPD request and corrected the Maverick departure test that had contradictory on-screen assertions.
+- Live motorcycle handling, traffic behavior, and SA:COOP synchronization still require in-game testing on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.99: dramatic Maverick dismissal
 
 - On dismissal, the Maverick now climbs while flying outward on a longer 1,200-unit departure waypoint, rather than flying nearly level at a slow pace.
