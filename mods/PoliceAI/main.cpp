@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.110, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.111, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -8736,9 +8736,12 @@ namespace
             void* target = g_npcReviveTargetHandle >= 0
                 ? g_getPed(g_npcReviveTargetHandle) : nullptr;
             void* accidentTarget = *reinterpret_cast<void**>(g_npcReviveAccident);
-            if (target && target == accidentTarget &&
-                *(float*)((uint8_t*)target + kPedHealth) <= 0.0f)
+            if (target && target == accidentTarget)
             {
+                // The second accident-record pointer-sized field is the native
+                // treatment reservation flag. Release it after both interrupted
+                // and successful CPR so this same ped can be reported again if
+                // it dies a second time.
                 *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 0;
             }
         }
@@ -9002,8 +9005,8 @@ namespace
 
         if (*(float*)((uint8_t*)target + kPedHealth) > 0.0f)
         {
-            WriteLog("INFO", "Native GTA CPR revived the nearby NPC. target=%d.", g_npcReviveTargetHandle);
-            ResetNpcReviveState(false);
+            WriteLog("INFO", "Native GTA CPR revived the nearby NPC. Releasing its accident reservation for future CPR requests. target=%d.", g_npcReviveTargetHandle);
+            ResetNpcReviveState(true);
             Toast("NPC revived successfully.");
             return;
         }
