@@ -1020,7 +1020,7 @@ jobs:
           assert "HasTimedOut(now, state.exitIssuedAtMs[exitIndex], 2600)" in ridealong
           assert "availablePassengerSeats" in ridealong
           assert "sharedAssignmentsChanged" in controller
-          assert "FindNearestAttacker(victimPed, 60.0f)" in controller
+          assert "FindNearestAttacker(victimPed, 60.0f, &claimedThreats)" in controller
           assert "claimedThreats" in controller
           assert "g_protectTaskIssuedHandles.clear()" in controller
           local_ride_start = source.index("void OrderRideAlong(void* player)")
