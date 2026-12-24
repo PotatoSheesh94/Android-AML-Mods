@@ -413,5 +413,14 @@ int main()
     assert(!policeai::ShouldEngageRivalGangModel(270, false, false, false));
     assert(!policeai::ShouldEngageRivalGangModel(271, false, false, false));
 
+    // Backup agency weapon policy: SWAT has one Micro SMG at Gangster
+    // skill, while military soldiers retain an M4-only kit.
+    assert(policeai::kSwatSingleMicroSmgSkill == 1);
+    assert(policeai::kBackupWeaponAccuracyPercent == 100);
+    assert(policeai::ShouldUsePassengerDriveByWeapon(false));
+    assert(!policeai::ShouldUsePassengerDriveByWeapon(true));
+    assert(policeai::ShouldGrantTemporaryDriveByWeapon(31, 28));
+    assert(!policeai::ShouldGrantTemporaryDriveByWeapon(28, 28));
+
     return 0;
 }
