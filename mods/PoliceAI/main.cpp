@@ -5537,7 +5537,24 @@ namespace
                     policeai::kConvoyRoadTargetRefreshDistanceSquared)
             {
                 Vec3 roadTarget{};
-                if (FindSafeVehicleRoadTarget(target, roadTarget))
+                const float directTargetDistanceSquared = DistanceSquared(carPosition, target);
+                const float directTargetHeightDifference = std::fabs(carPosition.z - target.z);
+                // At close range, let GTA's native driving task approach the
+                // actual formation point. This permits usable open-ground
+                // shortcuts and driveways instead of forcing every escort onto
+                // a car-path node. Long approaches still use the road graph.
+                if (policeai::IsUsableDirectEscortTarget(
+                        directTargetDistanceSquared, directTargetHeightDifference))
+                {
+                    unit.routeTarget = target;
+                    unit.routeAnchor = target;
+                    unit.routeTargetValid = true;
+                    unit.taskIssued = false;
+                    unit.stalledSinceMs = 0;
+                    unit.lastProgressSampleMs = 0;
+                    unit.lastRouteWarningMs = 0;
+                }
+                else if (FindSafeVehicleRoadTarget(target, roadTarget))
                 {
                     unit.routeTarget = roadTarget;
                     unit.routeAnchor = target;
@@ -5554,7 +5571,7 @@ namespace
                     ScriptCommand(0x00AD).I(unit.vehicleHandle).F(0.0f).Run();
                     if (!unit.lastRouteWarningMs ||
                         policeai::HasTimedOut(now, unit.lastRouteWarningMs, 10000))
-                        WriteLog("WARN", "Escort cruiser has no safe nearby car-path node for its formation slot. Holding instead of driving off-road or through structures. vehicle=%d target=(%.1f,%.1f,%.1f).",
+                        WriteLog("WARN", "Escort cruiser has no safe nearby car-path node or close-range accessible target. Holding instead of driving through structures. vehicle=%d target=(%.1f,%.1f,%.1f).",
                             unit.vehicleHandle, target.x, target.y, target.z);
                     unit.lastRouteWarningMs = now;
                     ++i;
