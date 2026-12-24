@@ -33,6 +33,61 @@ namespace policeai
         return model == 280 || model == 281 || model == 282;
     }
 
+
+    constexpr int kCountySheriffPedModel = 283;
+    constexpr int kRangerVehicleModel = 599;
+    constexpr int kPredatorVehicleModel = 430;
+    constexpr int kCoastGuardCrewCount = 2;
+
+    enum class LAPDBackupDispatchType : uint8_t
+    {
+        Precinct,
+        RuralSheriff,
+        CoastGuard
+    };
+
+    struct LAPDBackupDispatchProfile
+    {
+        int pedModel;
+        int vehicleModel;
+        int officerCount;
+    };
+
+    inline LAPDBackupDispatchType SelectLAPDBackupDispatchType(
+        bool playerInWater, bool playerInBoat, int cityId) noexcept
+    {
+        if (playerInWater || playerInBoat)
+            return LAPDBackupDispatchType::CoastGuard;
+        return cityId == 0
+            ? LAPDBackupDispatchType::RuralSheriff
+            : LAPDBackupDispatchType::Precinct;
+    }
+
+    inline LAPDBackupDispatchProfile GetLAPDBackupDispatchProfile(
+        LAPDBackupDispatchType dispatchType, int cityId) noexcept
+    {
+        if (dispatchType == LAPDBackupDispatchType::RuralSheriff)
+            return {kCountySheriffPedModel, kRangerVehicleModel, kLAPDBackupOfficerCount};
+        if (dispatchType == LAPDBackupDispatchType::CoastGuard)
+        {
+            const LAPDBackupCityProfile localPolice = GetLAPDBackupCityProfile(cityId);
+            const int localPedModel = cityId == 0 ? kCountySheriffPedModel : localPolice.pedModel;
+            return {localPedModel, kPredatorVehicleModel, kCoastGuardCrewCount};
+        }
+        const LAPDBackupCityProfile localPolice = GetLAPDBackupCityProfile(cityId);
+        return {localPolice.pedModel, localPolice.cruiserModel, kLAPDBackupOfficerCount};
+    }
+
+    inline bool IsRuralSheriffPedModel(int model) noexcept
+    {
+        return model == kCountySheriffPedModel;
+    }
+
+    inline bool IsCoastGuardPredatorModel(int model) noexcept
+    {
+        return model == kPredatorVehicleModel;
+    }
+
     inline bool CanAdoptLAPDPatrolCrew(int crewCount) noexcept
     {
         return crewCount >= 3 && crewCount <= kLAPDBackupOfficerCount;
