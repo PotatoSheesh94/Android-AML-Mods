@@ -1,4 +1,4 @@
-## Police AI 0.9.100: four-officer LAPD backup and motorcycle unit
+## Police AI 0.9.101: four-officer LAPD backup and motorcycle unit
 
 - Standard CALL BACKUP now requests four LAPD1 officers, filling the patrol cruiser's driver and passenger seats when all seats are available. Existing patrol cruisers are adopted only when they already contain three or four police officers, so a smaller patrol cannot silently reduce the backup detail.
 - Standard CALL BACKUP now selects the precinct appearance from GTA's native city lookup. Los Santos uses LAPD1 and Police LS, San Fierro uses SFPD and Police SF, and Las Venturas uses LVPD and Police LV. On-foot fallback and motorcycle backup use the matching local officer skin too.
