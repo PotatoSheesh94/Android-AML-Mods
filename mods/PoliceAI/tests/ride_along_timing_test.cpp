@@ -56,6 +56,13 @@ int main()
     assert(!IsUsableDirectEscortTarget(10.0f * 10.0f, 3.6f));
     assert(kDirectEscortTargetMaxDistanceSquared == 28.0f * 28.0f);
     assert(kDirectEscortTargetMaxHeightDifference == 3.5f);
+    using policeai::ShouldRecoverStalledEscortVehicle;
+    using policeai::kDirectEscortStallMinimumRemainingDistanceSquared;
+    assert(!ShouldRecoverStalledEscortVehicle(10000, 3000, 7.9f * 7.9f, 0.0f));
+    assert(!ShouldRecoverStalledEscortVehicle(10000, 3000, 10.0f * 10.0f, 2.0f * 2.0f));
+    assert(!ShouldRecoverStalledEscortVehicle(9999, 3000, 10.0f * 10.0f, 0.0f));
+    assert(ShouldRecoverStalledEscortVehicle(10000, 3000, 10.0f * 10.0f, 0.0f));
+    assert(kDirectEscortStallMinimumRemainingDistanceSquared == 8.0f * 8.0f);
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
