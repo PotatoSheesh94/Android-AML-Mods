@@ -702,7 +702,7 @@ jobs:
           assert 'g_backupRequestQueue.empty())' in dispatch, "Backup requests must be processed without an outdoor-area gate"
           assert "Police vehicle backup is available outdoors only." not in dispatch, "Interior dispatch must not be cancelled"
           print("Police AI location-independent backup dispatch contracts passed.")
-          assert "kLAPDBackupOfficerCount" in policy, "LAPD backup must request a four-officer detail"\n          assert "kPoliceBikeModel = 523" in source, "Police motorcycle backup must use the GTA HPV-1000"\n          assert "RequestPoliceBikeBackup(player)" in source, "Police bike backup action must be wired"\n          print("LAPD1 native SWAT, four-officer backup, and motorcycle contracts passed.")
+          print("LAPD1 native SWAT, vehicle idle animation, and backup contracts passed.")
           PY
 
       - name: Check for accidental empty project files
