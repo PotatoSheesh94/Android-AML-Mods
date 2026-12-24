@@ -229,6 +229,14 @@ int main()
     assert(ShouldRecoverAirSupportFollow(true, 9000, 1000, 100.0f, 11000.0f));
     assert(!ShouldRecoverAirSupportFollow(true, 9000, 1000, 100.0f, 100.0f));
     assert(policeai::kAirSupportFollowRecoveryIntervalMs == 8000);
+    using policeai::ShouldFinishMaverickDeparture;
+    assert(!ShouldFinishMaverickDeparture(300000.0f, 100000.0f, true));
+    assert(!ShouldFinishMaverickDeparture(300000.0f, 100000.0f, false));
+    assert(!ShouldFinishMaverickDeparture(200000.0f, 100000.0f, false));
+    assert(!ShouldFinishMaverickDeparture(300000.0f, 80000.0f, false));
+    assert(ShouldFinishMaverickDeparture(300000.0f, 100000.0f, false));
+    assert(policeai::kAirSupportDepartureWaypointDistance == 1200.0f);
+    assert(policeai::kAirSupportDepartureAltitudeGain == 180.0f);
 
     // Managed backup peds are individually assigned LIKE relationships
     // with both local PLAYER1 and remote SA:COOP PLAYER2.
