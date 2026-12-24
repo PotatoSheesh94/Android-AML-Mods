@@ -8772,7 +8772,7 @@ namespace
         void* accident = FindNearestNpcReviveAccident(player, targetHandle);
         if (!accident || targetHandle < 0)
         {
-            Toast("No eligible dead NPC is within 2.5 metres.");
+            Toast("No eligible dead NPC is within 1 metre.");
             return;
         }
 
