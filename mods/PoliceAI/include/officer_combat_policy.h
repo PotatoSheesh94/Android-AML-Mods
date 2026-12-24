@@ -25,6 +25,24 @@ namespace policeai
     constexpr float kAirSupportMinimumPlayerClearanceSquared = 36.0f;
     constexpr uint64_t kAirSupportOrderRefreshMs = 2500;
     constexpr uint64_t kAirSupportManualShotIntervalMs = 200;
+    constexpr float kAirSupportFootFollowRadius = 45.0f;
+    constexpr float kAirSupportVehicleFollowRadius = 65.0f;
+    constexpr float kAirSupportFollowRecoveryDistanceSquared = 14400.0f;
+    constexpr float kAirSupportFollowTargetTravelSquared = 10000.0f;
+    constexpr uint64_t kAirSupportFollowRecoveryIntervalMs = 8000;
+    inline float SelectAirSupportFollowRadius(bool playerInVehicle) noexcept
+    {
+        return playerInVehicle ? kAirSupportVehicleFollowRadius : kAirSupportFootFollowRadius;
+    }
+    inline bool ShouldRecoverAirSupportFollow(bool followingPlayer, uint64_t now,
+        uint64_t lastOrderAt, float helicopterDistanceSquared, float playerTravelSquared) noexcept
+    {
+        if (!followingPlayer || lastOrderAt == 0 || now < lastOrderAt ||
+            now - lastOrderAt < kAirSupportFollowRecoveryIntervalMs)
+            return false;
+        return helicopterDistanceSquared >= kAirSupportFollowRecoveryDistanceSquared ||
+            playerTravelSquared >= kAirSupportFollowTargetTravelSquared;
+    }
     inline int ResolveAirSupportTargetVehicleHandle(int damageAttributedVehicleHandle,
         int pedCurrentVehicleHandle) noexcept
     {
