@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.114, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.115, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -9612,8 +9612,11 @@ namespace
                 const float distanceSquared = DistanceSquared(officerPosition, PedPosition(targetPlayer));
                 if (!policeai::ShouldTeleportDistantOfficer(distanceSquared))
                 {
-                    if (distanceSquared <= policeai::kSafeTeleportMaxPlayerDistanceSquared)
-                        reservedTeleportPositions.push_back(officerPosition);
+                    // Reserve every officer's live position, not only officers
+                    // already within the landing ring. Otherwise a recovery can
+                    // place a distant squad member on top of a teammate who is
+                    // still approaching on foot.
+                    reservedTeleportPositions.push_back(officerPosition);
                     continue;
                 }
                 checkedDistantOfficer = true;
