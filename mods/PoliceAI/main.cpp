@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.97, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.98, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -384,6 +384,7 @@ namespace
     bool g_airSupportLeaving = false;
     bool g_airSupportFlightInitialized = false;
     bool g_airSupportFollowingPlayer = false;
+    Vec3 g_airSupportLastFollowPlayerPosition{};
     Vec3 g_airSupportLeaveTarget{};
     Vec3 g_airSupportLeaveOrigin{};
     uint64_t g_airSupportLeaveStartedMs = 0;
@@ -4336,6 +4337,7 @@ namespace
         g_airSupportLeaving = false;
         g_airSupportFlightInitialized = false;
         g_airSupportFollowingPlayer = false;
+        g_airSupportLastFollowPlayerPosition = {};
         g_airSupportLeaveTarget = {};
         g_airSupportLeaveOrigin = {};
     }
@@ -4352,15 +4354,17 @@ namespace
             return;
         }
 
-        // Use GTA's native HELI_FOLLOW_ENTITY task instead of repeatedly
-        // assigning a fixed coordinate. It continuously tracks a moving player
-        // and supports the player's current vehicle as well as on-foot travel.
+        // Keep GTA's native HELI_FOLLOW_ENTITY task so the pilot follows the
+        // live player entity rather than chasing stale coordinates. Use a wider
+        // orbit when the player is driving to avoid crowding roads and rooftops.
         const int playerVehicleHandle = GetPedVehicleHandle(playerHandle);
+        const float followRadius = policeai::SelectAirSupportFollowRadius(playerVehicleHandle >= 0);
+        const Vec3 playerPosition = PedPosition(player);
         const bool followCondition = ScriptCommand(0x0726)
             .I(g_airSupportVehicleHandle)
             .I(playerHandle)
             .I(playerVehicleHandle)
-            .F(30.0f).Run();
+            .F(followRadius).Run();
         const bool maxSpeed = ScriptCommand(0x00AD)
             .I(g_airSupportVehicleHandle).F(300.0f).Run();
         const bool pathSpeed = ScriptCommand(0x06FD)
@@ -4370,8 +4374,9 @@ namespace
         g_airSupportTargetHandle = playerHandle;
         g_airSupportTargetVehicleHandle = playerVehicleHandle;
         g_airSupportLastOrderMs = now;
-        WriteLog("INFO", "Maverick native HELI_FOLLOW_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=30 follow_condition=%d max_speed_condition=%d path_speed_condition=%d.",
-            g_airSupportVehicleHandle, playerHandle, playerVehicleHandle,
+        g_airSupportLastFollowPlayerPosition = playerPosition;
+        WriteLog("INFO", "Maverick native HELI_FOLLOW_ENTITY order. vehicle=%d player=%d player_vehicle=%d radius=%.1f follow_condition=%d max_speed_condition=%d path_speed_condition=%d.",
+            g_airSupportVehicleHandle, playerHandle, playerVehicleHandle, followRadius,
             followCondition ? 1 : 0, maxSpeed ? 1 : 0, pathSpeed ? 1 : 0);
     }
 
@@ -4892,14 +4897,29 @@ namespace
             WriteLog("INFO", "Maverick air support engaging a damage-confirmed attacker with native police-helicopter gun behavior. vehicle=%d target_ped=%d target_vehicle=%d follow_radius=20 cruise_speed=300.",
                 g_airSupportVehicleHandle, suspectHandle, suspectVehicleHandle);
         }
-        else if (suspectHandle < 0 &&
-            (!g_airSupportFollowingPlayer ||
-             g_airSupportTargetHandle != playerHandle ||
-             g_airSupportTargetVehicleHandle != playerVehicleHandle) &&
-            (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
-             now - g_airSupportLastOrderMs >= policeai::kAirSupportOrderRefreshMs))
+        else if (suspectHandle < 0)
         {
-            IssueAirSupportApproach(player, now);
+            const bool followTargetChanged = !g_airSupportFollowingPlayer ||
+                g_airSupportTargetHandle != playerHandle ||
+                g_airSupportTargetVehicleHandle != playerVehicleHandle;
+            const Vec3 currentPlayerPosition = PedPosition(player);
+            const float followDx = currentPlayerPosition.x - g_airSupportLastFollowPlayerPosition.x;
+            const float followDy = currentPlayerPosition.y - g_airSupportLastFollowPlayerPosition.y;
+            const float followDz = currentPlayerPosition.z - g_airSupportLastFollowPlayerPosition.z;
+            const float playerTravelSquared = followDx * followDx + followDy * followDy + followDz * followDz;
+            const float helicopterDistanceSquared = DistanceSquared(helicopterPosition, currentPlayerPosition);
+            const bool recoverStaleFollow = policeai::ShouldRecoverAirSupportFollow(
+                g_airSupportFollowingPlayer, now, g_airSupportLastOrderMs,
+                helicopterDistanceSquared, playerTravelSquared);
+            if ((followTargetChanged || recoverStaleFollow) &&
+                (!g_airSupportLastOrderMs || now < g_airSupportLastOrderMs ||
+                 now - g_airSupportLastOrderMs >= policeai::kAirSupportOrderRefreshMs))
+            {
+                if (recoverStaleFollow)
+                    WriteLog("WARN", "Maverick follow recovery reissued after losing formation. vehicle=%d player=%d helicopter_distance=%.1f player_travel=%.1f.",
+                        g_airSupportVehicleHandle, playerHandle, std::sqrt(helicopterDistanceSquared), std::sqrt(playerTravelSquared));
+                IssueAirSupportApproach(player, now);
+            }
         }
     }
 
