@@ -4069,6 +4069,51 @@ namespace
         return true;
     }
 
+    // Search a wider area around the moving player for a usable road node.
+    // This is the fallback when the player is on a different street, has
+    // turned around, or is following a road that is not close to the convoy's
+    // original formation slot. The native car task still calculates the
+    // connected route from the cruiser's current road network.
+    bool FindFlexibleBackupRoadTarget(const Vec3& vehiclePosition,
+        const Vec3& playerPosition, Vec3& routeNode)
+    {
+        const float radii[] = {0.0f, 8.0f, 16.0f, 24.0f, 32.0f, 44.0f, 56.0f};
+        constexpr int kDirectionCount = 16;
+        constexpr float kMaximumPlayerOffset = 70.0f;
+        float bestScore = std::numeric_limits<float>::max();
+        bool found = false;
+        for (float radius : radii)
+        {
+            for (int direction = 0; direction < (radius == 0.0f ? 1 : kDirectionCount); ++direction)
+            {
+                const float angle = 6.2831853f * static_cast<float>(direction) /
+                    static_cast<float>(kDirectionCount);
+                const Vec3 probe{
+                    playerPosition.x + std::cos(angle) * radius,
+                    playerPosition.y + std::sin(angle) * radius,
+                    playerPosition.z
+                };
+                Vec3 candidate{};
+                float heading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, heading, 14.0f))
+                    continue;
+                const float playerDistanceSquared = DistanceSquared(candidate, playerPosition);
+                if (playerDistanceSquared > kMaximumPlayerOffset * kMaximumPlayerOffset)
+                    continue;
+                const float vehicleDistance = std::sqrt(DistanceSquared(candidate, vehiclePosition));
+                const float playerDistance = std::sqrt(playerDistanceSquared);
+                const float score = vehicleDistance + playerDistance * 0.8f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    routeNode = candidate;
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
     // If the nearest destination node is unreachable from the current road,
     // probe nearby road nodes around the player's position and choose a
     // different approach node. The car task still uses GTA's native road
@@ -5554,7 +5599,8 @@ namespace
                     unit.lastProgressSampleMs = 0;
                     unit.lastRouteWarningMs = 0;
                 }
-                else if (FindSafeVehicleRoadTarget(target, roadTarget))
+                else if (FindSafeVehicleRoadTarget(target, roadTarget) ||
+                    FindFlexibleBackupRoadTarget(carPosition, playerPosition, roadTarget))
                 {
                     unit.routeTarget = roadTarget;
                     unit.routeAnchor = target;
@@ -5563,6 +5609,11 @@ namespace
                     unit.stalledSinceMs = 0;
                     unit.lastProgressSampleMs = 0;
                     unit.lastRouteWarningMs = 0;
+                    if (DistanceSquared(roadTarget, target) >
+                        policeai::kConvoyRoadTargetMaxOffsetSquared)
+                        WriteLog("INFO", "Escort cruiser selected a wider-area road approach to follow the player's current route. vehicle=%d player=(%.1f,%.1f,%.1f) route=(%.1f,%.1f,%.1f).",
+                            unit.vehicleHandle, playerPosition.x, playerPosition.y,
+                            playerPosition.z, roadTarget.x, roadTarget.y, roadTarget.z);
                 }
                 else
                 {
