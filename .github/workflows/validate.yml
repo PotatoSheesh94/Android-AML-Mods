@@ -57,6 +57,8 @@ jobs:
           test -f mods/PoliceAI/include/native_crash_guard_policy.h
           test -f mods/PoliceAI/include/scripted_task_guard.h
           test -f mods/PoliceAI/include/shared_squad_lifecycle.h
+          test -f mods/PoliceAI/include/npc_revive_ownership_policy.h
+          test -f mods/PoliceAI/tests/npc_revive_ownership_test.cpp
           test -f mods/PoliceAI/tests/scripted_task_guard_test.cpp
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/include/backup_request_policy.h
@@ -99,6 +101,10 @@ jobs:
             mods/PoliceAI/tests/scripted_task_guard_test.cpp \
             -o build/tests/policeai-scripted-task-guard-test
           ./build/tests/policeai-scripted-task-guard-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/npc_revive_ownership_test.cpp \
+            -o build/tests/policeai-npc-revive-ownership-test
+          ./build/tests/policeai-npc-revive-ownership-test
 
       - name: Run Police AI regional backup blip regression tests
         shell: bash
@@ -179,6 +185,9 @@ jobs:
           grep -Fq 'CAccidentManager' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x04ED).S("MEDIC")' mods/PoliceAI/main.cpp
           grep -Fq 'kNpcReviveMaximumDistance = 3.0f' mods/PoliceAI/include/backup_request_policy.h
+          grep -Fq 'kPedCreatedBy = 0x548' mods/PoliceAI/main.cpp
+          grep -Fq 'IsLocallyReviveablePed(createdBy, managedOfficer)' mods/PoliceAI/main.cpp
+          grep -Fq 'candidate.createdBy' mods/PoliceAI/main.cpp
           grep -Fq 'IsNpcReviveCandidate' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'UpdateNpcRevive(player, NowMs())' mods/PoliceAI/main.cpp
           python3 - <<'PY'
@@ -196,7 +205,9 @@ jobs:
           finder = source[source.index("void* FindNearestNpcReviveAccident"):source.index("bool StartNativeNpcReviveTask")]
           assert "std::sort(candidates.begin(), candidates.end()" in finder, "CPR must consider the closest dead NPC first"
           assert "g_accidentManagerReportAccident(manager, ped)" in finder, "Each candidate must be registered with GTA's native accident manager"
-          assert "nearby_dead_candidates=%zu" in finder, "CPR failure diagnostics must distinguish no candidates from failed native registration"
+          assert "dead_nearby=%zu rejected_script_or_mirror=%zu locally_eligible=%zu" in finder, "CPR diagnostics must distinguish mirrored/script peds from local corpses"
+          assert "IsLocallyReviveablePed(createdBy, managedOfficer)" in finder, "CPR must reject remote SA:COOP mirror peds and non-local script peds"
+          assert "g_pedSetCharCreatedBy(ped, candidate.createdBy)" in finder, "Temporary creator-type changes must restore the exact original value"
           assert "IssueBackupArrivalExitTasks" in source and "now + 4500" in source, "Backup officers still seated after arrival must receive a retry"
           assert "Retrying backup disembarkation for officers still seated" in source, "Disembark retries must be observable in the log"
           ambient = source[source.index("void UpdateAmbientPoliceDefense"):source.index("void UpdateAutomaticPlayerDefense")]
@@ -593,7 +604,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.115' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.116' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
