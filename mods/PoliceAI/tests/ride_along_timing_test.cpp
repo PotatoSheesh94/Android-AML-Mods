@@ -219,6 +219,16 @@ int main()
     assert(policeai::ResolveAirSupportTargetVehicleHandle(-1, 42) == 42);
     assert(policeai::ResolveAirSupportTargetVehicleHandle(51, 42) == 51);
     assert(policeai::ResolveAirSupportTargetVehicleHandle(51, -1) == 51);
+    assert(policeai::SelectAirSupportFollowRadius(false) == 45.0f);
+    assert(policeai::SelectAirSupportFollowRadius(true) == 65.0f);
+    using policeai::ShouldRecoverAirSupportFollow;
+    assert(!ShouldRecoverAirSupportFollow(false, 20000, 1000, 20000.0f, 20000.0f));
+    assert(!ShouldRecoverAirSupportFollow(true, 8000, 1000, 20000.0f, 0.0f));
+    assert(!ShouldRecoverAirSupportFollow(true, 8999, 1000, 20000.0f, 0.0f));
+    assert(ShouldRecoverAirSupportFollow(true, 9000, 1000, 20000.0f, 0.0f));
+    assert(ShouldRecoverAirSupportFollow(true, 9000, 1000, 100.0f, 11000.0f));
+    assert(!ShouldRecoverAirSupportFollow(true, 9000, 1000, 100.0f, 100.0f));
+    assert(policeai::kAirSupportFollowRecoveryIntervalMs == 8000);
 
     // Managed backup peds are individually assigned LIKE relationships
     // with both local PLAYER1 and remote SA:COOP PLAYER2.
