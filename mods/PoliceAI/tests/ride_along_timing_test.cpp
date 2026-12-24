@@ -417,7 +417,7 @@ int main()
     // skill, while military soldiers retain an M4-only kit.
     assert(policeai::kSwatSingleMicroSmgSkill == 1);
     assert(policeai::kBackupWeaponAccuracyPercent == 100);
-    assert(policeai::ShouldPreserveAssignedPassengerWeapon());
+    assert(policeai::ShouldIssuePassengerDriveByWithAssignedWeapon());
 
     return 0;
 }
