@@ -1,3 +1,9 @@
+## Police AI 0.9.111: repeatable native CPR accident records
+
+- Fixed a CPR lifecycle bug where successful treatment left GTA's native accident record marked as reserved. The same pedestrian can now be reported and selected again if it dies after being revived.
+- The reservation is released only when the stored accident record still points to the exact target ped, avoiding writes through a stale or recycled record.
+- Kept the existing 3-metre range and native GTA CPR task. Managed backup officers remain excluded pending a separate verified mission-ped-compatible registration path.
+
 ## Police AI 0.9.110: more reliable nearby NPC CPR selection
 
 - Increased the native CPR candidate search and treatment-distance limit from 1 metre to 3 metres. This accounts for the gap between the visible ragdoll and the ped's stored position, which could cause a body beside CJ to be rejected.
