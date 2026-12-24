@@ -964,3 +964,14 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - If the animation fails to load or the CPR task is interrupted, the accident reservation is released so the NPC can be treated again.
 - The native task-manager and ped-intelligence layouts are enabled only on the verified GTA SA Android 2.11.311 ARM64 build. ARMv7 safely reports the feature as unavailable rather than using unverified layouts.
 - Added policy tests for the 2.5 metre range, area matching, dead-state requirement, and player/officer/vehicle exclusions.
+
+
+## Police AI 0.9.112: direct native accident selection and backup-officer CPR
+
+- CPR now scans the verified Android ARM64 `CAccidentManager` array directly after GTA's `ReportAccident` call. It matches the exact victim pointer and chooses the nearest eligible record, avoiding the native nearest-accident vertical selection heuristic that could reject a nearby body.
+- The accident record layout is checked against AML PSDK: 16 records, each 0x10 bytes on ARM64, with separate `m_bBeingDealtWith` and `m_bHealed` flags.
+- When a previously revived pedestrian dies again, the mod clears that exact record's healed flag before re-registration. The treatment reservation and healed state are no longer treated as the same byte.
+- Managed Police AI backup officers can be registered by temporarily switching their created-by classification to `PED_GAME` for the synchronous native registration call, then restoring `PED_MISSION` immediately. Their persistent mission ownership is preserved.
+- GTA's original `CTaskComplexTreatAccident`, MEDIC animation, and native revive event remain responsible for CPR. No direct health modification is used.
+- ARMv7 continues to compile with native CPR disabled because the required native task and accident layouts are only enabled for the verified ARM64 build.
+- CI source contracts now check the native record scan, repeat-death healed-state reset, and temporary created-by restoration. In-game verification on Android 2.11.311 is still required.
