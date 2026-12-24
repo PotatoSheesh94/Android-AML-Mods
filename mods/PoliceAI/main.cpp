@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.102, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.103, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -77,6 +77,7 @@ namespace
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
     constexpr int kPoliceBikeModel = 523; // HPV-1000 police motorcycle
+    constexpr int kMotorOfficerPedModel = 284; // LAPDM1 motor officer with leather jacket and helmet
     constexpr int kMilitaryPatriotModel = 470; // GTA SA Patriot, four seats
     constexpr int kMilitarySoldierModel = 287;
     constexpr int kM4WeaponType = 31;
@@ -431,7 +432,7 @@ namespace
     std::deque<BackupRequest> g_backupRequestQueue;
     bool g_policeBikeBackupPending = false;
     uint64_t g_policeBikeModelRequestAtMs = 0;
-    int g_policeBikePedModel = kLAPD1Model;
+    int g_policeBikePedModel = kMotorOfficerPedModel;
     uint64_t g_lastBackupRequestAtMs = 0;
     BackupAgency g_backupAgency = BackupAgency::LAPD;
     policeai::LAPDBackupDispatchType g_backupDispatchType = policeai::LAPDBackupDispatchType::Precinct;
@@ -6459,7 +6460,7 @@ namespace
     void GrantBackupAgencyLoadout(int handle, BackupAgency agency);
     void ApplyBackupCombatProfile(int handle, BackupAgency agency);
 
-    void RequestPoliceBikeBackup(void* player)
+    void RequestPoliceBikeBackup(void* player, bool combinedDispatch = false)
     {
         if (!player)
             return;
@@ -6471,21 +6472,25 @@ namespace
             return;
         }
         const uint64_t now = NowMs();
-        if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
+        if (!combinedDispatch && policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
         {
-            Toast("Police bike backup is on the dispatch cooldown.");
+            Toast("Motor Division backup is on the dispatch cooldown.");
             return;
         }
-        const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
-        g_policeBikePedModel = cityProfile.pedModel;
+        g_policeBikePedModel = kMotorOfficerPedModel;
         g_policeBikeBackupPending = true;
         g_policeBikeModelRequestAtMs = 0;
-        g_lastBackupRequestAtMs = now;
-        PlayPlayerPhoneCallAnimation(player);
-        RequestBackupVoiceLine(player);
-        Toast("LAPD motorcycle officer requested. The HPV-1000 is approaching.");
-        WriteLog("INFO", "LAPD motorcycle backup request accepted. vehicle_model=%d ped_model=%d.",
-            kPoliceBikeModel, cityProfile.pedModel);
+        if (!combinedDispatch)
+        {
+            g_lastBackupRequestAtMs = now;
+            PlayPlayerPhoneCallAnimation(player);
+            RequestBackupVoiceLine(player);
+        }
+        Toast(combinedDispatch
+            ? "Motor Division officer added to the backup response."
+            : "Motor Division officer requested. The HPV-1000 is approaching.");
+        WriteLog("INFO", "Motor Division backup request accepted. vehicle_model=%d ped_model=%d combined=%d.",
+            kPoliceBikeModel, kMotorOfficerPedModel, combinedDispatch ? 1 : 0);
     }
 
     void UpdatePoliceBikeBackup(void* player, uint64_t now)
@@ -6561,7 +6566,7 @@ namespace
         SetMode(OfficerMode::Follow);
         g_policeBikeBackupPending = false;
         g_policeBikeModelRequestAtMs = 0;
-        g_policeBikePedModel = kLAPD1Model;
+        g_policeBikePedModel = kMotorOfficerPedModel;
         WriteLog("INFO", "LAPD motorcycle backup spawned and assigned to the native road-follow controller. officer=%d bike=%d model=%d.",
             officerHandle, bikeHandle, kPoliceBikeModel);
         Toast("LAPD motorcycle officer is responding.");
@@ -9965,8 +9970,13 @@ namespace
         switch (action)
         {
             case 2:
+            {
+                const size_t queuedBefore = g_backupRequestQueue.size();
                 RequestBackup(player);
+                if (g_backupRequestQueue.size() > queuedBefore)
+                    RequestPoliceBikeBackup(player, true);
                 break;
+            }
             case 25:
                 RequestBackup(player, BackupAgency::SWAT);
                 break;
@@ -9975,9 +9985,6 @@ namespace
                 break;
             case 29:
                 RequestBackup(player, BackupAgency::Military);
-                break;
-            case 30:
-                RequestPoliceBikeBackup(player);
                 break;
             case 27:
                 RequestAirSupport(player);
