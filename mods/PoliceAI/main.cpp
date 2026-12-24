@@ -1105,8 +1105,10 @@ namespace
         // Native GTA SA SCM fields consumed directly by the weapon tasks:
         // 02E2 = SET_CHAR_ACCURACY, 07DD = SET_CHAR_SHOOT_RATE,
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro, 3 cop).
-        ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
-        ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
+        ScriptCommand(0x02E2).I(pedHandle)
+            .I(policeai::kBackupWeaponAccuracyPercent).Run();
+        ScriptCommand(0x07DD).I(pedHandle)
+            .I(policeai::kBackupWeaponAccuracyPercent).Run();
         // SWAT uses Gangster skill (1), not Hitman (2). Hitman enables
         // dual-wielding for the Micro SMG. Explicit 100% weapon accuracy and
         // 100% fire rate remain applied independently through the two opcodes.
