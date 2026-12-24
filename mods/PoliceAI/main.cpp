@@ -4320,8 +4320,9 @@ namespace
         constexpr float kMaximumPlayerOffset = policeai::kFlexibleEscortAlternateMaxPlayerOffset;
         float bestScore = std::numeric_limits<float>::max();
         bool found = false;
-        for (float radius : radii)
+        for (size_t radiusIndex = 0; radiusIndex < radiusCount; ++radiusIndex)
         {
+            const float radius = radii[radiusIndex];
             for (int direction = 0; direction < kDirectionCount; ++direction)
             {
                 const float angle = 6.2831853f * static_cast<float>(direction) /
@@ -5050,9 +5051,12 @@ namespace
         // nearby road node beside that car rather than creating a second,
         // distant response around the player.
         const Vec3 searchOrigin = hasReferenceVehicle ? referencePosition : origin;
-        const float radii[] = hasReferenceVehicle
-            ? (float[]){22.0f, 26.0f, 30.0f, 34.0f, 38.0f}
-            : (float[]){30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f};
+        const float nearbyRadii[] = {22.0f, 26.0f, 30.0f, 34.0f, 38.0f};
+        const float defaultRadii[] = {30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f};
+        const float* radii = hasReferenceVehicle ? nearbyRadii : defaultRadii;
+        const size_t radiusCount = hasReferenceVehicle
+            ? sizeof(nearbyRadii) / sizeof(nearbyRadii[0])
+            : sizeof(defaultRadii) / sizeof(defaultRadii[0]);
         constexpr int kDirectionCount = 16;
         constexpr float kTwoPi = 6.2831853f;
         float bestScore = std::numeric_limits<float>::max();
