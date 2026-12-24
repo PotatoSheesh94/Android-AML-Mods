@@ -123,6 +123,12 @@ int main()
     assert(kSafeTeleportMaxPlayerDistanceSquared == 576.0f);
     assert(kSafeTeleportSquadSpacingSquared == 49.0f);
     assert(kDistantOfficerTeleportCooldownMs == 8000);
+    assert(policeai::IsSafeInteriorSquadTeleportLanding(4.5f * 4.5f, true));
+    assert(policeai::IsSafeInteriorSquadTeleportLanding(10.0f * 10.0f, true));
+    assert(!policeai::IsSafeInteriorSquadTeleportLanding(4.4f * 4.4f, true));
+    assert(!policeai::IsSafeInteriorSquadTeleportLanding(10.1f * 10.1f, true));
+    assert(!policeai::IsSafeInteriorSquadTeleportLanding(7.0f * 7.0f, false));
+    assert(policeai::kSafeInteriorTeleportSquadSpacingSquared == 3.5f * 3.5f);
 
     // Follow footsteps is issued once, not replaced with repeated coordinate movement.
     using policeai::ShouldIssueFollowFootsteps;
@@ -224,6 +230,30 @@ int main()
     assert(!IsHostileMissionRelationship(1));
     assert(!IsHostileMissionRelationship(2));
     assert(!IsHostileMissionRelationship(3));
+    assert(policeai::IsProtectedMissionFriendlyModel(105)); // Grove Street
+    assert(policeai::IsProtectedMissionFriendlyModel(106)); // Grove Street
+    assert(policeai::IsProtectedMissionFriendlyModel(107)); // Grove Street
+    assert(policeai::IsProtectedMissionFriendlyModel(269)); // Big Smoke
+    assert(policeai::IsProtectedMissionFriendlyModel(270)); // Sweet
+    assert(policeai::IsProtectedMissionFriendlyModel(271)); // Ryder
+    assert(policeai::IsProtectedMissionFriendlyModel(300)); // Ryder alternate
+    assert(policeai::IsProtectedMissionFriendlyModel(301)); // Ryder masked
+    assert(policeai::IsProtectedMissionFriendlyModel(311)); // Big Smoke armored
+    assert(!policeai::IsProtectedMissionFriendlyModel(102));
+    assert(policeai::IsRivalGangModel(102));
+    assert(policeai::IsRivalGangModel(103));
+    assert(policeai::IsRivalGangModel(104));
+    assert(policeai::IsRivalGangModel(108));
+    assert(policeai::IsRivalGangModel(109));
+    assert(policeai::IsRivalGangModel(110));
+    assert(!policeai::IsRivalGangModel(105)); // Grove Street
+    assert(!policeai::IsRivalGangModel(106)); // Grove Street
+    assert(!policeai::IsRivalGangModel(107)); // Grove Street
+    assert(policeai::ShouldEngageRivalGangModel(102, false, false, false));
+    assert(!policeai::ShouldEngageRivalGangModel(102, true, false, false));
+    assert(!policeai::ShouldEngageRivalGangModel(102, false, true, false));
+    assert(!policeai::ShouldEngageRivalGangModel(102, false, false, true));
+    assert(!policeai::ShouldEngageRivalGangModel(105, false, false, false));
     assert(IsHostileMissionRelationship(4));
     assert(IsHostileMissionRelationship(5));
 
@@ -373,6 +403,15 @@ int main()
     assert(ShouldAutoDefend(false, false, true));
     assert(!ShouldAutoDefend(false, false, false));
 
+
+    // Story-friendly mission actors remain protected, while explicitly
+    // identified Ballas and Vagos can be selected as nearby rival threats.
+    assert(policeai::IsProtectedMissionFriendlyModel(269));
+    assert(policeai::IsProtectedMissionFriendlyModel(270));
+    assert(policeai::IsProtectedMissionFriendlyModel(271));
+    assert(!policeai::ShouldEngageRivalGangModel(269, false, false, false));
+    assert(!policeai::ShouldEngageRivalGangModel(270, false, false, false));
+    assert(!policeai::ShouldEngageRivalGangModel(271, false, false, false));
 
     return 0;
 }

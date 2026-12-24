@@ -692,7 +692,7 @@ Only remote players currently streamed into this client's ped pool and in the sa
 
 ### Distant backup officer recovery
 
-When Police AI is in Follow mode, living backup officers who are on foot and more than 80 metres from their assigned connected player are moved near that player so they can rejoin their squad. Recovered officers are placed around the assigned player rather than stacked on the same position. The recovery runs with a cooldown and does not teleport officers who are inside vehicles, assigned to convoy escort cars, waiting to ride with the player, or in a different interior/area. This is a follow-mode recovery feature, not a way to pull occupied vehicles or mission actors across the map.
+When Police AI is active in Follow, Guard, or Protect mode, living backup officers more than 150 metres from their assigned connected player can be recovered near that player. A squad with an active hostile assignment is not moved away from its threat. Outdoor recoveries use separated road nodes. Interior recoveries use nearby ground-height probes in the same GTA area. Occupied player vehicles and assigned convoy vehicles are never teleported.
 
 
 ### Ground backup road-node search in hilly districts
@@ -800,3 +800,14 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Friendly relationships are reapplied at a low rate for already-spawned squads, including remote-player assignments.
 - Added regression tests for the 150-metre teleport threshold, 12-to-24-metre landing separation, squad spacing, cooldown, and local/remote player relationship values.
 - Live in-game testing is still required to confirm that the target build's per-ped LIKE relationship suppresses all damage-event reactions and that road-node placements are clear in varied districts.
+
+
+## Police AI 0.9.88: reliable arrival exits, mission-friendly protection, rival gang defense, and remote squad recovery
+
+- Fixed backup arrival disembark tracking. GTA action opcodes such as `TASK_LEAVE_ANY_CAR` can successfully execute while the SCM conditional result is false. The command wrapper now exposes whether the command actually ran or was accepted as a duplicate, and the arrival controller records that state instead of repeatedly replacing the same exit task.
+- The arrival controller continues issuing bounded batches of up to eight living officers per game tick until every officer in the response vehicle has received an exit task. It waits for actual vehicle occupancy to clear before releasing the dispatch vehicle state. Ride With Me passengers remain seated when that transport mode owns the vehicle.
+- Backup target validation now explicitly protects Grove Street members (models 105–107), Sweet (270), Big Smoke (269 and armored 311), and Ryder (271, 300, and masked 301). These mission-friendly characters are excluded from damage, vehicle-driver, and preemptive task-target selection.
+- Nearby Ballas (models 102–104) and Los Santos Vagos (108–110) are now treated as explicit Grove Street rivals. Officers assigned to local and remote players can engage these gang members within 45 metres using the existing bounded native defensive shooting task. Passenger officers can use the existing native drive-by task. Local and remote player copies, police, managed officers, Grove Street members, and the protected story-character models remain excluded.
+- Remote-player squads can recover even while another player's squad is in Protect mode. Only the squad assigned to a player with an active threat is held back from teleport recovery. Outdoor recovery keeps the 12–24 metre road-node spacing. Interior recovery uses GTA's ground-height opcode and 4.5–10 metre landing positions with 3.5 metre squad spacing, and only runs when the officer and assigned player are in the same area.
+- The implementation uses model-specific rival classification rather than changing global acquaintance relationships. It does not use the unverified 07E8 relationship mutation opcode as a query.
+- Host-side regression tests and CI source contracts cover the new behavior. Live GTA SA Android 2.11.311 and two-device SA:COOP testing is still required, especially for interior ground probes, mission transitions, and simultaneous gang encounters.
