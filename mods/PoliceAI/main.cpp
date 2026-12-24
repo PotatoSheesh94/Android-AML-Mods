@@ -4114,6 +4114,49 @@ namespace
         return found;
     }
 
+    bool FindAlternateConvoyRoadNode(const Vec3& vehiclePosition,
+        const Vec3& playerPosition, const Vec3& currentNode,
+        Vec3& alternateNode, float& alternateHeading)
+    {
+        const float radii[] = {8.0f, 16.0f, 24.0f, 32.0f, 44.0f, 56.0f, 68.0f, 80.0f};
+        constexpr int kDirectionCount = 16;
+        constexpr float kMaximumPlayerOffset = 88.0f;
+        float bestScore = std::numeric_limits<float>::max();
+        bool found = false;
+        for (float radius : radii)
+        {
+            for (int direction = 0; direction < kDirectionCount; ++direction)
+            {
+                const float angle = 6.2831853f * static_cast<float>(direction) /
+                    static_cast<float>(kDirectionCount);
+                const Vec3 probe{
+                    playerPosition.x + std::cos(angle) * radius,
+                    playerPosition.y + std::sin(angle) * radius,
+                    playerPosition.z
+                };
+                Vec3 candidate{};
+                float heading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, heading, 16.0f))
+                    continue;
+                const float playerDistanceSquared = DistanceSquared(candidate, playerPosition);
+                if (playerDistanceSquared > kMaximumPlayerOffset * kMaximumPlayerOffset ||
+                    DistanceSquared(candidate, currentNode) < 8.0f * 8.0f)
+                    continue;
+                const float vehicleDistance = std::sqrt(DistanceSquared(candidate, vehiclePosition));
+                const float playerDistance = std::sqrt(playerDistanceSquared);
+                const float score = vehicleDistance + playerDistance * 0.75f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    alternateNode = candidate;
+                    alternateHeading = heading;
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
     // If the nearest destination node is unreachable from the current road,
     // probe nearby road nodes around the player's position and choose a
     // different approach node. The car task still uses GTA's native road
@@ -5668,7 +5711,10 @@ namespace
             {
                 Vec3 alternateNode{};
                 float alternateHeading = 0.0f;
-                if (FindAlternateBackupRoadNode(
+                if (FindAlternateConvoyRoadNode(
+                        carPosition, playerPosition, routeTarget,
+                        alternateNode, alternateHeading) ||
+                    FindAlternateBackupRoadNode(
                         carPosition, target, routeTarget,
                         alternateNode, alternateHeading))
                 {
