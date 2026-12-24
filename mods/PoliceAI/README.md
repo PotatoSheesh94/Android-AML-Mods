@@ -1,3 +1,10 @@
+## Police AI 0.9.113: nearest-first CPR registration and reliable backup disembarkation
+
+- CPR now gathers eligible dead pedestrians first, sorts them by actual ped distance, and asks GTA's native accident manager to register candidates nearest-first. It no longer registers every nearby corpse in pool order, which could consume the 16 native accident slots before the closest victim was checked.
+- Each candidate is accepted only when GTA exposes a matching, unhealed, unreserved native accident record for that exact ped. If GTA cannot register a candidate, the scan tries the next-nearest eligible body.
+- Backup arrival exit tasks are now retried every 4.5 seconds for officers that are still physically inside the response vehicle. An accepted task is no longer treated as proof that the officer actually disembarked.
+- Added CI source-contract checks for nearest-first registration and the retry lifecycle. Runtime CPR and disembark animations still require testing in GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.111: repeatable native CPR accident records
 
 - Fixed a CPR lifecycle bug where successful treatment left GTA's native accident record marked as reserved. The same pedestrian can now be reported and selected again if it dies after being revived.
