@@ -23,6 +23,7 @@ namespace policeai
     // A stalled direct approach falls back to the existing road-node recovery.
     constexpr float kDirectEscortTargetMaxDistanceSquared = 28.0f * 28.0f;
     constexpr float kDirectEscortTargetMaxHeightDifference = 3.5f;
+    constexpr float kDirectEscortStallMinimumRemainingDistanceSquared = 8.0f * 8.0f;
 
     inline bool IsUsableDirectEscortTarget(float targetDistanceSquared,
         float heightDifference) noexcept
@@ -53,6 +54,16 @@ namespace policeai
     {
         if (stalledSince == 0 || now < stalledSince ||
             remainingDistanceSquared <= kResponseMinimumRemainingMeters * kResponseMinimumRemainingMeters ||
+            progressDistanceSquared >= kResponseMinimumProgressMeters * kResponseMinimumProgressMeters)
+            return false;
+        return now - stalledSince >= kResponseStallTimeoutMs;
+    }
+
+    inline bool ShouldRecoverStalledEscortVehicle(uint64_t now, uint64_t stalledSince,
+        float remainingDistanceSquared, float progressDistanceSquared) noexcept
+    {
+        if (stalledSince == 0 || now < stalledSince ||
+            remainingDistanceSquared <= kDirectEscortStallMinimumRemainingDistanceSquared ||
             progressDistanceSquared >= kResponseMinimumProgressMeters * kResponseMinimumProgressMeters)
             return false;
         return now - stalledSince >= kResponseStallTimeoutMs;
