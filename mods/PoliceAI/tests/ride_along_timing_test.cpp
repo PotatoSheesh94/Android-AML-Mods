@@ -142,6 +142,12 @@ int main()
     assert(!ShouldRecoverStalledResponseVehicle(7999, 1000, 10000.0f, 0.0f));
     assert(ShouldRecoverStalledResponseVehicle(8000, 1000, 10000.0f, 0.0f));
     using policeai::ResponseCruiseSpeed;
+    assert(policeai::TrafficFlowSpeed(0.0f, 15.0f) == 14.0f);
+    assert(policeai::CreepPastSpeed(0.0f, 1999) == 0.0f);
+    assert(policeai::CreepPastSpeed(0.0f, 2000) == 8.0f);
+    assert(policeai::CornerSpeed(40.0f, 120.0f, 20.0f) == 12.0f);
+    assert(policeai::CornerSpeed(40.0f, 60.0f, 20.0f) == 20.0f);
+    assert(policeai::CornerSpeed(40.0f, 120.0f, 80.0f) == 40.0f);
     assert(ResponseCruiseSpeed(10000.0f, 0) == 38.0f);
     assert(ResponseCruiseSpeed(10000.0f, 1) == 24.0f);
     assert(ResponseCruiseSpeed(100.0f, 0) == 12.0f);

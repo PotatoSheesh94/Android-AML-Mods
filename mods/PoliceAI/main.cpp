@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.117, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.118, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -227,6 +227,7 @@ namespace
         uint64_t lastRouteWarningMs = 0;
         int routeRecoveryCount = 0;
         bool routeTargetValid = false;
+        uint64_t blockedSinceMs = 0;
     };
 
 
@@ -4248,8 +4249,11 @@ namespace
         return false;
     }
 
-    float GetNearestVehicleInResponsePath(int vehicleHandle, int driverHandle)
+    float GetNearestVehicleInResponsePath(int vehicleHandle, int driverHandle,
+        float* leaderSpeed = nullptr)
     {
+        if (leaderSpeed)
+            *leaderSpeed = 0.0f;
         if (vehicleHandle < 0 || driverHandle < 0 || !g_getVehicle || !g_vehiclePoolSlotAddress)
             return -1.0f;
         void* driver = g_getPed ? g_getPed(driverHandle) : nullptr;
@@ -4275,6 +4279,7 @@ namespace
         const float forwardX = -std::sin(heading);
         const float forwardY = std::cos(heading);
         float nearestAhead = -1.0f;
+        int nearestHandle = -1;
 
         for (int i = 0; i < size; ++i)
         {
@@ -4297,12 +4302,53 @@ namespace
             const float lateral = dx * forwardY - dy * forwardX;
             if (candidatePosition.z - vehiclePosition.z > 4.0f ||
                 vehiclePosition.z - candidatePosition.z > 4.0f ||
-                ahead <= 0.0f || ahead > 26.0f || lateral < -4.0f || lateral > 4.0f)
+                ahead <= 0.0f || ahead > 26.0f ||
+                std::fabs(lateral) > policeai::kVehicleCorridorHalfWidth)
                 continue;
             if (nearestAhead < 0.0f || ahead < nearestAhead)
+            {
                 nearestAhead = ahead;
+                nearestHandle = candidateHandle;
+            }
+        }
+        if (leaderSpeed && nearestHandle >= 0)
+        {
+            float otherDegrees = 0.0f;
+            ScriptCommand(0x0174).I(nearestHandle)
+                .Out(reinterpret_cast<int32_t*>(&otherDegrees)).Run();
+            if (std::cos((otherDegrees - headingDegrees) * 0.0174532925f) > 0.7f)
+                ScriptCommand(0x02E3).I(nearestHandle)
+                    .Out(reinterpret_cast<int32_t*>(leaderSpeed)).Run(); // GET_CAR_SPEED
         }
         return nearestAhead;
+    }
+
+    // Adjust a cruise speed for traffic flow, long blockages and sharp turns.
+    float SmartDriveSpeed(int vehicleHandle, const Vec3& position, const Vec3& target,
+        float speed, float wantedSpeed, float leaderSpeed, bool mayCreep,
+        uint64_t& blockedSinceMs, uint64_t now)
+    {
+        if (leaderSpeed > 1.0f)
+            speed = std::min(wantedSpeed, policeai::TrafficFlowSpeed(speed, leaderSpeed));
+        const bool blocked = mayCreep && leaderSpeed <= 1.0f && speed < 1.0f && wantedSpeed > 1.0f;
+        if (!blocked && !(blockedSinceMs && mayCreep && speed < wantedSpeed))
+            blockedSinceMs = 0;
+        else if (!blockedSinceMs || now < blockedSinceMs)
+            blockedSinceMs = now;
+        if (blockedSinceMs)
+            speed = policeai::CreepPastSpeed(speed, now - blockedSinceMs);
+
+        float degrees = 0.0f;
+        ScriptCommand(0x0174).I(vehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&degrees)).Run();
+        const float dx = target.x - position.x, dy = target.y - position.y;
+        const float distance = std::sqrt(dx * dx + dy * dy);
+        if (distance < 0.1f)
+            return speed;
+        const float dot = (-std::sin(degrees * 0.0174532925f) * dx +
+            std::cos(degrees * 0.0174532925f) * dy) / distance;
+        const float angle = std::acos(std::max(-1.0f, std::min(1.0f, dot))) * 57.2957795f;
+        return policeai::CornerSpeed(speed, angle, distance);
     }
 
     bool FindClosestBackupRoadNode(const Vec3& origin, Vec3& node, float& nodeHeading,
@@ -6076,7 +6122,8 @@ namespace
             }
             if (!unit.routeTargetValid ||
                 DistanceSquared(target, unit.routeAnchor) >=
-                    policeai::kConvoyRoadTargetRefreshDistanceSquared)
+                    (g_playerSpeed < 2.0f ? policeai::kConvoyRoadTargetRefreshDistanceSquared
+                        : policeai::kMovingRouteRefreshDistanceSquared))
             {
                 Vec3 roadTarget{};
                 const float directTargetDistanceSquared = DistanceSquared(carPosition, target);
@@ -6232,7 +6279,9 @@ namespace
                         !policeai::HasTimedOut(now, rider.startedAtMs, 12000);
                 });
             const bool pedestrianAhead = HasPedestrianInResponsePath(unit.vehicleHandle, unit.officerHandle);
-            const float nearestVehicleAhead = GetNearestVehicleInResponsePath(unit.vehicleHandle, unit.officerHandle);
+            float leaderSpeed = 0.0f;
+            const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
+                unit.vehicleHandle, unit.officerHandle, &leaderSpeed);
             const float obstacleSpeed = policeai::EscortObstacleSpeed(pedestrianAhead, nearestVehicleAhead);
             const float escortSpeed = std::min(policeai::kEscortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
                 std::sqrt(DistanceSquared(carPosition, routeTarget)),
@@ -6241,8 +6290,13 @@ namespace
             const float recoveryLimitedSpeed = unit.routeRecoveryCount > 0
                 ? std::min(escortSpeed, policeai::kEmergencyResponseRecoverySpeed)
                 : escortSpeed;
-            const float speed = waitingForRiders ? 0.0f :
-                std::min(recoveryLimitedSpeed, obstacleSpeed);
+            // Never creep toward the player or another escort car.
+            const bool mayCreep = !carAhead && !pedestrianAhead &&
+                DistanceSquared(carPosition, playerPosition) > 144.0f;
+            const float speed = waitingForRiders ? 0.0f : SmartDriveSpeed(
+                unit.vehicleHandle, carPosition, routeTarget,
+                std::min(recoveryLimitedSpeed, obstacleSpeed), recoveryLimitedSpeed,
+                leaderSpeed, mayCreep, unit.blockedSinceMs, now);
 
             const bool targetMoved = !unit.taskIssued ||
                 DistanceSquared(routeTarget, unit.lastTarget) >= 16.0f;
@@ -8518,10 +8572,16 @@ namespace
         // Obstacle checks below can reduce speed further or bring the cruiser to a stop.
         const bool pedestrianAhead = HasPedestrianInResponsePath(
             g_backupVehicleHandle, g_backupDriverHandle);
+        float leaderSpeed = 0.0f;
         const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
-            g_backupVehicleHandle, g_backupDriverHandle);
-        const float cruiseSpeed = policeai::ResponseCruiseSpeed(
-            remainingDistanceSquared, g_backupStallRecoveryCount, pedestrianAhead, nearestVehicleAhead);
+            g_backupVehicleHandle, g_backupDriverHandle, &leaderSpeed);
+        static uint64_t blockedSinceMs = 0;
+        const float cruiseSpeed = SmartDriveSpeed(g_backupVehicleHandle, vehiclePosition, target,
+            policeai::ResponseCruiseSpeed(remainingDistanceSquared, g_backupStallRecoveryCount,
+                pedestrianAhead, nearestVehicleAhead),
+            policeai::ResponseCruiseSpeed(remainingDistanceSquared, g_backupStallRecoveryCount,
+                pedestrianAhead),
+            leaderSpeed, !pedestrianAhead && playerDistanceSq > 144.0f, blockedSinceMs, now);
         ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(cruiseSpeed).Run();
     }
 

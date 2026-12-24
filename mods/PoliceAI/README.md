@@ -1,4 +1,6 @@
-## Police AI 0.9.117: arrival and multiplayer squad fixes
+## Police AI 0.9.118: arrival and multiplayer squad fixes
+
+**0.9.118 driving:** escorts and response cruisers ignore cars outside their lane, flow with traffic ahead, creep so they can steer around a long blockage, brake for sharp turns and refresh the follow route sooner while you move.
 
 - A dispatched crew still driving in is no longer ordered out by remote-player squad logic.
 - Backup also arrives when it is beside the player or stopped nearby; stuck officers are placed beside the cruiser.
