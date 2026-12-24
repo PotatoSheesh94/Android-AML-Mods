@@ -5588,8 +5588,7 @@ namespace
             {
                 const float remainingSquared = DistanceSquared(carPosition, routeTarget);
                 if (unit.lastProgressSampleMs &&
-                    remainingSquared > policeai::kResponseMinimumRemainingMeters *
-                        policeai::kResponseMinimumRemainingMeters)
+                    remainingSquared > policeai::kDirectEscortStallMinimumRemainingDistanceSquared)
                 {
                     const float progressSquared =
                         DistanceSquared(carPosition, unit.lastProgressPosition);
@@ -5612,7 +5611,7 @@ namespace
             }
 
             if (unit.stalledSinceMs &&
-                policeai::ShouldRecoverStalledResponseVehicle(
+                policeai::ShouldRecoverStalledEscortVehicle(
                     now, unit.stalledSinceMs,
                     DistanceSquared(carPosition, routeTarget), 0.0f))
             {
