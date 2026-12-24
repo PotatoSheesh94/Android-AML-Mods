@@ -6850,7 +6850,6 @@ namespace
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
             const int cityId = GetCityIdAtPosition(PedPosition(player));
-            const policeai::LAPDBackupCityProfile cityProfile = policeai::GetLAPDBackupCityProfile(cityId);
             const policeai::LAPDBackupDispatchProfile lapdDispatchProfile =
                 policeai::GetLAPDBackupDispatchProfile(g_backupDispatchType, cityId);
             if (request.agency == BackupAgency::LAPD)
@@ -7166,12 +7165,16 @@ namespace
         }
         else if (g_backupAgency == BackupAgency::FBI)
             Toast("FBI agents dispatched in a black FBI Rancher.");
+        else if (g_backupDispatchType == policeai::LAPDBackupDispatchType::RuralSheriff)
+            Toast(created == 2 ? "Two County Sheriff deputies are responding in a Ranger."
+                : created == 3 ? "Three County Sheriff deputies are responding in a Ranger."
+                : "Four County Sheriff deputies are responding in a Ranger.");
         else
             Toast(created == 2
-                ? "Two LAPD1 officers are responding in a patrol car."
+                ? "Two LAPD officers are responding in a patrol car."
                 : created == 3
-                    ? "Three LAPD1 officers are responding in a police vehicle."
-                    : "Four LAPD1 officers are responding in a police vehicle.");
+                    ? "Three LAPD officers are responding in a police vehicle."
+                    : "Four LAPD officers are responding in a police vehicle.");
         WriteLog("INFO", "Native backup vehicle %d created with %d officers. agency=%d ped_model=%d vehicle_model=%d.",
             carHandle, created, (int)g_backupAgency, g_backupPedModel, g_backupVehicleModel);
     }
@@ -7308,6 +7311,12 @@ namespace
             g_backupRappelReleaseAtMs = 0;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
+            return;
+        }
+
+        if (g_backupVehicleModel == kPredatorModel)
+        {
+            UpdateCoastGuardPredatorBoat(player, now);
             return;
         }
 
