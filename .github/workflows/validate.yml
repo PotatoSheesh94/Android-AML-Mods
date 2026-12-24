@@ -206,7 +206,7 @@ jobs:
           reset = source[source.index("void ResetNpcReviveState"):source.index("#if defined(__aarch64__)", source.index("void ResetNpcReviveState"))]
           assert "if (target && target == accidentTarget)" in reset and "kPedHealth" not in reset, "Release the native accident reservation even after the target has been revived"
           success = source[source.index("void UpdateNpcRevive"):source.index("bool PlayPlayerPhoneCallAnimation")]
-          assert "ResetNpcReviveState(true)" in success.split("NPC CPR revived the nearby NPC", 1)[1].split("return;", 1)[0], "Successful CPR must release the accident record so the same ped can be revived again"
+          assert "ResetNpcReviveState(true)" in success.split("Native GTA CPR revived the nearby NPC", 1)[1].split("return;", 1)[0], "Successful CPR must release the accident record so the same ped can be revived again"
           assert "29, 30" in overlay, "The Revive NPC action must be registered in the overlay"
           print("Police AI native NPC CPR revival contract passed.")
           PY
