@@ -1123,8 +1123,10 @@ namespace
 
         const int combatWeapon = GetBackupCombatWeapon(agency);
         ScriptCommand(0x01B9).I(pedHandle).I(combatWeapon).Run();
+        const char* weaponSkillName = agency == BackupAgency::LAPD ? "COP_SINGLE_WIELD" :
+            agency == BackupAgency::SWAT ? "GANGSTER_SINGLE_MICRO_SMG" : "HITMAN";
         WriteLog("INFO", "Applied elite backup combat profile. ped=%d agency=%d accuracy=100 shoot_rate=100 weapon_skill=%s weapon=%d default_decision_maker=%d.",
-            pedHandle, (int)agency, weaponSkill == kColt45CopWeaponSkill ? "COP_SINGLE_WIELD" : "PRO", combatWeapon,
+            pedHandle, (int)agency, weaponSkillName, combatWeapon,
             g_pedSetDefaultDecisionMaker ? 1 : 0);
     }
 
