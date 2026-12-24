@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.93, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.94, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -119,6 +119,9 @@ namespace
         FollowMovementMode mode = FollowMovementMode::Walk;
         Vec3 lastTargetPosition{};
         uint64_t lastIssuedAtMs = 0;
+        Vec3 lastOfficerPosition{};
+        uint64_t lastProgressSampleMs = 0;
+        uint64_t stalledSinceMs = 0;
     };
 
     struct ConvoyExitState
@@ -582,6 +585,7 @@ namespace
             case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
             case 0x05CD: // TASK_LEAVE_CAR
             case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD
+            case 0x05F5: // TASK_GOTO_POINT_USING_PATHS
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
             case 0x0859: // TASK_WALK_ALONGSIDE_CHAR
             case 0x05DE: // TASK_WANDER_STANDARD
@@ -607,6 +611,7 @@ namespace
             case 0x05CB: return 10000;
             case 0x05CD: return 3000;
             case 0x05D3: return 2200;
+            case 0x05F5: return 2200;
             case 0x05D9: return 2500;
             case 0x0859: return 5000;
             case 0x05DE: return 15000;
@@ -2216,10 +2221,11 @@ namespace
     }
 
     // Adapt each officer to the assigned player's actual movement. 0859 is
-    // GTA's native walk-alongside task. 05D3 supports explicit walk/run/sprint
-    // modes (4/6/7), so bursts target the player's latest position and refresh
-    // only after the previous task has had time to run or the player has moved
-    // far enough. The same helper is used for local and remote-player squads.
+    // GTA's native walk-alongside task. 05F5 uses GTA's pedestrian path network
+    // for run/sprint catch-up instead of sending officers straight through
+    // buildings. The target is refreshed as the player changes streets, while
+    // a progress monitor retries the native path task if an officer gets stuck.
+    // This controller is shared by local and remote-player squads.
     bool IssueAdaptiveFollowOrder(int officerHandle, int targetHandle, uint64_t now)
     {
         if (officerHandle < 0 || targetHandle < 0 || !g_getPed || !g_getPedRef)
@@ -2256,15 +2262,45 @@ namespace
         const uint64_t elapsed = state != g_followMovementStates.end() && now >= state->lastIssuedAtMs
             ? now - state->lastIssuedAtMs : std::numeric_limits<uint64_t>::max();
 
+        bool stalledPath = false;
+        if (state != g_followMovementStates.end() && now >= state->lastProgressSampleMs &&
+            now - state->lastProgressSampleMs >= policeai::kFollowPathProgressSampleMs)
+        {
+            const float progressDistance = std::sqrt(
+                DistanceSquared(state->lastOfficerPosition, officerPosition));
+            if (policeai::IsFollowPathStalled(distance, progressDistance,
+                state->stalledSinceMs != 0 && now >= state->stalledSinceMs
+                    ? now - state->stalledSinceMs : 0))
+            {
+                stalledPath = true;
+            }
+            if (distance > policeai::kFollowPathStallMinDistance &&
+                progressDistance < policeai::kFollowPathProgressThreshold)
+            {
+                if (state->stalledSinceMs == 0)
+                    state->stalledSinceMs = now;
+                stalledPath = policeai::IsFollowPathStalled(distance, progressDistance,
+                    now >= state->stalledSinceMs ? now - state->stalledSinceMs : 0);
+            }
+            else
+            {
+                state->stalledSinceMs = 0;
+            }
+            state->lastOfficerPosition = officerPosition;
+            state->lastProgressSampleMs = now;
+        }
+
         if (desiredMode == FollowMovementMode::Walk)
         {
-            if (sameTargetAndMode && elapsed < 5000)
+            if (sameTargetAndMode && elapsed < 5000 && !stalledPath)
                 return true;
             const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
             const bool issued = ScriptCommand(0x0859).I(officerHandle).I(targetHandle).Run();
             if (!issued || g_suppressedTaskCommandCount != suppressedBefore)
                 return false;
             FollowMovementState next{officerHandle, targetHandle, desiredMode, targetPosition, now};
+            next.lastOfficerPosition = officerPosition;
+            next.lastProgressSampleMs = now;
             if (state == g_followMovementStates.end())
                 g_followMovementStates.push_back(next);
             else
@@ -2277,19 +2313,20 @@ namespace
             return true;
         }
 
-        const bool activeSprintTask = HasActiveTaskRecord(0x05D3, officer);
+        const bool activePathTask = HasActiveTaskRecord(0x05F5, officer);
         const bool targetMoved = state != g_followMovementStates.end() &&
             state->targetHandle == targetHandle &&
             DistanceSquared(state->lastTargetPosition, targetPosition) >=
                 policeai::kFollowTargetRefreshDistance * policeai::kFollowTargetRefreshDistance;
-        if (sameTargetAndMode && elapsed < policeai::kFollowTaskRefreshMs)
+        if (sameTargetAndMode && elapsed < policeai::kFollowTaskRefreshMs && !stalledPath)
             return true;
-        if (sameTargetAndMode && activeSprintTask && !targetMoved && elapsed < policeai::kFollowBurstTaskDurationMs)
+        if (sameTargetAndMode && activePathTask && !targetMoved && !stalledPath &&
+            elapsed < policeai::kFollowBurstTaskDurationMs)
             return true;
 
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
         const int moveMode = static_cast<int>(desiredMode);
-        const bool issued = ScriptCommand(0x05D3)
+        const bool issued = ScriptCommand(0x05F5)
             .I(officerHandle)
             .F(targetPosition.x).F(targetPosition.y).F(targetPosition.z)
             .I(moveMode).I(static_cast<int>(policeai::kFollowBurstTaskDurationMs)).Run();
@@ -2297,6 +2334,8 @@ namespace
             return false;
 
         FollowMovementState next{officerHandle, targetHandle, desiredMode, targetPosition, now};
+        next.lastOfficerPosition = officerPosition;
+        next.lastProgressSampleMs = now;
         if (state == g_followMovementStates.end())
             g_followMovementStates.push_back(next);
         else
@@ -2304,8 +2343,8 @@ namespace
         if (std::find(g_followFootstepsIssuedHandles.begin(),
             g_followFootstepsIssuedHandles.end(), officerHandle) == g_followFootstepsIssuedHandles.end())
             g_followFootstepsIssuedHandles.push_back(officerHandle);
-        WriteLog("INFO", "Adaptive squad follow switched gait. officer=%d target=%d mode=%d distance=%.1f target_speed=%.2f.",
-            officerHandle, targetHandle, moveMode, distance, targetSpeed);
+        WriteLog("INFO", "Adaptive squad follow switched to GTA pedestrian pathfinding. officer=%d target=%d mode=%d distance=%.1f target_speed=%.2f recovery=%d.",
+            officerHandle, targetHandle, moveMode, distance, targetSpeed, stalledPath ? 1 : 0);
         return true;
     }
 
