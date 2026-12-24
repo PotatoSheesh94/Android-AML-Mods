@@ -1,3 +1,13 @@
+## Police AI 0.9.114: ambient patrol police defend attacked players
+
+- Nearby world-spawned police officers now respond when GTA confirms an NPC damaged a protected player or the verified ARM64 task reader confirms an NPC is actively targeting them.
+- The response is independent of spawned Police AI backup squads. It includes ambient COP ped types such as regular foot patrol officers and the model 284 motorcycle officer when present in the world.
+- Eligible patrol officers must be alive, in the same interior/area, within 70 metres of the attacked player, and within 90 metres of the confirmed hostile. Nearby unrelated NPCs do not trigger a response.
+- Patrol officers already in a police vehicle or on a motorcycle receive GTA's native leave-vehicle task first. Once on foot, they receive the bounded native defensive shooting task against the confirmed attacker.
+- Response scans are throttled and shooting tasks are refreshed at the existing defensive-task interval. Managed Police AI backup officers remain handled by their separate squad logic.
+- Added CI source-contract checks for ambient COP filtering, attack confirmation, local response range, dismount, and defensive task issuance.
+- In-game behavior still requires testing on GTA SA Android 2.11.311 with SA:COOP. On ARMv7, the response relies on native damage attribution because the verified task-target reader is ARM64-only.
+
 ## Police AI 0.9.113: nearest-first CPR registration and reliable backup disembarkation
 
 - CPR now gathers eligible dead pedestrians first, sorts them by actual ped distance, and asks GTA's native accident manager to register candidates nearest-first. It no longer registers every nearby corpse in pool order, which could consume the 16 native accident slots before the closest victim was checked.
