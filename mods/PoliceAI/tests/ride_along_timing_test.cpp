@@ -49,6 +49,32 @@ int main()
     assert(policeai::IsLAPDBackupPedModel(282));
     assert(!policeai::IsLAPDBackupPedModel(285));
 
+    assert(policeai::SelectLAPDBackupDispatchType(false, false, 1) ==
+        policeai::LAPDBackupDispatchType::Precinct);
+    assert(policeai::SelectLAPDBackupDispatchType(false, false, 0) ==
+        policeai::LAPDBackupDispatchType::RuralSheriff);
+    assert(policeai::SelectLAPDBackupDispatchType(true, false, 0) ==
+        policeai::LAPDBackupDispatchType::CoastGuard);
+    assert(policeai::SelectLAPDBackupDispatchType(false, true, 1) ==
+        policeai::LAPDBackupDispatchType::CoastGuard);
+    const auto sheriffDispatch = policeai::GetLAPDBackupDispatchProfile(
+        policeai::LAPDBackupDispatchType::RuralSheriff, 0);
+    const auto coastGuardDispatch = policeai::GetLAPDBackupDispatchProfile(
+        policeai::LAPDBackupDispatchType::CoastGuard, 2);
+    const auto ruralCoastGuardDispatch = policeai::GetLAPDBackupDispatchProfile(
+        policeai::LAPDBackupDispatchType::CoastGuard, 0);
+    assert(sheriffDispatch.pedModel == 283 && sheriffDispatch.vehicleModel == 599);
+    assert(sheriffDispatch.officerCount == 4);
+    assert(coastGuardDispatch.pedModel == 281 && coastGuardDispatch.vehicleModel == 430);
+    assert(coastGuardDispatch.officerCount == 2);
+    assert(ruralCoastGuardDispatch.pedModel == 283 && ruralCoastGuardDispatch.vehicleModel == 430);
+    assert(ruralCoastGuardDispatch.officerCount == 2);
+    assert(policeai::IsRuralSheriffPedModel(283));
+    assert(!policeai::IsRuralSheriffPedModel(288));
+    assert(policeai::IsCoastGuardPredatorModel(430));
+    assert(!policeai::IsCoastGuardPredatorModel(599));
+
+
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
     assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);
