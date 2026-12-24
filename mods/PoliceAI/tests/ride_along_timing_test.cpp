@@ -209,6 +209,17 @@ int main()
     assert(policeai::IsBackupOfficerBlipModel(287));
     assert(!policeai::IsBackupOfficerBlipModel(281));
 
+    // Maverick target acquisition preserves damage-attributed and occupied vehicle handles.
+    assert(policeai::kAirSupportThreatScanRadius == 80.0f);
+    assert(policeai::kAirSupportPlayerEngagementRadiusSquared == 10000.0f);
+    assert(policeai::kAirSupportMinimumPlayerClearanceSquared == 36.0f);
+    assert(policeai::kAirSupportOrderRefreshMs == 2500);
+    assert(policeai::kAirSupportManualShotIntervalMs == 200);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(-1, -1) == -1);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(-1, 42) == 42);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(51, 42) == 51);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(51, -1) == 51);
+
     // Managed backup peds are individually assigned LIKE relationships
     // with both local PLAYER1 and remote SA:COOP PLAYER2.
     using policeai::kBackupOfficerPlayerAcquaintanceLike;
