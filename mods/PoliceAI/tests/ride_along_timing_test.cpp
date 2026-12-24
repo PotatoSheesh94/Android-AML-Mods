@@ -35,6 +35,14 @@ int main()
     assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);
     assert(policeai::kEmergencyResponseRecoverySpeed == 24.0f);
     assert(policeai::kEscortMaximumSpeed == 55.0f);
+    assert(policeai::kConvoyRoadTargetMaxOffsetSquared == 22.0f * 22.0f);
+    assert(policeai::kConvoyRoadTargetMaxHeightDifference == 8.0f);
+    assert(policeai::kConvoyRoadTargetRefreshDistanceSquared == 12.0f * 12.0f);
+    using policeai::IsUsableConvoyRoadTarget;
+    assert(IsUsableConvoyRoadTarget(0.0f, 0.0f));
+    assert(IsUsableConvoyRoadTarget(22.0f * 22.0f, 8.0f));
+    assert(!IsUsableConvoyRoadTarget(22.1f * 22.1f, 0.0f));
+    assert(!IsUsableConvoyRoadTarget(10.0f * 10.0f, 8.1f));
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
