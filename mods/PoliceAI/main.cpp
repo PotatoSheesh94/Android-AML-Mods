@@ -9490,7 +9490,7 @@ namespace
         const float twoPi = 6.2831853f;
         if (area == 0)
         {
-            const float radii[] = {12.0f, 14.0f, 16.0f, 18.0f, 20.0f};
+            const float radii[] = {14.0f, 18.0f, 22.0f, 26.0f, 28.0f};
             for (size_t attempt = 0; attempt < 8; ++attempt)
             {
                 const float angle = twoPi * static_cast<float>(squadSlot + attempt * std::max<size_t>(1, squadSize)) /
