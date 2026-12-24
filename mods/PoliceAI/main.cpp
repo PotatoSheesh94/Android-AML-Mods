@@ -6991,51 +6991,60 @@ namespace
     {
         if (!player || g_backupVehicleHandle < 0)
             return;
+
         const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
         const bool playerInWater = playerHandle >= 0 && ScriptCommand(0x04AD).I(playerHandle).Run();
         const bool playerInBoat = playerHandle >= 0 && ScriptCommand(0x04A7).I(playerHandle).Run();
-        if (!playerInWater && !playerInBoat)
-        {
-            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
-                now - g_lastBackupOrderMs >= 2500)
-            {
-                ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
-                g_lastBackupOrderMs = now;
-            }
-            return;
-        }
-
-        constexpr float kPi = 3.14159265358979323846f;
         const Vec3 origin = PedPosition(player);
-        const float heading = *(float*)((uint8_t*)player + 0x6C4) * (kPi / 180.0f);
+        const float heading = *(float*)((uint8_t*)player + 0x6C4) * 0.0174532925f;
+
+        // Approach the nearest safe water point beside the player. This also
+        // supports players standing on a shoreline instead of abandoning the
+        // response whenever the player is not technically swimming or boating.
         Vec3 target{
-            origin.x - std::sin(heading) * 28.0f,
-            origin.y + std::cos(heading) * 28.0f,
+            origin.x - std::sin(heading) * 14.0f,
+            origin.y + std::cos(heading) * 14.0f,
             origin.z
         };
         float waterHeight = -1000.0f;
         bool targetOnWater = GetWaterHeightAtCoords(target.x, target.y, waterHeight);
-        for (int direction = 0; !targetOnWater && direction < 8; ++direction)
+        if (!targetOnWater)
         {
-            const float angle = (float)(direction * 45) * (kPi / 180.0f);
-            for (float distance : {18.0f, 30.0f, 45.0f})
+            constexpr float kPi = 3.14159265358979323846f;
+            const float distances[] = {12.0f, 20.0f, 30.0f, 40.0f};
+            for (int direction = 0; direction < 8 && !targetOnWater; ++direction)
             {
-                const float x = origin.x + std::sin(angle) * distance;
-                const float y = origin.y + std::cos(angle) * distance;
-                if (GetWaterHeightAtCoords(x, y, waterHeight))
+                const float angle = heading + (float)(direction * 45) * (kPi / 180.0f);
+                for (float distance : distances)
                 {
-                    target.x = x;
-                    target.y = y;
-                    targetOnWater = true;
-                    break;
+                    const float x = origin.x + std::sin(angle) * distance;
+                    const float y = origin.y + std::cos(angle) * distance;
+                    if (GetWaterHeightAtCoords(x, y, waterHeight))
+                    {
+                        target.x = x;
+                        target.y = y;
+                        targetOnWater = true;
+                        break;
+                    }
                 }
             }
         }
+
+        Vec3 boatPosition{};
+        if (!ScriptCommand(0x00AA).I(g_backupVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.x))
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.y))
+            .Out(reinterpret_cast<int32_t*>(&boatPosition.z)).Run())
+            return;
+
         if (!targetOnWater)
         {
+            // No reachable water point is currently loaded. Hold position and
+            // retry rather than sending the Predator wandering away from shore.
             if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
-                now - g_lastBackupOrderMs >= 2500)
+                now - g_lastBackupOrderMs >= 2200)
             {
+                ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
                 ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
                 g_lastBackupOrderMs = now;
             }
@@ -7043,34 +7052,117 @@ namespace
         }
         target.z = waterHeight;
 
-        Vec3 boatPosition{};
-        ScriptCommand(0x00AA).I(g_backupVehicleHandle)
-            .Out(reinterpret_cast<int32_t*>(&boatPosition.x))
-            .Out(reinterpret_cast<int32_t*>(&boatPosition.y))
-            .Out(reinterpret_cast<int32_t*>(&boatPosition.z)).Run();
-        const float playerDistanceSquared = DistanceSquared(boatPosition, origin);
-        if (playerDistanceSquared <= 45.0f * 45.0f && !g_backupArrivalHandled)
+        const float playerDx = boatPosition.x - origin.x;
+        const float playerDy = boatPosition.y - origin.y;
+        const float playerDistanceSquared = playerDx * playerDx + playerDy * playerDy;
+        const float targetDx = boatPosition.x - target.x;
+        const float targetDy = boatPosition.y - target.y;
+        const float targetDistanceSquared = targetDx * targetDx + targetDy * targetDy;
+
+        // Stop close to the player or the selected shoreline waypoint. Use
+        // horizontal distance because the boat's waterline and the ped's
+        // submerged/standing Z coordinates are not the same.
+        constexpr float kBoatArrivalRadius = 24.0f;
+        constexpr float kBoatTargetArrivalRadius = 12.0f;
+        const bool arrived = playerDistanceSquared <= kBoatArrivalRadius * kBoatArrivalRadius ||
+            targetDistanceSquared <= kBoatTargetArrivalRadius * kBoatTargetArrivalRadius;
+        if (arrived && !g_backupArrivalHandled)
         {
             g_backupArrivalHandled = true;
-            Toast("Coast Guard Predator is alongside you.");
-            WriteLog("INFO", "Coast Guard Predator reached the player's water position. distance=%.1f.",
-                std::sqrt(playerDistanceSquared));
+            g_backupArrivalHandledAtMs = now;
+            g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+            g_backupChoiceDeadlineAtMs = 0;
+            g_backupNextExitTaskAtMs = 0;
+            g_backupArrivalExitIssuedHandles.clear();
+            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
+            ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+            g_lastBackupOrderMs = now;
+            Toast("Coast Guard Predator has arrived. Officers are disembarking.");
+            WriteLog("INFO", "Coast Guard Predator reached its water-side arrival radius. player_distance=%.1f target_distance=%.1f player_in_water=%d player_in_boat=%d. Stopping boat and disembarking crew.",
+                std::sqrt(playerDistanceSquared), std::sqrt(targetDistanceSquared),
+                playerInWater ? 1 : 0, playerInBoat ? 1 : 0);
         }
 
-        if (DistanceSquared(boatPosition, target) <= 30.0f * 30.0f)
+        if (g_backupArrivalHandled)
         {
+            // Keep the boat stationary while GTA processes the native
+            // TASK_LEAVE_ANY_CAR orders. Retry only after a timeout so the
+            // controller does not continually replace an active exit task.
             if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
-                now - g_lastBackupOrderMs >= 2500)
+                now - g_lastBackupOrderMs >= 1800)
             {
+                ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
                 ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
                 g_lastBackupOrderMs = now;
             }
+
+            void* boat = g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr;
+            if (!boat)
+                return;
+
+            bool crewStillAboard = false;
+            bool crewTemporarilyUnavailable = false;
+            for (int handle : g_backupOfficerHandles)
+            {
+                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                if (!officer)
+                {
+                    crewTemporarilyUnavailable = true;
+                    continue;
+                }
+                if (*(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
+                    GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    crewStillAboard = true;
+            }
+
+            if (crewStillAboard &&
+                (!g_backupNextExitTaskAtMs || now < g_backupNextExitTaskAtMs ||
+                 now - g_backupNextExitTaskAtMs >= 4500))
+            {
+                g_backupArrivalExitIssuedHandles.clear();
+                IssueBackupArrivalExitTasks(boat);
+                g_backupNextExitTaskAtMs = now;
+                WriteLog("WARN", "Coast Guard crew exit task refreshed after arrival timeout. boat=%d crew=%zu.",
+                    g_backupVehicleHandle, g_backupOfficerHandles.size());
+            }
+
+            if (!crewStillAboard && !crewTemporarilyUnavailable)
+            {
+                const int oldBoatHandle = g_backupVehicleHandle;
+                const bool preserveOccupiedBoat = HasExternalVehicleOccupant(oldBoatHandle);
+                if (!preserveOccupiedBoat)
+                    ScriptCommand(0x00A6).I(oldBoatHandle).Run();
+                else
+                    WriteLog("INFO", "Coast Guard Predator retained because an external occupant entered it. boat=%d.", oldBoatHandle);
+
+                g_backupVehicleHandle = -1;
+                g_backupDriverHandle = -1;
+                g_backupVehicleModel = 0;
+                g_backupPedModel = kLAPD1Model;
+                g_backupAgency = BackupAgency::LAPD;
+                g_backupRequestedCount = 0;
+                g_backupSpawnedAtMs = 0;
+                g_backupArrivalHandled = false;
+                g_backupArrivalHandledAtMs = 0;
+                g_backupArrivalExitIssuedHandles.clear();
+                g_backupPassengerSeats.clear();
+                g_backupOfficerHandles.clear();
+                g_backupNextExitTaskAtMs = 0;
+                g_lastBackupOrderMs = 0;
+                Toast("Coast Guard officers have disembarked and are ready to assist.");
+                WriteLog("INFO", "Coast Guard crew fully disembarked. boat=%d preserved=%d. Officers remain registered as on-foot backup.",
+                    oldBoatHandle, preserveOccupiedBoat ? 1 : 0);
+            }
             return;
         }
+
         if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
-            now - g_lastBackupOrderMs >= 1800)
+            now - g_lastBackupOrderMs >= 2600)
         {
-            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(22.0f).Run();
+            // A slower cruise speed and a tighter water-side waypoint reduce
+            // overshoot and the repeated orbiting seen with the previous 22m/s
+            // order and 28m offset.
+            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(12.0f).Run();
             ScriptCommand(0x02D3).I(g_backupVehicleHandle)
                 .F(target.x).F(target.y).F(target.z).Run();
             g_lastBackupOrderMs = now;
