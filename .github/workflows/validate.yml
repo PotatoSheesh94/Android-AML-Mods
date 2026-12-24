@@ -127,6 +127,7 @@ jobs:
           assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
           assert "g_accidentManagerReportAccident" in source, "Use GTA's native accident registration"
           assert "g_taskManagerChangeTaskInSlot" in source, "Install the native task through the verified task manager"
+          assert "g_taskManagerFindTaskByType" in source, "Monitor the CPR task in its exact primary task slot"
           assert 'ScriptCommand(0x04ED).S("MEDIC")' in revive, "Load GTA's original MEDIC CPR animation block"
           assert "SetCharHealth" not in revive and "SET_CHAR_HEALTH" not in revive, "Do not fake revival by directly changing health"
           assert "UpdateNpcRevive(player, NowMs())" in source, "The CPR task lifecycle must be monitored"
