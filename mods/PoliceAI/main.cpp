@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.98, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.99, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -4454,20 +4454,20 @@ namespace
 
         g_airSupportLeaveOrigin = playerPosition;
         g_airSupportLeaveTarget = {
-            helicopterPosition.x + awayX * 700.0f,
-            helicopterPosition.y + awayY * 700.0f,
-            playerPosition.z
+            helicopterPosition.x + awayX * policeai::kAirSupportDepartureWaypointDistance,
+            helicopterPosition.y + awayY * policeai::kAirSupportDepartureWaypointDistance,
+            helicopterPosition.z + policeai::kAirSupportDepartureAltitudeGain
         };
         const bool heliGoto = ScriptCommand(0x04A2)
             .I(g_airSupportVehicleHandle)
             .F(g_airSupportLeaveTarget.x)
             .F(g_airSupportLeaveTarget.y)
             .F(g_airSupportLeaveTarget.z)
-            .F(80.0f).F(110.0f).Run();
+            .F(130.0f).F(180.0f).Run();
         const bool maxSpeed = ScriptCommand(0x00AD)
-            .I(g_airSupportVehicleHandle).F(60.0f).Run(); // slow enough to watch it leave
+            .I(g_airSupportVehicleHandle).F(120.0f).Run();
         const bool pathSpeed = ScriptCommand(0x06FD)
-            .I(g_airSupportVehicleHandle).F(60.0f).Run(); // slow enough to watch it leave
+            .I(g_airSupportVehicleHandle).F(120.0f).Run();
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportFollowingPlayer = false;
@@ -4475,7 +4475,7 @@ namespace
         g_airSupportLeaveStartedMs = now;
         g_airSupportLastPositionLogMs = 0;
         g_airSupportLastDepartureOrderMs = now;
-        WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d altitude=80..110.",
+        WriteLog("INFO", "Maverick dismissal assigned a horizontal departure waypoint from its live position. vehicle=%d start=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) heli_goto_condition=%d max_speed_condition=%d path_speed_condition=%d altitude=+180 target, bounds=130..180.",
             g_airSupportVehicleHandle, helicopterPosition.x, helicopterPosition.y,
             helicopterPosition.z, playerPosition.x, playerPosition.y, playerPosition.z,
             g_airSupportLeaveTarget.x, g_airSupportLeaveTarget.y,
@@ -4745,8 +4745,8 @@ namespace
             const float playerDy = helicopterPosition.y - currentPlayerPosition.y;
             const float distanceFromPlayerSq = playerOutdoors
                 ? playerDx * playerDx + playerDy * playerDy : 0.0f;
-            const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= 90000.0f;
-            const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= 90000.0f;
+            const bool clearedDepartureOrigin = distanceFromDepartureOriginSq >= policeai::kAirSupportDepartureOriginClearDistanceSquared;
+            const bool clearedCurrentPlayer = !playerOutdoors || distanceFromPlayerSq >= policeai::kAirSupportDepartureOriginClearDistanceSquared;
             if (!g_airSupportLastPositionLogMs ||
                 now < g_airSupportLastPositionLogMs ||
                 now - g_airSupportLastPositionLogMs >= 5000)
@@ -4763,15 +4763,21 @@ namespace
                     g_airSupportLeaveTarget.x, g_airSupportLeaveTarget.y,
                     g_airSupportLeaveTarget.z);
             }
-            // Remove it only once it is far away and out of view, with a time
-            // limit so a stuck helicopter cannot stay forever.
+            // Keep the helicopter visible throughout its cinematic climb and
+            // outbound flight. Distance alone is never enough to despawn it.
             const bool onScreen = ScriptCommand(0x00C2)
                 .F(helicopterPosition.x).F(helicopterPosition.y)
                 .F(helicopterPosition.z).F(8.0f).Run();
+            const bool departureComplete = policeai::ShouldFinishMaverickDeparture(
+                distanceFromPlayerSq, distanceFromDepartureOriginSq, onScreen) &&
+                clearedDepartureOrigin && clearedCurrentPlayer;
             const bool tookTooLong = policeai::HasTimedOut(now, g_airSupportLeaveStartedMs, 60000);
-            if (tookTooLong ||
-                (clearedDepartureOrigin && clearedCurrentPlayer &&
-                 (!onScreen || distanceFromPlayerSq >= 250000.0f)))
+            if (tookTooLong && !departureComplete &&
+                (!g_airSupportLastDepartureOrderMs || now < g_airSupportLastDepartureOrderMs ||
+                 now - g_airSupportLastDepartureOrderMs >= 12000))
+                WriteLog("WARN", "Maverick departure is taking longer than expected. Keeping it alive until it has flown far away and left the player's view. vehicle=%d on_screen=%d player_distance=%.1f.",
+                    g_airSupportVehicleHandle, onScreen ? 1 : 0, std::sqrt(distanceFromPlayerSq));
+            if (departureComplete)
             {
                 const bool preserveOccupied = HasExternalVehicleOccupant(g_airSupportVehicleHandle);
                 WriteLog("INFO", "Dismissed Maverick cleared its departure origin and player distance. vehicle=%d origin_distance_sq=%.1f player_distance_sq=%.1f occupied=%d. %s",
@@ -4796,11 +4802,11 @@ namespace
                     .F(g_airSupportLeaveTarget.x)
                     .F(g_airSupportLeaveTarget.y)
                     .F(g_airSupportLeaveTarget.z)
-                    .F(80.0f).F(110.0f).Run();
-                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(60.0f).Run();
-                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(60.0f).Run();
+                    .F(130.0f).F(180.0f).Run();
+                ScriptCommand(0x00AD).I(g_airSupportVehicleHandle).F(120.0f).Run();
+                ScriptCommand(0x06FD).I(g_airSupportVehicleHandle).F(120.0f).Run();
                 g_airSupportLastDepartureOrderMs = now;
-                WriteLog("WARN", "Maverick has not cleared the area horizontally. Reissuing its departure waypoint. player_xy_distance_sq=%.1f origin_xy_distance_sq=%.1f.",
+                WriteLog("WARN", "Maverick has not cleared the area or camera view. Reissuing its elevated departure waypoint. player_xy_distance_sq=%.1f origin_xy_distance_sq=%.1f.",
                     distanceFromPlayerSq, distanceFromDepartureOriginSq);
             }
             return;

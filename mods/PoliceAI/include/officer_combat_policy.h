@@ -30,6 +30,17 @@ namespace policeai
     constexpr float kAirSupportFollowRecoveryDistanceSquared = 14400.0f;
     constexpr float kAirSupportFollowTargetTravelSquared = 10000.0f;
     constexpr uint64_t kAirSupportFollowRecoveryIntervalMs = 8000;
+    constexpr float kAirSupportDepartureWaypointDistance = 1200.0f;
+    constexpr float kAirSupportDepartureAltitudeGain = 180.0f;
+    constexpr float kAirSupportDepartureMinimumDistanceSquared = 250000.0f;
+    constexpr float kAirSupportDepartureOriginClearDistanceSquared = 90000.0f;
+    inline bool ShouldFinishMaverickDeparture(float playerDistanceSquared,
+        float originDistanceSquared, bool helicopterOnScreen) noexcept
+    {
+        return !helicopterOnScreen &&
+            playerDistanceSquared >= kAirSupportDepartureMinimumDistanceSquared &&
+            originDistanceSquared >= kAirSupportDepartureOriginClearDistanceSquared;
+    }
     inline float SelectAirSupportFollowRadius(bool playerInVehicle) noexcept
     {
         return playerInVehicle ? kAirSupportVehicleFollowRadius : kAirSupportFootFollowRadius;
