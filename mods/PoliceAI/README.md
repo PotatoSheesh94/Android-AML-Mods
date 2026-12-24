@@ -1,3 +1,13 @@
+## Police AI 0.9.115: distant backup recovery and separated teleport landings
+
+- Increased the shared backup recovery threshold from 150 to 250 metres. Officers now have much more time to catch up naturally before recovery is considered.
+- Increased the per-squad recovery cooldown from 8 to 30 seconds to prevent repeated warps while an officer is still far away.
+- Recovery now reserves the live positions of all squad officers, not only officers already inside the landing ring. This prevents a teleported officer from being placed on top of a teammate who is still approaching.
+- Outdoor landing positions are 14 to 28 metres from the assigned player with at least 10 metres between squad members. Interior landing positions are 5 to 12 metres away with at least 6 metres between squad members.
+- If GTA cannot find a valid separated landing position, that officer is left where they are rather than being teleported into an occupied position.
+- Updated regression tests and CI source contracts for the higher threshold, cooldown, and spacing.
+- In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP to confirm the road-node availability and actual ped collision spacing.
+
 ## Police AI 0.9.114: ambient patrol police defend attacked players
 
 - Nearby world-spawned police officers now respond when GTA confirms an NPC damaged a protected player or the verified ARM64 task reader confirms an NPC is actively targeting them.
