@@ -4,15 +4,16 @@
 
 namespace policeai
 {
-    // Only recover a squad when an officer is more than 150 metres away.
-    constexpr float kFollowTeleportDistanceSquared = 150.0f * 150.0f;
-    constexpr float kSafeTeleportMinPlayerDistanceSquared = 12.0f * 12.0f;
-    constexpr float kSafeTeleportMaxPlayerDistanceSquared = 24.0f * 24.0f;
-    constexpr float kSafeTeleportSquadSpacingSquared = 7.0f * 7.0f;
-    constexpr float kSafeInteriorTeleportMinPlayerDistanceSquared = 4.5f * 4.5f;
-    constexpr float kSafeInteriorTeleportMaxPlayerDistanceSquared = 10.0f * 10.0f;
-    constexpr float kSafeInteriorTeleportSquadSpacingSquared = 3.5f * 3.5f;
-    constexpr uint64_t kDistantOfficerTeleportCooldownMs = 8000;
+    // Only recover a squad when an officer is more than 250 metres away.
+    // Normal follow movement gets ample time to catch up before any warp.
+    constexpr float kFollowTeleportDistanceSquared = 250.0f * 250.0f;
+    constexpr float kSafeTeleportMinPlayerDistanceSquared = 14.0f * 14.0f;
+    constexpr float kSafeTeleportMaxPlayerDistanceSquared = 28.0f * 28.0f;
+    constexpr float kSafeTeleportSquadSpacingSquared = 10.0f * 10.0f;
+    constexpr float kSafeInteriorTeleportMinPlayerDistanceSquared = 5.0f * 5.0f;
+    constexpr float kSafeInteriorTeleportMaxPlayerDistanceSquared = 12.0f * 12.0f;
+    constexpr float kSafeInteriorTeleportSquadSpacingSquared = 6.0f * 6.0f;
+    constexpr uint64_t kDistantOfficerTeleportCooldownMs = 30000;
 
     inline bool ShouldTeleportDistantOfficer(float distanceSquared) noexcept
     {
