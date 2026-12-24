@@ -122,6 +122,7 @@ jobs:
           assert action.index("if (action == 30)") < action.index("if (!g_enabled || !IsLAPD1Player(player))"), "Revive NPC must not require Police AI or a backup team"
           revive = source[source.index("void RequestNpcRevive"):source.index("void UpdateNpcRevive")]
           assert "IsInVehicle(player)" in revive, "CPR must require the player to be on foot"
+          assert "distanceSquared > policeai::kNpcReviveMaximumDistance" in source, "The player must remain within the close CPR radius while MEDIC animations load"
           assert "FindNearestNpcReviveAccident" in revive, "The button must select a nearby native accident record"
           assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
           assert "g_accidentManagerReportAccident" in source, "Use GTA's native accident registration"
