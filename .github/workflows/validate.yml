@@ -106,6 +106,7 @@ jobs:
           grep -Fq '"Revive NPC"' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -Fq '29, 30' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -Fq '_ZN25CTaskComplexTreatAccidentC1EP9CAccident' mods/PoliceAI/main.cpp
+          grep -Fq 'using TreatAccidentTaskConstructorFn = void (*)(void*, void*)' mods/PoliceAI/main.cpp
           grep -Fq 'GetNearestFreeAccidentExceptThisOne' mods/PoliceAI/main.cpp
           grep -Fq 'CAccidentManager' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x04ED).S("MEDIC")' mods/PoliceAI/main.cpp
@@ -125,6 +126,8 @@ jobs:
           assert "distanceSquared > policeai::kNpcReviveMaximumDistance" in source, "The player must remain within the close CPR radius while MEDIC animations load"
           assert "FindNearestNpcReviveAccident" in revive, "The button must select a nearby native accident record"
           assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
+          assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
+          assert "if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))" not in source, "Do not inspect a constructor return register as a success pointer"
           assert "g_accidentManagerReportAccident" in source, "Use GTA's native accident registration"
           assert "g_taskManagerChangeTaskInSlot" in source, "Install the native task through the verified task manager"
           assert "g_taskManagerFindTaskByType" in source, "Monitor the CPR task in its exact primary task slot"
