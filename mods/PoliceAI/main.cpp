@@ -8824,6 +8824,7 @@ namespace
 
         if (g_npcRevivePhase == NpcRevivePhase::LoadingAnimation)
         {
+#if defined(__aarch64__)
             if (policeai::HasTimedOut(now, g_npcReviveStartedAtMs,
                 policeai::kNpcReviveAnimationLoadTimeoutMs))
             {
@@ -8844,6 +8845,9 @@ namespace
                     }
                 }
             }
+#else
+            ResetNpcReviveState(true);
+#endif
             return;
         }
 
