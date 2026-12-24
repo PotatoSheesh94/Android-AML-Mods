@@ -60,6 +60,8 @@ namespace
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
+    constexpr int kSFPDModel = 281;
+    constexpr int kLVPDModel = 282;
     constexpr int kSwatPedModel = 285;
     constexpr int kFbiPedModel = 286;
     constexpr int kPedPlayerData = 0x540; // SA:COOP CPlayerPed::m_pPlayerData
@@ -67,6 +69,8 @@ namespace
     constexpr int kColt45WeaponType = 22;
     constexpr int8_t kColt45CopWeaponSkill = 3;
     constexpr int kLAPDCruiserModel = 596;
+    constexpr int kSFPDCruiserModel = 597;
+    constexpr int kLVPDCruiserModel = 598;
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
@@ -1254,6 +1258,28 @@ namespace
         return result;
     }
 
+    policeai::LAPDBackupCityProfile GetLAPDBackupCityProfile(const Vec3& position)
+    {
+        int cityId = 0;
+        ScriptCommand(0x07EF).F(position.x).F(position.y).F(position.z)
+            .Out(&cityId).Run();
+        const policeai::LAPDBackupCityProfile profile =
+            policeai::GetLAPDBackupCityProfile(cityId);
+        WriteLog("INFO", "Selected local LAPD backup precinct. city_id=%d ped_model=%d cruiser_model=%d.",
+            cityId, profile.pedModel, profile.cruiserModel);
+        return profile;
+    }
+
+    int GetPoliceVehicleModelForPedModel(int pedModel)
+    {
+        if (pedModel == kSFPDModel) return kSFPDCruiserModel;
+        if (pedModel == kLVPDModel) return kLVPDCruiserModel;
+        if (pedModel == kLAPD1Model) return kLAPDCruiserModel;
+        if (pedModel == kSwatPedModel) return kSWATEnforcerModel;
+        if (pedModel == kFbiPedModel) return kFBIRancherModel;
+        return kMilitaryPatriotModel;
+    }
+
     float DistanceSquared(const Vec3& a, const Vec3& b)
     {
         const float dx = a.x - b.x;
@@ -1302,7 +1328,7 @@ namespace
 
     bool IsManagedPoliceOfficerModel(int model)
     {
-        return model == kLAPD1Model || model == kSwatPedModel ||
+        return policeai::IsLAPDBackupPedModel(model) || model == kSwatPedModel ||
             model == kFbiPedModel || model == kMilitarySoldierModel;
     }
 
@@ -5080,7 +5106,8 @@ namespace
         int model = 0;
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
         // Officers only take police ground vehicles, never civilian cars.
-        if (model != kLAPDCruiserModel && model != kFBIRancherModel &&
+        if (model != kLAPDCruiserModel && model != kSFPDCruiserModel &&
+            model != kLVPDCruiserModel && model != kFBIRancherModel &&
             model != kSWATEnforcerModel && model != kMilitaryPatriotModel)
             return false;
 
@@ -6048,8 +6075,7 @@ namespace
 
         const int pendingPedModel = pendingOfficer ?
             *(int16_t*)((uint8_t*)pendingOfficer + kPedModel) : kLAPD1Model;
-        const int preferredVehicleModel = pendingPedModel == 285 ? kSWATEnforcerModel :
-            pendingPedModel == 286 ? kFBIRancherModel : kLAPDCruiserModel;
+        const int preferredVehicleModel = GetPoliceVehicleModelForPedModel(pendingPedModel);
 
         int availableVehicleHandle = -1;
         int availableVehicleModel = 0;
@@ -6221,7 +6247,7 @@ namespace
                 continue;
             int model = 0;
             ScriptCommand(0x0441).I(handle).Out(&model).Run();
-            if (model != kLAPDCruiserModel)
+            if (model != g_backupVehicleModel)
                 continue;
             const int candidateDriver = GetVehicleDriverHandle(handle);
             if (!isPatrolCop(candidateDriver))
@@ -6272,9 +6298,9 @@ namespace
         {
             int officer = -1;
             if (member.seat < 0)
-                ScriptCommand(0x0129).I(car).I(kBackupOfficerPedType).I(member.model).Out(&officer).Run();
+                ScriptCommand(0x0129).I(car).I(kBackupOfficerPedType).I(g_backupPedModel).Out(&officer).Run();
             else
-                ScriptCommand(0x01C8).I(car).I(kBackupOfficerPedType).I(member.model)
+                ScriptCommand(0x01C8).I(car).I(kBackupOfficerPedType).I(g_backupPedModel)
                     .I(member.seat).Out(&officer).Run();
             if (officer < 0 || !g_getPed(officer))
             {
@@ -6438,21 +6464,22 @@ namespace
         RequestBackupVoiceLine(player);
         Toast("LAPD motorcycle officer requested. The HPV-1000 is approaching.");
         WriteLog("INFO", "LAPD motorcycle backup request accepted. vehicle_model=%d ped_model=%d.",
-            kPoliceBikeModel, kLAPD1Model);
+            kPoliceBikeModel, cityProfile.pedModel);
     }
 
     void UpdatePoliceBikeBackup(void* player, uint64_t now)
     {
         if (!player || !g_policeBikeBackupPending)
             return;
+        const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
         if (!ScriptCommand(0x0248).I(kPoliceBikeModel).Run() ||
-            !ScriptCommand(0x0248).I(kLAPD1Model).Run())
+            !ScriptCommand(0x0248).I(cityProfile.pedModel).Run())
         {
             if (!g_policeBikeModelRequestAtMs || now < g_policeBikeModelRequestAtMs ||
                 now - g_policeBikeModelRequestAtMs >= 1000)
             {
                 ScriptCommand(0x0247).I(kPoliceBikeModel).Run();
-                ScriptCommand(0x0247).I(kLAPD1Model).Run();
+                ScriptCommand(0x0247).I(cityProfile.pedModel).Run();
                 g_policeBikeModelRequestAtMs = now;
             }
             return;
@@ -6488,7 +6515,7 @@ namespace
         ScriptCommand(0x0397).I(bikeHandle).I(1).Run();
         int officerHandle = -1;
         ScriptCommand(0x0129).I(bikeHandle).I(kBackupOfficerPedType)
-            .I(kLAPD1Model).Out(&officerHandle).Run();
+            .I(cityProfile.pedModel).Out(&officerHandle).Run();
         void* officer = officerHandle >= 0 && g_getPed ? g_getPed(officerHandle) : nullptr;
         if (!officer)
         {
@@ -6562,12 +6589,13 @@ namespace
             g_backupAgency = request.agency;
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
+            const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
             g_backupPedModel = request.agency == BackupAgency::SWAT ? 285 :
                 request.agency == BackupAgency::FBI ? 286 :
-                request.agency == BackupAgency::Military ? kMilitarySoldierModel : kLAPD1Model;
+                request.agency == BackupAgency::Military ? kMilitarySoldierModel : cityProfile.pedModel;
             g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 427 :
                 request.agency == BackupAgency::FBI ? 490 :
-                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : 596;
+                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : cityProfile.cruiserModel;
             g_lastBackupModelRequestMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
@@ -9033,16 +9061,21 @@ namespace
             ? g_originalGetPedWeaponSkill(ped, weaponType)
             : 0;
 
-        // The player weapon skill is normally read from CStats when the gun task
-        // captures its CWeaponInfo. Override only LAPD1's Colt .45 lookup so the
-        // task receives the game's native COP weapon info and colt_cop animations.
-        if (g_enabled && g_colt45AnimationLoaded &&
-            ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
-            IsLAPD1Player(ped) && weaponType == kColt45WeaponType)
+        // Native COP weapon skill selects GTA's colt_cop aiming and firing
+        // associations. Apply it to the player and every managed city police
+        // backup officer carrying the Colt .45, without changing other agencies.
+        const int pedModel = ped ? *(int16_t*)((uint8_t*)ped + kPedModel) : -1;
+        const int pedHandle = ped && g_getPedRef ? g_getPedRef(ped) : -1;
+        const bool isManagedLAPDOfficer = pedHandle >= 0 && IsOfficerHandle(pedHandle) &&
+            policeai::IsLAPDBackupPedModel(pedModel);
+        const bool isLAPD1Player = ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
+            IsLAPD1Player(ped);
+        if (g_enabled && g_colt45AnimationLoaded && weaponType == kColt45WeaponType &&
+            (isLAPD1Player || isManagedLAPDOfficer))
         {
             if (!g_coltCopSkillUseLogged)
             {
-                WriteLog("INFO", "LAPD1 player's Colt .45 requested native COP weapon skill 3.");
+                WriteLog("INFO", "LAPD1 player or managed precinct officer requested native COP Colt .45 skill 3 for default aiming and shooting animations.");
                 g_coltCopSkillUseLogged = true;
             }
             return kColt45CopWeaponSkill;
