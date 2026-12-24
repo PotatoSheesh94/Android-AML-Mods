@@ -1,3 +1,12 @@
+## Police AI 0.9.103: unified LAPD and Motor Division dispatch
+
+- The existing CALL BACKUP button now requests the regular regional response and a Motor Division officer together. The normal unit still follows the current city, rural, or water dispatch rules.
+- The Motor Division officer uses the original LAPDM1 pedestrian model (284), including its black leather motorcycle uniform and helmet, and rides an HPV-1000 (523).
+- The motorcycle request shares the CALL BACKUP dispatch acceptance and cooldown. It does not require a second button press or a second phone-call animation.
+- Removed the separate POLICE BIKE BACKUP overlay button. Existing saved positions for the other controls and the EDIT BUTTONS slot are preserved.
+- The motor officer is included in the managed LAPD officer checks and retains the native COP Colt .45 skill.
+- Host-side tests and CI source contracts verify model 284, HPV-1000 model 523, and the unified dispatch wiring. Live motorcycle riding, traffic behavior, and SA:COOP synchronization still require in-game testing on GTA SA Android 2.11.311.
+
 ## Police AI 0.9.102: rural Sheriff and Coast Guard dispatch
 
 - Standard LAPD CALL BACKUP now checks the player's water state and native GTA city classification before choosing a response.
