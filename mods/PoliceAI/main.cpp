@@ -8836,6 +8836,22 @@ namespace
             if (player && now >= g_npcReviveNextAnimationCheckAtMs)
             {
                 g_npcReviveNextAnimationCheckAtMs = now + 500;
+                const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+                const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+                const int8_t targetArea = *(int8_t*)((uint8_t*)target + kPedArea);
+                const float distanceSquared = DistanceSquared(
+                    PedPosition(player), PedPosition(target));
+                if (playerHandle < 0 ||
+                    *(float*)((uint8_t*)player + kPedHealth) <= 0.0f ||
+                    IsInVehicle(player) || playerArea != targetArea ||
+                    distanceSquared > policeai::kNpcReviveMaximumDistance *
+                        policeai::kNpcReviveMaximumDistance ||
+                    ScriptCommand(0x04AD).I(playerHandle).Run())
+                {
+                    ResetNpcReviveState(true);
+                    Toast("Stay within one metre of the NPC and remain on foot to perform CPR.");
+                    return;
+                }
                 if (EnsureAnimationLoaded("MEDIC"))
                 {
                     if (!StartNativeNpcReviveTask(player, now))
