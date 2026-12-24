@@ -914,3 +914,15 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - The controller confirms that the officer has actually left the motorcycle before marking the dismount complete. If GTA does not complete the exit within eight seconds, the leave-car task is retried.
 - After dismounting, the officer remains managed as an on-foot backup ped and the HPV-1000 stays parked. The motorcycle remains outside cruiser convoy cleanup.
 - Added regression coverage for the arrival-radius dismount decision and CI source checks for the native leave-car task and confirmed seat exit.
+
+
+## Police AI 0.9.106: native NPC CPR revival
+
+- Added a new **Revive NPC** overlay button. It works independently of the Police AI backup team and does not require officers to be assigned.
+- The player must be alive, on foot, and out of the water. A dead NPC must be within 2.5 metres and in the same GTA area.
+- Candidate registration and filtering use GTA's native `CAccidentManager`. Mission-created peds, SA:COOP player copies, managed backup officers, already-treated victims, submerged victims, and headless victims are not selected.
+- The player receives GTA's original `CTaskComplexTreatAccident` task. This performs the native heading step and original MEDIC/CPR animation, then the original `CTaskSimpleGiveCPR` completion triggers GTA's `CEventRevived` event on the target.
+- No health value is directly forced by the mod. GTA's own CPR task and revive event perform the recovery.
+- If the animation fails to load or the CPR task is interrupted, the accident reservation is released so the NPC can be treated again.
+- The native task-manager and ped-intelligence layouts are enabled only on the verified GTA SA Android 2.11.311 ARM64 build. ARMv7 safely reports the feature as unavailable rather than using unverified layouts.
+- Added policy tests for the 2.5 metre range, area matching, dead-state requirement, and player/officer/vehicle exclusions.
