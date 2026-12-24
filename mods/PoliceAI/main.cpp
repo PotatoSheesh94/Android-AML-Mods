@@ -8238,11 +8238,10 @@ namespace
                         !policeai::IsCurrentPedHandle(assignment.playerHandle, g_getPedRef(protectedPed)))
                     {
                         assignment.suspectHandle = -1;
+                        assignment.suspectHandles.clear();
                         sharedAssignmentsChanged = true;
                         continue;
                     }
-                    if (assignment.suspectHandle < 0)
-                        continue;
 
                     int victimHandle = assignment.victimHandle >= 0
                         ? assignment.victimHandle : assignment.playerHandle;
@@ -8256,44 +8255,47 @@ namespace
                         assignment.victimHandle = victimHandle;
                         sharedAssignmentsChanged = true;
                     }
-                    void* rawAttacker = g_getPed ? g_getPed(assignment.suspectHandle) : nullptr;
-                    const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
-                    void* attacker = GetAttackerByHandle(assignment.suspectHandle, protectedPed, allowVehicleAttacker);
-                    const int confirmedAttackerHandle = FindNearestAttacker(victimPed, 60.0f);
-                    bool damageStillAttributed = confirmedAttackerHandle == assignment.suspectHandle;
-                    if (allowVehicleAttacker)
+                    if (assignment.suspectHandles.empty() && assignment.suspectHandle >= 0)
+                        assignment.suspectHandles.push_back(assignment.suspectHandle);
+
+                    std::vector<int> retainedThreats;
+                    retainedThreats.reserve(assignment.suspectHandles.size());
+                    for (int suspectHandle : assignment.suspectHandles)
                     {
-                        damageStillAttributed = damageStillAttributed ||
-                            ScriptCommand(0x051A).I(victimHandle).I(assignment.suspectHandle).Run();
-                        if (g_protectVehicleHandle >= 0)
+                        void* rawAttacker = g_getPed ? g_getPed(suspectHandle) : nullptr;
+                        const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
+                        void* attacker = GetAttackerByHandle(suspectHandle, victimPed, allowVehicleAttacker);
+                        bool damageStillAttributed = attacker &&
+                            ScriptCommand(0x051A).I(victimHandle).I(suspectHandle).Run();
+                        if (allowVehicleAttacker && attacker && g_protectVehicleHandle >= 0)
                             damageStillAttributed = damageStillAttributed ||
                                 ScriptCommand(0x051B).I(victimHandle).I(g_protectVehicleHandle).Run();
+                        damageStillAttributed = damageStillAttributed ||
+                            IsPedTaskTargetingPed(attacker, victimPed) ||
+                            IsPedTaskTargetingPed(attacker, protectedPed);
+                        const int modelId = attacker
+                            ? *(int16_t*)((uint8_t*)attacker + kPedModel) : -1;
+                        const bool nearbyRivalGangThreat = attacker &&
+                            policeai::IsRivalGangModel(modelId) &&
+                            DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 2025.0f;
+                        if (damageStillAttributed)
+                            assignment.lastConfirmedAtMs = now;
+                        const bool recentConfirmedAttack = policeai::ShouldRetainConfirmedThreat(
+                            now, assignment.lastConfirmedAtMs, policeai::kConfirmedThreatRetentionMs);
+                        if (attacker && g_getPedRef &&
+                            policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(attacker)) &&
+                            DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f &&
+                            (damageStillAttributed || recentConfirmedAttack || nearbyRivalGangThreat))
+                        {
+                            retainedThreats.push_back(suspectHandle);
+                            claimedThreats.push_back(suspectHandle);
+                        }
                     }
-                    damageStillAttributed = damageStillAttributed ||
-                        IsPedTaskTargetingPed(attacker, victimPed) ||
-                        IsPedTaskTargetingPed(attacker, protectedPed);
-                    const int assignedSuspectModel = attacker
-                        ? *(int16_t*)((uint8_t*)attacker + kPedModel) : -1;
-                    const bool nearbyRivalGangThreat = attacker &&
-                        policeai::IsRivalGangModel(assignedSuspectModel) &&
-                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 2025.0f;
-                    if (damageStillAttributed)
-                        assignment.lastConfirmedAtMs = now;
-                    const bool recentConfirmedAttack = policeai::ShouldRetainConfirmedThreat(
-                        now, assignment.lastConfirmedAtMs, policeai::kConfirmedThreatRetentionMs);
-                    const bool stillHostile = attacker &&
-                        (recentConfirmedAttack || nearbyRivalGangThreat);
-                    if (stillHostile && g_getPedRef &&
-                        policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
-                        DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f)
-                    {
-                        claimedThreats.push_back(assignment.suspectHandle);
-                    }
-                    else
-                    {
-                        assignment.suspectHandle = -1;
+                    if (retainedThreats != assignment.suspectHandles)
                         sharedAssignmentsChanged = true;
-                    }
+                    assignment.suspectHandles.swap(retainedThreats);
+                    assignment.suspectHandle = assignment.suspectHandles.empty()
+                        ? -1 : assignment.suspectHandles.front();
                 }
 
                 // Add newly streamed players and continually look for a fresh
@@ -8314,7 +8316,7 @@ namespace
 
                 for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
                 {
-                    if (assignment.suspectHandle >= 0)
+                    if (assignment.suspectHandles.size() >= policeai::kMaxCoordinatedCombatTargets)
                         continue;
                     void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
                     if (!protectedPed || !g_getPedRef ||
@@ -8329,21 +8331,29 @@ namespace
                         victimPed = protectedPed;
                         assignment.victimHandle = victimHandle;
                     }
-                    // Shared squads select an attacker after GTA confirms damage or the
-                    // verified native gun/drive-by task actively targets the victim.
-                    int threatHandle = FindNearestAttacker(victimPed, 60.0f);
-                    if (threatHandle < 0)
-                        threatHandle = FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats);
-                    if (threatHandle < 0)
-                        threatHandle = FindNearestRivalGangMember(victimPed, 45.0f, claimedThreats);
-                    if (threatHandle >= 0)
+                    // Fill the squad's target board with distinct, currently hostile
+                    // NPCs. Each accepted target is reserved so another player squad
+                    // does not steal it during this scan.
+                    for (int threatSlot = static_cast<int>(assignment.suspectHandles.size());
+                         threatSlot < policeai::kMaxCoordinatedCombatTargets; ++threatSlot)
                     {
-                        assignment.suspectHandle = threatHandle;
+                        int threatHandle = FindNearestAttacker(victimPed, 60.0f, &claimedThreats);
+                        if (threatHandle < 0)
+                            threatHandle = FindNearestTaskTargetingPed(victimPed, 60.0f, claimedThreats);
+                        if (threatHandle < 0 && assignment.suspectHandles.empty())
+                            threatHandle = FindNearestRivalGangMember(victimPed, 45.0f, claimedThreats);
+                        if (threatHandle < 0 ||
+                            !policeai::IsUnclaimedSharedThreatTarget(
+                                threatHandle, claimedThreats.data(), claimedThreats.size()))
+                            break;
+                        assignment.suspectHandles.push_back(threatHandle);
+                        claimedThreats.push_back(threatHandle);
                         assignment.victimHandle = victimHandle;
                         assignment.lastConfirmedAtMs = now;
-                        claimedThreats.push_back(threatHandle);
                         sharedAssignmentsChanged = true;
                     }
+                    assignment.suspectHandle = assignment.suspectHandles.empty()
+                        ? -1 : assignment.suspectHandles.front();
                 }
 
                 if (sharedAssignmentsChanged)
