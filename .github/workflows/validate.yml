@@ -254,7 +254,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fq 'kFollowTeleportDistanceSquared = 150.0f * 150.0f' mods/PoliceAI/include/backup_teleport_policy.h
+          grep -Fq 'kFollowTeleportDistanceSquared = 250.0f * 250.0f' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'kSafeInteriorTeleportSquadSpacingSquared' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'IsSafeInteriorSquadTeleportLanding' mods/PoliceAI/include/backup_teleport_policy.h
           grep -Fq 'ShouldTeleportDistantOfficer' mods/PoliceAI/tests/ride_along_timing_test.cpp
@@ -280,6 +280,8 @@ jobs:
           assert "g_mode == OfficerMode::Protect" in recovery
           assert "IsInVehicle(targetPlayer)" in recovery
           assert "kDistantOfficerTeleportCooldownMs" in recovery
+          assert "reservedTeleportPositions.push_back(officerPosition)" in recovery
+          assert "Reserve every officer" in recovery
           assert "reservedTeleportPositions" in recovery
           landing_start = source.index("bool FindSafeSharedSquadTeleportPosition")
           landing_end = source.index("void RecoverDistantSharedSquadOfficers", landing_start)
