@@ -7,6 +7,15 @@ namespace policeai
     constexpr uint64_t kBackupRequestCooldownMs = 5000;
     constexpr int kLAPDBackupOfficerCount = 4;
     constexpr int kLAPDMotorOfficerPedModel = 284;
+    constexpr float kMotorcycleBackupMinimumVehicleSeparation = 22.0f;
+    constexpr float kMotorcycleBackupFollowStopDistance = 18.0f;
+
+    inline bool IsSeparatedMotorcycleBackupSpawn(bool hasReferenceVehicle,
+        float referenceVehicleDistanceSquared) noexcept
+    {
+        return !hasReferenceVehicle || referenceVehicleDistanceSquared >=
+            kMotorcycleBackupMinimumVehicleSeparation * kMotorcycleBackupMinimumVehicleSeparation;
+    }
 
     constexpr int kLAPDCityLosSantos = 1;
     constexpr int kLAPDCitySanFierro = 2;
