@@ -487,6 +487,15 @@ int main()
     assert(nearbyActiveMelee > nearbyUnarmed);
     assert(CombatThreatPriorityScore(true, true, true, false, false, 100.0f) >
         CombatThreatPriorityScore(true, false, false, false, false, 1.0f));
+    // Coordinated combat distributes officers across distinct active threats.
+    assert(policeai::kMaxCoordinatedCombatTargets == 4);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(0, 3) == 0);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(1, 3) == 1);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(2, 3) == 2);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(3, 3) == 0);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(4, 2) == 0);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(5, 2) == 1);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(0, 0) == 0);
 
     return 0;
 }
