@@ -1086,6 +1086,7 @@ jobs:
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
           assert "0.9.100" in source, "Police AI version must be 0.9.100"
           assert "kLAPDBackupOfficerCount" in source, "LAPD backup must request a four-officer detail"
+          assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "kPoliceBikeModel = 523" in source, "Police motorcycle backup must use the GTA HPV-1000"
           assert "RequestPoliceBikeBackup(player)" in source, "Police bike backup action must be wired"
           assert "UpdatePoliceBikeBackup(player, now)" in source, "Police bike backup must be processed by the update loop"
