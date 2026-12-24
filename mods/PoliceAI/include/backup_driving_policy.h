@@ -24,6 +24,8 @@ namespace policeai
     constexpr float kDirectEscortTargetMaxDistanceSquared = 28.0f * 28.0f;
     constexpr float kDirectEscortTargetMaxHeightDifference = 3.5f;
     constexpr float kDirectEscortStallMinimumRemainingDistanceSquared = 8.0f * 8.0f;
+    constexpr float kFlexibleEscortRoadTargetMaxPlayerOffset = 70.0f;
+    constexpr float kFlexibleEscortAlternateMaxPlayerOffset = 88.0f;
 
     inline bool IsUsableDirectEscortTarget(float targetDistanceSquared,
         float heightDifference) noexcept
