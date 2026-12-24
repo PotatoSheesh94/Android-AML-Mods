@@ -534,7 +534,7 @@ jobs:
           fi
           grep -Fq 'FindNearestAttacker(protectedPed, 55.0f, &claimedTargets)' mods/PoliceAI/main.cpp
           grep -Fq 'FindAirSupportThreat(player, suspectVehicleHandle)' mods/PoliceAI/main.cpp
-          grep -Fq 'requested = policeai::kLAPDBackupOfficerCount' mods/PoliceAI/main.cpp
+          grep -Fq 'requested = policeai::GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount' mods/PoliceAI/main.cpp
           grep -Fq 'Officer self-defense activated.' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(pedType)' mods/PoliceAI/main.cpp
           grep -Fq 'policeai::IsMissionPedType(driverType)' mods/PoliceAI/main.cpp
