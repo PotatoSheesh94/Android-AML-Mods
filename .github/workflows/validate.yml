@@ -1085,7 +1085,7 @@ jobs:
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
           assert "0.9.102" in source, "Police AI version must be 0.9.102"
-          assert "kLAPDBackupOfficerCount" in source, "LAPD backup must request a four-officer detail"
+          assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
           assert "kSFPDModel = 281" in source and "kLVPDModel = 282" in source, "San Fierro and Las Venturas officer models must be declared"
