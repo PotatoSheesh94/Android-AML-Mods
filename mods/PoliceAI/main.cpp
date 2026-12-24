@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.88, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.89, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -185,6 +185,7 @@ namespace
         int targetHandle = -1;
         int originalWeapon = -1;
         uint64_t lastOrderMs = 0;
+        bool temporaryMicroSmgGranted = false;
     };
     std::vector<PassengerDriveByState> g_passengerDriveByStates;
 
@@ -991,10 +992,18 @@ namespace
         }
         else if (agency == BackupAgency::SWAT)
         {
-            ScriptCommand(0x01B2).I(pedHandle).I(kMicroSmgWeaponType).I(1000).Run();
+            // Replace the model's default copy so the loadout contains one
+            // Micro SMG. Hitman skill is disabled separately to prevent dual wield.
+            ScriptCommand(0x0555).I(pedHandle).I(kMicroSmgWeaponType).Run();
+            ScriptCommand(0x01B2).I(pedHandle).I(kMicroSmgWeaponType).I(999999).Run();
         }
         else if (agency == BackupAgency::Military)
         {
+            // Military model 287 can arrive with a model-default firearm.
+            // Strip every other weapon type before issuing the M4-only kit.
+            for (int weaponType = 1; weaponType <= 46; ++weaponType)
+                if (weaponType != kM4WeaponType)
+                    ScriptCommand(0x0555).I(pedHandle).I(weaponType).Run();
             ScriptCommand(0x01B2).I(pedHandle).I(kM4WeaponType).I(999999).Run();
         }
         else
@@ -1098,11 +1107,12 @@ namespace
         // 081A = SET_CHAR_WEAPON_SKILL (0 poor, 1 standard, 2 pro, 3 cop).
         ScriptCommand(0x02E2).I(pedHandle).I(100).Run();
         ScriptCommand(0x07DD).I(pedHandle).I(100).Run();
-        // LAPD officers use GTA's dedicated COP Colt .45 skill (3), not PRO
-        // Hitman skill (2), which enables dual wielding. The COP skill uses
-        // the native single-pistol police animation. Accuracy and fire rate
-        // remain at 100. FBI and SWAT retain PRO skill for automatic weapons.
-        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill : 2;
+        // SWAT uses Gangster skill (1), not Hitman (2). Hitman enables
+        // dual-wielding for the Micro SMG. Explicit 100% weapon accuracy and
+        // 100% fire rate remain applied independently through the two opcodes.
+        // LAPD keeps the dedicated COP single-pistol skill.
+        const int weaponSkill = agency == BackupAgency::LAPD ? kColt45CopWeaponSkill :
+            agency == BackupAgency::SWAT ? policeai::kSwatSingleMicroSmgSkill : 2;
         ScriptCommand(0x081A).I(pedHandle).I(weaponSkill).Run();
 
         // Restore the game's standard event/decision response so managed
@@ -3374,6 +3384,13 @@ namespace
                     ScriptCommand(0x0118).I(officerHandle).Run())
                     continue;
 
+                const int officerModelId = *(int16_t*)((uint8_t*)officer + kPedModel);
+                // Military soldiers are M4-only. Their rifle is not a valid
+                // GTA passenger drive-by weapon, so never replace it with an SMG.
+                if (!policeai::ShouldUsePassengerDriveByWeapon(
+                        officerModelId == kMilitarySoldierModel))
+                    continue;
+
                 const int officerVehicleHandle = GetPedVehicleHandle(officerHandle);
                 const bool officerIsPassenger =
                     GetVehicleDriverHandle(vehicleHandle) != officerHandle;
@@ -3398,8 +3415,14 @@ namespace
                     newState.targetHandle = targetHandle;
                     ScriptCommand(0x0470).I(officerHandle).Out(&newState.originalWeapon).Run();
                     // GTA's native passenger drive-by uses an SMG-class weapon.
-                    ScriptCommand(0x01B2).I(officerHandle)
-                        .I(kMicroSmgWeaponType).I(9999).Run();
+                    // SWAT already carries its single Micro SMG. Other eligible
+                    // agencies receive a temporary copy that is removed later.
+                    newState.temporaryMicroSmgGranted =
+                        policeai::ShouldGrantTemporaryDriveByWeapon(
+                            newState.originalWeapon, kMicroSmgWeaponType);
+                    if (newState.temporaryMicroSmgGranted)
+                        ScriptCommand(0x01B2).I(officerHandle)
+                            .I(kMicroSmgWeaponType).I(9999).Run();
                     ScriptCommand(0x01B9).I(officerHandle)
                         .I(kMicroSmgWeaponType).Run();
                     g_passengerDriveByStates.push_back(newState);
@@ -3438,6 +3461,9 @@ namespace
                 if (occupiedVehicle >= 0 &&
                     GetVehicleDriverHandle(occupiedVehicle) != state.officerHandle)
                     ScriptCommand(0x0687).I(state.officerHandle).Run();
+                if (state.temporaryMicroSmgGranted)
+                    ScriptCommand(0x0555).I(state.officerHandle)
+                        .I(kMicroSmgWeaponType).Run();
                 if (state.originalWeapon >= 0)
                     ScriptCommand(0x01B9).I(state.officerHandle)
                         .I(state.originalWeapon).Run();
@@ -6571,7 +6597,6 @@ namespace
                     ScriptCommand(0x0687).I(handle).Run();
                     GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
-                    ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
                     IssueAdaptiveFollowOrder(handle, playerHandle, now);
                     WriteLog("INFO", "Released fully landed SWAT officer %d to walk alongside the player. Micro SMG selected.", handle);
                 }
@@ -7769,10 +7794,7 @@ namespace
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
                 if (g_swatTeamActive)
-                {
-                    GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                }
                 IssueAdaptiveFollowOrder(handle, targetHandle, now);
                 }
             }
@@ -8028,11 +8050,7 @@ namespace
                         if (!ShouldIssueProtectTaskForOfficer(handle, now))
                             continue;
                         if (g_swatTeamActive)
-                        {
-                            GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                             ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
-                            ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                        }
                         // Use GTA's standard bounded TASK_SHOOT_AT_CHAR command.
                         // This avoids the complex TASK_KILL_CHAR_ON_FOOT constructor
                         // that previously crashed on Android 2.11.311. The task is
@@ -8095,11 +8113,7 @@ namespace
                     continue;
 
                 if (g_swatTeamActive)
-                {
-                    GrantBackupAgencyLoadout(handle, BackupAgency::SWAT);
                     ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
-                    ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                }
                 // Use GTA's standard bounded shooting task instead of the
                 // crash-prone complex kill-on-foot task.
                 ScriptCommand(0x0634).I(handle).I(suspectHandle)
