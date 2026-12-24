@@ -6745,8 +6745,8 @@ namespace
             .Out(reinterpret_cast<int32_t*>(&bikePosition.z)).Run();
         const Vec3 playerPosition = PedPosition(player);
         const float distanceSquared = DistanceSquared(bikePosition, playerPosition);
-        if (distanceSquared <= policeai::kMotorcycleBackupFollowStopDistance *
-            policeai::kMotorcycleBackupFollowStopDistance)
+        if (policeai::ShouldDismountMotorcycleOfficer(distanceSquared,
+            g_policeBikeDismounted))
         {
             if (!g_policeBikeLastOrderMs ||
                 policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 3000))
