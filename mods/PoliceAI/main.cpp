@@ -5579,7 +5579,10 @@ namespace
                             unit.stalledSinceMs = now;
                     }
                     else
+                    {
                         unit.stalledSinceMs = 0;
+                        unit.routeRecoveryCount = 0;
+                    }
                 }
                 else
                     unit.stalledSinceMs = 0;
