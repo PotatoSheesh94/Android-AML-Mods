@@ -6,6 +6,7 @@ namespace policeai
 {
     constexpr uint64_t kBackupRequestCooldownMs = 5000;
     constexpr int kLAPDBackupOfficerCount = 4;
+    constexpr int kLAPDMotorOfficerPedModel = 284;
 
     constexpr int kLAPDCityLosSantos = 1;
     constexpr int kLAPDCitySanFierro = 2;
@@ -30,7 +31,7 @@ namespace policeai
 
     inline bool IsLAPDBackupPedModel(int model) noexcept
     {
-        return model == 280 || model == 281 || model == 282;
+        return model == 280 || model == 281 || model == 282 || model == kLAPDMotorOfficerPedModel;
     }
 
 
