@@ -8750,10 +8750,10 @@ namespace
             void* accidentTarget = *reinterpret_cast<void**>(g_npcReviveAccident);
             if (target && target == accidentTarget)
             {
-                // The second accident-record pointer-sized field is the native
-                // treatment reservation flag. Release it after both interrupted
-                // and successful CPR so this same ped can be reported again if
-                // it dies a second time.
+                // CAccident::m_bBeingDealtWith is the byte immediately after the
+                // victim pointer. Release the treatment reservation after both
+                // interrupted and successful CPR. Keep m_bHealed intact until
+                // the same ped dies again, when candidate scanning clears it.
                 *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 0;
             }
         }
@@ -8852,7 +8852,7 @@ namespace
                 if (accident.injuredPed != ped || accident.beingDealtWith ||
                     accident.healed)
                     continue;
-                if (distanceSquared < nearestDistanceSquared)
+                if ((!nearestAccident || distanceSquared <= nearestDistanceSquared))
                 {
                     nearestDistanceSquared = distanceSquared;
                     nearestAccident = &accident;
@@ -11499,13 +11499,13 @@ namespace
             g_pedGetTaskFighting ? "ready" : "unavailable",
             g_pedGetTaskUseGun ? "ready" : "unavailable",
             g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
-        WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s find_task_by_type=%s accident_manager=%s report_accident=%s nearest_accident=%s treat_accident_task=%s.",
+        WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s find_task_by_type=%s accident_manager=%s report_accident=%s created_by_setter=%s treat_accident_task=%s.",
             g_taskOperatorNew ? "ready" : "unavailable",
             g_taskManagerSetTask ? "ready" : "unavailable",
             g_taskManagerFindTaskByType ? "ready" : "unavailable",
             g_accidentManagerGetInstance ? "ready" : "unavailable",
             g_accidentManagerReportAccident ? "ready" : "unavailable",
-            g_accidentManagerGetNearestFreeAccidentExceptThisOne ? "ready" : "unavailable",
+            g_pedSetCharCreatedBy ? "ready" : "unavailable",
             g_treatAccidentTaskConstructor ? "ready" : "unavailable");
 #endif
 #if defined(__aarch64__)
