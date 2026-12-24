@@ -1109,10 +1109,15 @@ jobs:
           assert "kMotorOfficerPedModel = 284" in source, "Motor Division must use the original LAPDM1 motor officer skin"
           assert "RequestPoliceBikeBackup(player, true)" in source, "CALL BACKUP must include the Motor Division response"
           assert "case 30:" not in source, "The separate police bike action must be removed"
+          policy = open("mods/PoliceAI/include/backup_request_policy.h", encoding="utf-8").read()
           overlay = open("mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java", encoding="utf-8").read()
           assert "POLICE BIKE BACKUP" not in overlay, "The overlay must not expose a separate bike backup button"
           assert '"CALL BACKUP"' in overlay, "The unified backup button must remain available"
           assert "UpdatePoliceBikeBackup(player, now)" in source, "Police bike backup must be processed by the update loop"
+          assert "FindMotorcycleBackupRoadSpawn" in source, "Motorcycle spawn must use a separate road node from the patrol car"
+          assert "UpdatePoliceBikeEscort(player, now)" in source, "Motorcycle must use its independent persistent escort controller"
+          assert "g_convoyCruisers.push_back({officerHandle, bikeHandle" not in source, "Motorcycle must not enter the cruiser convoy cleanup path"
+          assert "kMotorcycleBackupMinimumVehicleSeparation" in policy, "Motorcycle spawn separation must be policy-tested"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
