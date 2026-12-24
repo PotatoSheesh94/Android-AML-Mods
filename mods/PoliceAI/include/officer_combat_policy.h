@@ -18,6 +18,33 @@ namespace policeai
     constexpr int kSwatSingleMicroSmgSkill = 1;
     constexpr int kBackupWeaponAccuracyPercent = 100;
 
+    // GTA SA weapon types 22 through 38 cover firearm classes, including
+    // pistols, shotguns, SMGs, rifles, snipers, launchers, and heavy guns.
+    inline bool IsRangedCombatWeapon(int weaponType) noexcept
+    {
+        return weaponType >= 22 && weaponType <= 38;
+    }
+
+    // Prefer an NPC who is actively targeting the protected person, then
+    // confirmed damage, firearms, and vehicle occupants. Distance breaks ties
+    // without allowing a nearby unarmed attacker to outrank a live gun threat.
+    inline float CombatThreatPriorityScore(
+        bool damageConfirmed,
+        bool activelyTargeting,
+        bool rangedWeapon,
+        bool inVehicle,
+        bool rivalGang,
+        float distanceSquared) noexcept
+    {
+        float score = 0.0f;
+        if (activelyTargeting) score += 500.0f;
+        if (damageConfirmed) score += 300.0f;
+        if (rangedWeapon) score += 160.0f;
+        if (inVehicle) score += 80.0f;
+        if (rivalGang) score += 40.0f;
+        return score - (distanceSquared * 0.02f);
+    }
+
     // Passenger drive-by must never alter an officer's agency loadout.
     // LAPD, SWAT, FBI, and military retain their currently selected weapon.
     inline bool ShouldIssuePassengerDriveByWithAssignedWeapon() noexcept

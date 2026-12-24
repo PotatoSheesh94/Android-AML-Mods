@@ -468,5 +468,25 @@ int main()
     assert(policeai::kBackupWeaponAccuracyPercent == 100);
     assert(policeai::ShouldIssuePassengerDriveByWithAssignedWeapon());
 
+    // Combat target selection favours active shooters and armed threats over
+    // closer unarmed attackers, while distance remains a tie-breaker.
+    using policeai::IsRangedCombatWeapon;
+    using policeai::CombatThreatPriorityScore;
+    assert(!IsRangedCombatWeapon(0));
+    assert(!IsRangedCombatWeapon(21));
+    assert(IsRangedCombatWeapon(22));
+    assert(IsRangedCombatWeapon(31));
+    assert(IsRangedCombatWeapon(38));
+    assert(!IsRangedCombatWeapon(39));
+    const float nearbyUnarmed = CombatThreatPriorityScore(true, false, false, false, false, 25.0f);
+    const float distantActiveGunner = CombatThreatPriorityScore(false, true, true, false, false, 900.0f);
+    const float activeVehicleGunner = CombatThreatPriorityScore(false, true, true, true, false, 1600.0f);
+    const float nearbyActiveMelee = CombatThreatPriorityScore(false, true, false, false, false, 4.0f);
+    assert(distantActiveGunner > nearbyUnarmed);
+    assert(activeVehicleGunner > distantActiveGunner);
+    assert(nearbyActiveMelee > nearbyUnarmed);
+    assert(CombatThreatPriorityScore(true, true, true, false, false, 100.0f) >
+        CombatThreatPriorityScore(true, false, false, false, false, 1.0f));
+
     return 0;
 }

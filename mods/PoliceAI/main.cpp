@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.94, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.95, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -1838,52 +1838,94 @@ namespace
         }
     }
 
-    int FindNearestAttacker(void* victim, float maxDistance)
+    bool IsInVehicle(void* ped);
+    int GetVehicleDriverHandle(int vehicleHandle);
+    int GetPedVehicleHandle(int pedHandle);
+    auto IsPedTaskTargetingPed(void* attacker, void* protectedTarget) -> bool;
+
+    int GetPedCurrentWeaponType(int pedHandle)
     {
-        if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress) return -1;
+        int weaponType = 0;
+        if (pedHandle >= 0)
+            ScriptCommand(0x0470).I(pedHandle).Out(&weaponType).Run();
+        return weaponType;
+    }
+
+    int FindNearestAttacker(
+        void* victim,
+        float maxDistance,
+        const std::vector<int>* claimedTargets = nullptr)
+    {
+        if (!victim || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
-        if (!pool) return -1;
+        if (!pool)
+            return -1;
         int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
         const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
-        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped)) return -1;
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return -1;
         const int victimHandle = g_getPedRef(victim);
-        if (victimHandle < 0) return -1;
+        if (victimHandle < 0)
+            return -1;
         const Vec3 origin = PedPosition(victim);
         const int8_t area = *(int8_t*)((uint8_t*)victim + kPedArea);
-        float bestDistance = maxDistance * maxDistance;
+        const float maxDistanceSquared = maxDistance * maxDistance;
+        float bestScore = std::numeric_limits<float>::lowest();
         int bestHandle = -1;
         for (int i = 0; i < size; ++i)
         {
-            if (map[i] < 0) continue;
+            if (map[i] < 0)
+                continue;
             const int handle = (i << 8) | (uint8_t)map[i];
-            if (handle == victimHandle || IsOfficerHandle(handle)) continue;
+            if (handle == victimHandle || IsOfficerHandle(handle) ||
+                (claimedTargets && !policeai::IsUnclaimedSharedThreatTarget(
+                    handle, claimedTargets->data(), claimedTargets->size())))
+                continue;
             void* ped = g_getPed(handle);
             if (!ped || IsSaCoopPlayerCopy(ped) || IsMirroredPoliceOfficerPed(ped) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                *(int8_t*)((uint8_t*)ped + kPedArea) != area) continue;
+                *(int8_t*)((uint8_t*)ped + kPedArea) != area)
+                continue;
             const int pedType = *(int32_t*)((uint8_t*)ped + kPedType);
             const int modelId = *(int16_t*)((uint8_t*)ped + kPedModel);
             if (policeai::IsProtectedPlayerPedType(pedType) ||
                 pedType == kCopPedType ||
                 policeai::IsProtectedMissionFriendlyModel(modelId))
                 continue;
-            const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance >= bestDistance) continue;
+
+            const float distanceSquared = DistanceSquared(origin, PedPosition(ped));
+            if (distanceSquared > maxDistanceSquared)
+                continue;
             const bool damagedVictim = ScriptCommand(0x051A).I(victimHandle).I(handle).Run();
-            if (!policeai::ShouldRetaliateToPed(
+            const bool activelyTargeting = IsPedTaskTargetingPed(ped, victim);
+            const bool confirmedRetaliation = policeai::ShouldRetaliateToPed(
                 damagedVictim, handle == victimHandle, IsOfficerHandle(handle),
                 policeai::IsMissionPedType(pedType),
-                IsHostilePedTypeToBackup(pedType) || policeai::IsRivalGangModel(modelId)))
+                IsHostilePedTypeToBackup(pedType) || policeai::IsRivalGangModel(modelId));
+            if (!confirmedRetaliation &&
+                !policeai::ShouldEngagePreemptiveThreat(false, activelyTargeting))
                 continue;
-            bestDistance = distance;
-            bestHandle = handle;
+            // Final safe-target validation also permits a hostile driver while
+            // continuing to reject local/remote players, cops, and managed backup.
+            if (!GetAttackerByHandle(handle, victim, true))
+                continue;
+
+            const int weaponType = GetPedCurrentWeaponType(handle);
+            const bool rangedThreat = policeai::IsRangedCombatWeapon(weaponType);
+            const bool vehicleThreat = GetPedVehicleHandle(handle) >= 0;
+            const float score = policeai::CombatThreatPriorityScore(
+                damagedVictim, activelyTargeting, rangedThreat, vehicleThreat,
+                policeai::IsRivalGangModel(modelId), distanceSquared);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestHandle = handle;
+            }
         }
         return bestHandle;
     }
-
-    bool IsInVehicle(void* ped);
-    int GetVehicleDriverHandle(int vehicleHandle);
-    int GetPedVehicleHandle(int pedHandle);
 
     // Return the driver of the nearest vehicle that GTA confirms damaged this
     // on-foot managed officer. Criminal classification and vehicle proximity
@@ -1972,7 +2014,7 @@ namespace
             return -1;
         const Vec3 origin = PedPosition(protectedTarget);
         const int8_t area = *(int8_t*)((uint8_t*)protectedTarget + kPedArea);
-        float bestDistance = maxDistance * maxDistance;
+        float bestScore = std::numeric_limits<float>::lowest();
         int bestHandle = -1;
         for (int index = 0; index < size; ++index)
         {
@@ -1996,9 +2038,18 @@ namespace
                 !policeai::ShouldEngagePreemptiveThreat(false, activelyTargeting))
                 continue;
             const float distance = DistanceSquared(origin, PedPosition(candidate));
-            if (distance < bestDistance)
+            if (distance > maxDistance * maxDistance)
+                continue;
+            const int weaponType = GetPedCurrentWeaponType(candidateHandle);
+            const bool rangedThreat = policeai::IsRangedCombatWeapon(weaponType);
+            const bool vehicleThreat = GetPedVehicleHandle(candidateHandle) >= 0;
+            const int modelId = *(int16_t*)((uint8_t*)candidate + kPedModel);
+            const float score = policeai::CombatThreatPriorityScore(
+                false, activelyTargeting, rangedThreat, vehicleThreat,
+                policeai::IsRivalGangModel(modelId), distance);
+            if (score > bestScore)
             {
-                bestDistance = distance;
+                bestScore = score;
                 bestHandle = candidateHandle;
             }
         }
@@ -7622,7 +7673,7 @@ namespace
             if (!protectedPed || !g_getPedRef ||
                 !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed)))
                 continue;
-            int threatHandle = FindNearestAttacker(protectedPed, 55.0f);
+            int threatHandle = FindNearestAttacker(protectedPed, 55.0f, &claimedTargets);
             if (threatHandle < 0)
                 threatHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets);
             if (threatHandle < 0)
