@@ -1,4 +1,13 @@
-## Police AI 0.9.101: four-officer LAPD backup and motorcycle unit
+## Police AI 0.9.102: rural Sheriff and Coast Guard dispatch
+
+- Standard LAPD CALL BACKUP now checks the player's water state and native GTA city classification before choosing a response.
+- In rural countryside and desert areas, it dispatches four County Sheriff deputies using the County Sheriff skin (model 283) and the Ranger patrol vehicle (model 599).
+- When the player is swimming or aboard a boat, Coast Guard backup takes priority. It dispatches a two-officer crew in a Predator police boat (model 430).
+- GTA San Andreas has no separate dedicated Coast Guard pedestrian model. The Predator crew therefore uses the local police skin for the nearest city, or the County Sheriff skin in countryside waters, while the Predator identifies the response as Coast Guard.
+- Predator boats spawn only at coordinates where GTA reports a valid water surface. The native boat navigation commands steer the Predator toward the player's water position. If no safe water spawn is available, the dispatch waits instead of creating a boat on land.
+- Rural Sheriff and Coast Guard response selection is covered by host-side policy tests. Live water routing, shoreline spawn placement, Ranger driving, and SA:COOP synchronization still require in-game testing on GTA SA Android 2.11.311.
+
+## Police AI 0.9.102: four-officer LAPD backup and motorcycle unit
 
 - Standard CALL BACKUP now requests four regional police officers, filling the patrol cruiser's driver and passenger seats when all seats are available. Existing patrol cruisers are adopted only when they already contain three or four police officers, so a smaller patrol cannot silently reduce the backup detail.
 - Standard CALL BACKUP now selects the precinct appearance from GTA's native city lookup. Los Santos uses LAPD1 and Police LS, San Fierro uses SFPD and Police SF, and Las Venturas uses LVPD and Police LV. On-foot fallback and motorcycle backup use the matching local officer skin too.
