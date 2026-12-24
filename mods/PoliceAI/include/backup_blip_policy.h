@@ -11,4 +11,9 @@ namespace policeai
         return model == 280 || model == 281 || model == 282 || model == 283 || model == 284 || model == 285 || model == 286 || model == 287;
     }
 
+    inline bool IsBackupVehicleBlipModel(int model) noexcept
+    {
+        return model == 430; // Coast Guard Predator
+    }
+
 }
