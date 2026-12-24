@@ -326,7 +326,8 @@ jobs:
           assert "kFollowTargetRefreshDistance" in follow and "kFollowTaskRefreshMs" in follow, "Run/sprint tasks must refresh only after meaningful target movement or task expiry"
           assert "case 0x0859" in source and "case 0x0859: return 5000" in source, "Walk-alongside tasks must be protected by the task-record guard"
           assert "case 0x05F5: return 2200" in source, "Pedestrian path tasks must respect the task-record guard"
-          assert "IsFollowPathStalled" in follow and "kFollowPathStallRecoveryMs" in source, "Blocked on-foot routes must trigger bounded path-task recovery"
+          follow_policy = open("mods/PoliceAI/include/backup_follow_policy.h", encoding="utf-8").read()
+          assert "IsFollowPathStalled" in follow_policy and "kFollowPathStallRecoveryMs" in follow_policy, "Blocked on-foot routes must trigger bounded path-task recovery"
           apply_start = source.index("void ApplyMode")
           apply_end = source.index("bool IsLAPD1Player", apply_start)
           follow_controller = source[apply_start:apply_end]
