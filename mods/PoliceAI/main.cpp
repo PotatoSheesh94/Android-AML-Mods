@@ -282,6 +282,7 @@ namespace
     using PedGetTaskUseGunFn = void* (*)(void*);
     using PedGetTaskFightingFn = void* (*)(void*);
     using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
+    using TaskManagerFindTaskByTypeFn = void* (*)(void*, int, int);
     using TaskOperatorNewFn = void* (*)(size_t);
     using TaskManagerChangeTaskInSlotFn = void (*)(void*, void**, void*);
     using AccidentManagerGetInstanceFn = void* (*)();
@@ -318,6 +319,7 @@ namespace
     PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
     PedGetTaskFightingFn g_pedGetTaskFighting = nullptr;
     TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
+    TaskManagerFindTaskByTypeFn g_taskManagerFindTaskByType = nullptr;
     TaskOperatorNewFn g_taskOperatorNew = nullptr;
     TaskManagerChangeTaskInSlotFn g_taskManagerChangeTaskInSlot = nullptr;
     AccidentManagerGetInstanceFn g_accidentManagerGetInstance = nullptr;
@@ -8661,7 +8663,7 @@ namespace
     bool StartNativeNpcReviveTask(void* player, uint64_t now)
     {
         if (!player || !g_taskOperatorNew || !g_taskManagerChangeTaskInSlot ||
-            !g_treatAccidentTaskConstructor || !g_taskManagerFindActiveTaskByType ||
+            !g_treatAccidentTaskConstructor || !g_taskManagerFindTaskByType ||
             !g_npcReviveAccident || g_npcReviveTargetHandle < 0)
             return false;
 
@@ -8680,9 +8682,9 @@ namespace
             return false;
         void* taskManager = (uint8_t*)intelligence + kTaskManagerOffsetInIntelligence;
 
-        if (g_taskManagerFindActiveTaskByType(taskManager,
+        if (g_taskManagerFindTaskByType(taskManager, 3,
                 policeai::kTaskComplexTreatAccidentType) ||
-            g_taskManagerFindActiveTaskByType(taskManager,
+            g_taskManagerFindTaskByType(taskManager, 3,
                 policeai::kTaskSimpleGiveCprType))
         {
             Toast("You are already performing CPR.");
@@ -8726,7 +8728,7 @@ namespace
             return;
         }
         if (!g_taskOperatorNew || !g_taskManagerChangeTaskInSlot ||
-            !g_taskManagerFindActiveTaskByType || !g_accidentManagerGetInstance ||
+            !g_taskManagerFindTaskByType || !g_accidentManagerGetInstance ||
             !g_accidentManagerReportAccident ||
             !g_accidentManagerGetNearestFreeAccidentExceptThisOne ||
             !g_treatAccidentTaskConstructor)
@@ -8759,9 +8761,9 @@ namespace
             return;
         }
         void* taskManager = (uint8_t*)intelligence + 8;
-        if (g_taskManagerFindActiveTaskByType(taskManager,
+        if (g_taskManagerFindTaskByType(taskManager, 3,
                 policeai::kTaskComplexTreatAccidentType) ||
-            g_taskManagerFindActiveTaskByType(taskManager,
+            g_taskManagerFindTaskByType(taskManager, 3,
                 policeai::kTaskSimpleGiveCprType))
         {
             Toast("You are already performing CPR.");
@@ -8868,7 +8870,7 @@ namespace
         }
 
 #if defined(__aarch64__)
-        if (!player || !g_taskManagerFindActiveTaskByType)
+        if (!player || !g_taskManagerFindTaskByType)
             return;
 
         constexpr int kPedIntelligenceOffset = 0x538;
@@ -8877,11 +8879,11 @@ namespace
         if (!intelligence)
             return;
         void* taskManager = (uint8_t*)intelligence + 8;
-        void* activeTreatmentTask = g_taskManagerFindActiveTaskByType(
-            taskManager, policeai::kTaskComplexTreatAccidentType);
+        void* activeTreatmentTask = g_taskManagerFindTaskByType(
+            taskManager, 3, policeai::kTaskComplexTreatAccidentType);
         const bool treatmentActive = activeTreatmentTask == g_npcReviveTask;
-        const bool cprActive = g_taskManagerFindActiveTaskByType(
-            taskManager, policeai::kTaskSimpleGiveCprType) != nullptr;
+        const bool cprActive = g_taskManagerFindTaskByType(
+            taskManager, 3, policeai::kTaskSimpleGiveCprType) != nullptr;
         if (treatmentActive || cprActive)
         {
             g_npcReviveLastTaskSeenAtMs = now;
@@ -11193,6 +11195,7 @@ namespace
         g_pedGetTaskUseGun = Resolve<PedGetTaskUseGunFn>("_ZNK16CPedIntelligence13GetTaskUseGunEv");
         g_pedGetTaskFighting = Resolve<PedGetTaskFightingFn>("_ZNK16CPedIntelligence15GetTaskFightingEv");
         g_taskManagerFindActiveTaskByType = Resolve<TaskManagerFindActiveTaskByTypeFn>("_ZNK12CTaskManager20FindActiveTaskByTypeEi");
+        g_taskManagerFindTaskByType = Resolve<TaskManagerFindTaskByTypeFn>("_ZNK12CTaskManager14FindTaskByTypeE13ePrimaryTasks9eTaskType");
         g_taskOperatorNew = Resolve<TaskOperatorNewFn>("_ZN5CTasknwEm");
         g_taskManagerChangeTaskInSlot = Resolve<TaskManagerChangeTaskInSlotFn>("_ZN12CTaskManager16ChangeTaskInSlotERP5CTaskS1_");
         g_accidentManagerGetInstance = Resolve<AccidentManagerGetInstanceFn>("_ZN16CAccidentManager11GetInstanceEv");
@@ -11216,9 +11219,10 @@ namespace
             g_pedGetTaskFighting ? "ready" : "unavailable",
             g_pedGetTaskUseGun ? "ready" : "unavailable",
             g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
-        WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s accident_manager=%s report_accident=%s nearest_accident=%s treat_accident_task=%s.",
+        WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s find_task_by_type=%s accident_manager=%s report_accident=%s nearest_accident=%s treat_accident_task=%s.",
             g_taskOperatorNew ? "ready" : "unavailable",
             g_taskManagerChangeTaskInSlot ? "ready" : "unavailable",
+            g_taskManagerFindTaskByType ? "ready" : "unavailable",
             g_accidentManagerGetInstance ? "ready" : "unavailable",
             g_accidentManagerReportAccident ? "ready" : "unavailable",
             g_accidentManagerGetNearestFreeAccidentExceptThisOne ? "ready" : "unavailable",
