@@ -1,3 +1,13 @@
+## Police AI 0.9.116: SA:COOP-safe native CPR target ownership
+
+- Fixed a multiplayer CPR selection problem where the pool scan could treat another player's mirrored pedestrian or a script-owned mission pedestrian as a locally controllable corpse.
+- SA:COOP's public Android source explains that each networked pedestrian has one owner and other games keep a local copy. Its Peds.cpp creates mirror copies with CREATE_CHAR, and its Peds.h documents MirrorHandles, NetIdOf, and OwnedByUs. The ownership functions are private to libcoop.so and are not exported as a stable AML API, so Police AI does not call or link against hidden SA:COOP internals.
+- Instead, the CPR scan uses the exact 2.11.311 CPed::m_nCreatedBy field at offset 0x548, corroborated by SA:COOP's source. It only gives native CPR tasks to game-created ambient pedestrians (PED_GAME, value 1). Script-created or mirrored peds (PED_MISSION, value 2) are skipped because their AI/task ownership is not local to this mod. Managed Police AI backup officers remain eligible through a temporary creator-type change, and the original value is restored exactly.
+- The failure log now distinguishes dead peds in range, rejected script/mirror peds, and locally eligible candidates. The on-screen message now says "No eligible locally controlled dead NPC is within 3 metres" when no safe target exists.
+- Added isolated ownership-policy regression tests and CI source-contract checks.
+- References: https://github.com/Karimov-Akbar/sa-coop-android/blob/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8/src/android/entities/ped/Peds.h and https://github.com/Karimov-Akbar/sa-coop-android/blob/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8/src/android/entities/ped/Peds.cpp.
+- In-game multiplayer testing is still required to confirm that local ambient corpses are selected correctly and mirrored corpses are ignored.
+
 ## Police AI 0.9.115: distant backup recovery and separated teleport landings
 
 - Increased the shared backup recovery threshold from 150 to 250 metres. Officers now have much more time to catch up naturally before recovery is considered.
