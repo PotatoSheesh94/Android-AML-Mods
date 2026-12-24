@@ -32,6 +32,10 @@ int main()
 
     // LAPD backup uses a full four-officer detail in its four-seat cruiser.
     assert(policeai::kLAPDBackupOfficerCount == 4);
+    assert(!policeai::CanAdoptLAPDPatrolCrew(2));
+    assert(policeai::CanAdoptLAPDPatrolCrew(3));
+    assert(policeai::CanAdoptLAPDPatrolCrew(4));
+    assert(!policeai::CanAdoptLAPDPatrolCrew(5));
 
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
