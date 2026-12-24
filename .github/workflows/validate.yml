@@ -121,6 +121,7 @@ jobs:
           bike_end = source.index("void UpdatePoliceBikeEscort", bike_start)
           bike = source[bike_start:bike_end]
           assert "g_backupVehicleHandle == g_policeBikePreviousBackupVehicleHandle" in bike, "Motorcycle must wait for the new Call Backup cruiser"
+          assert "g_pendingBackup > 0" not in bike and "!g_backupRequestQueue.empty()" not in bike, "Motorcycle must not wait for the cruiser response to finish"
           assert "g_backupVehicleModel == kLAPDCruiserModel" in bike, "Motorcycle companion must be paired with an LAPD cruiser"
           assert "referenceVehicleHandle = g_backupVehicleHandle" in bike, "Motorcycle must use the active cruiser as its spawn reference"
           assert "referenceVehicleHandle, spawn, heading" in bike, "Motorcycle spawn must be resolved relative to the cruiser"
