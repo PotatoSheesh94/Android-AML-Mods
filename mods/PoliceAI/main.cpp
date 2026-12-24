@@ -71,6 +71,9 @@ namespace
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kSFPDCruiserModel = 597;
     constexpr int kLVPDCruiserModel = 598;
+    constexpr int kCountySheriffModel = 283;
+    constexpr int kRangerVehicleModel = 599;
+    constexpr int kPredatorModel = 430;
     constexpr int kFBIRancherModel = 490;
     constexpr int kSWATEnforcerModel = 427;
     constexpr int kPoliceMaverickModel = 497;
@@ -423,6 +426,7 @@ namespace
     {
         BackupAgency agency;
         int requestedCount;
+        policeai::LAPDBackupDispatchType dispatchType;
     };
 
     std::deque<BackupRequest> g_backupRequestQueue;
@@ -431,6 +435,7 @@ namespace
     int g_policeBikePedModel = kLAPD1Model;
     uint64_t g_lastBackupRequestAtMs = 0;
     BackupAgency g_backupAgency = BackupAgency::LAPD;
+    policeai::LAPDBackupDispatchType g_backupDispatchType = policeai::LAPDBackupDispatchType::Precinct;
     BackupTransportMode g_backupTransportMode = BackupTransportMode::AwaitingChoice;
     bool g_backupPatrolWanderIssued = false;
 
@@ -1259,14 +1264,17 @@ namespace
         return result;
     }
 
-    policeai::LAPDBackupCityProfile GetLAPDBackupCityProfile(const Vec3& position)
+    int GetCityIdAtPosition(const Vec3& position)
     {
         int cityId = 0;
         ScriptCommand(0x07EF).F(position.x).F(position.y).F(position.z)
             .Out(&cityId).Run();
-        const policeai::LAPDBackupCityProfile profile =
-            policeai::GetLAPDBackupCityProfile(cityId);
-        return profile;
+        return cityId;
+    }
+
+    policeai::LAPDBackupCityProfile GetLAPDBackupCityProfile(const Vec3& position)
+    {
+        return policeai::GetLAPDBackupCityProfile(GetCityIdAtPosition(position));
     }
 
     int GetPoliceVehicleModelForPedModel(int pedModel)
@@ -1274,6 +1282,7 @@ namespace
         if (pedModel == kSFPDModel) return kSFPDCruiserModel;
         if (pedModel == kLVPDModel) return kLVPDCruiserModel;
         if (pedModel == kLAPD1Model) return kLAPDCruiserModel;
+        if (policeai::IsRuralSheriffPedModel(pedModel)) return kRangerVehicleModel;
         if (pedModel == kSwatPedModel) return kSWATEnforcerModel;
         if (pedModel == kFbiPedModel) return kFBIRancherModel;
         return kMilitaryPatriotModel;
@@ -1327,7 +1336,8 @@ namespace
 
     bool IsManagedPoliceOfficerModel(int model)
     {
-        return policeai::IsLAPDBackupPedModel(model) || model == kSwatPedModel ||
+        return policeai::IsLAPDBackupPedModel(model) || policeai::IsRuralSheriffPedModel(model) ||
+            model == kSwatPedModel ||
             model == kFbiPedModel || model == kMilitarySoldierModel;
     }
 
@@ -2581,21 +2591,27 @@ namespace
             Toast("Backup dispatch queue is full. Wait for a unit to respond.");
             return;
         }
+        policeai::LAPDBackupDispatchType dispatchType = policeai::LAPDBackupDispatchType::Precinct;
         int requested = 2;
         if (agency == BackupAgency::LAPD)
         {
-            requested = policeai::kLAPDBackupOfficerCount; // Four LAPD1 officers fit in the four-seat patrol cruiser.
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            const bool playerInWater = playerHandle >= 0 && ScriptCommand(0x04AD).I(playerHandle).Run();
+            const bool playerInBoat = playerHandle >= 0 && ScriptCommand(0x04A7).I(playerHandle).Run();
+            const int cityId = GetCityIdAtPosition(PedPosition(player));
+            dispatchType = policeai::SelectLAPDBackupDispatchType(playerInWater, playerInBoat, cityId);
+            requested = policeai::GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount;
         }
         else if (agency == BackupAgency::SWAT)
-            requested = 4; // SWAT ground response always requests four officers.
+            requested = 4;
         else if (agency == BackupAgency::FBI)
             requested = 3;
         else
-            requested = 8; // Fill the Barracks with as many soldiers as its passenger capacity allows.
+            requested = 8;
 
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
-        g_backupRequestQueue.push_back({agency, requested});
+        g_backupRequestQueue.push_back({agency, requested, dispatchType});
         g_lastBackupRequestAtMs = now;
         const bool queuedBehindAnotherUnit =
             g_pendingBackup > 0 || g_backupVehicleHandle >= 0 || g_backupRequestQueue.size() > 1;
@@ -2605,10 +2621,14 @@ namespace
             Toast("SWAT truck backup request accepted.");
         else if (agency == BackupAgency::FBI)
             Toast("FBI backup request accepted.");
+        else if (dispatchType == policeai::LAPDBackupDispatchType::CoastGuard)
+            Toast("Coast Guard backup request accepted. A Predator boat is being dispatched.");
+        else if (dispatchType == policeai::LAPDBackupDispatchType::RuralSheriff)
+            Toast("County Sheriff backup request accepted. A Ranger patrol is being dispatched.");
         else
             Toast("LAPD backup request accepted.");
-        WriteLog("INFO", "Backup request accepted. agency=%d requested_officers=%d queued=%d cooldown_ms=%llu.",
-            (int)agency, requested, queuedBehindAnotherUnit ? 1 : 0,
+        WriteLog("INFO", "Backup request accepted. agency=%d dispatch_type=%d requested_officers=%d queued=%d cooldown_ms=%llu.",
+            (int)agency, (int)dispatchType, requested, queuedBehindAnotherUnit ? 1 : 0,
             (unsigned long long)policeai::kBackupRequestCooldownMs);
     }
 
@@ -5106,7 +5126,8 @@ namespace
         ScriptCommand(0x0441).I(vehicleHandle).Out(&model).Run();
         // Officers only take police ground vehicles, never civilian cars.
         if (model != kLAPDCruiserModel && model != kSFPDCruiserModel &&
-            model != kLVPDCruiserModel && model != kFBIRancherModel &&
+            model != kLVPDCruiserModel && model != kRangerVehicleModel &&
+            model != kFBIRancherModel &&
             model != kSWATEnforcerModel && model != kMilitaryPatriotModel)
             return false;
 
@@ -6585,22 +6606,27 @@ namespace
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();
             g_pendingBackup = request.requestedCount;
+            g_backupDispatchType = request.dispatchType;
             // SWAT now uses the same ground-response path as other agencies.
             // Four model-285 officers ride in an Enforcer (model 427).
             g_backupRequestedCount = request.agency == BackupAgency::SWAT ? 4 : request.requestedCount;
             g_backupAgency = request.agency;
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
-            const policeai::LAPDBackupCityProfile cityProfile = GetLAPDBackupCityProfile(PedPosition(player));
+            const int cityId = GetCityIdAtPosition(PedPosition(player));
+            const policeai::LAPDBackupCityProfile cityProfile = policeai::GetLAPDBackupCityProfile(cityId);
+            const policeai::LAPDBackupDispatchProfile lapdDispatchProfile =
+                policeai::GetLAPDBackupDispatchProfile(g_backupDispatchType, cityId);
             if (request.agency == BackupAgency::LAPD)
-                WriteLog("INFO", "Selected local LAPD precinct for backup dispatch. ped_model=%d cruiser_model=%d.",
-                    cityProfile.pedModel, cityProfile.cruiserModel);
+                WriteLog("INFO", "Selected LAPD response. dispatch_type=%d city_id=%d ped_model=%d vehicle_model=%d officers=%d.",
+                    (int)g_backupDispatchType, cityId, lapdDispatchProfile.pedModel,
+                    lapdDispatchProfile.vehicleModel, lapdDispatchProfile.officerCount);
             g_backupPedModel = request.agency == BackupAgency::SWAT ? 285 :
                 request.agency == BackupAgency::FBI ? 286 :
-                request.agency == BackupAgency::Military ? kMilitarySoldierModel : cityProfile.pedModel;
+                request.agency == BackupAgency::Military ? kMilitarySoldierModel : lapdDispatchProfile.pedModel;
             g_backupVehicleModel = request.agency == BackupAgency::SWAT ? 427 :
                 request.agency == BackupAgency::FBI ? 490 :
-                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : cityProfile.cruiserModel;
+                request.agency == BackupAgency::Military ? kMilitaryPatriotModel : lapdDispatchProfile.vehicleModel;
             g_lastBackupModelRequestMs = 0;
             g_lastBackupOrderMs = 0;
             g_backupSpawnedAtMs = 0;
@@ -6659,6 +6685,7 @@ namespace
         const bool playerInsideInterior = *(int8_t*)((uint8_t*)player + kPedArea) != 0;
         // LAPD backup may adopt a nearby patrol cruiser only in the exterior world.
         if (!playerInsideInterior && g_backupAgency == BackupAgency::LAPD &&
+            g_backupDispatchType != policeai::LAPDBackupDispatchType::CoastGuard &&
             !g_backupIsHelicopter && AdoptPatrolCruiser(player, now))
             return;
 
@@ -6684,6 +6711,12 @@ namespace
                 ScriptCommand(0x0247).I(requiredWeaponModel).Run();
                 g_lastBackupModelRequestMs = now;
             }
+            return;
+        }
+
+        if (g_backupDispatchType == policeai::LAPDBackupDispatchType::CoastGuard)
+        {
+            SpawnCoastGuardPredatorBackup(player, now);
             return;
         }
 
@@ -9072,7 +9105,7 @@ namespace
         const int pedModel = ped ? *(int16_t*)((uint8_t*)ped + kPedModel) : -1;
         const int pedHandle = ped && g_getPedRef ? g_getPedRef(ped) : -1;
         const bool isManagedLAPDOfficer = pedHandle >= 0 && IsOfficerHandle(pedHandle) &&
-            policeai::IsLAPDBackupPedModel(pedModel);
+            (policeai::IsLAPDBackupPedModel(pedModel) || policeai::IsRuralSheriffPedModel(pedModel));
         const bool isLAPD1Player = ped && ped == (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr) &&
             IsLAPD1Player(ped);
         if (g_enabled && g_colt45AnimationLoaded && weaponType == kColt45WeaponType &&
