@@ -47,6 +47,8 @@ int main()
     assert(policeai::IsLAPDBackupPedModel(280));
     assert(policeai::IsLAPDBackupPedModel(281));
     assert(policeai::IsLAPDBackupPedModel(282));
+    assert(policeai::kLAPDMotorOfficerPedModel == 284);
+    assert(policeai::IsLAPDBackupPedModel(policeai::kLAPDMotorOfficerPedModel));
     assert(!policeai::IsLAPDBackupPedModel(285));
 
     assert(policeai::SelectLAPDBackupDispatchType(false, false, 1) ==
