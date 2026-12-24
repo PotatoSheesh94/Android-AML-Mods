@@ -19,6 +19,19 @@ namespace policeai
     constexpr int kSwatSingleMicroSmgSkill = 1;
     constexpr int kBackupWeaponAccuracyPercent = 100;
 
+    // Bounded air-support acquisition and firing parameters.
+    constexpr float kAirSupportThreatScanRadius = 80.0f;
+    constexpr float kAirSupportPlayerEngagementRadiusSquared = 10000.0f;
+    constexpr float kAirSupportMinimumPlayerClearanceSquared = 36.0f;
+    constexpr uint64_t kAirSupportOrderRefreshMs = 2500;
+    constexpr uint64_t kAirSupportManualShotIntervalMs = 200;
+    inline int ResolveAirSupportTargetVehicleHandle(int damageAttributedVehicleHandle,
+        int pedCurrentVehicleHandle) noexcept
+    {
+        return damageAttributedVehicleHandle >= 0
+            ? damageAttributedVehicleHandle : pedCurrentVehicleHandle;
+    }
+
     // GTA SA weapon types 22 through 38 cover firearm classes, including
     // pistols, shotguns, SMGs, rifles, snipers, launchers, and heavy guns.
     inline bool IsRangedCombatWeapon(int weaponType) noexcept
