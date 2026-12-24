@@ -404,6 +404,10 @@ jobs:
           grep -Fq 'ShouldRecoverStalledEscortVehicle' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'IsUsableDirectEscortTarget' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'FindSafeVehicleRoadTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'FindFlexibleBackupRoadTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'FindAlternateConvoyRoadNode' mods/PoliceAI/main.cpp
+          grep -Fq 'kFlexibleEscortRoadTargetMaxPlayerOffset' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'kFlexibleEscortAlternateMaxPlayerOffset' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'FindAlternateBackupRoadNode' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
