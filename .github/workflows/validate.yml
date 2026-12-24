@@ -52,6 +52,7 @@ jobs:
           test -f mods/PoliceAI/include/officer_combat_policy.h
           test -f mods/PoliceAI/include/shared_protection_policy.h
           test -f mods/PoliceAI/include/backup_blip_policy.h
+          test -f mods/PoliceAI/tests/backup_blip_policy_test.cpp
           test -f mods/PoliceAI/include/collision_suppression_policy.h
           test -f mods/PoliceAI/include/native_crash_guard_policy.h
           test -f mods/PoliceAI/include/scripted_task_guard.h
@@ -98,6 +99,33 @@ jobs:
             mods/PoliceAI/tests/scripted_task_guard_test.cpp \
             -o build/tests/policeai-scripted-task-guard-test
           ./build/tests/policeai-scripted-task-guard-test
+
+      - name: Run Police AI regional backup blip regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tests
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/backup_blip_policy_test.cpp \
+            -o build/tests/policeai-backup-blip-policy-test
+          ./build/tests/policeai-backup-blip-policy-test
+          python3 - <<'PY'
+          source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
+          policy = open("mods/PoliceAI/include/backup_blip_policy.h", encoding="utf-8").read()
+          assert "model == 281" in policy and "model == 282" in policy, "SFPD and LVPD models must receive backup radar blips"
+          assert "model == 283" in policy and "model == 284" in policy, "Sheriff and Motor Division officers must retain radar blips"
+          boat_start = source.index("void UpdateCoastGuardPredatorBoat")
+          boat_end = source.index("void UpdateBackupSpawning", boat_start)
+          boat = source[boat_start:boat_end]
+          assert "kBoatArrivalRadius = 24.0f" in boat, "Predator arrival must use a close horizontal player radius"
+          assert "targetDistanceSquared" in boat and "playerDistanceSquared" in boat, "Predator arrival must use horizontal distance"
+          assert "ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f)" in boat, "Predator must stop at arrival"
+          assert "IssueBackupArrivalExitTasks(boat)" in boat, "Coast Guard crew must receive the guarded native disembark task"
+          assert "crewStillAboard" in boat and "crewTemporarilyUnavailable" in boat, "Boat cleanup must wait for confirmed crew disembarkation"
+          assert "F(12.0f)" in boat, "Predator approach speed must be reduced to prevent overshooting"
+          assert "if (!playerInWater && !playerInBoat)" not in boat, "Predator must still approach a player standing on the shoreline"
+          print("Police AI regional radar blips and Coast Guard Predator arrival/disembark contracts passed.")
+          PY
 
       - name: Verify Police AI native NPC CPR revival contract
         shell: bash
@@ -1131,7 +1159,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.106" in source, "Police AI version must be 0.9.106"
+          assert "0.9.107" in source, "Police AI version must be 0.9.107"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
