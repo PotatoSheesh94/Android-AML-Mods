@@ -197,6 +197,8 @@ jobs:
           assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
           assert "if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))" not in source, "Do not inspect a constructor return register as a success pointer"
           assert "g_accidentManagerReportAccident" in source, "Use GTA's native accident registration"
+           assert "NativeAccidentRecordLayout" in source and "accidents[slot].healed = 0" in source, "Use verified native accident records and clear healed state when a previously revived ped dies again"
+           assert "g_pedSetCharCreatedBy(ped, 1)" in source and "g_pedSetCharCreatedBy(ped, 2)" in source, "Temporarily register managed backup officers as game-created without changing persistent mission ownership"
           assert "g_taskManagerSetTask(taskManager, task, kPrimaryTaskSlot, false)" in source, "Install the native task through GTA's verified SetTask API"
           assert "g_taskManagerChangeTaskInSlot" not in source, "Do not call a nonexistent task-manager export"
           assert "g_taskManagerFindTaskByType" in source, "Monitor the CPR task in its exact primary task slot"
@@ -576,7 +578,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.111' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.112' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -1197,7 +1199,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.111" in source, "Police AI version must be 0.9.111"
+          assert "0.9.112" in source, "Police AI version must be 0.9.112"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
