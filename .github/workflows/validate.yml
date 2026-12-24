@@ -1098,7 +1098,8 @@ jobs:
           assert "GetLAPDBackupCityProfile" in source, "LAPD backup city profiles must be selected from player coordinates"
           assert "SelectLAPDBackupDispatchType" in source, "LAPD calls must select precinct, rural Sheriff, or Coast Guard response"
           assert "ScriptCommand(0x04AD)" in source and "ScriptCommand(0x04A7)" in source, "Water and boat states must be detected with native GTA opcodes"
-          assert "kCountySheriffModel = 283" in source and "kRangerVehicleModel = 599" in source, "Rural backup must use the County Sheriff and Ranger models"
+          dispatch_policy = open("mods/PoliceAI/include/backup_request_policy.h", encoding="utf-8").read()
+          assert "kCountySheriffPedModel = 283" in dispatch_policy and "kRangerVehicleModel = 599" in dispatch_policy, "Rural backup must use the County Sheriff and Ranger models"
           assert "kPredatorModel = 430" in source, "Water backup must use the Predator police boat"
           assert "ScriptCommand(0x092E)" in source, "Predator spawn positions must be validated against native water height"
           assert "ScriptCommand(0x02D3)" in source and "ScriptCommand(0x02DB)" in source, "Predator boats must use native boat navigation and cruise speed"
