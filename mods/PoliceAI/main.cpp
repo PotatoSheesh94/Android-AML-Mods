@@ -8242,7 +8242,7 @@ namespace
                     void* rawAttacker = g_getPed ? g_getPed(assignment.suspectHandle) : nullptr;
                     const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                     void* attacker = GetAttackerByHandle(assignment.suspectHandle, protectedPed, allowVehicleAttacker);
-                    const int confirmedAttackerHandle = FindNearestAttacker(victimPed, 60.0f, &claimedThreats);
+                    const int confirmedAttackerHandle = FindNearestAttacker(victimPed, 60.0f);
                     bool damageStillAttributed = confirmedAttackerHandle == assignment.suspectHandle;
                     if (allowVehicleAttacker)
                     {
