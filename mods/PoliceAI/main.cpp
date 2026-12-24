@@ -71,7 +71,6 @@ namespace
     constexpr int kLAPDCruiserModel = 596;
     constexpr int kSFPDCruiserModel = 597;
     constexpr int kLVPDCruiserModel = 598;
-    constexpr int kCountySheriffModel = 283;
     constexpr int kRangerVehicleModel = 599;
     constexpr int kPredatorModel = 430;
     constexpr int kFBIRancherModel = 490;
@@ -6770,7 +6769,12 @@ namespace
         }
         if (!targetOnWater)
         {
-            ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+                now - g_lastBackupOrderMs >= 2500)
+            {
+                ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+                g_lastBackupOrderMs = now;
+            }
             return;
         }
         target.z = waterHeight;
@@ -6791,7 +6795,12 @@ namespace
 
         if (DistanceSquared(boatPosition, target) <= 30.0f * 30.0f)
         {
-            ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+                now - g_lastBackupOrderMs >= 2500)
+            {
+                ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
+                g_lastBackupOrderMs = now;
+            }
             return;
         }
         if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
@@ -9345,8 +9354,8 @@ namespace
             : 0;
 
         // Native COP weapon skill selects GTA's colt_cop aiming and firing
-        // associations. Apply it to the player and every managed city police
-        // backup officer carrying the Colt .45, without changing other agencies.
+        // associations. Apply it to the LAPD1 player, precinct officers, and
+        // managed County Sheriff deputies carrying the Colt .45.
         const int pedModel = ped ? *(int16_t*)((uint8_t*)ped + kPedModel) : -1;
         const int pedHandle = ped && g_getPedRef ? g_getPedRef(ped) : -1;
         const bool isManagedLAPDOfficer = pedHandle >= 0 && IsOfficerHandle(pedHandle) &&
@@ -9358,7 +9367,7 @@ namespace
         {
             if (!g_coltCopSkillUseLogged)
             {
-                WriteLog("INFO", "LAPD1 player or managed precinct officer requested native COP Colt .45 skill 3 for default aiming and shooting animations.");
+                WriteLog("INFO", "LAPD1 player, precinct officer, or County Sheriff deputy requested native COP Colt .45 skill 3 for default aiming and shooting animations.");
                 g_coltCopSkillUseLogged = true;
             }
             return kColt45CopWeaponSkill;
