@@ -43,6 +43,19 @@ int main()
     assert(IsUsableConvoyRoadTarget(22.0f * 22.0f, 8.0f));
     assert(!IsUsableConvoyRoadTarget(22.1f * 22.1f, 0.0f));
     assert(!IsUsableConvoyRoadTarget(10.0f * 10.0f, 8.1f));
+
+    // Close-range escort vehicles may approach the player's actual formation
+    // point over same-level open ground. Distant or elevated targets stay on
+    // the GTA road graph, with stalled direct approaches using road recovery.
+    using policeai::IsUsableDirectEscortTarget;
+    using policeai::kDirectEscortTargetMaxDistanceSquared;
+    using policeai::kDirectEscortTargetMaxHeightDifference;
+    assert(IsUsableDirectEscortTarget(0.0f, 0.0f));
+    assert(IsUsableDirectEscortTarget(28.0f * 28.0f, 3.5f));
+    assert(!IsUsableDirectEscortTarget(28.1f * 28.1f, 0.0f));
+    assert(!IsUsableDirectEscortTarget(10.0f * 10.0f, 3.6f));
+    assert(kDirectEscortTargetMaxDistanceSquared == 28.0f * 28.0f);
+    assert(kDirectEscortTargetMaxHeightDifference == 3.5f);
     using policeai::ShouldRecoverStalledResponseVehicle;
     assert(!ShouldRecoverStalledResponseVehicle(6000, 0, 10000.0f, 0.0f));
     assert(!ShouldRecoverStalledResponseVehicle(6000, 1000, 10000.0f, 9.0f));
