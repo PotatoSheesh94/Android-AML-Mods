@@ -271,10 +271,15 @@ int main()
     assert(policeai::kBackupOfficerBlipColor == 2);
     assert(policeai::kBackupOfficerBlipScale == 2);
     assert(policeai::IsBackupOfficerBlipModel(280));
+    assert(policeai::IsBackupOfficerBlipModel(281));
+    assert(policeai::IsBackupOfficerBlipModel(282));
+    assert(policeai::IsBackupOfficerBlipModel(283));
+    assert(policeai::IsBackupOfficerBlipModel(284));
     assert(policeai::IsBackupOfficerBlipModel(285));
     assert(policeai::IsBackupOfficerBlipModel(286));
     assert(policeai::IsBackupOfficerBlipModel(287));
-    assert(!policeai::IsBackupOfficerBlipModel(281));
+    assert(!policeai::IsBackupOfficerBlipModel(279));
+    assert(!policeai::IsBackupOfficerBlipModel(288));
 
     // Maverick target acquisition preserves damage-attributed and occupied vehicle handles.
     assert(policeai::kAirSupportThreatScanRadius == 80.0f);
