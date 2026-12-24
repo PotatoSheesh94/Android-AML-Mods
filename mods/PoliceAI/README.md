@@ -906,3 +906,11 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Remote-player squads can recover even while another player's squad is in Protect mode. Only the squad assigned to a player with an active threat is held back from teleport recovery. Outdoor recovery keeps the 12–24 metre road-node spacing. Interior recovery uses GTA's ground-height opcode and 4.5–10 metre landing positions with 3.5 metre squad spacing, and only runs when the officer and assigned player are in the same area.
 - The implementation uses model-specific rival classification rather than changing global acquaintance relationships. It does not use the unverified 07E8 relationship mutation opcode as a query.
 - Host-side regression tests and CI source contracts cover the new behavior. Live GTA SA Android 2.11.311 and two-device SA:COOP testing is still required, especially for interior ground probes, mission transitions, and simultaneous gang encounters.
+
+
+## Police AI 0.9.105: Motor Division arrival dismount
+
+- The Motor Division officer now stops the HPV-1000 when it reaches the existing 18 metre arrival radius around the player, then receives GTA's native `TASK_LEAVE_CAR` task.
+- The controller confirms that the officer has actually left the motorcycle before marking the dismount complete. If GTA does not complete the exit within eight seconds, the leave-car task is retried.
+- After dismounting, the officer remains managed as an on-foot backup ped and the HPV-1000 stays parked. The motorcycle remains outside cruiser convoy cleanup.
+- Added regression coverage for the arrival-radius dismount decision and CI source checks for the native leave-car task and confirmed seat exit.
