@@ -400,6 +400,9 @@ jobs:
           grep -Fq 'kConvoyRoadTargetMaxOffsetSquared = 22.0f * 22.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'kConvoyRoadTargetMaxHeightDifference = 8.0f' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'IsUsableConvoyRoadTarget' mods/PoliceAI/tests/ride_along_timing_test.cpp
+          grep -Fq 'IsUsableDirectEscortTarget' mods/PoliceAI/main.cpp
+          grep -Fq 'ShouldRecoverStalledEscortVehicle' mods/PoliceAI/include/backup_driving_policy.h
+          grep -Fq 'IsUsableDirectEscortTarget' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'FindSafeVehicleRoadTarget' mods/PoliceAI/main.cpp
           grep -Fq 'FindAlternateBackupRoadNode' mods/PoliceAI/main.cpp
           python3 - <<'PY'
@@ -414,7 +417,7 @@ jobs:
           convoy = source[convoy_start:convoy_end]
           assert "FindSafeVehicleRoadTarget(target, roadTarget)" in convoy
           assert "FindAlternateBackupRoadNode" in convoy
-          assert "ShouldRecoverStalledResponseVehicle" in convoy
+          assert "ShouldRecoverStalledEscortVehicle" in convoy
           assert "routeTarget.x" in convoy and "routeTarget.y" in convoy and "routeTarget.z" in convoy
           assert "Holding instead of ramming the obstruction" in convoy
           assert ".F(target.x)" not in convoy, "Do not route convoy cars directly to arbitrary formation coordinates"
