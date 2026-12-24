@@ -209,6 +209,17 @@ int main()
     assert(policeai::IsBackupOfficerBlipModel(287));
     assert(!policeai::IsBackupOfficerBlipModel(281));
 
+    // Maverick target acquisition preserves damage-attributed and occupied vehicle handles.
+    assert(policeai::kAirSupportThreatScanRadius == 80.0f);
+    assert(policeai::kAirSupportPlayerEngagementRadiusSquared == 10000.0f);
+    assert(policeai::kAirSupportMinimumPlayerClearanceSquared == 36.0f);
+    assert(policeai::kAirSupportOrderRefreshMs == 2500);
+    assert(policeai::kAirSupportManualShotIntervalMs == 200);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(-1, -1) == -1);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(-1, 42) == 42);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(51, 42) == 51);
+    assert(policeai::ResolveAirSupportTargetVehicleHandle(51, -1) == 51);
+
     // Managed backup peds are individually assigned LIKE relationships
     // with both local PLAYER1 and remote SA:COOP PLAYER2.
     using policeai::kBackupOfficerPlayerAcquaintanceLike;
@@ -487,6 +498,15 @@ int main()
     assert(nearbyActiveMelee > nearbyUnarmed);
     assert(CombatThreatPriorityScore(true, true, true, false, false, 100.0f) >
         CombatThreatPriorityScore(true, false, false, false, false, 1.0f));
+    // Coordinated combat distributes officers across distinct active threats.
+    assert(policeai::kMaxCoordinatedCombatTargets == 4);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(0, 3) == 0);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(1, 3) == 1);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(2, 3) == 2);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(3, 3) == 0);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(4, 2) == 0);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(5, 2) == 1);
+    assert(policeai::SelectCoordinatedCombatTargetIndex(0, 0) == 0);
 
     return 0;
 }

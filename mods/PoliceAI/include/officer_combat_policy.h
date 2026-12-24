@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace policeai
@@ -17,6 +18,19 @@ namespace policeai
     constexpr int kRemotePlayerPedType = 1;
     constexpr int kSwatSingleMicroSmgSkill = 1;
     constexpr int kBackupWeaponAccuracyPercent = 100;
+
+    // Bounded air-support acquisition and firing parameters.
+    constexpr float kAirSupportThreatScanRadius = 80.0f;
+    constexpr float kAirSupportPlayerEngagementRadiusSquared = 10000.0f;
+    constexpr float kAirSupportMinimumPlayerClearanceSquared = 36.0f;
+    constexpr uint64_t kAirSupportOrderRefreshMs = 2500;
+    constexpr uint64_t kAirSupportManualShotIntervalMs = 200;
+    inline int ResolveAirSupportTargetVehicleHandle(int damageAttributedVehicleHandle,
+        int pedCurrentVehicleHandle) noexcept
+    {
+        return damageAttributedVehicleHandle >= 0
+            ? damageAttributedVehicleHandle : pedCurrentVehicleHandle;
+    }
 
     // GTA SA weapon types 22 through 38 cover firearm classes, including
     // pistols, shotguns, SMGs, rifles, snipers, launchers, and heavy guns.
@@ -43,6 +57,18 @@ namespace policeai
         if (inVehicle) score += 80.0f;
         if (rivalGang) score += 40.0f;
         return score - (distanceSquared * 0.02f);
+    }
+
+    constexpr int kMaxCoordinatedCombatTargets = 4;
+
+    // Stable squad order distributes officers across distinct hostile targets.
+    // When there are fewer targets than officers, multiple officers reinforce
+    // each target evenly instead of leaving a threat unattended.
+    inline std::size_t SelectCoordinatedCombatTargetIndex(
+        std::size_t officerIndex,
+        std::size_t threatCount) noexcept
+    {
+        return threatCount == 0 ? 0 : officerIndex % threatCount;
     }
 
     // Passenger drive-by must never alter an officer's agency loadout.
