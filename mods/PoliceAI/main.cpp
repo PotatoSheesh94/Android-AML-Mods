@@ -288,7 +288,7 @@ namespace
     using AccidentManagerGetInstanceFn = void* (*)();
     using AccidentManagerReportAccidentFn = void (*)(void*, void*);
     using AccidentManagerGetNearestFreeAccidentExceptThisOneFn = void* (*)(void*, Vec3*, void*, bool);
-    using TreatAccidentTaskConstructorFn = void* (*)(void*, void*);
+    using TreatAccidentTaskConstructorFn = void (*)(void*, void*);
     using ObjectRenderFn = void (*)(void*);
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
@@ -8695,8 +8695,10 @@ namespace
         if (!task)
             return false;
 
-        if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))
-            return false;
+        // C++ constructors return void under the Itanium ABI. Do not inspect
+        // the return register as a success pointer. The resolved symbol and
+        // allocated task are validated before invoking the constructor.
+        g_treatAccidentTaskConstructor(task, g_npcReviveAccident);
 
         *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 1;
         void** primaryTaskSlots = reinterpret_cast<void**>(taskManager);
