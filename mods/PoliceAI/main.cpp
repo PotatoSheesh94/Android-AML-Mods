@@ -6570,7 +6570,7 @@ namespace
     bool GetWaterHeightAtCoords(float x, float y, float& waterHeight)
     {
         waterHeight = -1000.0f;
-        ScriptCommand(0x092E).F(x).F(y).I(0).Out(&waterHeight).Run();
+        ScriptCommand(0x092E).F(x).F(y).I(0).Out(reinterpret_cast<int32_t*>(&waterHeight)).Run();
         return std::isfinite(waterHeight) && waterHeight > -999.0f;
     }
 
@@ -6710,7 +6710,6 @@ namespace
         g_backupArrivalNodeValid = false;
         g_backupDriveTaskIssued = false;
         g_backupProgressSampleValid = false;
-        g_backupLastOrderMs = 0;
         g_lastBackupOrderMs = 0;
         g_poolWarning = false;
         g_backupOnFootFallbackActive = false;
