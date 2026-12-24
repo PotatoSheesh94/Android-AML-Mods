@@ -6465,7 +6465,7 @@ namespace
         RequestBackupVoiceLine(player);
         Toast("LAPD motorcycle officer requested. The HPV-1000 is approaching.");
         WriteLog("INFO", "LAPD motorcycle backup request accepted. vehicle_model=%d ped_model=%d.",
-            kPoliceBikeModel, bikeOfficerPedModel);
+            kPoliceBikeModel, cityProfile.pedModel);
     }
 
     void UpdatePoliceBikeBackup(void* player, uint64_t now)
