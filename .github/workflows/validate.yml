@@ -1122,6 +1122,7 @@ jobs:
           assert "ScriptCommand dismountCommand(0x05CD)" in bike_escort, "Motor officer must receive native TASK_LEAVE_CAR on arrival"
           assert "g_policeBikeDismounted" in bike_escort and "GetPedVehicleHandle" in bike_escort, "Motor officer dismount must be confirmed by vehicle occupancy"
           assert "dismountCommand.WasAccepted()" in bike_escort, "Motor officer dismount must only track accepted task commands"
+          assert "ShouldDismountMotorcycleOfficer(distanceSquared" in bike_escort, "Motor officer must use the tested arrival-radius policy"
           assert "ShouldDismountMotorcycleOfficer" in policy, "Motorcycle arrival dismount threshold must be policy-tested"
           assert "g_convoyCruisers.push_back({officerHandle, bikeHandle" not in source, "Motorcycle must not enter the cruiser convoy cleanup path"
           assert "kMotorcycleBackupMinimumVehicleSeparation" in policy, "Motorcycle spawn separation must be policy-tested"
