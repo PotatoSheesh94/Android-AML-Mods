@@ -8399,13 +8399,35 @@ namespace
                             ScriptCommand(0x0118).I(handle).Run() || IsInVehicle(officer) || sharedRideAlongPending ||
                             (g_convoyModeActive && IsAssignedConvoyOfficer(handle)))
                             continue;
-                        void* rawAttacker = assignment.suspectHandle >= 0 && g_getPed
-                            ? g_getPed(assignment.suspectHandle) : nullptr;
+                        const std::vector<int>& threatBoard = assignment.suspectHandles;
+                        const int threatCount = threatBoard.empty()
+                            ? (assignment.suspectHandle >= 0 ? 1 : 0)
+                            : static_cast<int>(threatBoard.size());
+                        const size_t officerIndex = static_cast<size_t>(
+                            std::distance(squadOfficers.begin(),
+                                std::find(squadOfficers.begin(), squadOfficers.end(), handle)));
+                        const size_t targetIndex = policeai::SelectCoordinatedCombatTargetIndex(
+                            officerIndex, static_cast<size_t>(threatCount));
+                        const int assignedThreatHandle = threatCount > 0
+                            ? (threatBoard.empty() ? assignment.suspectHandle : threatBoard[targetIndex])
+                            : -1;
+                        int victimHandle = assignment.victimHandle >= 0
+                            ? assignment.victimHandle : assignment.playerHandle;
+                        void* victimPed = g_getPed ? g_getPed(victimHandle) : nullptr;
+                        if (!victimPed || !g_getPedRef ||
+                            !policeai::IsCurrentPedHandle(victimHandle, g_getPedRef(victimPed)) ||
+                            *(float*)((uint8_t*)victimPed + kPedHealth) <= 0.0f)
+                        {
+                            victimHandle = assignment.playerHandle;
+                            victimPed = protectedPed;
+                        }
+                        void* rawAttacker = assignedThreatHandle >= 0 && g_getPed
+                            ? g_getPed(assignedThreatHandle) : nullptr;
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
-                        void* attacker = assignment.suspectHandle >= 0
-                            ? GetAttackerByHandle(assignment.suspectHandle, protectedPed, allowVehicleAttacker) : nullptr;
+                        void* attacker = assignedThreatHandle >= 0
+                            ? GetAttackerByHandle(assignedThreatHandle, victimPed, allowVehicleAttacker) : nullptr;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
-                            policeai::IsCurrentPedHandle(assignment.suspectHandle, g_getPedRef(attacker)) &&
+                            policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(attacker)) &&
                             DistanceSquared(PedPosition(protectedPed), PedPosition(attacker)) <= 8100.0f;
                         if (!validAssignedThreat)
                         {
@@ -8416,15 +8438,14 @@ namespace
                             continue;
                         if (g_swatTeamActive)
                             ApplyBackupCombatProfile(handle, BackupAgency::SWAT);
-                        // Use GTA's standard bounded TASK_SHOOT_AT_CHAR command.
-                        // This avoids the complex TASK_KILL_CHAR_ON_FOOT constructor
-                        // that previously crashed on Android 2.11.311. The task is
-                        // refreshed before expiry, not every game tick.
-                        ScriptCommand(0x0634).I(handle).I(assignment.suspectHandle)
+                        // Native bounded shooting tasks are distributed across
+                        // the active hostile board. Officers reinforce evenly
+                        // when the squad outnumbers attackers.
+                        ScriptCommand(0x0634).I(handle).I(assignedThreatHandle)
                             .I(static_cast<int>(policeai::kDefensiveShootTaskDurationMs)).Run();
                         MarkProtectTaskIssued(handle, now);
-                        WriteLog("INFO", "Backup officer %d issued native TASK_SHOOT_AT_CHAR against confirmed attacker %d for connected player %d. duration_ms=%llu.",
-                            handle, assignment.suspectHandle, assignment.playerHandle,
+                        WriteLog("INFO", "Backup officer %d issued native TASK_SHOOT_AT_CHAR against coordinated hostile %d of %d for connected player %d. duration_ms=%llu.",
+                            handle, assignedThreatHandle, threatCount, assignment.playerHandle,
                             static_cast<unsigned long long>(policeai::kDefensiveShootTaskDurationMs));
                     }
                 }
