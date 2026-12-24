@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.105, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.106, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -282,6 +282,12 @@ namespace
     using PedGetTaskUseGunFn = void* (*)(void*);
     using PedGetTaskFightingFn = void* (*)(void*);
     using TaskManagerFindActiveTaskByTypeFn = void* (*)(void*, int);
+    using TaskOperatorNewFn = void* (*)(size_t);
+    using TaskManagerChangeTaskInSlotFn = void (*)(void*, void**, void*);
+    using AccidentManagerGetInstanceFn = void* (*)();
+    using AccidentManagerReportAccidentFn = void (*)(void*, void*);
+    using AccidentManagerGetNearestFreeAccidentExceptThisOneFn = void* (*)(void*, Vec3*, void*, bool);
+    using TreatAccidentTaskConstructorFn = void* (*)(void*, void*);
     using ObjectRenderFn = void (*)(void*);
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
@@ -312,6 +318,21 @@ namespace
     PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
     PedGetTaskFightingFn g_pedGetTaskFighting = nullptr;
     TaskManagerFindActiveTaskByTypeFn g_taskManagerFindActiveTaskByType = nullptr;
+    TaskOperatorNewFn g_taskOperatorNew = nullptr;
+    TaskManagerChangeTaskInSlotFn g_taskManagerChangeTaskInSlot = nullptr;
+    AccidentManagerGetInstanceFn g_accidentManagerGetInstance = nullptr;
+    AccidentManagerReportAccidentFn g_accidentManagerReportAccident = nullptr;
+    AccidentManagerGetNearestFreeAccidentExceptThisOneFn g_accidentManagerGetNearestFreeAccidentExceptThisOne = nullptr;
+    TreatAccidentTaskConstructorFn g_treatAccidentTaskConstructor = nullptr;
+    enum class NpcRevivePhase { Idle, LoadingAnimation, PerformingCpr };
+    NpcRevivePhase g_npcRevivePhase = NpcRevivePhase::Idle;
+    int g_npcReviveTargetHandle = -1;
+    void* g_npcReviveAccident = nullptr;
+    void* g_npcReviveTask = nullptr;
+    uint64_t g_npcReviveStartedAtMs = 0;
+    uint64_t g_npcReviveNextAnimationCheckAtMs = 0;
+    uint64_t g_npcReviveTaskIssuedAtMs = 0;
+    uint64_t g_npcReviveLastTaskSeenAtMs = 0;
     ObjectRenderFn g_originalObjectRender = nullptr;
     CreateUpgradeAtomicFn g_originalCreateUpgradeAtomic = nullptr;
     uintptr_t g_atomicModelInfoCreateInstance = 0;
@@ -8499,6 +8520,368 @@ namespace
         return false;
     }
 
+    struct NativeTaskBaseLayout
+    {
+        void* vtable;
+        void* parent;
+    };
+
+    struct NativeTaskComplexLayout
+    {
+        NativeTaskBaseLayout base;
+        void* subTask;
+    };
+
+    struct NativeTreatAccidentTaskLayout
+    {
+        NativeTaskComplexLayout base;
+        void* accident;
+    };
+
+#if defined(__aarch64__)
+    static_assert(sizeof(NativeTreatAccidentTaskLayout) == 0x20,
+        "GTA SA Android 2.11.311 ARM64 CTaskComplexTreatAccident layout mismatch");
+#endif
+
+    void ResetNpcReviveState(bool releaseAccident)
+    {
+        if (releaseAccident && g_npcReviveAccident && g_getPed)
+        {
+            void* target = g_npcReviveTargetHandle >= 0
+                ? g_getPed(g_npcReviveTargetHandle) : nullptr;
+            void* accidentTarget = *reinterpret_cast<void**>(g_npcReviveAccident);
+            if (target && target == accidentTarget &&
+                *(float*)((uint8_t*)target + kPedHealth) <= 0.0f)
+            {
+                *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 0;
+            }
+        }
+
+        g_npcRevivePhase = NpcRevivePhase::Idle;
+        g_npcReviveTargetHandle = -1;
+        g_npcReviveAccident = nullptr;
+        g_npcReviveTask = nullptr;
+        g_npcReviveStartedAtMs = 0;
+        g_npcReviveNextAnimationCheckAtMs = 0;
+        g_npcReviveTaskIssuedAtMs = 0;
+        g_npcReviveLastTaskSeenAtMs = 0;
+    }
+
+#if defined(__aarch64__)
+    void* FindNearestNpcReviveAccident(void* player, int& targetHandle)
+    {
+        targetHandle = -1;
+        if (!player || !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef ||
+            !g_accidentManagerGetInstance || !g_accidentManagerReportAccident ||
+            !g_accidentManagerGetNearestFreeAccidentExceptThisOne)
+            return nullptr;
+
+        void* manager = g_accidentManagerGetInstance();
+        if (!manager)
+            return nullptr;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return nullptr;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return nullptr;
+
+        const int playerHandle = g_getPedRef(player);
+        const Vec3 origin = PedPosition(player);
+        const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
+        const float maxDistanceSquared =
+            policeai::kNpcReviveMaximumDistance * policeai::kNpcReviveMaximumDistance;
+
+        for (int index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+
+            const int handle = (index << 8) | (uint8_t)map[index];
+            if (handle == playerHandle)
+                continue;
+
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+                policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)ped + kPedType)) ||
+                IsOfficerHandle(handle))
+                continue;
+
+            const float distanceSquared = DistanceSquared(origin, PedPosition(ped));
+            if (!policeai::IsNpcReviveCandidate(
+                distanceSquared,
+                *(int8_t*)((uint8_t*)ped + kPedArea) == area,
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f,
+                false,
+                false,
+                IsInVehicle(ped)))
+                continue;
+
+            // The original manager accepts only non-mission peds that allow
+            // medics to revive them. Existing accident records are left intact.
+            g_accidentManagerReportAccident(manager, ped);
+        }
+
+        void* previousAccident = nullptr;
+        for (int attempt = 0; attempt < 16; ++attempt)
+        {
+            void* accident = g_accidentManagerGetNearestFreeAccidentExceptThisOne(
+                manager, const_cast<Vec3*>(&origin), previousAccident, true);
+            if (!accident)
+                break;
+
+            previousAccident = accident;
+            void* target = *reinterpret_cast<void**>(accident);
+            if (!target)
+                continue;
+
+            const int handle = g_getPedRef(target);
+            if (handle < 0 || g_getPed(handle) != target || target == player ||
+                IsSaCoopPlayerCopy(target) ||
+                policeai::IsProtectedPlayerPedType(*(int32_t*)((uint8_t*)target + kPedType)) ||
+                IsOfficerHandle(handle))
+                continue;
+
+            const float distanceSquared = DistanceSquared(origin, PedPosition(target));
+            if (!policeai::IsNpcReviveCandidate(
+                distanceSquared,
+                *(int8_t*)((uint8_t*)target + kPedArea) == area,
+                *(float*)((uint8_t*)target + kPedHealth) <= 0.0f,
+                false,
+                false,
+                IsInVehicle(target)))
+                continue;
+
+            targetHandle = handle;
+            return accident;
+        }
+
+        return nullptr;
+    }
+
+    bool StartNativeNpcReviveTask(void* player, uint64_t now)
+    {
+        if (!player || !g_taskOperatorNew || !g_taskManagerChangeTaskInSlot ||
+            !g_treatAccidentTaskConstructor || !g_taskManagerFindActiveTaskByType ||
+            !g_npcReviveAccident || g_npcReviveTargetHandle < 0)
+            return false;
+
+        void* target = g_getPed ? g_getPed(g_npcReviveTargetHandle) : nullptr;
+        if (!target || !g_getPedRef || g_getPedRef(target) != g_npcReviveTargetHandle ||
+            *reinterpret_cast<void**>(g_npcReviveAccident) != target ||
+            *(float*)((uint8_t*)target + kPedHealth) > 0.0f)
+            return false;
+
+        constexpr int kPedIntelligenceOffset = 0x538;
+        constexpr int kTaskManagerOffsetInIntelligence = 8;
+        constexpr int kPrimaryTaskSlot = 3; // TASK_PRIMARY_PRIMARY
+        void* intelligence = *reinterpret_cast<void**>(
+            (uint8_t*)player + kPedIntelligenceOffset);
+        if (!intelligence)
+            return false;
+        void* taskManager = (uint8_t*)intelligence + kTaskManagerOffsetInIntelligence;
+
+        if (g_taskManagerFindActiveTaskByType(taskManager,
+                policeai::kTaskComplexTreatAccidentType) ||
+            g_taskManagerFindActiveTaskByType(taskManager,
+                policeai::kTaskSimpleGiveCprType))
+        {
+            Toast("You are already performing CPR.");
+            return false;
+        }
+
+        void* task = g_taskOperatorNew(sizeof(NativeTreatAccidentTaskLayout));
+        if (!task)
+            return false;
+
+        if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))
+            return false;
+
+        *((uint8_t*)g_npcReviveAccident + sizeof(void*)) = 1;
+        void** primaryTaskSlots = reinterpret_cast<void**>(taskManager);
+        g_taskManagerChangeTaskInSlot(taskManager,
+            &primaryTaskSlots[kPrimaryTaskSlot], task);
+
+        g_npcReviveTask = task;
+        g_npcRevivePhase = NpcRevivePhase::PerformingCpr;
+        g_npcReviveTaskIssuedAtMs = now;
+        g_npcReviveLastTaskSeenAtMs = now;
+        WriteLog("INFO", "Started GTA native CTaskComplexTreatAccident for nearby NPC. player=%d target=%d task=%p accident=%p.",
+            g_getPedRef(player), g_npcReviveTargetHandle, task, g_npcReviveAccident);
+        Toast("CPR started. Stay still until the treatment finishes.");
+        return true;
+    }
+#endif
+
+    void RequestNpcRevive(void* player)
+    {
+#if defined(__aarch64__)
+        if (!player || !g_getPedRef)
+        {
+            Toast("The player is not ready for CPR.");
+            return;
+        }
+        if (g_npcRevivePhase != NpcRevivePhase::Idle)
+        {
+            Toast("CPR is already in progress.");
+            return;
+        }
+        if (!g_taskOperatorNew || !g_taskManagerChangeTaskInSlot ||
+            !g_taskManagerFindActiveTaskByType || !g_accidentManagerGetInstance ||
+            !g_accidentManagerReportAccident ||
+            !g_accidentManagerGetNearestFreeAccidentExceptThisOne ||
+            !g_treatAccidentTaskConstructor)
+        {
+            WriteLog("WARN", "Revive NPC rejected because one or more verified native CPR symbols are unavailable.");
+            Toast("Native GTA CPR support is unavailable on this build.");
+            return;
+        }
+        if (IsInVehicle(player))
+        {
+            Toast("Exit your vehicle before performing CPR.");
+            return;
+        }
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0 ||
+            *(float*)((uint8_t*)player + kPedHealth) <= 0.0f ||
+            ScriptCommand(0x04AD).I(playerHandle).Run())
+        {
+            Toast("You must be alive and out of the water to perform CPR.");
+            return;
+        }
+
+        constexpr int kPedIntelligenceOffset = 0x538;
+        void* intelligence = *reinterpret_cast<void**>(
+            (uint8_t*)player + kPedIntelligenceOffset);
+        if (!intelligence)
+        {
+            Toast("The player task system is not ready.");
+            return;
+        }
+        void* taskManager = (uint8_t*)intelligence + 8;
+        if (g_taskManagerFindActiveTaskByType(taskManager,
+                policeai::kTaskComplexTreatAccidentType) ||
+            g_taskManagerFindActiveTaskByType(taskManager,
+                policeai::kTaskSimpleGiveCprType))
+        {
+            Toast("You are already performing CPR.");
+            return;
+        }
+
+        int targetHandle = -1;
+        void* accident = FindNearestNpcReviveAccident(player, targetHandle);
+        if (!accident || targetHandle < 0)
+        {
+            Toast("No eligible dead NPC is within 2.5 metres.");
+            return;
+        }
+
+        g_npcReviveTargetHandle = targetHandle;
+        g_npcReviveAccident = accident;
+        g_npcReviveTask = nullptr;
+        g_npcReviveStartedAtMs = NowMs();
+        g_npcReviveNextAnimationCheckAtMs = 0;
+        g_npcReviveTaskIssuedAtMs = 0;
+        g_npcReviveLastTaskSeenAtMs = 0;
+        g_npcRevivePhase = NpcRevivePhase::LoadingAnimation;
+        *((uint8_t*)accident + sizeof(void*)) = 1;
+
+        ScriptCommand(0x04ED).S("MEDIC").Run();
+        WriteLog("INFO", "Reserved eligible nearby NPC for native CPR. player=%d target=%d accident=%p.",
+            playerHandle, targetHandle, accident);
+        Toast("Preparing the original GTA CPR animation.");
+#else
+        (void)player;
+        Toast("Native GTA CPR is supported on the verified ARM64 build only.");
+#endif
+    }
+
+    void UpdateNpcRevive(void* player, uint64_t now)
+    {
+        if (g_npcRevivePhase == NpcRevivePhase::Idle)
+            return;
+
+        void* target = g_npcReviveTargetHandle >= 0 && g_getPed
+            ? g_getPed(g_npcReviveTargetHandle) : nullptr;
+        if (!target || !g_getPedRef ||
+            g_getPedRef(target) != g_npcReviveTargetHandle ||
+            !g_npcReviveAccident ||
+            *reinterpret_cast<void**>(g_npcReviveAccident) != target)
+        {
+            WriteLog("WARN", "NPC CPR reservation ended because the target ped or native accident record is no longer valid. target=%d.",
+                g_npcReviveTargetHandle);
+            ResetNpcReviveState(false);
+            return;
+        }
+
+        if (*(float*)((uint8_t*)target + kPedHealth) > 0.0f)
+        {
+            WriteLog("INFO", "Native GTA CPR revived the nearby NPC. target=%d.", g_npcReviveTargetHandle);
+            ResetNpcReviveState(false);
+            Toast("NPC revived successfully.");
+            return;
+        }
+
+        if (g_npcRevivePhase == NpcRevivePhase::LoadingAnimation)
+        {
+            if (policeai::HasTimedOut(now, g_npcReviveStartedAtMs,
+                policeai::kNpcReviveAnimationLoadTimeoutMs))
+            {
+                ResetNpcReviveState(true);
+                Toast("CPR animation did not load. Try again.");
+                return;
+            }
+
+            if (player && now >= g_npcReviveNextAnimationCheckAtMs)
+            {
+                g_npcReviveNextAnimationCheckAtMs = now + 500;
+                if (EnsureAnimationLoaded("MEDIC"))
+                {
+                    if (!StartNativeNpcReviveTask(player, now))
+                    {
+                        ResetNpcReviveState(true);
+                        Toast("Could not start the native CPR task.");
+                    }
+                }
+            }
+            return;
+        }
+
+#if defined(__aarch64__)
+        if (!player || !g_taskManagerFindActiveTaskByType)
+            return;
+
+        constexpr int kPedIntelligenceOffset = 0x538;
+        void* intelligence = *reinterpret_cast<void**>(
+            (uint8_t*)player + kPedIntelligenceOffset);
+        if (!intelligence)
+            return;
+        void* taskManager = (uint8_t*)intelligence + 8;
+        void* activeTreatmentTask = g_taskManagerFindActiveTaskByType(
+            taskManager, policeai::kTaskComplexTreatAccidentType);
+        const bool treatmentActive = activeTreatmentTask == g_npcReviveTask;
+        const bool cprActive = g_taskManagerFindActiveTaskByType(
+            taskManager, policeai::kTaskSimpleGiveCprType) != nullptr;
+        if (treatmentActive || cprActive)
+        {
+            g_npcReviveLastTaskSeenAtMs = now;
+            return;
+        }
+
+        const uint64_t lastTaskTime = g_npcReviveLastTaskSeenAtMs
+            ? g_npcReviveLastTaskSeenAtMs : g_npcReviveTaskIssuedAtMs;
+        if (policeai::HasTimedOut(now, lastTaskTime,
+            policeai::kNpcReviveTaskStartGraceMs))
+        {
+            ResetNpcReviveState(true);
+            Toast("CPR was interrupted. You can try again.");
+        }
+#endif
+    }
+
     bool PlayPlayerPhoneCallAnimation(void* player)
     {
         if (!player || IsInVehicle(player) || !g_getPedRef)
@@ -10158,6 +10541,12 @@ namespace
 
     void HandleAction(int action, void* player)
     {
+        if (action == 30)
+        {
+            RequestNpcRevive(player);
+            return;
+        }
+
         const std::vector<int> localSquad = GetLocalPlayerSquad(player);
         if (action == 0)
         {
@@ -10630,6 +11019,7 @@ namespace
         UpdateLAPD1Voice(player, now);
         UpdateWantedLevelSwatDispatch(player);
         ProcessActionQueue(player);
+        UpdateNpcRevive(player, NowMs());
         // Actions can create timed tasks using NowMs(). Refresh the tick time
         // after processing them so every scheduler sees a timestamp that is
         // not older than the work just queued in this same frame.
@@ -10786,6 +11176,18 @@ namespace
         g_pedGetTaskUseGun = Resolve<PedGetTaskUseGunFn>("_ZNK16CPedIntelligence13GetTaskUseGunEv");
         g_pedGetTaskFighting = Resolve<PedGetTaskFightingFn>("_ZNK16CPedIntelligence15GetTaskFightingEv");
         g_taskManagerFindActiveTaskByType = Resolve<TaskManagerFindActiveTaskByTypeFn>("_ZNK12CTaskManager20FindActiveTaskByTypeEi");
+        g_taskOperatorNew = Resolve<TaskOperatorNewFn>("_ZN5CTasknwEm");
+        g_taskManagerChangeTaskInSlot = Resolve<TaskManagerChangeTaskInSlotFn>("_ZN12CTaskManager16ChangeTaskInSlotERP5CTaskS1_");
+        g_accidentManagerGetInstance = Resolve<AccidentManagerGetInstanceFn>("_ZN16CAccidentManager11GetInstanceEv");
+        g_accidentManagerReportAccident = Resolve<AccidentManagerReportAccidentFn>("_ZN16CAccidentManager14ReportAccidentEP4CPed");
+        g_accidentManagerGetNearestFreeAccidentExceptThisOne =
+            Resolve<AccidentManagerGetNearestFreeAccidentExceptThisOneFn>(
+                "_ZN16CAccidentManager35GetNearestFreeAccidentExceptThisOneER7CVectorP9CAccidentb");
+        g_treatAccidentTaskConstructor =
+            Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC1EP9CAccident");
+        if (!g_treatAccidentTaskConstructor)
+            g_treatAccidentTaskConstructor =
+                Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC2EP9CAccident");
 #endif
         WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
             g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
@@ -10797,6 +11199,13 @@ namespace
             g_pedGetTaskFighting ? "ready" : "unavailable",
             g_pedGetTaskUseGun ? "ready" : "unavailable",
             g_taskManagerFindActiveTaskByType ? "ready" : "unavailable");
+        WriteLog("INFO", "Native NPC CPR backend: task_new=%s change_task=%s accident_manager=%s report_accident=%s nearest_accident=%s treat_accident_task=%s.",
+            g_taskOperatorNew ? "ready" : "unavailable",
+            g_taskManagerChangeTaskInSlot ? "ready" : "unavailable",
+            g_accidentManagerGetInstance ? "ready" : "unavailable",
+            g_accidentManagerReportAccident ? "ready" : "unavailable",
+            g_accidentManagerGetNearestFreeAccidentExceptThisOne ? "ready" : "unavailable",
+            g_treatAccidentTaskConstructor ? "ready" : "unavailable");
 #endif
 #if defined(__aarch64__)
         // These guards use field offsets verified from the exact 2.11.311 ARM64
