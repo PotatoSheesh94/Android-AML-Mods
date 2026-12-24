@@ -1,3 +1,12 @@
+## Police AI 0.9.99: dramatic Maverick dismissal
+
+- On dismissal, the Maverick now climbs while flying outward on a longer 1,200-unit departure waypoint, rather than flying nearly level at a slow pace.
+- GTA's native helicopter waypoint task and flight-speed controls remain responsible for the flight path.
+- The controller keeps the helicopter and pilot alive until the aircraft has cleared the departure area, is at least 500 units from the player, and is no longer on the player's screen.
+- The former unconditional 60-second despawn is removed. If departure takes longer, the controller keeps the helicopter and reissues its outbound waypoint rather than making it vanish while visible.
+- Added host-side tests proving that distance alone or a timeout cannot finish the cinematic departure while the helicopter remains on-screen.
+- Live in-game camera, flight-path, obstacle, and SA:COOP testing is still required.
+
 ## Police AI 0.9.98: intelligent Maverick player following
 
 - Maverick uses a wider native follow orbit around players in vehicles than players on foot, reducing crowding around moving cars and nearby structures.
