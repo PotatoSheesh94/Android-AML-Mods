@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.92, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.93, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -4079,7 +4079,7 @@ namespace
     {
         const float radii[] = {0.0f, 8.0f, 16.0f, 24.0f, 32.0f, 44.0f, 56.0f};
         constexpr int kDirectionCount = 16;
-        constexpr float kMaximumPlayerOffset = 70.0f;
+        constexpr float kMaximumPlayerOffset = policeai::kFlexibleEscortRoadTargetMaxPlayerOffset;
         float bestScore = std::numeric_limits<float>::max();
         bool found = false;
         for (float radius : radii)
@@ -4120,7 +4120,7 @@ namespace
     {
         const float radii[] = {8.0f, 16.0f, 24.0f, 32.0f, 44.0f, 56.0f, 68.0f, 80.0f};
         constexpr int kDirectionCount = 16;
-        constexpr float kMaximumPlayerOffset = 88.0f;
+        constexpr float kMaximumPlayerOffset = policeai::kFlexibleEscortAlternateMaxPlayerOffset;
         float bestScore = std::numeric_limits<float>::max();
         bool found = false;
         for (float radius : radii)
