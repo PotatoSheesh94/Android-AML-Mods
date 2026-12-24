@@ -4051,7 +4051,8 @@ namespace
 
     // Project managed escort and parking destinations onto GTA's actual
     // car-path network. A formation offset is not necessarily a drivable point.
-    bool FindSafeVehicleRoadTarget(const Vec3& desiredTarget, Vec3& roadTarget)
+    bool FindSafeVehicleRoadTarget(const Vec3& desiredTarget, Vec3& roadTarget,
+        float* roadHeading = nullptr)
     {
         Vec3 candidate{};
         float heading = 0.0f;
@@ -4063,6 +4064,8 @@ namespace
                 std::fabs(candidate.z - desiredTarget.z)))
             return false;
         roadTarget = candidate;
+        if (roadHeading)
+            *roadHeading = heading;
         return true;
     }
 
@@ -5621,6 +5624,7 @@ namespace
                         WriteLog("WARN", "Escort cruiser is blocked and no safe alternate GTA road node was found. Holding instead of ramming the obstruction. vehicle=%d waypoint=(%.1f,%.1f,%.1f).",
                             unit.vehicleHandle, routeTarget.x, routeTarget.y, routeTarget.z);
                     unit.lastRouteWarningMs = now;
+                    unit.stalledSinceMs = now;
                     ++i;
                     continue;
                 }
@@ -8994,6 +8998,16 @@ namespace
                 playerPosition.y + std::sin(spawnAngle) * 18.0f,
                 playerPosition.z
             };
+            float spawnHeadingDegrees = 0.0f;
+            Vec3 roadSpawn{};
+            if (!FindSafeVehicleRoadTarget(spawn, roadSpawn, &spawnHeadingDegrees))
+            {
+                WriteLog("WARN", "Patrol cruiser spawn has no nearby valid GTA car-path node. Skipping unsafe off-road spawn.");
+                Toast("No safe nearby road position is available for the patrol cruiser.");
+                g_pendingCruiserSpawn = false;
+                return;
+            }
+            spawn = roadSpawn;
 
             int carHandle = -1;
             ScriptCommand(0x00A5)
@@ -9037,7 +9051,7 @@ namespace
                 return;
             }
 
-            ScriptCommand(0x0175).I(carHandle).F(heading * 57.29578f).Run(); // SET_CAR_HEADING
+            ScriptCommand(0x0175).I(carHandle).F(spawnHeadingDegrees).Run(); // Align the cruiser with the selected GTA road node
             ScriptCommand(0x072A).I(driverHandle).I(carHandle).Run(); // PUT_CHAR_INTO_CAR_DRIVER_SEAT
 
             void* driverPed = g_getPed ? g_getPed(driverHandle) : nullptr;
