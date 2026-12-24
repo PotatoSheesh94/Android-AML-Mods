@@ -1,3 +1,12 @@
+## Police AI 0.9.95: threat-aware combat target selection
+
+- Defensive target selection now scores threats instead of always choosing the closest eligible NPC. Active gunfire, active fighting/aiming at a protected player, confirmed damage, firearm class, hostile vehicle occupants, and distance all contribute to the score.
+- An NPC actively targeting a player can be selected before damage lands. Confirmed damage remains a strong priority, and local/remote SA:COOP players, police, managed backup, and protected story characters remain excluded.
+- Shared multiplayer protection now passes already-claimed target handles into the primary attacker scan, allowing a squad to select the next best unclaimed threat instead of discarding the entire response when its first choice is already assigned to another player.
+- The same threat score is used for the native task-target fallback. This prioritizes active gun threats and hostile vehicle occupants while retaining distance as a tie-breaker.
+- Added regression tests for weapon classification and threat score ordering. Agency loadouts, passenger drive-by weapon preservation, bounded native shooting tasks, and player-friendly relationship protections are unchanged.
+- Requires live GTA SA Android 2.11.311 and SA:COOP combat testing. CI validates both ABIs and the policy logic, but cannot verify tactical behaviour in live gameplay.
+
 ## Police AI 0.9.94: intelligent on-foot squad following
 
 - Running and sprinting follow orders now use GTA's native 05F5 pedestrian path task, which routes officers through the game's pedestrian path network instead of sending them directly toward player coordinates through buildings or walls.
