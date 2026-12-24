@@ -1,3 +1,11 @@
+## Police AI 0.9.98: intelligent Maverick player following
+
+- Maverick uses a wider native follow orbit around players in vehicles than players on foot, reducing crowding around moving cars and nearby structures.
+- Added bounded follow recovery. If the helicopter falls far behind or the player travels a long distance while the follow task is stale, the controller reissues GTA's native entity-follow task after a cooldown.
+- The helicopter continues tracking the live player ped and current vehicle. No fixed waypoint chasing or per-frame task spam is introduced.
+- Added host-side policy tests for follow radius selection, recovery distance, movement threshold, and cooldown.
+- Live GTA SA Android 2.11.311 and SA:COOP flight testing remains necessary to validate real flight paths, obstacle avoidance, and multiplayer behavior.
+
 ## Police AI 0.9.97: intelligent Maverick air support
 
 - Improved Maverick target acquisition. It checks confirmed attackers against the player and living managed backup officers, including GTA vehicle-damage attribution when a car hits an on-foot victim.
