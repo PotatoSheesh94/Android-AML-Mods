@@ -30,6 +30,9 @@ int main()
     assert(ShouldExpireSharedSquad(false, 10000, 0, 10000));
     assert(!ShouldExpireSharedSquad(false, 5000, 10000, 10000));
 
+    // LAPD backup uses a full four-officer detail in its four-seat cruiser.
+    assert(policeai::kLAPDBackupOfficerCount == 4);
+
     // Ground response and escort cars use GTA's native AVOID_CARS style.
     assert(policeai::kEmergencyDrivingStyle == 2);
     assert(policeai::kEmergencyResponseCruiseSpeed == 38.0f);
