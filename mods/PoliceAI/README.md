@@ -1,3 +1,10 @@
+## Police AI 0.9.104: persistent separated Motor Division escort
+
+- The Motor Division waits for the main patrol response to finish spawning, then selects a different GTA road node at least 22 metres from the primary backup vehicle.
+- The HPV-1000 and its rider now use a dedicated escort controller instead of the cruiser convoy lifecycle. The motorcycle remains assigned while the player is on foot or in a vehicle and stops near the player without being retired by cruiser disembark cleanup.
+- The dedicated controller follows road nodes and never uses cruiser passenger or parking cleanup logic.
+- Added regression coverage for minimum motorcycle spawn separation and follow stop distance.
+
 ## Police AI 0.9.103: unified LAPD and Motor Division dispatch
 
 - The existing CALL BACKUP button now requests the regular regional response and a Motor Division officer together. The normal unit still follows the current city, rural, or water dispatch rules.
