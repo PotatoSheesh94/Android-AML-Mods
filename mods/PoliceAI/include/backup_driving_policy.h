@@ -18,6 +18,18 @@ namespace policeai
     constexpr float kConvoyRoadTargetMaxOffsetSquared = 22.0f * 22.0f;
     constexpr float kConvoyRoadTargetMaxHeightDifference = 8.0f;
     constexpr float kConvoyRoadTargetRefreshDistanceSquared = 12.0f * 12.0f;
+    // Short-range escort targets may use open ground or a driveway when
+    // the vehicle is already close and both positions share the same level.
+    // A stalled direct approach falls back to the existing road-node recovery.
+    constexpr float kDirectEscortTargetMaxDistanceSquared = 28.0f * 28.0f;
+    constexpr float kDirectEscortTargetMaxHeightDifference = 3.5f;
+
+    inline bool IsUsableDirectEscortTarget(float targetDistanceSquared,
+        float heightDifference) noexcept
+    {
+        return targetDistanceSquared <= kDirectEscortTargetMaxDistanceSquared &&
+            heightDifference <= kDirectEscortTargetMaxHeightDifference;
+    }
 
     inline bool IsUsableConvoyRoadTarget(float targetOffsetSquared,
         float heightDifference) noexcept
