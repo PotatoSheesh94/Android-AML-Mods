@@ -382,8 +382,15 @@ namespace
         int pedHandle = -1;
         int blipHandle = -1;
     };
+    struct BackupVehicleBlip
+    {
+        int vehicleHandle = -1;
+        int blipHandle = -1;
+    };
     std::vector<BackupOfficerBlip> g_backupOfficerBlips;
+    std::vector<BackupVehicleBlip> g_backupVehicleBlips;
     uint64_t g_nextBackupBlipScanMs = 0;
+    uint64_t g_nextBackupVehicleBlipScanMs = 0;
     std::vector<int> g_officers;
     std::vector<int> g_backupOfficerHandles;
     std::vector<int> g_backupRappelHandles;
@@ -458,6 +465,7 @@ namespace
     int g_policeBikePedModel = kMotorOfficerPedModel;
     int g_policeBikeVehicleHandle = -1;
     int g_policeBikeOfficerHandle = -1;
+    int g_policeBikePreviousBackupVehicleHandle = -1;
     uint64_t g_policeBikeLastOrderMs = 0;
     Vec3 g_policeBikeLastTarget{};
     bool g_policeBikeTargetValid = false;
@@ -2524,6 +2532,7 @@ namespace
         }
         g_policeBikeVehicleHandle = -1;
         g_policeBikeOfficerHandle = -1;
+        g_policeBikePreviousBackupVehicleHandle = -1;
         g_policeBikeLastOrderMs = 0;
         g_policeBikeLastTarget = {};
         g_policeBikeTargetValid = false;
@@ -5037,7 +5046,13 @@ namespace
                 .Out(reinterpret_cast<int32_t*>(&referencePosition.z)).Run();
         }
 
-        const float radii[] = {30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f};
+        // When the primary LAPD cruiser has spawned, place the HPV-1000 on a
+        // nearby road node beside that car rather than creating a second,
+        // distant response around the player.
+        const Vec3 searchOrigin = hasReferenceVehicle ? referencePosition : origin;
+        const float radii[] = hasReferenceVehicle
+            ? (float[]){22.0f, 26.0f, 30.0f, 34.0f, 38.0f}
+            : (float[]){30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f};
         constexpr int kDirectionCount = 16;
         constexpr float kTwoPi = 6.2831853f;
         float bestScore = std::numeric_limits<float>::max();
@@ -5052,9 +5067,9 @@ namespace
                 const float angle = playerHeading + kTwoPi *
                     (static_cast<float>(direction) / static_cast<float>(kDirectionCount));
                 const Vec3 probe{
-                    origin.x + std::cos(angle) * radius,
-                    origin.y + std::sin(angle) * radius,
-                    origin.z
+                    searchOrigin.x + std::cos(angle) * radius,
+                    searchOrigin.y + std::sin(angle) * radius,
+                    searchOrigin.z
                 };
                 Vec3 candidate{};
                 float candidateHeading = 0.0f;
@@ -5062,9 +5077,9 @@ namespace
                     policeai::kBackupRoadNodeMaxHeightDifference))
                     continue;
 
-                const float playerDistanceSquared = DistanceSquared(origin, candidate);
-                if (!policeai::IsUsableBackupRoadNode(playerDistanceSquared,
-                    std::fabs(candidate.z - origin.z)))
+                const float searchDistanceSquared = DistanceSquared(searchOrigin, candidate);
+                if (!policeai::IsUsableBackupRoadNode(searchDistanceSquared,
+                    std::fabs(candidate.z - searchOrigin.z)))
                     continue;
                 const float referenceDistanceSquared = hasReferenceVehicle
                     ? DistanceSquared(candidate, referencePosition) : 0.0f;
@@ -5077,8 +5092,9 @@ namespace
                     .F(candidate.x).F(candidate.y).F(candidate.z).F(2.0f).Run();
                 if (onScreen && foundOffScreen)
                     continue;
-                const float distance = std::sqrt(playerDistanceSquared);
-                const float score = std::fabs(distance - 55.0f) + (onScreen ? 1000.0f : 0.0f);
+                const float distance = std::sqrt(searchDistanceSquared);
+                const float preferredDistance = hasReferenceVehicle ? 28.0f : 55.0f;
+                const float score = std::fabs(distance - preferredDistance) + (onScreen ? 1000.0f : 0.0f);
                 if (!found || score < bestScore)
                 {
                     found = true;
@@ -6600,6 +6616,7 @@ namespace
             return;
         }
         g_policeBikePedModel = kMotorOfficerPedModel;
+        g_policeBikePreviousBackupVehicleHandle = g_backupVehicleHandle;
         g_policeBikeBackupPending = true;
         g_policeBikeModelRequestAtMs = 0;
         if (!combinedDispatch)
@@ -6619,10 +6636,27 @@ namespace
     {
         if (!player || !g_policeBikeBackupPending)
             return;
-        // Let the primary response finish spawning first. Its vehicle is then
-        // available as a reference so the HPV-1000 cannot share its spawn node.
-        if (g_pendingBackup > 0 || g_backupVehicleHandle >= 0 || !g_backupRequestQueue.empty())
+        // Wait only until this Call Backup request's LAPD cruiser exists.
+        // The motorcycle is then created in parallel with the cruiser's drive
+        // response, using that exact vehicle as its nearby spawn reference.
+        if (g_backupVehicleHandle < 0 ||
+            g_backupVehicleHandle == g_policeBikePreviousBackupVehicleHandle)
             return;
+
+        const bool isLAPDCruiser = g_backupVehicleModel == kLAPDCruiserModel ||
+            g_backupVehicleModel == kSFPDCruiserModel ||
+            g_backupVehicleModel == kLVPDCruiserModel;
+        if (!isLAPDCruiser)
+        {
+            if (g_backupVehicleModel == kPredatorModel || g_backupVehicleModel == kRangerVehicleModel)
+            {
+                WriteLog("INFO", "Motor Division companion unit skipped because this dispatch uses a Predator or Ranger rather than an LAPD cruiser. vehicle=%d model=%d.",
+                    g_backupVehicleHandle, g_backupVehicleModel);
+                g_policeBikeBackupPending = false;
+                g_policeBikePreviousBackupVehicleHandle = -1;
+            }
+            return;
+        }
 
         const int bikeOfficerPedModel = g_policeBikePedModel;
         if (!ScriptCommand(0x0248).I(kPoliceBikeModel).Run() ||
@@ -6640,8 +6674,8 @@ namespace
         if (!VehiclePoolHasRoom() || PedPoolFreeSlots() <= kPedPoolKeepFree + 1)
             return;
 
-        int referenceVehicleHandle = -1;
-        for (auto it = g_convoyCruisers.rbegin(); it != g_convoyCruisers.rend(); ++it)
+        int referenceVehicleHandle = g_backupVehicleHandle;
+        for (auto it = g_convoyCruisers.rbegin(); referenceVehicleHandle < 0 && it != g_convoyCruisers.rend(); ++it)
         {
             if (it->vehicleModel != kPoliceBikeModel && it->vehicleHandle >= 0 &&
                 g_getVehicle && g_getVehicle(it->vehicleHandle))
@@ -6706,7 +6740,8 @@ namespace
         g_policeBikeBackupPending = false;
         g_policeBikeModelRequestAtMs = 0;
         g_policeBikePedModel = kMotorOfficerPedModel;
-        WriteLog("INFO", "Motor Division HPV-1000 spawned independently of the cruiser convoy. officer=%d bike=%d model=%d reference_vehicle=%d.",
+        g_policeBikePreviousBackupVehicleHandle = -1;
+        WriteLog("INFO", "Motor Division HPV-1000 spawned beside the active LAPD cruiser while the primary response is still approaching. officer=%d bike=%d model=%d reference_vehicle=%d.",
             officerHandle, bikeHandle, kPoliceBikeModel, referenceVehicleHandle);
         Toast("Motor Division officer arrived on an HPV-1000.");
     }
@@ -11106,12 +11141,59 @@ namespace
         }
     }
 
+    void UpdateBackupVehicleBlips(uint64_t now)
+    {
+        if (now < g_nextBackupVehicleBlipScanMs)
+            return;
+        g_nextBackupVehicleBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
+
+        std::vector<int> candidates;
+        if (g_backupVehicleHandle >= 0 && g_backupVehicleModel == kPredatorModel &&
+            g_getVehicle && g_getVehicle(g_backupVehicleHandle))
+            candidates.push_back(g_backupVehicleHandle);
+
+        for (auto it = g_backupVehicleBlips.begin(); it != g_backupVehicleBlips.end();)
+        {
+            if (std::find(candidates.begin(), candidates.end(), it->vehicleHandle) == candidates.end())
+            {
+                RemoveBackupOfficerBlip(it->blipHandle);
+                it = g_backupVehicleBlips.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        for (int handle : candidates)
+        {
+            const auto existing = std::find_if(g_backupVehicleBlips.begin(), g_backupVehicleBlips.end(),
+                [handle](const BackupVehicleBlip& entry) { return entry.vehicleHandle == handle; });
+            if (existing != g_backupVehicleBlips.end())
+                continue;
+
+            int blip = -1;
+            ScriptCommand(0x0186).I(handle).Out(&blip).Run(); // ADD_BLIP_FOR_CAR, also supports boats
+            if (blip < 0)
+                continue;
+            ScriptCommand(0x0165).I(blip).I(policeai::kBackupOfficerBlipColor).Run();
+            ScriptCommand(0x0168).I(blip).I(policeai::kBackupOfficerBlipScale).Run();
+            ScriptCommand(0x018B).I(blip).I(3).Run();
+            g_backupVehicleBlips.push_back({handle, blip});
+            WriteLog("INFO", "Created local radar blip for Coast Guard Predator. vehicle=%d blip=%d.", handle, blip);
+        }
+    }
+
     void ClearBackupOfficerBlips()
     {
         for (const BackupOfficerBlip& entry : g_backupOfficerBlips)
             RemoveBackupOfficerBlip(entry.blipHandle);
+        for (const BackupVehicleBlip& entry : g_backupVehicleBlips)
+            RemoveBackupOfficerBlip(entry.blipHandle);
         g_backupOfficerBlips.clear();
+        g_backupVehicleBlips.clear();
         g_nextBackupBlipScanMs = 0;
+        g_nextBackupVehicleBlipScanMs = 0;
     }
 
     void GameThreadTick()
@@ -11140,6 +11222,7 @@ namespace
         UpdatePoliceAI(updateNow);
         UpdateTaskRecordDiagnostics(updateNow);
         UpdateBackupOfficerBlips(updateNow);
+        UpdateBackupVehicleBlips(updateNow);
         // Air support has its own lifecycle and must continue its departure
         // after STOP AI disables the ground-officer controller.
         UpdateAirSupport(player, updateNow);
