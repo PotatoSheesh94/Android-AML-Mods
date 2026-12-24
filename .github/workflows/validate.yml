@@ -291,7 +291,7 @@ jobs:
           assert "kSafeTeleportMinPlayerDistanceSquared" not in landing or "IsSafeSquadTeleportLanding" in landing
           assert "reservedPositions" in landing and "kSafeTeleportSquadSpacingSquared" in landing
           assert "IsInVehicle(targetPlayer)" in landing
-          assert "12.0f, 14.0f, 16.0f, 18.0f, 20.0f" in landing
+          assert "14.0f, 18.0f, 22.0f, 26.0f, 28.0f" in landing
           print("Police AI distant and separated per-player recovery contract passed.")
           PY
 
