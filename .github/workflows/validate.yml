@@ -566,10 +566,13 @@ jobs:
           assert 'RestoreDefaultDecisionMakerForHandle(officerHandle)' not in defense, 'Do not restore a retaliatory default decision maker after player-caused damage'
           assert 'ScriptCommand(0x054E).I(officerHandle).Run()' not in defense, 'Do not erase hostile damage attribution before the response is assigned'
           assert 'assignment.lastConfirmedAtMs = now' in controller, 'Refresh the bounded hostile confirmation window when damage remains attributed'
-          attacker_start = source.index('int FindNearestAttacker(void* victim, float maxDistance)')
+          attacker_start = source.index('int FindNearestAttacker(')
           attacker_end = source.index('bool IsPedTaskTargetingPed', attacker_start)
           attacker_scan = source[attacker_start:attacker_end]
           assert 'IsInVehicle(ped)' not in attacker_scan, 'Damage-confirmed shooters inside vehicles must remain eligible'
+          assert 'CombatThreatPriorityScore' in attacker_scan, 'Primary threat selection must rank active and armed attackers'
+          assert 'IsPedTaskTargetingPed(ped, victim)' in attacker_scan, 'Active hostile targeting must be considered before damage lands'
+          assert 'IsCurrentPedHandle(handle, g_getPedRef(ped))' in attacker_scan, 'Threat scans must reject stale recycled ped handles'
           voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
           assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'LAPD1 contexts must override silence and force audible playback'
           hook_start = source.index('bool HookApplicationTick')
