@@ -145,6 +145,9 @@ namespace
         // Preserve the actual victim so damage attribution can be revalidated.
         int victimHandle = -1;
         uint64_t lastConfirmedAtMs = 0;
+        // Multiple live hostile targets let each squad spread its fire instead
+        // of repeatedly ordering every officer to shoot the same NPC.
+        std::vector<int> suspectHandles;
     };
 
     struct SharedOfficerSquad
@@ -7633,6 +7636,16 @@ namespace
             if (attackerHandle < 0)
                 attackerHandle = FindNearestTaskTargetingPed(officer, 55.0f, {});
             if (attackerHandle < 0) continue;
+            std::vector<int> officerThreats{attackerHandle};
+            for (int threatSlot = 1; threatSlot < policeai::kMaxCoordinatedCombatTargets; ++threatSlot)
+            {
+                int nextThreat = FindNearestAttacker(officer, 55.0f, &officerThreats);
+                if (nextThreat < 0)
+                    nextThreat = FindNearestTaskTargetingPed(officer, 55.0f, officerThreats);
+                if (nextThreat < 0)
+                    break;
+                officerThreats.push_back(nextThreat);
+            }
             const int ownerHandle = GetSharedSquadPlayerHandle(officerHandle);
             const int protectedHandle = ownerHandle >= 0 ? ownerHandle : (g_getPedRef ? g_getPedRef(player) : -1);
             const bool alreadyAssigned = g_mode == OfficerMode::Protect &&
@@ -7648,7 +7661,7 @@ namespace
             SetMode(OfficerMode::Protect, attackerHandle);
             g_sharedProtectionAssignments.clear();
             if (protectedHandle >= 0)
-                g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle, officerHandle, now});
+                g_sharedProtectionAssignments.push_back({protectedHandle, attackerHandle, officerHandle, now, officerThreats});
             WriteLog("INFO", "Officer self-defense activated. victim_officer=%d attacker=%d. Assigned squad owner=%d.", officerHandle, attackerHandle, protectedHandle);
             Toast("Police AI: officers assisting a teammate under attack.");
             return;
@@ -7673,22 +7686,25 @@ namespace
             if (!protectedPed || !g_getPedRef ||
                 !policeai::IsCurrentPedHandle(playerHandle, g_getPedRef(protectedPed)))
                 continue;
-            int threatHandle = FindNearestAttacker(protectedPed, 55.0f, &claimedTargets);
-            if (threatHandle < 0)
-                threatHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets);
-            if (threatHandle < 0)
-                threatHandle = FindNearestRivalGangMember(protectedPed, 45.0f, claimedTargets);
-            if (threatHandle >= 0 &&
-                !policeai::IsUnclaimedSharedThreatTarget(
-                    threatHandle, claimedTargets.data(), claimedTargets.size()))
-                threatHandle = -1;
-            assignments.push_back({playerHandle, threatHandle, playerHandle, now});
-            if (threatHandle >= 0)
+            std::vector<int> playerThreats;
+            for (int threatSlot = 0; threatSlot < policeai::kMaxCoordinatedCombatTargets; ++threatSlot)
             {
+                int threatHandle = FindNearestAttacker(protectedPed, 55.0f, &claimedTargets);
+                if (threatHandle < 0)
+                    threatHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets);
+                if (threatHandle < 0)
+                    threatHandle = FindNearestRivalGangMember(protectedPed, 45.0f, claimedTargets);
+                if (threatHandle < 0 ||
+                    !policeai::IsUnclaimedSharedThreatTarget(
+                        threatHandle, claimedTargets.data(), claimedTargets.size()))
+                    break;
+                playerThreats.push_back(threatHandle);
                 claimedTargets.push_back(threatHandle);
                 if (firstThreatHandle < 0)
                     firstThreatHandle = threatHandle;
             }
+            const int primaryThreat = playerThreats.empty() ? -1 : playerThreats.front();
+            assignments.push_back({playerHandle, primaryThreat, playerHandle, now, playerThreats});
         }
         if (firstThreatHandle >= 0)
         {
@@ -7706,7 +7722,8 @@ namespace
                     const SharedProtectionAssignment& next = assignments[index];
                     if (current.playerHandle != next.playerHandle ||
                         current.suspectHandle != next.suspectHandle ||
-                        current.victimHandle != next.victimHandle)
+                        current.victimHandle != next.victimHandle ||
+                        current.suspectHandles != next.suspectHandles)
                     {
                         assignmentsMatch = false;
                         break;
