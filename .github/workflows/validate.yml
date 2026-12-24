@@ -538,7 +538,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.106' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.107' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
