@@ -433,6 +433,11 @@ namespace
     bool g_policeBikeBackupPending = false;
     uint64_t g_policeBikeModelRequestAtMs = 0;
     int g_policeBikePedModel = kMotorOfficerPedModel;
+    int g_policeBikeVehicleHandle = -1;
+    int g_policeBikeOfficerHandle = -1;
+    uint64_t g_policeBikeLastOrderMs = 0;
+    Vec3 g_policeBikeLastTarget{};
+    bool g_policeBikeTargetValid = false;
     uint64_t g_lastBackupRequestAtMs = 0;
     BackupAgency g_backupAgency = BackupAgency::LAPD;
     policeai::LAPDBackupDispatchType g_backupDispatchType = policeai::LAPDBackupDispatchType::Precinct;
@@ -2486,6 +2491,16 @@ namespace
             if (ped && ped != player)
                 ScriptCommand(0x009B).I(handle).Run();
         }
+        if (g_policeBikeVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_policeBikeVehicleHandle))
+        {
+            ScriptCommand(0x00A6).I(g_policeBikeVehicleHandle).Run();
+            WriteLog("INFO", "Removed managed Motor Division HPV-1000 during STOP AI. vehicle=%d.", g_policeBikeVehicleHandle);
+        }
+        g_policeBikeVehicleHandle = -1;
+        g_policeBikeOfficerHandle = -1;
+        g_policeBikeLastOrderMs = 0;
+        g_policeBikeLastTarget = {};
+        g_policeBikeTargetValid = false;
         g_officers.clear();
         g_taskCommandStamps.clear();
         g_suppressedTaskCommandCount = 0;
@@ -4979,6 +4994,85 @@ namespace
         }
     }
 
+    bool FindMotorcycleBackupRoadSpawn(const Vec3& origin, float playerHeading,
+        int referenceVehicleHandle, Vec3& spawn, float& spawnHeading)
+    {
+        Vec3 referencePosition{};
+        const bool hasReferenceVehicle = referenceVehicleHandle >= 0 &&
+            g_getVehicle && g_getVehicle(referenceVehicleHandle);
+        if (hasReferenceVehicle)
+        {
+            ScriptCommand(0x00AA).I(referenceVehicleHandle)
+                .Out(reinterpret_cast<int32_t*>(&referencePosition.x))
+                .Out(reinterpret_cast<int32_t*>(&referencePosition.y))
+                .Out(reinterpret_cast<int32_t*>(&referencePosition.z)).Run();
+        }
+
+        const float radii[] = {30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f};
+        constexpr int kDirectionCount = 16;
+        constexpr float kTwoPi = 6.2831853f;
+        float bestScore = std::numeric_limits<float>::max();
+        bool foundOffScreen = false;
+        bool found = false;
+        int validCandidates = 0;
+
+        for (float radius : radii)
+        {
+            for (int direction = 0; direction < kDirectionCount; ++direction)
+            {
+                const float angle = playerHeading + kTwoPi *
+                    (static_cast<float>(direction) / static_cast<float>(kDirectionCount));
+                const Vec3 probe{
+                    origin.x + std::cos(angle) * radius,
+                    origin.y + std::sin(angle) * radius,
+                    origin.z
+                };
+                Vec3 candidate{};
+                float candidateHeading = 0.0f;
+                if (!FindClosestBackupRoadNode(probe, candidate, candidateHeading,
+                    policeai::kBackupRoadNodeMaxHeightDifference))
+                    continue;
+
+                const float playerDistanceSquared = DistanceSquared(origin, candidate);
+                if (!policeai::IsUsableBackupRoadNode(playerDistanceSquared,
+                    std::fabs(candidate.z - origin.z)))
+                    continue;
+                const float referenceDistanceSquared = hasReferenceVehicle
+                    ? DistanceSquared(candidate, referencePosition) : 0.0f;
+                if (!policeai::IsSeparatedMotorcycleBackupSpawn(
+                    hasReferenceVehicle, referenceDistanceSquared))
+                    continue;
+
+                ++validCandidates;
+                const bool onScreen = ScriptCommand(0x00C2)
+                    .F(candidate.x).F(candidate.y).F(candidate.z).F(2.0f).Run();
+                if (onScreen && foundOffScreen)
+                    continue;
+                const float distance = std::sqrt(playerDistanceSquared);
+                const float score = std::fabs(distance - 55.0f) + (onScreen ? 1000.0f : 0.0f);
+                if (!found || score < bestScore)
+                {
+                    found = true;
+                    bestScore = score;
+                    foundOffScreen = !onScreen;
+                    spawn = candidate;
+                    spawnHeading = candidateHeading;
+                }
+            }
+        }
+
+        if (!found)
+        {
+            WriteLog("INFO", "Motor Division spawn is waiting for a separate road node. reference_vehicle=%d valid_separated_nodes=%d origin=(%.1f,%.1f,%.1f).",
+                referenceVehicleHandle, validCandidates, origin.x, origin.y, origin.z);
+            return false;
+        }
+        WriteLog("INFO", "Motor Division selected a separate HPV-1000 road spawn. reference_vehicle=%d spawn=(%.1f,%.1f,%.1f) separation=%.1f.",
+            referenceVehicleHandle, spawn.x, spawn.y, spawn.z,
+            hasReferenceVehicle ? std::sqrt(DistanceSquared(spawn, referencePosition)) : -1.0f);
+        return true;
+    }
+
     bool FindBackupRoadSpawn(const Vec3& origin, float playerHeading, Vec3& spawn, float& spawnHeading)
     {
         // San Fierro and other hilly districts have sparse road nodes and
@@ -6465,10 +6559,9 @@ namespace
         if (!player)
             return;
         if (g_policeBikeBackupPending ||
-            std::any_of(g_convoyCruisers.begin(), g_convoyCruisers.end(),
-                [](const ConvoyCruiser& unit) { return unit.vehicleModel == kPoliceBikeModel; }))
+            (g_policeBikeVehicleHandle >= 0 && g_getVehicle && g_getVehicle(g_policeBikeVehicleHandle)))
         {
-            Toast("A police motorcycle backup is already active or responding.");
+            Toast("A Motor Division officer is already active or responding.");
             return;
         }
         const uint64_t now = NowMs();
@@ -6497,6 +6590,11 @@ namespace
     {
         if (!player || !g_policeBikeBackupPending)
             return;
+        // Let the primary response finish spawning first. Its vehicle is then
+        // available as a reference so the HPV-1000 cannot share its spawn node.
+        if (g_pendingBackup > 0 || g_backupVehicleHandle >= 0 || !g_backupRequestQueue.empty())
+            return;
+
         const int bikeOfficerPedModel = g_policeBikePedModel;
         if (!ScriptCommand(0x0248).I(kPoliceBikeModel).Run() ||
             !ScriptCommand(0x0248).I(bikeOfficerPedModel).Run())
@@ -6511,15 +6609,25 @@ namespace
             return;
         }
         if (!VehiclePoolHasRoom() || PedPoolFreeSlots() <= kPedPoolKeepFree + 1)
-        {
-            Toast("Police bike backup is waiting for free game entity slots.");
             return;
+
+        int referenceVehicleHandle = -1;
+        for (auto it = g_convoyCruisers.rbegin(); it != g_convoyCruisers.rend(); ++it)
+        {
+            if (it->vehicleModel != kPoliceBikeModel && it->vehicleHandle >= 0 &&
+                g_getVehicle && g_getVehicle(it->vehicleHandle))
+            {
+                referenceVehicleHandle = it->vehicleHandle;
+                break;
+            }
         }
+
         Vec3 spawn{};
         float heading = 0.0f;
         const Vec3 origin = PedPosition(player);
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4);
-        if (!FindBackupRoadSpawn(origin, playerHeading, spawn, heading))
+        if (!FindMotorcycleBackupRoadSpawn(origin, playerHeading,
+            referenceVehicleHandle, spawn, heading))
             return;
 
         int bikeHandle = -1;
@@ -6531,7 +6639,7 @@ namespace
         {
             if (bikeHandle >= 0)
                 ScriptCommand(0x00A6).I(bikeHandle).Run();
-            WriteLog("WARN", "LAPD motorcycle backup vehicle creation failed.");
+            WriteLog("WARN", "Motor Division HPV-1000 creation failed.");
             g_policeBikeBackupPending = false;
             return;
         }
@@ -6548,7 +6656,7 @@ namespace
             if (officerHandle >= 0)
                 ScriptCommand(0x009B).I(officerHandle).Run();
             ScriptCommand(0x00A6).I(bikeHandle).Run();
-            WriteLog("WARN", "LAPD motorcycle backup officer could not be seated. bike=%d.", bikeHandle);
+            WriteLog("WARN", "Motor Division officer could not be seated on the HPV-1000. bike=%d.", bikeHandle);
             g_policeBikeBackupPending = false;
             return;
         }
@@ -6557,20 +6665,104 @@ namespace
         ApplyBackupCombatProfile(officerHandle, BackupAgency::LAPD);
         g_officers.push_back(officerHandle);
         g_backupOfficerHandles.push_back(officerHandle);
-        g_convoyCruisers.push_back({officerHandle, bikeHandle, kPoliceBikeModel,
-            g_convoyNextFormationSlot++, now, {}, false, false, true});
-        g_convoyModeActive = true;
-        g_convoyForceAll = false;
-        g_convoyNextSpawnAtMs = now;
-        g_convoyPoolWarning = false;
+        g_policeBikeVehicleHandle = bikeHandle;
+        g_policeBikeOfficerHandle = officerHandle;
+        g_policeBikeLastOrderMs = 0;
+        g_policeBikeLastTarget = {};
+        g_policeBikeTargetValid = false;
         SetMode(OfficerMode::Follow);
         g_policeBikeBackupPending = false;
         g_policeBikeModelRequestAtMs = 0;
         g_policeBikePedModel = kMotorOfficerPedModel;
-        WriteLog("INFO", "LAPD motorcycle backup spawned and assigned to the native road-follow controller. officer=%d bike=%d model=%d.",
-            officerHandle, bikeHandle, kPoliceBikeModel);
-        Toast("LAPD motorcycle officer is responding.");
+        WriteLog("INFO", "Motor Division HPV-1000 spawned independently of the cruiser convoy. officer=%d bike=%d model=%d reference_vehicle=%d.",
+            officerHandle, bikeHandle, kPoliceBikeModel, referenceVehicleHandle);
+        Toast("Motor Division officer arrived on an HPV-1000.");
     }
+
+    void UpdatePoliceBikeEscort(void* player, uint64_t now)
+    {
+        if (!player || g_policeBikeVehicleHandle < 0 || g_policeBikeOfficerHandle < 0)
+            return;
+        void* bike = g_getVehicle ? g_getVehicle(g_policeBikeVehicleHandle) : nullptr;
+        void* officer = g_getPed ? g_getPed(g_policeBikeOfficerHandle) : nullptr;
+        if (!bike || !officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+        {
+            WriteLog("WARN", "Motor Division escort entity is no longer available. officer=%d bike=%d vehicle_valid=%d ped_valid=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle, bike ? 1 : 0, officer ? 1 : 0);
+            g_policeBikeVehicleHandle = -1;
+            g_policeBikeOfficerHandle = -1;
+            g_policeBikeLastOrderMs = 0;
+            g_policeBikeTargetValid = false;
+            return;
+        }
+
+        // Do not hand the motorcycle to the cruiser controller. Keep its rider
+        // mounted and independently follow the player's current road position.
+        const int occupiedVehicle = GetPedVehicleHandle(g_policeBikeOfficerHandle);
+        if (occupiedVehicle != g_policeBikeVehicleHandle)
+        {
+            if (occupiedVehicle >= 0)
+                return;
+            if (g_policeBikeLastOrderMs &&
+                !policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 8000))
+                return;
+            WriteLog("WARN", "Motor Division officer is no longer driving the assigned HPV-1000. officer=%d bike=%d occupied_vehicle=%d.",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle, occupiedVehicle);
+            return;
+        }
+
+        Vec3 bikePosition{};
+        ScriptCommand(0x00AA).I(g_policeBikeVehicleHandle)
+            .Out(reinterpret_cast<int32_t*>(&bikePosition.x))
+            .Out(reinterpret_cast<int32_t*>(&bikePosition.y))
+            .Out(reinterpret_cast<int32_t*>(&bikePosition.z)).Run();
+        const Vec3 playerPosition = PedPosition(player);
+        const float distanceSquared = DistanceSquared(bikePosition, playerPosition);
+        if (distanceSquared <= policeai::kMotorcycleBackupFollowStopDistance *
+            policeai::kMotorcycleBackupFollowStopDistance)
+        {
+            if (!g_policeBikeLastOrderMs ||
+                policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 3000))
+            {
+                ScriptCommand(0x00A9).I(g_policeBikeVehicleHandle).Run();
+                g_policeBikeLastOrderMs = now;
+                g_policeBikeTargetValid = false;
+            }
+            return;
+        }
+
+        const float playerHeading = *(float*)((uint8_t*)player + 0x6C4) * 0.0174532925f;
+        const float trailingDistance = 22.0f;
+        const Vec3 desiredTarget{
+            playerPosition.x + std::sin(playerHeading) * trailingDistance,
+            playerPosition.y - std::cos(playerHeading) * trailingDistance,
+            playerPosition.z
+        };
+        Vec3 roadTarget{};
+        if (!FindSafeVehicleRoadTarget(desiredTarget, roadTarget) &&
+            !FindFlexibleBackupRoadTarget(bikePosition, playerPosition, roadTarget))
+            return;
+
+        const bool targetMoved = !g_policeBikeTargetValid ||
+            DistanceSquared(roadTarget, g_policeBikeLastTarget) >= 12.0f * 12.0f;
+        const bool orderDue = !g_policeBikeLastOrderMs ||
+            policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 4500);
+        if (targetMoved || orderDue)
+        {
+            ScriptCommand(0x05D1)
+                .I(g_policeBikeOfficerHandle).I(g_policeBikeVehicleHandle)
+                .F(roadTarget.x).F(roadTarget.y).F(roadTarget.z)
+                .F(20.0f).I(0).I(kPoliceBikeModel)
+                .I(policeai::kEmergencyDrivingStyle).Run();
+            g_policeBikeLastTarget = roadTarget;
+            g_policeBikeTargetValid = true;
+            g_policeBikeLastOrderMs = now;
+            WriteLog("INFO", "Motor Division HPV-1000 following player on GTA road paths. officer=%d bike=%d distance=%.1f target=(%.1f,%.1f,%.1f).",
+                g_policeBikeOfficerHandle, g_policeBikeVehicleHandle,
+                std::sqrt(distanceSquared), roadTarget.x, roadTarget.y, roadTarget.z);
+        }
+    }
+
 
     bool GetWaterHeightAtCoords(float x, float y, float& waterHeight)
     {
@@ -6822,6 +7014,7 @@ namespace
         if (!player)
             return;
         UpdatePoliceBikeBackup(player, now);
+        UpdatePoliceBikeEscort(player, now);
         if (g_backupOnFootFallbackActive)
         {
             bool livingFallbackOfficer = false;
