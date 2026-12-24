@@ -236,7 +236,7 @@ jobs:
           assert "ScriptCommand(0x01B9)" not in driveby, "Passenger drive-by must not switch agency weapons"
           assert "ScriptCommand(0x01B2)" not in driveby, "Passenger drive-by must not grant Micro SMGs"
           assert "ScriptCommand(0x0555)" not in driveby, "Passenger drive-by must not remove agency weapons"
-          assert "ShouldPreserveAssignedPassengerWeapon" in driveby
+          assert "ShouldIssuePassengerDriveByWithAssignedWeapon" in driveby
           assert "state.originalWeapon" in driveby
           assert "temporaryMicroSmgGranted" not in driveby, "Drive-by must not manage temporary weapon grants"
           assert "GrantBackupAgencyLoadout" not in driveby, "Drive-by controller must not repeatedly stack agency weapons"
