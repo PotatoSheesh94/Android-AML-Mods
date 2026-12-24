@@ -2433,6 +2433,8 @@ namespace
             DismissAirSupportBackup(player, NowMs());
         DeleteConvoyCruisers();
         g_backupRequestQueue.clear();
+        g_policeBikeBackupPending = false;
+        g_policeBikeModelRequestAtMs = 0;
         g_lastBackupRequestAtMs = 0;
         g_swatTeamActive = false;
         if (g_swatPoliceIgnorePlayerActive)
@@ -6496,9 +6498,9 @@ namespace
         g_officers.push_back(officerHandle);
         g_backupOfficerHandles.push_back(officerHandle);
         g_convoyCruisers.push_back({officerHandle, bikeHandle, kPoliceBikeModel,
-            g_convoyNextFormationSlot++, now, {}, false, false, false});
+            g_convoyNextFormationSlot++, now, {}, false, false, true});
         g_convoyModeActive = true;
-        g_convoyForceAll = true;
+        g_convoyForceAll = false;
         g_convoyNextSpawnAtMs = now;
         g_convoyPoolWarning = false;
         SetMode(OfficerMode::Follow);
