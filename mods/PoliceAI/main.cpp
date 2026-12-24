@@ -3384,7 +3384,8 @@ namespace
                 if (!officer || officer == protectedPlayer ||
                     !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                    ScriptCommand(0x0118).I(officerHandle).Run())
+                    ScriptCommand(0x0118).I(officerHandle).Run() ||
+                    !policeai::ShouldIssuePassengerDriveByWithAssignedWeapon())
                     continue;
 
                 const int officerVehicleHandle = GetPedVehicleHandle(officerHandle);
