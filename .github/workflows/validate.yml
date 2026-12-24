@@ -178,7 +178,7 @@ jobs:
           ! grep -Fq '_ZN16CAccidentManager11GetInstanceEv' mods/PoliceAI/main.cpp
           grep -Fq 'CAccidentManager' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x04ED).S("MEDIC")' mods/PoliceAI/main.cpp
-          grep -Fq 'kNpcReviveMaximumDistance = 1.0f' mods/PoliceAI/include/backup_request_policy.h
+          grep -Fq 'kNpcReviveMaximumDistance = 3.0f' mods/PoliceAI/include/backup_request_policy.h
           grep -Fq 'IsNpcReviveCandidate' mods/PoliceAI/tests/ride_along_timing_test.cpp
           grep -Fq 'UpdateNpcRevive(player, NowMs())' mods/PoliceAI/main.cpp
           python3 - <<'PY'
