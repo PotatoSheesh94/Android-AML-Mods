@@ -1,3 +1,11 @@
+## Police AI 0.9.96: coordinated multi-target combat
+
+- Defensive combat now builds a board of up to four distinct nearby hostile NPCs for each protected player or attacked backup officer. Targets must pass the existing hostile, active-task, damage-attribution, ped-handle, interior, and player/friendly safety checks.
+- Officers are distributed across the target board in stable squad order. When there are more officers than hostiles, multiple officers reinforce each target evenly. When several enemies are shooting at the team, the squad can engage several of them at the same time instead of concentrating every officer on one suspect.
+- Each target is revalidated during combat. Dead, streamed-out, stale, or no-longer-hostile targets are removed and replaced with another eligible threat. Targets already reserved by another connected player's squad are not double-claimed during selection.
+- The response continues using GTA's bounded native TASK_SHOOT_AT_CHAR task and the existing agency weapons. This does not change LAPD, SWAT, FBI, or military loadouts, and it does not enable indiscriminate attacks on nearby NPCs.
+- Added regression tests for stable, balanced officer-to-target distribution. CI validates ARM64, ARMv7, and host-side policy logic. Live GTA SA Android 2.11.311 and SA:COOP firefight testing is still required.
+
 ## Police AI 0.9.95: threat-aware combat target selection
 
 - Defensive target selection now scores threats instead of always choosing the closest eligible NPC. Active gunfire, active fighting/aiming at a protected player, confirmed damage, firearm class, hostile vehicle occupants, and distance all contribute to the score.
