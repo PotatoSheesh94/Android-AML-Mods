@@ -107,7 +107,14 @@ jobs:
           grep -Fq '29, 30' mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           grep -Fq '_ZN25CTaskComplexTreatAccidentC1EP9CAccident' mods/PoliceAI/main.cpp
           grep -Fq 'using TreatAccidentTaskConstructorFn = void (*)(void*, void*)' mods/PoliceAI/main.cpp
-          grep -Fq 'GetNearestFreeAccidentExceptThisOne' mods/PoliceAI/main.cpp
+          grep -Fq '"_Z18GetAccidentManagerv"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN16CAccidentManager14ReportAccidentEP4CPed"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN16CAccidentManager35GetNearestFreeAccidentExceptThisOneERK7CVectorP9CAccidentb"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZNK12CTaskManager14FindTaskByTypeEii"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN12CTaskManager7SetTaskEP5CTaskib"' mods/PoliceAI/main.cpp
+          grep -Fq '"_ZN25CTaskComplexTreatAccidentC1EP9CAccident"' mods/PoliceAI/main.cpp
+          ! grep -Fq 'ChangeTaskInSlot' mods/PoliceAI/main.cpp
+          ! grep -Fq '_ZN16CAccidentManager11GetInstanceEv' mods/PoliceAI/main.cpp
           grep -Fq 'CAccidentManager' mods/PoliceAI/main.cpp
           grep -Fq 'ScriptCommand(0x04ED).S("MEDIC")' mods/PoliceAI/main.cpp
           grep -Fq 'kNpcReviveMaximumDistance = 1.0f' mods/PoliceAI/include/backup_request_policy.h
@@ -129,7 +136,8 @@ jobs:
           assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
           assert "if (!g_treatAccidentTaskConstructor(task, g_npcReviveAccident))" not in source, "Do not inspect a constructor return register as a success pointer"
           assert "g_accidentManagerReportAccident" in source, "Use GTA's native accident registration"
-          assert "g_taskManagerChangeTaskInSlot" in source, "Install the native task through the verified task manager"
+          assert "g_taskManagerSetTask(taskManager, task, kPrimaryTaskSlot, false)" in source, "Install the native task through GTA's verified SetTask API"
+          assert "g_taskManagerChangeTaskInSlot" not in source, "Do not call a nonexistent task-manager export"
           assert "g_taskManagerFindTaskByType" in source, "Monitor the CPR task in its exact primary task slot"
           assert 'ScriptCommand(0x04ED).S("MEDIC")' in revive, "Load GTA's original MEDIC CPR animation block"
           assert "SetCharHealth" not in revive and "SET_CHAR_HEALTH" not in revive, "Do not fake revival by directly changing health"
