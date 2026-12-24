@@ -8,7 +8,7 @@ namespace policeai
 
     inline bool IsBackupOfficerBlipModel(int model) noexcept
     {
-        return model == 280 || model == 281 || model == 282 || model == 285 || model == 286 || model == 287;
+        return model == 280 || model == 281 || model == 282 || model == 283 || model == 284 || model == 285 || model == 286 || model == 287;
     }
 
 }
