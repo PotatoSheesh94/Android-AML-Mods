@@ -270,6 +270,12 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'ShouldEngagePreemptiveThreat' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'CombatThreatPriorityScore' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'IsRangedCombatWeapon' mods/PoliceAI/include/officer_combat_policy.h
+          grep -Fq 'GetPedCurrentWeaponType(handle)' mods/PoliceAI/main.cpp
+          grep -Fq 'GetPedCurrentWeaponType(candidateHandle)' mods/PoliceAI/main.cpp
+          grep -Fq 'claimedTargets' mods/PoliceAI/main.cpp
+          grep -Fq 'claimedThreats' mods/PoliceAI/main.cpp
           grep -Fq 'SCM 07E8 is SET_ACQUAINTANCE' mods/PoliceAI/main.cpp
           grep -Fq 'CollectProtectedPlayerHandles(player)' mods/PoliceAI/main.cpp
           grep -Fq 'GetSharedSquadOfficerHandles' mods/PoliceAI/main.cpp
@@ -457,7 +463,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.94' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.95' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -1061,7 +1067,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.94" in source, "Police AI version must be 0.9.94"
+          assert "0.9.95" in source, "Police AI version must be 0.9.95"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]
