@@ -1,13 +1,12 @@
-## Police AI 0.9.92: adaptive escort driving and open-ground shortcuts
+## Police AI 0.9.93: adaptive off-route escort following
 
-- Escort convoy cruisers now use a hybrid route policy. Longer approaches still use validated GTA car-path nodes, while nearby formation targets can use the actual player-trail position when the target is within 28 metres and within 3.5 metres of the vehicle's elevation.
-- This allows drivers to use accessible open ground, driveways, and short cut-throughs near the player instead of remaining strictly bound to road nodes. Native GTA car-driving tasks still handle the approach and traffic avoidance.
-- Close-range direct approaches retain the existing progress monitor. If a vehicle stalls, the controller falls back to an alternate GTA road node and reduces speed. If no safe alternate exists, it holds instead of repeatedly pushing into an obstruction.
-- Parking and long-distance dispatch continue to prefer validated road nodes. Remote-player vehicles remain under their owners' control.
-- Added regression tests for the direct-target distance and elevation limits alongside the existing route and stall-recovery tests.
-- Requires live GTA SA Android 2.11.311 and SA:COOP testing across open lots, driveways, dense city blocks, hills, bridges, and narrow roads.
-
-
+- Escort convoy cruisers use validated GTA car-path nodes for longer approaches, but can approach nearby formation points directly over same-level open ground.
+- If the player is on a different street, has turned around, or is following a road away from the original formation slot, the convoy searches a wider area around the player's current position for a better road approach instead of requiring a node within 22 metres of the slot.
+- Wider-area route selection searches around the player up to a 70-metre node offset. If an approach stalls, convoy recovery searches up to an 88-metre offset for a different road node before holding.
+- Native GTA car-driving tasks still calculate the route between road targets. This lets escorts take connected alternate streets and catch up when the player changes direction, without issuing arbitrary long-distance straight-line destinations through buildings.
+- Close-range direct approaches retain progress monitoring and fall back to alternate road nodes when blocked. Parking and long-distance dispatch remain road-node based. Remote-player-owned vehicles remain untouched.
+- Added regression checks for direct-target bounds, stall recovery, and wider-area road-search limits.
+- Requires live GTA SA Android 2.11.311 and SA:COOP testing, especially when the player drives the wrong way, changes streets, turns around, uses alleys, or moves through open lots.
 ## Police AI 0.9.80: defensive combat and LAPD1 speech repair
 
 - Replaced the passive default-decision-maker fallback in confirmed defensive responses with GTA's native TASK_SHOOT_AT_CHAR opcode 0x0634. The previously crash-associated complex TASK_KILL_CHAR_ON_FOOT opcode 0x05E2 remains disabled.
