@@ -18,18 +18,11 @@ namespace policeai
     constexpr int kSwatSingleMicroSmgSkill = 1;
     constexpr int kBackupWeaponAccuracyPercent = 100;
 
-    // Military soldiers keep their M4-only loadout and therefore cannot
-    // switch to the SMG weapon class for a passenger drive-by.
-    inline bool ShouldUsePassengerDriveByWeapon(bool isMilitarySoldier) noexcept
+    // Passenger drive-by must never alter an officer's agency loadout.
+    // LAPD, SWAT, FBI, and military retain their currently selected weapon.
+    inline bool ShouldIssuePassengerDriveByWithAssignedWeapon() noexcept
     {
-        return !isMilitarySoldier;
-    }
-
-    inline bool ShouldGrantTemporaryDriveByWeapon(
-        int originalWeapon,
-        int driveByWeapon) noexcept
-    {
-        return originalWeapon != driveByWeapon;
+        return true;
     }
 
     // Follow gait uses the target ped's GTA movement_speed value. Native

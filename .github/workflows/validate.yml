@@ -233,11 +233,12 @@ jobs:
           assert "GetPedVehicleHandle(targetHandle) == vehicleHandle" in driveby
           assert "speed < 2.0f" not in driveby, "Passenger defense must also work while stopped"
           assert "ScriptCommand(0x0713)" in driveby
-          assert "ScriptCommand(0x01B9)" in driveby
-          assert "state.originalWeapon" in driveby
-          assert "ShouldUsePassengerDriveByWeapon" in driveby, "Military soldiers must retain their M4-only loadout"
-          assert "temporaryMicroSmgGranted" in driveby, "Drive-by weapon additions must be tracked as temporary"
-          assert 'ScriptCommand(0x0555).I(state.officerHandle)' in driveby, "Temporary Micro SMG must be removed after drive-by"
+          assert "ScriptCommand(0x01B9)" not in driveby, "Passenger drive-by must not switch agency weapons"
+          assert "ScriptCommand(0x01B2)" not in driveby, "Passenger drive-by must not grant Micro SMGs"
+          assert "ScriptCommand(0x0555)" not in driveby, "Passenger drive-by must not remove agency weapons"
+          assert "ShouldIssuePassengerDriveByWithAssignedWeapon" in driveby
+          assert "newState.originalWeapon" in driveby
+          assert "temporaryMicroSmgGranted" not in driveby, "Drive-by must not manage temporary weapon grants"
           assert "GrantBackupAgencyLoadout" not in driveby, "Drive-by controller must not repeatedly stack agency weapons"
           print("Police AI passenger drive-by safety contract passed.")
           PY
@@ -413,7 +414,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.89' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.90' mods/PoliceAI/main.cpp
           grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
@@ -1017,7 +1018,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.89" in source, "Police AI version must be 0.9.89"
+          assert "0.9.90" in source, "Police AI version must be 0.9.90"
           voice_start = source.index("bool SayLAPD1PoliceContext")
           voice_end = source.index("void UpdateLAPD1Voice", voice_start)
           voice = source[voice_start:voice_end]

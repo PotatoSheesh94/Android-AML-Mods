@@ -46,7 +46,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.89, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.90, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -185,7 +185,6 @@ namespace
         int targetHandle = -1;
         int originalWeapon = -1;
         uint64_t lastOrderMs = 0;
-        bool temporaryMicroSmgGranted = false;
     };
     std::vector<PassengerDriveByState> g_passengerDriveByStates;
 
@@ -3385,14 +3384,8 @@ namespace
                 if (!officer || officer == protectedPlayer ||
                     !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
                     *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-                    ScriptCommand(0x0118).I(officerHandle).Run())
-                    continue;
-
-                const int officerModelId = *(int16_t*)((uint8_t*)officer + kPedModel);
-                // Military soldiers are M4-only. Their rifle is not a valid
-                // GTA passenger drive-by weapon, so never replace it with an SMG.
-                if (!policeai::ShouldUsePassengerDriveByWeapon(
-                        officerModelId == kMilitarySoldierModel))
+                    ScriptCommand(0x0118).I(officerHandle).Run() ||
+                    !policeai::ShouldIssuePassengerDriveByWithAssignedWeapon())
                     continue;
 
                 const int officerVehicleHandle = GetPedVehicleHandle(officerHandle);
@@ -3418,17 +3411,8 @@ namespace
                     newState.officerHandle = officerHandle;
                     newState.targetHandle = targetHandle;
                     ScriptCommand(0x0470).I(officerHandle).Out(&newState.originalWeapon).Run();
-                    // GTA's native passenger drive-by uses an SMG-class weapon.
-                    // SWAT already carries its single Micro SMG. Other eligible
-                    // agencies receive a temporary copy that is removed later.
-                    newState.temporaryMicroSmgGranted =
-                        policeai::ShouldGrantTemporaryDriveByWeapon(
-                            newState.originalWeapon, kMicroSmgWeaponType);
-                    if (newState.temporaryMicroSmgGranted)
-                        ScriptCommand(0x01B2).I(officerHandle)
-                            .I(kMicroSmgWeaponType).I(9999).Run();
-                    ScriptCommand(0x01B9).I(officerHandle)
-                        .I(kMicroSmgWeaponType).Run();
+                    // Preserve the officer's current agency weapon. Passenger
+                    // drive-by must not grant or select a Micro SMG.
                     g_passengerDriveByStates.push_back(newState);
                     state = g_passengerDriveByStates.end() - 1;
                     WriteLog("INFO", "Proactive passenger drive-by armed. officer=%d player=%d vehicle=%d target=%d original_weapon=%d.",
@@ -3465,12 +3449,6 @@ namespace
                 if (occupiedVehicle >= 0 &&
                     GetVehicleDriverHandle(occupiedVehicle) != state.officerHandle)
                     ScriptCommand(0x0687).I(state.officerHandle).Run();
-                if (state.temporaryMicroSmgGranted)
-                    ScriptCommand(0x0555).I(state.officerHandle)
-                        .I(kMicroSmgWeaponType).Run();
-                if (state.originalWeapon >= 0)
-                    ScriptCommand(0x01B9).I(state.officerHandle)
-                        .I(state.originalWeapon).Run();
             }
             g_passengerDriveByStates.erase(g_passengerDriveByStates.begin() + i);
         }

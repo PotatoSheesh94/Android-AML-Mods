@@ -1,12 +1,11 @@
-## Police AI 0.9.89: M4-only Military and single Micro SMG SWAT loadouts
+## Police AI 0.9.90: preserve agency weapons during passenger drive-bys
 
-- Military soldier backups now have a strict M4-only loadout. The setup removes every other weapon type from the managed soldier before granting and selecting the M4, preventing model-default Micro SMGs or other weapons from remaining in their inventory.
-- Military soldiers are excluded from passenger drive-by weapon substitution. They remain M4-only while seated in the player's vehicle and do not receive a Micro SMG.
-- SWAT officers receive one Micro SMG. Their weapon skill is set to Gangster instead of Hitman, because Hitman enables dual wield for the Micro SMG. The separate native weapon-accuracy command remains set to 100, and shooting rate remains 100.
-- Passenger drive-by temporary weapons are tracked explicitly. When a non-military officer needs a Micro SMG for the native drive-by task, it is removed when the task ends and the officer's original weapon is restored. SWAT officers already have their single Micro SMG and are not granted another copy.
-- Removed repeated SWAT weapon grants from follow and protection refresh paths. Those paths now select the existing weapon and reapply the combat profile without stacking additional grants.
-- Regression tests and CI source contracts verify M4-only military policy, SWAT single-weapon skill, 100% accuracy, and temporary drive-by weapon cleanup.
-- This source/build correction still requires live GTA SA Android 2.11.311 and SA:COOP testing.
+- Backup officers now keep their own assigned weapon while performing passenger drive-bys. The controller no longer grants, selects, removes, or restores a Micro SMG as part of the drive-by sequence.
+- LAPD officers retain their Colt .45, SWAT officers retain their single Micro SMG, FBI officers retain their MP5, and military soldiers retain their M4-only loadout.
+- Native GTA passenger drive-by tasks are still used against confirmed or actively targeting hostile NPCs. The task is issued without changing the officer's current weapon.
+- Added regression coverage and CI source checks to ensure passenger drive-by code never changes an officer's weapon inventory or selection.
+- This source/build correction still requires live GTA SA Android 2.11.311 and SA:COOP testing to verify native drive-by behavior with each agency weapon.
+
 
 ## Police AI 0.9.80: defensive combat and LAPD1 speech repair
 
