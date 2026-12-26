@@ -1,4 +1,6 @@
-## Police AI 0.9.118: arrival and multiplayer squad fixes
+## Police AI 0.9.119: arrival and multiplayer squad fixes
+
+**0.9.119:** in SA:COOP, backup now also responds to NPCs aiming a gun toward, or brawling beside, a remote player.
 
 **0.9.118 driving:** escorts and response cruisers ignore cars outside their lane, flow with traffic ahead, creep so they can steer around a long blockage, brake for sharp turns and refresh the follow route sooner while you move.
 

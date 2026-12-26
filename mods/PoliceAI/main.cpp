@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.118, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.119, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2141,6 +2141,42 @@ namespace
         return nearestHandle;
     }
 
+    // SA:COOP applies a friend's damage only on the friend's phone, so this
+    // game never sees who hurt them, and a copied gunman does not always
+    // carry their ped as its task target. Also treat an NPC that is aiming a
+    // gun their way, or brawling right beside them, as their attacker.
+    bool IsPedAttackingToward(void* attacker, void* protectedTarget)
+    {
+#if defined(__aarch64__)
+        if (!attacker || !protectedTarget || !IsSaCoopPlayerCopy(protectedTarget))
+            return false;
+        // Grove Street allies may be shooting past the player at enemies.
+        const int model = *(int16_t*)((uint8_t*)attacker + kPedModel);
+        if (model >= 105 && model <= 107)
+            return false;
+        void* intelligence = *reinterpret_cast<void**>((uint8_t*)attacker + 0x538);
+        if (!intelligence)
+            return false;
+        const Vec3 from = PedPosition(attacker);
+        const Vec3 to = PedPosition(protectedTarget);
+        const float dx = to.x - from.x, dy = to.y - from.y;
+        const float distance = std::sqrt(dx * dx + dy * dy);
+        if (std::fabs(to.z - from.z) > 15.0f)
+            return false;
+        if (distance <= 2.5f && g_pedGetTaskFighting && g_pedGetTaskFighting(intelligence))
+            return true;
+        if (distance > 45.0f || distance < 0.5f || IsInVehicle(attacker) ||
+            !g_pedGetTaskUseGun || !g_pedGetTaskUseGun(intelligence))
+            return false;
+        const float heading = *(float*)((uint8_t*)attacker + 0x6C4);
+        return (-std::sin(heading) * dx + std::cos(heading) * dy) / distance >= 0.93f;
+#else
+        (void)attacker;
+        (void)protectedTarget;
+        return false;
+#endif
+    }
+
     int FindNearestTaskTargetingPed(
         void* protectedTarget,
         float maxDistance,
@@ -2180,7 +2216,8 @@ namespace
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area)
                 continue;
             const bool allowVehicle = IsInVehicle(candidate);
-            const bool activelyTargeting = IsPedTaskTargetingPed(candidate, protectedTarget);
+            const bool activelyTargeting = IsPedTaskTargetingPed(candidate, protectedTarget) ||
+                IsPedAttackingToward(candidate, protectedTarget);
             if (!GetAttackerByHandle(candidateHandle, protectedTarget, allowVehicle) ||
                 !policeai::ShouldEngagePreemptiveThreat(false, activelyTargeting))
                 continue;
@@ -10011,7 +10048,8 @@ namespace
                                 ScriptCommand(0x051B).I(victimHandle).I(g_protectVehicleHandle).Run();
                         damageStillAttributed = damageStillAttributed ||
                             IsPedTaskTargetingPed(attacker, victimPed) ||
-                            IsPedTaskTargetingPed(attacker, protectedPed);
+                            IsPedTaskTargetingPed(attacker, protectedPed) ||
+                            IsPedAttackingToward(attacker, protectedPed);
                         const int modelId = attacker
                             ? *(int16_t*)((uint8_t*)attacker + kPedModel) : -1;
                         const bool nearbyRivalGangThreat = attacker &&
