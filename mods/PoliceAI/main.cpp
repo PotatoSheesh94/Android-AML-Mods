@@ -1942,7 +1942,6 @@ namespace
     bool IsInVehicle(void* ped);
     int GetVehicleDriverHandle(int vehicleHandle);
     int GetPedVehicleHandle(int pedHandle);
-    auto IsPedTaskTargetingPed(void* attacker, void* protectedTarget) -> bool;
 
     int GetPedCurrentWeaponType(int pedHandle)
     {
