@@ -1,4 +1,6 @@
-## Police AI 0.9.119: arrival and multiplayer squad fixes
+## Police AI 0.9.120: arrival and multiplayer squad fixes
+
+**0.9.120:** backup officers hurt by a local or remote player drop any attack on them and re-check shortly after.
 
 **0.9.119:** in SA:COOP, backup now also responds to NPCs aiming a gun toward, or brawling beside, a remote player.
 

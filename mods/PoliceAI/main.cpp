@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.119, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.120, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -545,6 +545,8 @@ namespace
     bool g_backupArrivalHandled = false;
     int g_suspectHandle = -1;
     std::vector<SharedProtectionAssignment> g_sharedProtectionAssignments;
+    struct ProvokedOfficer { int handle; uint64_t hitAtMs; int passes; };
+    std::vector<ProvokedOfficer> g_provokedOfficers;
     std::vector<ProtectedPlayerVehicle> g_protectedPlayerVehicles;
     std::vector<int> g_collisionResponseClearedHandles;
     std::vector<SharedPlayerRideAlongState> g_sharedPlayerRideAlongStates;
@@ -1709,6 +1711,8 @@ namespace
         return players;
     }
 
+    bool IsPedTaskTargetingPed(void* attacker, void* protectedTarget, bool includeAimPoint = true);
+
     int GetPedVehicleHandle(int pedHandle);
 
     // Remember vehicles occupied by every local and remote SA:COOP player.
@@ -2031,7 +2035,7 @@ namespace
     // protected player. SA:COOP's Android 2.11.311 ARM64 source verifies the
     // intelligence pointer, GetTaskUseGun accessor, task target offset, and
     // gang drive-by target offset. This is read-only and does not alter tasks.
-    bool IsPedTaskTargetingPed(void* attacker, void* protectedTarget)
+    bool IsPedTaskTargetingPed(void* attacker, void* protectedTarget, bool includeAimPoint)
     {
 #if defined(__aarch64__)
         constexpr int kPedIntelligence = 0x538;
@@ -2065,7 +2069,7 @@ namespace
                 if (*reinterpret_cast<void**>((uint8_t*)gunTask + kTaskUseGunTarget) == protectedTarget)
                     return true;
                 const Vec3 aimPoint = *reinterpret_cast<Vec3*>((uint8_t*)gunTask + kTaskUseGunTargetAt);
-                if (DistanceSquared(aimPoint, PedPosition(protectedTarget)) <=
+                if (includeAimPoint && DistanceSquared(aimPoint, PedPosition(protectedTarget)) <=
                     kAimPointProtectionRadius * kAimPointProtectionRadius)
                     return true;
             }
@@ -2079,7 +2083,7 @@ namespace
                 if (*reinterpret_cast<void**>((uint8_t*)driveByTask + kTaskGangDriveByTarget) == protectedTarget)
                     return true;
                 const Vec3 aimPoint = *reinterpret_cast<Vec3*>((uint8_t*)driveByTask + kTaskGangDriveByTargetAt);
-                if (DistanceSquared(aimPoint, PedPosition(protectedTarget)) <=
+                if (includeAimPoint && DistanceSquared(aimPoint, PedPosition(protectedTarget)) <=
                     kAimPointProtectionRadius * kAimPointProtectionRadius)
                     return true;
             }
@@ -8868,6 +8872,59 @@ namespace
             }
             const bool damagedByProtectedPlayer =
                 SuppressProtectedPlayerDamageResponse(officerHandle, protectedPlayers);
+            // Backup must never fight back against a player. GTA can create
+            // the retaliation task just after the first cleanup, so check
+            // again shortly after a hit and whenever an officer's task is
+            // locked on to a player.
+            auto provoked = std::find_if(g_provokedOfficers.begin(), g_provokedOfficers.end(),
+                [officerHandle](const ProvokedOfficer& item) { return item.handle == officerHandle; });
+            if (damagedByProtectedPlayer)
+            {
+                if (provoked == g_provokedOfficers.end())
+                    provoked = g_provokedOfficers.insert(provoked, {officerHandle, now, 0});
+                else
+                    *provoked = {officerHandle, now, 0};
+            }
+            bool lockedOnPlayer = false;
+            for (int protectedHandle : protectedPlayers)
+            {
+                void* protectedPed = g_getPed ? g_getPed(protectedHandle) : nullptr;
+                void* lockedOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+                if (protectedPed && lockedOfficer &&
+                    IsPedTaskTargetingPed(lockedOfficer, protectedPed, false))
+                    lockedOnPlayer = true;
+            }
+            bool followUpDue = false;
+            if (provoked != g_provokedOfficers.end() && provoked->passes < 2 &&
+                now - provoked->hitAtMs >= (provoked->passes == 0 ? 400u : 1500u))
+            {
+                ++provoked->passes;
+                followUpDue = true;
+            }
+            void* angryOfficer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if ((lockedOnPlayer || followUpDue) && angryOfficer && !IsInVehicle(angryOfficer))
+            {
+                ScriptCommand(0x0792).I(officerHandle).Run(); // CLEAR_CHAR_TASKS_IMMEDIATELY
+                ScriptCommand(0x054E).I(officerHandle).Run();
+                ScriptCommand(0x0467).I(officerHandle).Run();
+                SetBackupOfficerFriendlyPlayerRelationships(officerHandle);
+                g_followFootstepsIssuedHandles.erase(std::remove(g_followFootstepsIssuedHandles.begin(),
+                    g_followFootstepsIssuedHandles.end(), officerHandle), g_followFootstepsIssuedHandles.end());
+                ForgetFollowMovementState(officerHandle);
+                const auto issued = std::find(g_protectTaskIssuedHandles.begin(),
+                    g_protectTaskIssuedHandles.end(), officerHandle);
+                if (issued != g_protectTaskIssuedHandles.end())
+                {
+                    const size_t index = static_cast<size_t>(issued - g_protectTaskIssuedHandles.begin());
+                    if (index < g_protectTaskIssuedAtMs.size())
+                        g_protectTaskIssuedAtMs.erase(g_protectTaskIssuedAtMs.begin() + index);
+                    g_protectTaskIssuedHandles.erase(issued);
+                }
+                const int squadPlayer = GetSharedSquadPlayerHandle(officerHandle);
+                if (g_mode == OfficerMode::Follow)
+                    IssueAdaptiveFollowOrder(officerHandle,
+                        squadPlayer >= 0 ? squadPlayer : g_getPedRef(player), now);
+            }
             if (!damagedByProtectedPlayer && !targetingProtectedPlayer)
                 continue;
 
