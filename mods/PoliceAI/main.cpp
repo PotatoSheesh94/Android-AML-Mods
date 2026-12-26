@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.120, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.121, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2410,7 +2410,11 @@ namespace
     }
 
 
-    void GoTo(int officer, const Vec3& target, int movement = 4, int duration = 1800)
+    // A timed GTA go-to order teleports the ped onto its target when the time
+    // runs out. A time of -2 starts no timer.
+    constexpr int kNeverWarpTaskTime = -2;
+
+    void GoTo(int officer, const Vec3& target, int movement = 4, int duration = kNeverWarpTaskTime)
     {
         if (officer < 0 || !g_getPed)
             return;
@@ -2562,12 +2566,22 @@ namespace
             elapsed < policeai::kFollowBurstTaskDurationMs)
             return true;
 
+        // Stop beside the player, never on the spot they are standing on.
+        Vec3 goal = targetPosition;
+        if (distance > 0.1f)
+        {
+            const float backX = (officerPosition.x - targetPosition.x) / distance;
+            const float backY = (officerPosition.y - targetPosition.y) / distance;
+            const float side = (officerHandle >> 8) % 2 == 0 ? 1.5f : -1.5f;
+            goal.x += backX * 1.8f - backY * side;
+            goal.y += backY * 1.8f + backX * side;
+        }
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
         const int moveMode = static_cast<int>(desiredMode);
         const bool issued = ScriptCommand(0x05F5)
             .I(officerHandle)
-            .F(targetPosition.x).F(targetPosition.y).F(targetPosition.z)
-            .I(moveMode).I(static_cast<int>(policeai::kFollowBurstTaskDurationMs)).Run();
+            .F(goal.x).F(goal.y).F(goal.z)
+            .I(moveMode).I(kNeverWarpTaskTime).Run();
         if (!issued || g_suppressedTaskCommandCount != suppressedBefore)
             return false;
 
@@ -10016,7 +10030,7 @@ namespace
                         anchor.y + std::sin(angle) * 4.5f, anchor.z};
                     if (DistanceSquared(PedPosition(officer), target) > 2.25f)
                     {
-                        GoTo(handle, target, 4, 2200);
+                        GoTo(handle, target, 4);
                         g_guardAnimated.erase(std::remove(g_guardAnimated.begin(), g_guardAnimated.end(), handle), g_guardAnimated.end());
                     }
                     else if (std::find(g_guardAnimated.begin(), g_guardAnimated.end(), handle) == g_guardAnimated.end())

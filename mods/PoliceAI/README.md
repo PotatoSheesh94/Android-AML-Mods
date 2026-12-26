@@ -1,4 +1,6 @@
-## Police AI 0.9.120: arrival and multiplayer squad fixes
+## Police AI 0.9.121: arrival and multiplayer squad fixes
+
+**0.9.121:** following officers no longer jump onto a player when a movement order times out; they run there and stop beside the player.
 
 **0.9.120:** backup officers hurt by a local or remote player drop any attack on them and re-check shortly after.
 
