@@ -8905,8 +8905,6 @@ namespace
             if ((lockedOnPlayer || followUpDue) && angryOfficer && !IsInVehicle(angryOfficer))
             {
                 ScriptCommand(0x0792).I(officerHandle).Run(); // CLEAR_CHAR_TASKS_IMMEDIATELY
-                ScriptCommand(0x054E).I(officerHandle).Run();
-                ScriptCommand(0x0467).I(officerHandle).Run();
                 SetBackupOfficerFriendlyPlayerRelationships(officerHandle);
                 g_followFootstepsIssuedHandles.erase(std::remove(g_followFootstepsIssuedHandles.begin(),
                     g_followFootstepsIssuedHandles.end(), officerHandle), g_followFootstepsIssuedHandles.end());
