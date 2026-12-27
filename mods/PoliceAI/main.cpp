@@ -3096,7 +3096,7 @@ namespace
             }
             g_backupArrivalExitIssuedHandles.clear();
             if (needsImmediateExit)
-                WriteLog("WARN", "Normal cruiser exit task did not clear every occupied seat. Escalating remaining officers to TASK_LEAVE_CAR_IMMEDIATELY.");
+                WriteLog("WARN", "Retrying backup disembarkation for officers still seated. Normal TASK_LEAVE_CAR did not clear every occupied seat, escalating remaining officers to TASK_LEAVE_CAR_IMMEDIATELY.");
             g_backupNextExitTaskAtMs = now + 4500;
         }
 
