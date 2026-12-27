@@ -1,3 +1,7 @@
+## Police AI 0.9.126: reliable cruiser crew disembarkation
+
+**0.9.126:** backup cruiser occupants now receive GTA's vehicle-specific `TASK_LEAVE_CAR` command with their exact response vehicle handle. This matches the native exit task already used successfully by Motor Division and avoids relying on the less reliable `TASK_LEAVE_ANY_CAR` command for cruiser passengers. The guarded validity, health, vehicle ownership checks and timed retry remain in place. Regression validation checks the exact task opcode and vehicle argument. In-game verification is still required.
+
 ## Police AI 0.9.124: arrival and multiplayer squad fixes
 
 **0.9.124:** playing as LAPD1 now uses the normal player walk and run animations, to stop the snap when starting to move.
