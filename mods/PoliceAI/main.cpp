@@ -30,6 +30,7 @@
 #include "include/scripted_task_guard.h"
 #include "include/shared_squad_lifecycle.h"
 #include "include/npc_revive_ownership_policy.h"
+#include "include/player_police_identity_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -48,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.126, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.127, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -555,6 +556,8 @@ namespace
     size_t g_sharedSquadNextAssignmentStartIndex = 0;
     int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
+    uint64_t g_lastPlayerPoliceIdentityRefreshMs = 0;
+    bool g_playerPoliceIdentityLogged = false;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastFollowRecoveryMs = 0;
     uint64_t g_lastPlayerMissingMs = 0;
@@ -11879,6 +11882,33 @@ namespace
     }
 #endif
 
+    // Keep the local player recognized through GTA's normal ped-type
+    // relationship matrix even when the Police AI backup controller is off.
+    // This changes only standard ambient ped types, never mission ped groups.
+    void UpdatePlayerPoliceIdentity(void* player, uint64_t now)
+    {
+        if (!policeai::ShouldRefreshPlayerPoliceIdentity(
+                player != nullptr, g_processOneCommand != nullptr,
+                now, g_lastPlayerPoliceIdentityRefreshMs))
+            return;
+
+        for (int pedType = 4; pedType <= 23; ++pedType)
+        {
+            const int relationship = policeai::GetPlayerPoliceIdentityRelationship(pedType);
+            if (relationship == static_cast<int>(policeai::PlayerPoliceRelationship::None))
+                continue;
+            // 0746: SET_ACQUAINTANCE relationship of pedType toward PLAYER1.
+            ScriptCommand(0x0746).I(relationship).I(pedType).I(0).Run();
+        }
+
+        g_lastPlayerPoliceIdentityRefreshMs = now;
+        if (!g_playerPoliceIdentityLogged)
+        {
+            WriteLog("INFO", "Always-on player police identity active: ambient cops respect PLAYER1, gangs/criminals hate PLAYER1, civilians and emergency services like PLAYER1. Mission ped groups are unchanged.");
+            g_playerPoliceIdentityLogged = true;
+        }
+    }
+
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
@@ -11888,6 +11918,7 @@ namespace
         g_lastTickMs = now;
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        UpdatePlayerPoliceIdentity(player, now);
         UpdateLAPD1VehiclePresentation(player, now);
 
         // Wanted suppression runs every application tick before SA:COOP's
