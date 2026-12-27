@@ -3073,7 +3073,8 @@ namespace
             bool needsImmediateExit = false;
             for (int handle : g_backupArrivalExitIssuedHandles)
             {
-                if (GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+                if (!policeai::ShouldEscalateBackupVehicleExit(
+                    true, GetPedVehicleHandle(handle) == g_backupVehicleHandle))
                     continue;
                 needsImmediateExit = true;
                 if (std::find(g_backupArrivalImmediateExitHandles.begin(),
