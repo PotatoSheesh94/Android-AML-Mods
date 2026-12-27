@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.124, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.125, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3001,8 +3001,10 @@ namespace
         if (!officer || !policeai::IsCurrentPedHandle(
                 officerHandle, g_getPedRef(officer)) ||
             *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
-            ScriptCommand(0x0118).I(officerHandle).Run() ||
-            GetPedVehicleHandle(officerHandle) != expectedVehicleHandle)
+            !policeai::ShouldIssueBackupVehicleExit(
+                true, true,
+                ScriptCommand(0x0118).I(officerHandle).Run(),
+                GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
             return false;
 
         ScriptCommand exitCommand(0x0633);
