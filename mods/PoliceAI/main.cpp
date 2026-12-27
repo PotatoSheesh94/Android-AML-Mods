@@ -3127,7 +3127,10 @@ namespace
                 }
                 else if (nextStage == policeai::BackupExitTaskStage::LeaveAnyCar)
                 {
-                    g_backupArrivalLeaveAnyCarHandles.push_back(handle);
+                    if (std::find(g_backupArrivalLeaveAnyCarHandles.begin(),
+                        g_backupArrivalLeaveAnyCarHandles.end(), handle) ==
+                        g_backupArrivalLeaveAnyCarHandles.end())
+                        g_backupArrivalLeaveAnyCarHandles.push_back(handle);
                     needsLeaveAnyCar = true;
                 }
             }
