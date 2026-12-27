@@ -1,6 +1,7 @@
 #include "player_police_identity_policy.h"
 
 #include <cassert>
+#include <initializer_list>
 
 int main()
 {
