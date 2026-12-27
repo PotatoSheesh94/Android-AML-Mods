@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.128, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.129, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11988,11 +11988,15 @@ namespace
         void* wantedPlayer = g_findPlayerPed ? g_findPlayerPed(0) : nullptr;
         if (!g_unloading && g_processOneCommand && wantedPlayer)
         {
+            // Enforce a true never-wanted state, not merely a zero minimum.
+            // 01F0 sets the game's global maximum wanted level to zero, while
+            // 01F7 marks PLAYER1 as ignored by cops, including restricted
+            // police-station/garage responses. Reapply after the original game
+            // tick so scripts cannot restore either setting.
+            ScriptCommand(0x01F0).I(0).Run(); // SET_MAX_WANTED_LEVEL_TO 0
+            ScriptCommand(0x01F7).I(0).I(1).Run(); // SET_PLAYER_IGNORED_BY_COPS 1
             ScriptCommand(0x010E).I(0).I(0).Run(); // SET_PLAYER_MINIMUM_WANTED_LEVEL 0
-            int wantedLevel = 0;
-            const bool wantedRead = ScriptCommand(0x01C0).I(0).Out(&wantedLevel).Run();
-            if (!wantedRead || policeai::ShouldClearWantedLevel(wantedLevel))
-                ScriptCommand(0x0110).I(0).Run(); // CLEAR_PLAYER_WANTED_LEVEL
+            ScriptCommand(0x0110).I(0).Run(); // CLEAR_PLAYER_WANTED_LEVEL every tick
             static bool wantedPolicyLogged = false;
             if (!wantedPolicyLogged)
             {
