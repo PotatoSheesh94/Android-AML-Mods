@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.130, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.131, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -405,6 +405,7 @@ namespace
     std::vector<int> g_swatKnownPedHandles;
     std::vector<int> g_backupArrivalExitIssuedHandles;
     std::vector<int> g_backupArrivalImmediateExitHandles;
+    std::vector<int> g_backupArrivalLeaveAnyCarHandles;
     uint64_t g_backupRappelReleaseAtMs = 0;
     uint64_t g_backupNextExitTaskAtMs = 0;
     uint64_t g_backupArrivalHandledAtMs = 0;
@@ -559,6 +560,7 @@ namespace
     int g_protectVehicleHandle = -1;
     uint64_t g_lastTickMs = 0;
     uint64_t g_lastPlayerPoliceIdentityRefreshMs = 0;
+    uint64_t g_lastInteriorPoliceCeasefireMs = 0;
     bool g_playerPoliceIdentityLogged = false;
     uint64_t g_lastOrderMs = 0;
     uint64_t g_lastFollowRecoveryMs = 0;
@@ -2698,6 +2700,7 @@ namespace
         }
         g_backupRappelHandles.clear();
         g_backupArrivalExitIssuedHandles.clear();
+        g_backupArrivalLeaveAnyCarHandles.clear();
         g_backupArrivalImmediateExitHandles.clear();
         g_backupRappelReleaseAtMs = 0;
         g_backupNextExitTaskAtMs = 0;
@@ -2735,6 +2738,7 @@ namespace
         g_backupChoiceDeadlineAtMs = 0;
         g_backupPatrolWanderIssued = false;
         g_backupArrivalExitIssuedHandles.clear();
+        g_backupArrivalLeaveAnyCarHandles.clear();
         g_backupNextExitTaskAtMs = 0;
         g_backupArrivalHandledAtMs = 0;
         g_swatHeliLeaveStartedAtMs = 0;
@@ -3000,7 +3004,8 @@ namespace
     // Issue a native leave-any-car task only after validating both pool handles,
     // the live ped identity, health, and current vehicle ownership. Batch callers
     // are capped at eight officers so one frame cannot flood the SCM task queue.
-    bool IssueGuardedOfficerExit(int officerHandle, int expectedVehicleHandle, uint64_t now, bool immediate = false)
+    bool IssueGuardedOfficerExit(int officerHandle, int expectedVehicleHandle, uint64_t now,
+        bool immediate = false, bool leaveAnyCar = false)
     {
         if (officerHandle < 0 || expectedVehicleHandle < 0 || !g_getPed ||
             !g_getPedRef || !g_getVehicle || !g_getVehicle(expectedVehicleHandle))
@@ -3016,18 +3021,30 @@ namespace
                 GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
             return false;
 
-        // Start with the normal vehicle-specific exit task. If a cruiser
-        // passenger remains seated after the retry window, escalate to GTA's
-        // native TASK_LEAVE_CAR_IMMEDIATELY (0622), which forces the occupant
-        // to leave instead of waiting on the normal door/exit sequence.
-        const uint16_t exitOpcode = immediate ? 0x0622 : 0x05CD;
-        ScriptCommand exitCommand(exitOpcode);
-        exitCommand.I(officerHandle).I(expectedVehicleHandle).Run();
-        const bool issued = exitCommand.WasAccepted();
+        // Escalate in distinct native stages. 05CD uses the normal door exit,
+        // 0622 requests an immediate exit, and 0633 asks GTA to leave any car.
+        // The final fallback deliberately has no vehicle argument, avoiding a
+        // second dependency on the vehicle-specific leave task path.
+        bool issued = false;
+        const char* taskName = "TASK_LEAVE_CAR";
+        if (leaveAnyCar)
+        {
+            ScriptCommand exitCommand(0x0633);
+            exitCommand.I(officerHandle).Run();
+            issued = exitCommand.WasAccepted();
+            taskName = "TASK_LEAVE_ANY_CAR";
+        }
+        else
+        {
+            const uint16_t exitOpcode = immediate ? 0x0622 : 0x05CD;
+            ScriptCommand exitCommand(exitOpcode);
+            exitCommand.I(officerHandle).I(expectedVehicleHandle).Run();
+            issued = exitCommand.WasAccepted();
+            taskName = immediate ? "TASK_LEAVE_CAR_IMMEDIATELY" : "TASK_LEAVE_CAR";
+        }
         if (issued)
             WriteLog("INFO", "Guarded %s issued for backup officer. officer=%d vehicle=%d at_ms=%llu.",
-                immediate ? "TASK_LEAVE_CAR_IMMEDIATELY" : "TASK_LEAVE_CAR",
-                officerHandle, expectedVehicleHandle, (unsigned long long)now);
+                taskName, officerHandle, expectedVehicleHandle, (unsigned long long)now);
         return issued;
     }
 
@@ -3069,36 +3086,56 @@ namespace
         // Drop escalation markers as soon as an officer leaves this response
         // vehicle. This prevents a recycled ped handle inheriting an old
         // immediate-exit state on a later backup call.
-        g_backupArrivalImmediateExitHandles.erase(
-            std::remove_if(g_backupArrivalImmediateExitHandles.begin(),
-                g_backupArrivalImmediateExitHandles.end(),
+        auto eraseDepartedExitHandles = [&](std::vector<int>& handles)
+        {
+            handles.erase(std::remove_if(handles.begin(), handles.end(),
                 [](int handle)
                 {
                     return GetPedVehicleHandle(handle) != g_backupVehicleHandle;
-                }),
-            g_backupArrivalImmediateExitHandles.end());
+                }), handles.end());
+        };
+        eraseDepartedExitHandles(g_backupArrivalImmediateExitHandles);
+        eraseDepartedExitHandles(g_backupArrivalLeaveAnyCarHandles);
 
-        // An accepted SCM task is not proof that GTA completed the exit.
-        // Re-arm officers still seated after a short grace period so a blocked
-        // or dropped leave task cannot strand the whole backup crew forever.
+        // The scripted-task guard suppresses identical leave commands for
+        // three seconds. Retry after that window, not every 1.2 seconds, and
+        // escalate through three different native exit tasks.
         if (!g_backupNextExitTaskAtMs || now >= g_backupNextExitTaskAtMs)
         {
             bool needsImmediateExit = false;
+            bool needsLeaveAnyCar = false;
             for (int handle : g_backupArrivalExitIssuedHandles)
             {
                 if (!policeai::ShouldEscalateBackupVehicleExit(
                     true, GetPedVehicleHandle(handle) == g_backupVehicleHandle))
                     continue;
-                needsImmediateExit = true;
-                if (std::find(g_backupArrivalImmediateExitHandles.begin(),
-                    g_backupArrivalImmediateExitHandles.end(), handle) ==
-                    g_backupArrivalImmediateExitHandles.end())
+                const bool immediateAlreadyIssued =
+                    std::find(g_backupArrivalImmediateExitHandles.begin(),
+                        g_backupArrivalImmediateExitHandles.end(), handle) !=
+                    g_backupArrivalImmediateExitHandles.end();
+                const bool leaveAnyCarAlreadyIssued =
+                    std::find(g_backupArrivalLeaveAnyCarHandles.begin(),
+                        g_backupArrivalLeaveAnyCarHandles.end(), handle) !=
+                    g_backupArrivalLeaveAnyCarHandles.end();
+                const auto nextStage = policeai::NextBackupExitTaskStage(
+                    true, true, immediateAlreadyIssued, leaveAnyCarAlreadyIssued);
+                if (nextStage == policeai::BackupExitTaskStage::Immediate)
+                {
                     g_backupArrivalImmediateExitHandles.push_back(handle);
+                    needsImmediateExit = true;
+                }
+                else if (nextStage == policeai::BackupExitTaskStage::LeaveAnyCar)
+                {
+                    g_backupArrivalLeaveAnyCarHandles.push_back(handle);
+                    needsLeaveAnyCar = true;
+                }
             }
             g_backupArrivalExitIssuedHandles.clear();
-            if (needsImmediateExit)
-                WriteLog("WARN", "Retrying backup disembarkation for officers still seated. Normal TASK_LEAVE_CAR did not clear every occupied seat, escalating remaining officers to TASK_LEAVE_CAR_IMMEDIATELY.");
-            g_backupNextExitTaskAtMs = now + 1200;
+            if (needsLeaveAnyCar)
+                WriteLog("ERROR", "Vehicle-specific cruiser exit tasks failed. Escalating remaining seated officers to native TASK_LEAVE_ANY_CAR.");
+            else if (needsImmediateExit)
+                WriteLog("WARN", "Normal TASK_LEAVE_CAR did not clear every occupied seat. Escalating remaining seated officers to TASK_LEAVE_CAR_IMMEDIATELY.");
+            g_backupNextExitTaskAtMs = now + 3200;
         }
 
         std::size_t issuedThisFrame = 0;
@@ -3117,11 +3154,15 @@ namespace
             if (std::find(g_backupArrivalExitIssuedHandles.begin(),
                 g_backupArrivalExitIssuedHandles.end(), handle) != g_backupArrivalExitIssuedHandles.end())
                 continue;
-            const bool immediateExit =
+            const bool leaveAnyCar =
+                std::find(g_backupArrivalLeaveAnyCarHandles.begin(),
+                    g_backupArrivalLeaveAnyCarHandles.end(), handle) !=
+                g_backupArrivalLeaveAnyCarHandles.end();
+            const bool immediateExit = !leaveAnyCar &&
                 std::find(g_backupArrivalImmediateExitHandles.begin(),
                     g_backupArrivalImmediateExitHandles.end(), handle) !=
                 g_backupArrivalImmediateExitHandles.end();
-            if (!IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit))
+            if (!IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit, leaveAnyCar))
                 continue;
             ++issuedThisFrame;
             g_backupArrivalExitIssuedHandles.push_back(handle);
@@ -6628,6 +6669,7 @@ namespace
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
         g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
         g_backupAgency = BackupAgency::LAPD;
         Toast("Backup is following your vehicle.");
     }
@@ -7371,6 +7413,7 @@ namespace
             g_backupChoiceDeadlineAtMs = 0;
             g_backupNextExitTaskAtMs = 0;
             g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
             ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
             ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
             g_lastBackupOrderMs = now;
@@ -7417,6 +7460,7 @@ namespace
                  now - g_backupNextExitTaskAtMs >= 4500))
             {
                 g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
                 IssueBackupArrivalExitTasks(boat);
                 g_backupNextExitTaskAtMs = now;
                 WriteLog("WARN", "Coast Guard crew exit task refreshed after arrival timeout. boat=%d crew=%zu.",
@@ -7442,6 +7486,7 @@ namespace
                 g_backupArrivalHandled = false;
                 g_backupArrivalHandledAtMs = 0;
                 g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
                 g_backupPassengerSeats.clear();
                 g_backupOfficerHandles.clear();
                 g_backupNextExitTaskAtMs = 0;
@@ -7542,6 +7587,7 @@ namespace
             g_backupChoiceDeadlineAtMs = 0;
             g_backupPatrolWanderIssued = false;
             g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
             g_rideAlongExitIssuedHandles.clear();
         g_rideAlongExitIssuedAtMs.clear();
             g_rideAlongPendingHandles.clear();
@@ -7971,6 +8017,7 @@ namespace
             }
             g_backupRappelHandles.clear();
             g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
             g_backupRappelReleaseAtMs = 0;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
@@ -8019,6 +8066,7 @@ namespace
                 g_backupRappelHandles.clear();
                 g_backupPassengerSeats.clear();
                 g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
                 g_swatHelicopterLeaving = false;
                 g_swatHeliLeaveStartedAtMs = 0;
                 g_swatDeploymentPending = false;
@@ -8162,29 +8210,10 @@ namespace
                         continue;
                     if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
                     {
+                        // Keep the vehicle stationary and let the staged native
+                        // exit tasks finish. Never set a seated ped's coordinates
+                        // as a substitute for a verified vehicle exit.
                         everyoneOut = false;
-                        // The leave task was dropped or blocked for too long.
-                        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
-                        ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
-                        if (!ridingInResponseVehicle &&
-                            g_backupArrivalHandledAtMs && now - g_backupArrivalHandledAtMs > 4000 &&
-                            GetVehicleDriverHandle(g_backupVehicleHandle) != localHandle)
-                        {
-                            Vec3 at{};
-                            ScriptCommand(0x00AA).I(g_backupVehicleHandle)
-                                .Out(reinterpret_cast<int32_t*>(&at.x))
-                                .Out(reinterpret_cast<int32_t*>(&at.y))
-                                .Out(reinterpret_cast<int32_t*>(&at.z)).Run();
-                            const float side = (handle >> 8) % 2 == 0 ? 2.8f : -2.8f;
-                            const float along = static_cast<float>((handle >> 9) % 3) - 1.0f;
-                            ScriptCommand(0x0362).I(handle).F(at.x + side).F(at.y + along * 1.5f).F(at.z).Run();
-                            if (g_backupTransportMode == BackupTransportMode::AwaitingChoice)
-                            {
-                                g_backupTransportMode = BackupTransportMode::PatrolCruiser;
-                                g_backupChoiceDeadlineAtMs = 0;
-                            }
-                            WriteLog("WARN", "Officer stuck in arrived cruiser; placed beside it. officer=%d.", handle);
-                        }
                     }
                 }
 
@@ -8210,6 +8239,7 @@ namespace
                     g_backupOfficerHandles.clear();
                     g_backupPassengerSeats.clear();
                     g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
                     g_backupNextExitTaskAtMs = 0;
                     g_backupArrivalHandledAtMs = 0;
                     // Keep RideWithPlayer active after the crew leaves the
@@ -11981,6 +12011,65 @@ namespace
         }
     }
 
+    // Police-station interiors can assign direct aim/fire tasks to their COP
+    // pedestrians. Wanted suppression and the global acquaintance matrix do
+    // not cancel a task that is already running. While the player is indoors,
+    // periodically clear tasks from nearby ambient COP peds in the same area,
+    // restore GTA's default decision maker, and set a per-ped respectful
+    // relationship toward PLAYER1. Managed Police AI officers are excluded.
+    void UpdateInteriorPoliceCeasefire(void* player, uint64_t now)
+    {
+        if (!player || *(int8_t*)((uint8_t*)player + kPedArea) == 0 ||
+            !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+        {
+            g_lastInteriorPoliceCeasefireMs = 0;
+            return;
+        }
+        if (g_lastInteriorPoliceCeasefireMs && now >= g_lastInteriorPoliceCeasefireMs &&
+            now - g_lastInteriorPoliceCeasefireMs < 500)
+            return;
+        g_lastInteriorPoliceCeasefireMs = now;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return;
+
+        const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+        const Vec3 playerPosition = PedPosition(player);
+        constexpr float kInteriorPoliceCeasefireRadiusSquared = 1225.0f;
+        int cleared = 0;
+        for (int32_t index = 0; index < size; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            if (IsOfficerHandle(handle))
+                continue;
+            void* ped = g_getPed(handle);
+            if (!ped || ped == player || IsSaCoopPlayerCopy(ped) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
+                *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                *(int32_t*)((uint8_t*)ped + kPedType) != kCopPedType ||
+                *(int8_t*)((uint8_t*)ped + kPedArea) != playerArea ||
+                DistanceSquared(playerPosition, PedPosition(ped)) > kInteriorPoliceCeasefireRadiusSquared)
+                continue;
+
+            // This runs after the original game tick, so it cancels the garage
+            // script's latest hostile order before it can keep aiming/firing.
+            ScriptCommand(0x0687).I(handle).Run(); // CLEAR_CHAR_TASKS
+            RestoreDefaultDecisionMakerForHandle(handle);
+            ScriptCommand(0x077A).I(handle).I(1).I(0).Run(); // Respect PLAYER1
+            ++cleared;
+        }
+        if (cleared > 0)
+            WriteLog("WARN", "Interior police ceasefire refreshed. Cleared hostile task queues for %d nearby ambient COP pedestrians in area=%d.",
+                cleared, (int)playerArea);
+    }
+
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
@@ -11991,6 +12080,7 @@ namespace
 
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdatePlayerPoliceIdentity(player, now);
+        UpdateInteriorPoliceCeasefire(player, now);
         UpdateLAPD1VehiclePresentation(player, now);
 
         // Wanted suppression runs every application tick before SA:COOP's
