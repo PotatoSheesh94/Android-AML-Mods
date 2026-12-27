@@ -1,3 +1,11 @@
+## Police AI 0.9.130: ambient patrol recovery and faster cruiser disembarkation
+
+**0.9.130:** ambient police officers are tracked when they receive a defensive response. When no confirmed attacker remains, officers who have dismounted or fought on foot have their temporary combat task cleared and GTA's native default decision maker restored. Officers still completing a vehicle exit are allowed to finish dismounting before patrol AI is restored.
+
+Backup cruiser occupants still receive the normal vehicle-specific exit task first. If an officer remains in the assigned cruiser, the immediate-exit fallback is retried after 1.2 seconds instead of 4.5 seconds. Exact vehicle and ped handles remain validated, and officers adopted into the player's ride are protected.
+
+CI source contracts cover patrol restoration and the faster cruiser fallback. Live in-game verification remains required on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.129: permanent never-wanted mode and police non-hostility
 
 **0.9.129:** the local player is now permanently protected from wanted stars. After the original game tick, Police AI reapplies GTA's native `SET_MAX_WANTED_LEVEL_TO 0` (`01F0`), `SET_PLAYER_IGNORED_BY_COPS 1` (`01F7`), minimum wanted level zero (`010E`), and clears the current wanted level (`0110`). This is independent of the Police AI backup controller and applies indoors and outdoors, including police-station garages and interiors. It prevents normal crime-based wanted levels and asks GTA police to ignore the player. This deliberately suppresses wanted-level mechanics even in missions that normally use them. CI verifies the opcode contract. Live in-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
