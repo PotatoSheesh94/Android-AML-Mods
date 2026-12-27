@@ -48,7 +48,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.125, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.126, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3008,11 +3008,14 @@ namespace
                 GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
             return false;
 
-        ScriptCommand exitCommand(0x0633);
-        exitCommand.I(officerHandle).Run();
+        // Use TASK_LEAVE_CAR with the exact vehicle handle. This is the same
+        // native task already proven to dismount the Motor Division officer.
+        // TASK_LEAVE_ANY_CAR did not reliably release cruiser passengers.
+        ScriptCommand exitCommand(0x05CD);
+        exitCommand.I(officerHandle).I(expectedVehicleHandle).Run();
         const bool issued = exitCommand.WasAccepted();
         if (issued)
-            WriteLog("INFO", "Guarded simultaneous TASK_LEAVE_ANY_CAR issued. officer=%d vehicle=%d at_ms=%llu.",
+            WriteLog("INFO", "Guarded TASK_LEAVE_CAR issued for backup officer. officer=%d vehicle=%d at_ms=%llu.",
                 officerHandle, expectedVehicleHandle, (unsigned long long)now);
         return issued;
     }
