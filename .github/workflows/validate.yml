@@ -134,8 +134,9 @@ jobs:
           arrival_end = source.index("void OrderRideAlong", arrival_start)
           arrival = source[arrival_start:arrival_end]
           assert "ShouldEscalateBackupVehicleExit" in arrival
+          assert "g_backupNextExitTaskAtMs = now + 1200" in arrival, "Cruiser exit fallback must escalate quickly"
           assert "g_backupArrivalImmediateExitHandles" in arrival
-          assert "0.9.129" in source
+          assert "0.9.130" in source
           print("Police AI backup cruiser disembark guard contract passed.")
           PY
 
@@ -248,7 +249,9 @@ jobs:
           assert "kCopPedType" in ambient and "IsOfficerHandle(officerHandle)" in ambient, "Only real ambient police peds, not managed backups, should enter this response"
           assert "kAmbientPoliceResponseRadiusSquared = 4900.0f" in ambient, "Ambient police response must remain local to the attacked player"
           assert 'ScriptCommand(0x0633).I(officerHandle).Run()' in ambient, "Patrol car and motorcycle officers must dismount before engaging"
-          assert 'ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)' in ambient, "Ambient officers must use GTA's bounded native defensive shooting task"
+          assert 'ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)' in ambient
+          assert "g_ambientPoliceRespondingHandles" in ambient and "RestoreAmbientPolicePatrols(now)" in ambient, "Ambient patrols must be restored when threats end"
+          assert "ScriptCommand(0x0687).I(officerHandle).Run()" in source and "RestoreDefaultDecisionMakerForHandle(officerHandle)" in source, "Ambient patrol AI must be reset after combat", "Ambient officers must use GTA's bounded native defensive shooting task"
           assert "g_lastAmbientPoliceDefenseScanMs" in source, "Ambient police response must be throttled"
           assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
           assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
@@ -467,7 +470,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.129" in source
+          assert "0.9.130" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -669,7 +672,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.129' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.130' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -1292,7 +1295,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.129" in source, "Police AI version must be 0.9.129"
+          assert "0.9.130" in source, "Police AI version must be 0.9.130"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
