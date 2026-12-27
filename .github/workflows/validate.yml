@@ -112,8 +112,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \\
-            mods/PoliceAI/tests/backup_disembark_policy_test.cpp \\
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/backup_disembark_policy_test.cpp \
             -o build/tests/policeai-backup-disembark-policy-test
           ./build/tests/policeai-backup-disembark-policy-test
           python3 - <<'PY'
