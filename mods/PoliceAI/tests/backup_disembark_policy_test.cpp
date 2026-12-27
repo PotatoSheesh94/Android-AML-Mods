@@ -9,5 +9,10 @@ int main()
     assert(!ShouldIssueBackupVehicleExit(true, false, true, true));
     assert(!ShouldIssueBackupVehicleExit(true, true, false, true));
     assert(!ShouldIssueBackupVehicleExit(true, true, true, false));
+    using policeai::ShouldEscalateBackupVehicleExit;
+    assert(ShouldEscalateBackupVehicleExit(true, true));
+    assert(!ShouldEscalateBackupVehicleExit(false, true));
+    assert(!ShouldEscalateBackupVehicleExit(true, false));
+    assert(!ShouldEscalateBackupVehicleExit(false, false));
     return 0;
 }
