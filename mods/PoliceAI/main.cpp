@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.127, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.128, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -404,6 +404,7 @@ namespace
     std::vector<int> g_backupRappelHandles;
     std::vector<int> g_swatKnownPedHandles;
     std::vector<int> g_backupArrivalExitIssuedHandles;
+    std::vector<int> g_backupArrivalImmediateExitHandles;
     uint64_t g_backupRappelReleaseAtMs = 0;
     uint64_t g_backupNextExitTaskAtMs = 0;
     uint64_t g_backupArrivalHandledAtMs = 0;
@@ -653,6 +654,7 @@ namespace
             case 0x05CA: // TASK_ENTER_CAR_AS_PASSENGER
             case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
             case 0x05CD: // TASK_LEAVE_CAR
+            case 0x0622: // TASK_LEAVE_CAR_IMMEDIATELY
             case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD
             case 0x05F5: // TASK_GOTO_POINT_USING_PATHS
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
@@ -679,6 +681,7 @@ namespace
             case 0x05CA: return 12000;
             case 0x05CB: return 10000;
             case 0x05CD: return 3000;
+            case 0x0622: return 3000;
             case 0x05D3: return 2200;
             case 0x05F5: return 2200;
             case 0x05D9: return 2500;
@@ -731,7 +734,7 @@ namespace
     {
         if (!g_scriptedTaskRecordsAddress || !IsTrackedTaskOpcode(opcode))
             return false;
-        const bool cleanupTask = opcode == 0x05CD || opcode == 0x0633 || opcode == 0x0687;
+        const bool cleanupTask = opcode == 0x05CD || opcode == 0x0622 || opcode == 0x0633 || opcode == 0x0687;
         return policeai::ShouldDeferTaskRecordCommand(
             true, cleanupTask, CountActiveTaskRecords(), 112);
     }
@@ -2694,6 +2697,7 @@ namespace
         }
         g_backupRappelHandles.clear();
         g_backupArrivalExitIssuedHandles.clear();
+        g_backupArrivalImmediateExitHandles.clear();
         g_backupRappelReleaseAtMs = 0;
         g_backupNextExitTaskAtMs = 0;
         g_backupArrivalHandledAtMs = 0;
@@ -2995,7 +2999,7 @@ namespace
     // Issue a native leave-any-car task only after validating both pool handles,
     // the live ped identity, health, and current vehicle ownership. Batch callers
     // are capped at eight officers so one frame cannot flood the SCM task queue.
-    bool IssueGuardedOfficerExit(int officerHandle, int expectedVehicleHandle, uint64_t now)
+    bool IssueGuardedOfficerExit(int officerHandle, int expectedVehicleHandle, uint64_t now, bool immediate = false)
     {
         if (officerHandle < 0 || expectedVehicleHandle < 0 || !g_getPed ||
             !g_getPedRef || !g_getVehicle || !g_getVehicle(expectedVehicleHandle))
@@ -3011,14 +3015,17 @@ namespace
                 GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
             return false;
 
-        // Use TASK_LEAVE_CAR with the exact vehicle handle. This is the same
-        // native task already proven to dismount the Motor Division officer.
-        // TASK_LEAVE_ANY_CAR did not reliably release cruiser passengers.
-        ScriptCommand exitCommand(0x05CD);
+        // Start with the normal vehicle-specific exit task. If a cruiser
+        // passenger remains seated after the retry window, escalate to GTA's
+        // native TASK_LEAVE_CAR_IMMEDIATELY (0622), which forces the occupant
+        // to leave instead of waiting on the normal door/exit sequence.
+        const uint16_t exitOpcode = immediate ? 0x0622 : 0x05CD;
+        ScriptCommand exitCommand(exitOpcode);
         exitCommand.I(officerHandle).I(expectedVehicleHandle).Run();
         const bool issued = exitCommand.WasAccepted();
         if (issued)
-            WriteLog("INFO", "Guarded TASK_LEAVE_CAR issued for backup officer. officer=%d vehicle=%d at_ms=%llu.",
+            WriteLog("INFO", "Guarded %s issued for backup officer. officer=%d vehicle=%d at_ms=%llu.",
+                immediate ? "TASK_LEAVE_CAR_IMMEDIATELY" : "TASK_LEAVE_CAR",
                 officerHandle, expectedVehicleHandle, (unsigned long long)now);
         return issued;
     }
@@ -3063,17 +3070,20 @@ namespace
         // or dropped leave task cannot strand the whole backup crew forever.
         if (!g_backupNextExitTaskAtMs || now >= g_backupNextExitTaskAtMs)
         {
-            const size_t before = g_backupArrivalExitIssuedHandles.size();
-            g_backupArrivalExitIssuedHandles.erase(
-                std::remove_if(g_backupArrivalExitIssuedHandles.begin(),
-                    g_backupArrivalExitIssuedHandles.end(),
-                    [](int handle)
-                    {
-                        return GetPedVehicleHandle(handle) == g_backupVehicleHandle;
-                    }),
-                g_backupArrivalExitIssuedHandles.end());
-            if (before != g_backupArrivalExitIssuedHandles.size())
-                WriteLog("WARN", "Retrying backup disembarkation for officers still seated after the previous exit task.");
+            bool needsImmediateExit = false;
+            for (int handle : g_backupArrivalExitIssuedHandles)
+            {
+                if (GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+                    continue;
+                needsImmediateExit = true;
+                if (std::find(g_backupArrivalImmediateExitHandles.begin(),
+                    g_backupArrivalImmediateExitHandles.end(), handle) ==
+                    g_backupArrivalImmediateExitHandles.end())
+                    g_backupArrivalImmediateExitHandles.push_back(handle);
+            }
+            g_backupArrivalExitIssuedHandles.clear();
+            if (needsImmediateExit)
+                WriteLog("WARN", "Normal cruiser exit task did not clear every occupied seat. Escalating remaining officers to TASK_LEAVE_CAR_IMMEDIATELY.");
             g_backupNextExitTaskAtMs = now + 4500;
         }
 
@@ -3093,7 +3103,11 @@ namespace
             if (std::find(g_backupArrivalExitIssuedHandles.begin(),
                 g_backupArrivalExitIssuedHandles.end(), handle) != g_backupArrivalExitIssuedHandles.end())
                 continue;
-            if (!IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now))
+            const bool immediateExit =
+                std::find(g_backupArrivalImmediateExitHandles.begin(),
+                    g_backupArrivalImmediateExitHandles.end(), handle) !=
+                g_backupArrivalImmediateExitHandles.end();
+            if (!IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit))
                 continue;
             ++issuedThisFrame;
             g_backupArrivalExitIssuedHandles.push_back(handle);
