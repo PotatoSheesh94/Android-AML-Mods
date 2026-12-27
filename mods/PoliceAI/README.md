@@ -1,4 +1,6 @@
-## Police AI 0.9.123: arrival and multiplayer squad fixes
+## Police AI 0.9.124: arrival and multiplayer squad fixes
+
+**0.9.124:** playing as LAPD1 now uses the normal player walk and run animations, to stop the snap when starting to move.
 
 **0.9.123:** crash fix for damage from vehicles or objects while the officer damage protection is active.
 

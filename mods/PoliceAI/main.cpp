@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.123, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.124, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -10393,12 +10393,9 @@ namespace
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
     }
 
-    // Model 280 (LAPD1) is defined in peds.ide with the native SWAT
-    // walk-cycle group. Apply GTA's native walk-style opcode once, then call
-    // CPlayerPed::ReApplyMoveAnims so existing walk/run/sprint/idle associations
-    // are replaced with the selected group's associations using GTA's blend-out
-    // path. Changing only m_nAnimGroup leaves old movement associations active
-    // and can make the first movement transition visibly snap.
+    // Model 280 (LAPD1) carries the SWAT walk group in peds.ide. A playable
+    // ped snaps when starting to walk or run with it, so keep GTA's own player
+    // group and refresh the movement associations once per LAPD1 player ped.
     void EnsureLAPD1WalkStyle(void* player, uint64_t now)
     {
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
@@ -10426,15 +10423,15 @@ namespace
             return;
         }
 
-        ScriptCommand(0x0245).I(playerHandle).S("SWAT").Run();
+        ScriptCommand(0x0245).I(playerHandle).S("player").Run();
         if (g_reApplyMoveAnims)
         {
             g_reApplyMoveAnims(player);
-            WriteLog("INFO", "Applied native SWAT walk-cycle group and refreshed LAPD1 movement associations through CPlayerPed::ReApplyMoveAnims.");
+            WriteLog("INFO", "Applied player walk-cycle group and refreshed LAPD1 movement associations through CPlayerPed::ReApplyMoveAnims.");
         }
         else
         {
-            WriteLog("WARN", "Applied native SWAT walk-cycle group, but CPlayerPed::ReApplyMoveAnims is unavailable. Existing movement associations could not be refreshed.");
+            WriteLog("WARN", "Applied player walk-cycle group, but CPlayerPed::ReApplyMoveAnims is unavailable. Existing movement associations could not be refreshed.");
         }
         g_lapd1WalkStylePed = player;
         g_lapd1WalkStyleHandle = playerHandle;
