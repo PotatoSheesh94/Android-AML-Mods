@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.131, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.132, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -8569,7 +8569,25 @@ namespace
         }
         // The road node can be out of reach (player off road, traffic). Also
         // arrive when the cruiser is right by the player, or sits stopped near.
-        const float playerDistanceSq = DistanceSquared(vehiclePosition, PedPosition(player));
+        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
+        const bool playerOnFoot = localHandle >= 0 && GetPedVehicleHandle(localHandle) < 0;
+        Vec3 playerArrivalPosition = PedPosition(player);
+        if (!playerOnFoot && localHandle >= 0)
+        {
+            const int playerVehicleHandle = GetPedVehicleHandle(localHandle);
+            if (playerVehicleHandle >= 0 && g_getVehicle && g_getVehicle(playerVehicleHandle))
+            {
+                // A seated player's ped position is offset inside the vehicle.
+                // Measure arrival against the actual vehicle center instead.
+                ScriptCommand(0x00AA)
+                    .I(playerVehicleHandle)
+                    .Out(reinterpret_cast<int32_t*>(&playerArrivalPosition.x))
+                    .Out(reinterpret_cast<int32_t*>(&playerArrivalPosition.y))
+                    .Out(reinterpret_cast<int32_t*>(&playerArrivalPosition.z))
+                    .Run();
+            }
+        }
+        const float playerDistanceSq = DistanceSquared(vehiclePosition, playerArrivalPosition);
         static uint64_t stoppedNearSinceMs = 0;
         if (playerDistanceSq <= 900.0f && ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run())
         {
@@ -8578,10 +8596,10 @@ namespace
         }
         else
             stoppedNearSinceMs = 0;
-        const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
-        const bool playerOnFoot = localHandle >= 0 && GetPedVehicleHandle(localHandle) < 0;
+        // Vehicle responses get a wider arrival radius so GTA's road task does
+        // not keep circling an awkward road-node coordinate beside the player.
         if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f ||
-            (playerOnFoot && playerDistanceSq <= 144.0f) ||
+            policeai::IsWithinBackupArrivalPlayerRadius(playerOnFoot, playerDistanceSq) ||
             (stoppedNearSinceMs && now - stoppedNearSinceMs >= 3000))
         {
             stoppedNearSinceMs = 0;
