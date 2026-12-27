@@ -1,18 +1,18 @@
-## Police AI 0.9.130: ambient patrol recovery and faster cruiser disembarkation
+## Police AI 0.9.131: staged cruiser disembarkation and LSPD interior ceasefire
+
+**0.9.131:** cruiser backup exits now use three distinct native task stages: `TASK_LEAVE_CAR` (`05CD`), `TASK_LEAVE_CAR_IMMEDIATELY` (`0622`), then `TASK_LEAVE_ANY_CAR` (`0633`) if the officer remains seated. Retries now wait 3.2 seconds to respect the mod's three-second duplicate-task suppression window. The previous coordinate-warp fallback has been removed because moving a seated ped's coordinates is not proof that the ped exited the vehicle. Exact ped and vehicle identity checks remain in place, and officers adopted into the player's ride are excluded.
+
+When the player is inside an interior, nearby ambient COP pedestrians in the same area are periodically reset after the original game tick. Police AI clears their direct hostile task queues, restores GTA's default decision maker, and applies a per-ped Respect relationship toward PLAYER1. Managed Police AI officers are excluded. This specifically addresses scripted police-station hostility that wanted-level suppression alone cannot cancel.
+
+CI now checks all three exit stages, the duplicate-task retry interval, removal of the coordinate warp, and the interior ceasefire boundaries. These are source and compile checks, not proof of live in-game behavior. Test on GTA SA Android 2.11.311 with SA:COOP before treating either issue as confirmed fixed.
+
+## Police AI 0.9.130: ambient patrol recovery and cruiser disembarkation
 
 **0.9.130:** ambient police officers are tracked when they receive a defensive response. When no confirmed attacker remains, officers who have dismounted or fought on foot have their temporary combat task cleared and GTA's native default decision maker restored. Officers still completing a vehicle exit are allowed to finish dismounting before patrol AI is restored.
 
-Backup cruiser occupants still receive the normal vehicle-specific exit task first. If an officer remains in the assigned cruiser, the immediate-exit fallback is retried after 1.2 seconds instead of 4.5 seconds. Exact vehicle and ped handles remain validated, and officers adopted into the player's ride are protected.
+The first cruiser exit implementation used the normal vehicle-specific exit task and then the immediate-exit fallback. User testing showed that this was not sufficient. Version 0.9.131 adds a separate native leave-any-car escalation and aligns retries with the duplicate-task guard.
 
-CI source contracts cover patrol restoration and the faster cruiser fallback. Live in-game verification remains required on GTA SA Android 2.11.311 with SA:COOP.
-
-## Police AI 0.9.130: ambient patrol recovery and faster cruiser disembarkation
-
-**0.9.130:** ambient police officers are tracked when they receive a defensive response. When no confirmed attacker remains, officers who have dismounted or fought on foot have their temporary combat task cleared and GTA's native default decision maker restored. Officers still completing a vehicle exit are allowed to finish dismounting before patrol AI is restored.
-
-Backup cruiser occupants still receive the normal vehicle-specific exit task first. If an officer remains in the assigned cruiser, the immediate-exit fallback is retried after 1.2 seconds instead of 4.5 seconds. Exact vehicle and ped handles remain validated, and officers adopted into the player's ride are protected.
-
-CI source contracts cover patrol restoration and the faster cruiser fallback. Live in-game verification remains required on GTA SA Android 2.11.311 with SA:COOP.
+CI source contracts cover patrol restoration and the cruiser exit task path. Live in-game verification remains required on GTA SA Android 2.11.311 with SA:COOP.
 
 ## Police AI 0.9.129: permanent never-wanted mode and police non-hostility
 
