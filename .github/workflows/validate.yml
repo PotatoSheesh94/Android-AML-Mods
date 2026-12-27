@@ -135,7 +135,7 @@ jobs:
           arrival = source[arrival_start:arrival_end]
           assert "ShouldEscalateBackupVehicleExit" in arrival
           assert "g_backupArrivalImmediateExitHandles" in arrival
-          assert "0.9.128" in source
+          assert "0.9.129" in source
           print("Police AI backup cruiser disembark guard contract passed.")
           PY
 
@@ -467,7 +467,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.128" in source
+          assert "0.9.129" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -669,7 +669,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.128' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.129' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -793,8 +793,10 @@ jobs:
           wanted_block = hook[wanted_guard:]
           assert 'if (!g_unloading && g_processOneCommand && wantedPlayer)' in wanted_block, 'Wanted opcodes must wait until the local player ped exists'
           assert wanted_block.index('if (!g_unloading && g_processOneCommand && wantedPlayer)') < wanted_block.index('ScriptCommand(0x010E).I(0).I(0).Run()'), 'Guard the minimum-wanted opcode against startup null player pointers'
+          assert 'ScriptCommand(0x01F0).I(0).Run()' in wanted_block, 'Maximum wanted level must be locked to zero'
+          assert 'ScriptCommand(0x01F7).I(0).I(1).Run()' in wanted_block, 'Police must ignore the local player, including restricted station areas'
           assert 'ScriptCommand(0x0110).I(0).Run()' in wanted_block, 'Current wanted stars must be cleared every frame'
-          assert 'ShouldClearWantedLevel' in wanted_block, 'Wanted suppression must inspect the current wanted level'
+          assert 'ScriptCommand(0x010E).I(0).I(0).Run()' in wanted_block, 'Minimum wanted level must remain zero'
           print('Police AI defensive shooting and LAPD1 native speech repair contract passed.')
           PY
           grep -Fq 'Maverick air support engaging a damage-confirmed attacker' mods/PoliceAI/main.cpp
@@ -1290,7 +1292,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.128" in source, "Police AI version must be 0.9.128"
+          assert "0.9.129" in source, "Police AI version must be 0.9.129"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
