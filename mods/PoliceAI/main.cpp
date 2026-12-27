@@ -1133,7 +1133,7 @@ namespace
 
     // Never retain a CPed pointer across SCM interpreter calls. Resolve the
     // generation-encoded handle immediately before invoking the native method.
-    void RestoreDefaultDecisionMakerForHandle(int pedHandle)
+    void RestoreNativeDefaultDecisionMakerForHandle(int pedHandle)
     {
         if (pedHandle < 0 || !g_getPed || !g_getPedRef)
             return;
@@ -1146,6 +1146,11 @@ namespace
             PoliceCrashContextScope crashContext(POLICE_CRASH_STAGE_NATIVE_DECISION_MAKER);
             g_pedSetDefaultDecisionMaker(ped);
         }
+    }
+
+    void RestoreDefaultDecisionMakerForHandle(int pedHandle)
+    {
+        RestoreNativeDefaultDecisionMakerForHandle(pedHandle);
         SetBackupOfficerFriendlyPlayerRelationships(pedHandle);
     }
 
@@ -6665,7 +6670,7 @@ namespace
         g_backupOfficerHandles.clear();
         g_backupPassengerSeats.clear();
         g_backupArrivalExitIssuedHandles.clear();
-                g_backupArrivalLeaveAnyCarHandles.clear();
+        g_backupArrivalLeaveAnyCarHandles.clear();
         g_backupAgency = BackupAgency::LAPD;
         Toast("Backup is following your vehicle.");
     }
@@ -7409,7 +7414,7 @@ namespace
             g_backupChoiceDeadlineAtMs = 0;
             g_backupNextExitTaskAtMs = 0;
             g_backupArrivalExitIssuedHandles.clear();
-                g_backupArrivalLeaveAnyCarHandles.clear();
+            g_backupArrivalLeaveAnyCarHandles.clear();
             ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(0.0f).Run();
             ScriptCommand(0x02D4).I(g_backupVehicleHandle).Run();
             g_lastBackupOrderMs = now;
@@ -7583,7 +7588,7 @@ namespace
             g_backupChoiceDeadlineAtMs = 0;
             g_backupPatrolWanderIssued = false;
             g_backupArrivalExitIssuedHandles.clear();
-                g_backupArrivalLeaveAnyCarHandles.clear();
+            g_backupArrivalLeaveAnyCarHandles.clear();
             g_rideAlongExitIssuedHandles.clear();
         g_rideAlongExitIssuedAtMs.clear();
             g_rideAlongPendingHandles.clear();
@@ -8013,7 +8018,7 @@ namespace
             }
             g_backupRappelHandles.clear();
             g_backupArrivalExitIssuedHandles.clear();
-                g_backupArrivalLeaveAnyCarHandles.clear();
+            g_backupArrivalLeaveAnyCarHandles.clear();
             g_backupRappelReleaseAtMs = 0;
             g_backupOfficerHandles.clear();
             g_backupPassengerSeats.clear();
@@ -8235,7 +8240,7 @@ namespace
                     g_backupOfficerHandles.clear();
                     g_backupPassengerSeats.clear();
                     g_backupArrivalExitIssuedHandles.clear();
-                g_backupArrivalLeaveAnyCarHandles.clear();
+                    g_backupArrivalLeaveAnyCarHandles.clear();
                     g_backupNextExitTaskAtMs = 0;
                     g_backupArrivalHandledAtMs = 0;
                     // Keep RideWithPlayer active after the crew leaves the
@@ -12055,10 +12060,14 @@ namespace
                 DistanceSquared(playerPosition, PedPosition(ped)) > kInteriorPoliceCeasefireRadiusSquared)
                 continue;
 
+#if defined(__aarch64__)
+            if (!IsPedTaskTargetingPed(ped, player, true))
+                continue;
+#endif
             // This runs after the original game tick, so it cancels the garage
             // script's latest hostile order before it can keep aiming/firing.
             ScriptCommand(0x0687).I(handle).Run(); // CLEAR_CHAR_TASKS
-            RestoreDefaultDecisionMakerForHandle(handle);
+            RestoreNativeDefaultDecisionMakerForHandle(handle);
             ScriptCommand(0x077A).I(handle).I(1).I(0).Run(); // Respect PLAYER1
             ++cleared;
         }
