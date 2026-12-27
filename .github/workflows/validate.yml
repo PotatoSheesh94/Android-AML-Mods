@@ -129,7 +129,7 @@ jobs:
           assert "exitCommand(0x05CD)" in guard
           assert "exitCommand.I(officerHandle).I(expectedVehicleHandle)" in guard
           assert "ScriptCommand(0x0633)" not in guard, "Cruiser exits must use the explicit vehicle-specific TASK_LEAVE_CAR"
-          assert "0.9.126" in source
+          assert "0.9.127" in source
           print("Police AI backup cruiser disembark guard contract passed.")
           PY
 
