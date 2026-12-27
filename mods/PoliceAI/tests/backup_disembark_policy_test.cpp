@@ -14,5 +14,11 @@ int main()
     assert(!ShouldEscalateBackupVehicleExit(false, true));
     assert(!ShouldEscalateBackupVehicleExit(true, false));
     assert(!ShouldEscalateBackupVehicleExit(false, false));
+    using policeai::BackupExitTaskStage;
+    using policeai::NextBackupExitTaskStage;
+    assert(NextBackupExitTaskStage(false, true, false) == BackupExitTaskStage::None);
+    assert(NextBackupExitTaskStage(true, false, false) == BackupExitTaskStage::Normal);
+    assert(NextBackupExitTaskStage(true, true, false) == BackupExitTaskStage::Immediate);
+    assert(NextBackupExitTaskStage(true, true, true) == BackupExitTaskStage::LeaveAnyCar);
     return 0;
 }
