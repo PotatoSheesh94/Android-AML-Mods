@@ -124,7 +124,7 @@ jobs:
           assert "ShouldIssueBackupVehicleExit" in guard
           assert "GetPedVehicleHandle(officerHandle) == expectedVehicleHandle" in guard
           assert "!ScriptCommand(0x0118).I(officerHandle).Run()" not in guard, "IS_CHAR_IN_ANY_CAR must be treated as true for seated officers"
-          assert "ScriptCommand(0x05CD)" in guard
+          assert "exitCommand(0x05CD)" in guard
           assert "exitCommand.I(officerHandle).I(expectedVehicleHandle)" in guard
           assert "ScriptCommand(0x0633)" not in guard, "Cruiser exits must use the explicit vehicle-specific TASK_LEAVE_CAR"
           assert "0.9.126" in source
