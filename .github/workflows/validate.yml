@@ -242,7 +242,7 @@ jobs:
           assert "dead_nearby=%zu rejected_script_or_mirror=%zu locally_eligible=%zu" in finder, "CPR diagnostics must distinguish mirrored/script peds from local corpses"
           assert "IsLocallyReviveablePed(createdBy, managedOfficer)" in finder, "CPR must reject remote SA:COOP mirror peds and non-local script peds"
           assert "g_pedSetCharCreatedBy(ped, candidate.createdBy)" in finder, "Temporary creator-type changes must restore the exact original value"
-          assert "IssueBackupArrivalExitTasks" in source and "now + 4500" in source, "Backup officers still seated after arrival must receive a retry"
+          assert "IssueBackupArrivalExitTasks" in source and "now + 1200" in source, "Backup officers still seated after arrival must receive a fast retry"
           assert "Retrying backup disembarkation for officers still seated" in source, "Disembark retries must be observable in the log"
           ambient = source[source.index("void UpdateAmbientPoliceDefense"):source.index("void UpdateAutomaticPlayerDefense")]
           assert "FindNearestAttacker(protectedPed, 55.0f)" in ambient, "Ambient patrols must respond to confirmed attacks on the protected player"
@@ -251,7 +251,7 @@ jobs:
           assert 'ScriptCommand(0x0633).I(officerHandle).Run()' in ambient, "Patrol car and motorcycle officers must dismount before engaging"
           assert 'ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)' in ambient
           assert "g_ambientPoliceRespondingHandles" in ambient and "RestoreAmbientPolicePatrols(now)" in ambient, "Ambient patrols must be restored when threats end"
-          assert "ScriptCommand(0x0687).I(officerHandle).Run()" in source and "RestoreDefaultDecisionMakerForHandle(officerHandle)" in source, "Ambient patrol AI must be reset after combat", "Ambient officers must use GTA's bounded native defensive shooting task"
+          assert "ScriptCommand(0x0687).I(officerHandle).Run()" in source and "RestoreDefaultDecisionMakerForHandle(officerHandle)" in source, "Ambient patrol AI must be reset after combat"
           assert "g_lastAmbientPoliceDefenseScanMs" in source, "Ambient police response must be throttled"
           assert "g_treatAccidentTaskConstructor" in revive, "The player must receive GTA's native accident-treatment task"
           assert "using TreatAccidentTaskConstructorFn = void (*)(void*, void*)" in source, "The native C++ constructor must use its void-return ABI"
