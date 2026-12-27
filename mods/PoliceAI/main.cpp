@@ -3113,12 +3113,8 @@ namespace
                     std::find(g_backupArrivalImmediateExitHandles.begin(),
                         g_backupArrivalImmediateExitHandles.end(), handle) !=
                     g_backupArrivalImmediateExitHandles.end();
-                const bool leaveAnyCarAlreadyIssued =
-                    std::find(g_backupArrivalLeaveAnyCarHandles.begin(),
-                        g_backupArrivalLeaveAnyCarHandles.end(), handle) !=
-                    g_backupArrivalLeaveAnyCarHandles.end();
                 const auto nextStage = policeai::NextBackupExitTaskStage(
-                    true, true, immediateAlreadyIssued, leaveAnyCarAlreadyIssued);
+                    true, true, immediateAlreadyIssued);
                 if (nextStage == policeai::BackupExitTaskStage::Immediate)
                 {
                     g_backupArrivalImmediateExitHandles.push_back(handle);
@@ -12054,6 +12050,7 @@ namespace
                 !policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)) ||
                 *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
                 *(int32_t*)((uint8_t*)ped + kPedType) != kCopPedType ||
+                IsInVehicle(ped) ||
                 *(int8_t*)((uint8_t*)ped + kPedArea) != playerArea ||
                 DistanceSquared(playerPosition, PedPosition(ped)) > kInteriorPoliceCeasefireRadiusSquared)
                 continue;
