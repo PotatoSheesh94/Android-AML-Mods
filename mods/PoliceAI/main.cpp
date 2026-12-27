@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.129, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.130, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -541,6 +541,7 @@ namespace
     std::vector<FollowMovementState> g_followMovementStates;
     std::vector<int> g_protectTaskIssuedHandles;
     std::vector<int> g_ambientPoliceDismountingHandles;
+    std::vector<int> g_ambientPoliceRespondingHandles;
     std::vector<uint64_t> g_protectTaskIssuedAtMs;
     std::vector<TaskCommandStamp> g_taskCommandStamps;
     uint64_t g_lastTaskRecordDiagnosticMs = 0;
@@ -3097,7 +3098,7 @@ namespace
             g_backupArrivalExitIssuedHandles.clear();
             if (needsImmediateExit)
                 WriteLog("WARN", "Retrying backup disembarkation for officers still seated. Normal TASK_LEAVE_CAR did not clear every occupied seat, escalating remaining officers to TASK_LEAVE_CAR_IMMEDIATELY.");
-            g_backupNextExitTaskAtMs = now + 4500;
+            g_backupNextExitTaskAtMs = now + 1200;
         }
 
         std::size_t issuedThisFrame = 0;
@@ -8714,14 +8715,51 @@ namespace
         g_guardAnimated.clear();
     }
 
+    void RestoreAmbientPolicePatrols(uint64_t now)
+    {
+        std::vector<int> stillDismounting;
+        for (int officerHandle : g_ambientPoliceRespondingHandles)
+        {
+            void* officer = g_getPed ? g_getPed(officerHandle) : nullptr;
+            if (!officer || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                continue;
+            if (IsInVehicle(officer))
+            {
+                if (std::find(g_ambientPoliceDismountingHandles.begin(), g_ambientPoliceDismountingHandles.end(), officerHandle) != g_ambientPoliceDismountingHandles.end())
+                    stillDismounting.push_back(officerHandle);
+                continue;
+            }
+            ScriptCommand(0x0687).I(officerHandle).Run();
+            RestoreDefaultDecisionMakerForHandle(officerHandle);
+            g_ambientPoliceDismountingHandles.erase(std::remove(g_ambientPoliceDismountingHandles.begin(), g_ambientPoliceDismountingHandles.end(), officerHandle), g_ambientPoliceDismountingHandles.end());
+            const auto issued = std::find(g_protectTaskIssuedHandles.begin(), g_protectTaskIssuedHandles.end(), officerHandle);
+            if (issued != g_protectTaskIssuedHandles.end())
+            {
+                const size_t index = static_cast<size_t>(issued - g_protectTaskIssuedHandles.begin());
+                g_protectTaskIssuedHandles.erase(issued);
+                if (index < g_protectTaskIssuedAtMs.size())
+                    g_protectTaskIssuedAtMs.erase(g_protectTaskIssuedAtMs.begin() + index);
+            }
+            WriteLog("INFO", "Ambient police officer restored to GTA default patrol decision maker after threat ended. officer=%d at_ms=%llu.", officerHandle, (unsigned long long)now);
+        }
+        g_ambientPoliceRespondingHandles.swap(stillDismounting);
+    }
+
     void UpdateAmbientPoliceDefense(void* localPlayer, uint64_t now)
     {
         if (!localPlayer || !g_pedPoolSlotAddress || !g_getPed || !g_getPedRef)
+        {
+            RestoreAmbientPolicePatrols(now);
             return;
-
+        }
         const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(localPlayer);
         if (protectedPlayers.empty())
+        {
+            RestoreAmbientPolicePatrols(now);
             return;
+        }
 
         struct Threat
         {
@@ -8755,7 +8793,10 @@ namespace
                 *(int8_t*)((uint8_t*)protectedPed + kPedArea)});
         }
         if (threats.empty())
+        {
+            RestoreAmbientPolicePatrols(now);
             return;
+        }
 
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
         if (!pool)
@@ -8845,6 +8886,8 @@ namespace
                         g_ambientPoliceDismountingHandles.end(), officerHandle) ==
                     g_ambientPoliceDismountingHandles.end())
                     g_ambientPoliceDismountingHandles.push_back(officerHandle);
+                if (std::find(g_ambientPoliceRespondingHandles.begin(), g_ambientPoliceRespondingHandles.end(), officerHandle) == g_ambientPoliceRespondingHandles.end())
+                    g_ambientPoliceRespondingHandles.push_back(officerHandle);
                 MarkProtectTaskIssued(officerHandle, now);
                 WriteLog("INFO", "Nearby ambient police officer ordered to dismount and protect an attacked player. officer=%d model=%d player=%d attacker=%d.",
                     officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
@@ -8864,6 +8907,8 @@ namespace
 
             ScriptCommand(0x0634).I(officerHandle).I(selectedThreat->attackerHandle)
                 .I(static_cast<int>(policeai::kDefensiveShootTaskDurationMs)).Run();
+            if (std::find(g_ambientPoliceRespondingHandles.begin(), g_ambientPoliceRespondingHandles.end(), officerHandle) == g_ambientPoliceRespondingHandles.end())
+                g_ambientPoliceRespondingHandles.push_back(officerHandle);
             MarkProtectTaskIssued(officerHandle, now);
             WriteLog("INFO", "Nearby ambient police officer defending an attacked player. officer=%d model=%d player=%d attacker=%d.",
                 officerHandle, *(int16_t*)((uint8_t*)officer + kPedModel),
