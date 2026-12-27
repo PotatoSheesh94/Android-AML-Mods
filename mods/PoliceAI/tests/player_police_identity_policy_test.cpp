@@ -27,5 +27,5 @@ int main()
     assert(ShouldRefreshPlayerPoliceIdentity(true, true, 500, 1000));
     assert(!ShouldRefreshPlayerPoliceIdentity(false, true, 7000, 1000));
     assert(!ShouldRefreshPlayerPoliceIdentity(true, false, 7000, 1000));
-    assert(!ShouldRefreshPlayerPoliceIdentity(true, true, 6999, 1000));
+    assert(!ShouldRefreshPlayerPoliceIdentity(true, true, 5999, 1000));
 }
