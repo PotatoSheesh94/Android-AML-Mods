@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.122, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.123, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11851,16 +11851,16 @@ namespace
     {
         if (!creator || !g_getPed || !g_getPedRef)
             return false;
+        // A damager can be a vehicle or object. Only read ped data from peds
+        // (CEntity type 3), or a pool lookup could read out of bounds.
+        if ((*(uint8_t*)((uint8_t*)creator + 0x5A) & 7) != 3)
+            return false;
         for (int handle : g_officers)
         {
             void* officer = g_getPed(handle);
             if (officer == creator)
                 return true;
         }
-        // The damager can also be a vehicle or object; only peds qualify.
-        const int creatorHandle = g_getPedRef(creator);
-        if (creatorHandle < 0 || g_getPed(creatorHandle) != creator)
-            return false;
         // Another player's officers arrive here as civilian-type police copies.
         return IsMirroredPoliceOfficerPed(creator) &&
             *(int32_t*)((uint8_t*)creator + kPedType) != kCopPedType;
