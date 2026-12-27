@@ -2,8 +2,6 @@
 
 **0.9.128:** fixed the missing fallback when cruiser passengers remain seated after the normal vehicle-specific `TASK_LEAVE_CAR` request. The crew first receives the normal door-exit task. If an officer is still in the response vehicle after the 4.5-second retry window, the mod escalates that officer to GTA's native `TASK_LEAVE_CAR_IMMEDIATELY` command (opcode `0622`). The mod continues checking actual seat occupancy and retries while the officer remains in the assigned response vehicle. The immediate-exit command is not used for officers who have already left or for passengers adopted into the player's ride. Automated regression checks cover the escalation policy and command contract. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
 
-**0.9.126:** backup cruiser occupants now receive GTA's vehicle-specific `TASK_LEAVE_CAR` command with their exact response vehicle handle. This matches the native exit task already used successfully by Motor Division and avoids relying on the less reliable `TASK_LEAVE_ANY_CAR` command for cruiser passengers. The guarded validity, health, vehicle ownership checks and timed retry remain in place. Regression validation checks the exact task opcode and vehicle argument. In-game verification is still required.
-
 ## Police AI 0.9.124: arrival and multiplayer squad fixes
 
 **0.9.124:** playing as LAPD1 now uses the normal player walk and run animations, to stop the snap when starting to move.
