@@ -1254,7 +1254,7 @@ jobs:
           arrival_end = source.index("void OrderRideAlong", arrival_start)
           arrival_exit = source[arrival_start:arrival_end]
           assert "kMaxSimultaneousBackupExits = 8" in arrival_exit, "Backup arrival exits must be a bounded same-tick batch"
-          assert "IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now)" in arrival_exit, "Arrival exit commands must validate live ped and vehicle handles"
+          assert "IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit)" in arrival_exit, "Arrival exit commands must validate live ped and vehicle handles and use the timed fallback"
           assert "exitCommand.WasAccepted()" in source, "Arrival must track action commands independently of their conditional result"
           shared_start = source.index("void UpdateSharedPlayerRideAlong")
           shared_end = source.index("void UpdatePoliceAI", shared_start)
