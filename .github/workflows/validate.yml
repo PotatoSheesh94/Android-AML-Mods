@@ -129,7 +129,7 @@ jobs:
           assert "const uint16_t exitOpcode = immediate ? 0x0622 : 0x05CD" in guard
           assert "exitCommand.I(officerHandle).I(expectedVehicleHandle)" in guard
           assert "TASK_LEAVE_CAR_IMMEDIATELY" in guard
-          assert "if (leaveAnyCar)" in guard and "ScriptCommand(0x0633)" in guard, "Cruiser exits must escalate to native TASK_LEAVE_ANY_CAR"
+          assert "if (leaveAnyCar)" in guard and "exitCommand(0x0633)" in guard, "Cruiser exits must escalate to native TASK_LEAVE_ANY_CAR"
           arrival_start = source.index("void IssueBackupArrivalExitTasks")
           arrival_end = source.index("void OrderRideAlong", arrival_start)
           arrival = source[arrival_start:arrival_end]
@@ -143,6 +143,7 @@ jobs:
           assert "playerArea == 0" in interior and "kPedArea" in interior, "Interior ceasefire must only run in an interior and match the player's area"
           assert "kCopPedType" in interior and "IsOfficerHandle(handle)" in interior, "Only nearby ambient COP peds may be reset"
           assert "DistanceSquared(playerPosition, PedPosition(ped)) > kInteriorPoliceCeasefireRadiusSquared" in interior, "Interior ceasefire must remain local"
+          assert "IsPedTaskTargetingPed(ped, player, true)" in interior, "ARM64 interior ceasefire must verify that a COP is targeting the player"
           assert "ScriptCommand(0x0687).I(handle).Run()" in interior, "Interior hostile tasks must be cleared"
           assert "RestoreDefaultDecisionMakerForHandle(handle)" in interior and "ScriptCommand(0x077A).I(handle).I(1).I(0).Run()" in interior, "Interior cops must regain default AI and respect PLAYER1"
           assert "UpdateInteriorPoliceCeasefire(player, now)" in source, "Interior ceasefire must run after the original game tick"
