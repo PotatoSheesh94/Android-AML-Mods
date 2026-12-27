@@ -17,6 +17,7 @@
 #include "include/officer_combat_policy.h"
 #include "include/shared_protection_policy.h"
 #include "include/backup_arrival_policy.h"
+#include "include/backup_disembark_policy.h"
 #include "include/backup_driving_policy.h"
 #include "include/backup_request_policy.h"
 #include "include/backup_wanted_policy.h"
