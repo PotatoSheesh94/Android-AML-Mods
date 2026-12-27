@@ -1046,3 +1046,13 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - Added a standalone policy regression test for seated, unseated, dead, invalid, and wrong-vehicle cases, plus CI source-contract checks.
 - The existing 4.5-second retry remains in place for officers whose accepted exit task does not complete. Ride With Me passengers are still protected from forced disembarkation.
 - In-game confirmation is still required on GTA SA Android 2.11.311 with SA:COOP. CI verifies the guard logic and both native builds, but cannot simulate actual vehicle-seat task execution.
+
+
+## Police AI 0.9.127: always-on player police identity
+
+- Added an always-on ambient relationship policy that remains active independently of the Police AI backup controller and its STOP AI control.
+- GTA's native 0746 acquaintance opcode now maps standard ambient pedestrian types' relationship toward local PLAYER1 to the corresponding police-style response: COP peds respect the player, gang and criminal types hate the player, dealers dislike the player, and civilian/emergency-service types like the player.
+- The policy refreshes periodically so ambient game scripts cannot permanently overwrite the relationship during normal play.
+- Mission-specific ped groups (types 24-31), player ped types, and SA:COOP remote player identities are not rewritten.
+- Added regression tests for every included/excluded ped type and the always-on refresh policy.
+- This is a relationship identity layer, not a change to CJ's native player ped type. GTA's wanted-level and mission-specific hard-coded behavior remains separate. In-game verification is required on GTA SA Android 2.11.311 with SA:COOP.
