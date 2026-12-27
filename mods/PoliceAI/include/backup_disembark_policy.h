@@ -10,4 +10,10 @@ namespace policeai
     {
         return pedValid && pedAlive && inAnyCar && inExpectedVehicle;
     }
+    inline bool ShouldEscalateBackupVehicleExit(
+        bool normalExitTimedOut,
+        bool stillInExpectedVehicle) noexcept
+    {
+        return normalExitTimedOut && stillInExpectedVehicle;
+    }
 }
