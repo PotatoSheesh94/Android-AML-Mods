@@ -1,3 +1,9 @@
+## Police AI 0.9.132: stop backup cruisers beside the player's vehicle
+
+**0.9.132:** ground backup arrival now measures the final approach against the actual player vehicle center when the player is seated, rather than the ped's offset seat position. A cruiser can complete its response within 20 metres of the player's vehicle. The existing 12-metre on-foot arrival radius remains unchanged. This prevents GTA's native road-node driving task from continuing to circle an awkward final road-node coordinate when the cruiser is already close to the player. Arrival still runs the normal stop, siren-off, and officer disembark or transport-choice sequence.
+
+Regression tests cover the separate on-foot and vehicle arrival radii. CI checks that the player vehicle's coordinates are used for the vehicle case. Live in-game testing on GTA SA Android 2.11.311 with SA:COOP is still required to confirm the cruiser stops reliably in different road layouts.
+
 ## Police AI 0.9.131: staged cruiser disembarkation and LSPD interior ceasefire
 
 **0.9.131:** cruiser backup exits now use three distinct native task stages: `TASK_LEAVE_CAR` (`05CD`), `TASK_LEAVE_CAR_IMMEDIATELY` (`0622`), then `TASK_LEAVE_ANY_CAR` (`0633`) if the officer remains seated. Retries now wait 3.2 seconds to respect the mod's three-second duplicate-task suppression window. The previous coordinate-warp fallback has been removed because moving a seated ped's coordinates is not proof that the ped exited the vehicle. Exact ped and vehicle identity checks remain in place, and officers adopted into the player's ride are excluded.
