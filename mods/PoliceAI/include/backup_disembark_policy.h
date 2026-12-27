@@ -13,8 +13,7 @@ namespace policeai
     inline BackupExitTaskStage NextBackupExitTaskStage(
         bool stillInExpectedVehicle,
         bool normalExitIssued,
-        bool immediateExitIssued,
-        bool leaveAnyCarIssued) noexcept
+        bool immediateExitIssued) noexcept
     {
         if (!stillInExpectedVehicle)
             return BackupExitTaskStage::None;
@@ -22,7 +21,7 @@ namespace policeai
             return BackupExitTaskStage::Normal;
         if (!immediateExitIssued)
             return BackupExitTaskStage::Immediate;
-        return leaveAnyCarIssued ? BackupExitTaskStage::LeaveAnyCar : BackupExitTaskStage::LeaveAnyCar;
+        return BackupExitTaskStage::LeaveAnyCar;
     }
 
     inline bool ShouldIssueBackupVehicleExit(
