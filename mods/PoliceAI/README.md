@@ -1033,3 +1033,12 @@ CI tests the road-node distance and elevation limits and verifies the expanded m
 - GTA's original `CTaskComplexTreatAccident`, MEDIC animation, and native revive event remain responsible for CPR. No direct health modification is used.
 - ARMv7 continues to compile with native CPR disabled because the required native task and accident layouts are only enabled for the verified ARM64 build.
 - CI source contracts now check the native record scan, repeat-death healed-state reset, and temporary created-by restoration. In-game verification on Android 2.11.311 is still required.
+
+
+## Police AI 0.9.125: backup cruiser officers now pass the vehicle-exit guard
+
+- Fixed a reversed `IS_CHAR_IN_ANY_CAR` check in the guarded backup-arrival exit path. The old condition rejected officers precisely because they were correctly seated inside the response cruiser, so `TASK_LEAVE_ANY_CAR` was never issued.
+- The exit guard now positively requires a valid, living officer, confirms the GTA any-car condition, and confirms that the officer is seated in the expected backup vehicle before issuing the native exit task.
+- Added a standalone policy regression test for seated, unseated, dead, invalid, and wrong-vehicle cases, plus CI source-contract checks.
+- The existing 4.5-second retry remains in place for officers whose accepted exit task does not complete. Ride With Me passengers are still protected from forced disembarkation.
+- In-game confirmation is still required on GTA SA Android 2.11.311 with SA:COOP. CI verifies the guard logic and both native builds, but cannot simulate actual vehicle-seat task execution.
