@@ -3065,6 +3065,18 @@ namespace
             g_rideAlongVehicleHandle == g_backupVehicleHandle)
             return;
 
+        // Drop escalation markers as soon as an officer leaves this response
+        // vehicle. This prevents a recycled ped handle inheriting an old
+        // immediate-exit state on a later backup call.
+        g_backupArrivalImmediateExitHandles.erase(
+            std::remove_if(g_backupArrivalImmediateExitHandles.begin(),
+                g_backupArrivalImmediateExitHandles.end(),
+                [](int handle)
+                {
+                    return GetPedVehicleHandle(handle) != g_backupVehicleHandle;
+                }),
+            g_backupArrivalImmediateExitHandles.end());
+
         // An accepted SCM task is not proof that GTA completed the exit.
         // Re-arm officers still seated after a short grace period so a blocked
         // or dropped leave task cannot strand the whole backup crew forever.
