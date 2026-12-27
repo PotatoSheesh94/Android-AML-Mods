@@ -1,4 +1,6 @@
-## Police AI 0.9.121: arrival and multiplayer squad fixes
+## Police AI 0.9.122: arrival and multiplayer squad fixes
+
+**0.9.122:** officers still seated 4 seconds after arrival are placed outside; following officers ring their player; an officer with a protected player in the line of fire stops and sidesteps; officer damage to protected players is ignored on devices running the mod (arm64).
 
 **0.9.121:** following officers no longer jump onto a player when a movement order times out; they run there and stop beside the player.
 

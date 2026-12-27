@@ -47,7 +47,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.121, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.122, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -2532,6 +2532,27 @@ namespace
             state->lastProgressSampleMs = now;
         }
 
+        // Each officer holds their own spot in a ring around the player.
+        const float ringAngle = static_cast<float>((officerHandle >> 8) % 8) * 0.7853982f;
+        const Vec3 ringSpot{targetPosition.x + std::cos(ringAngle) * 2.4f,
+            targetPosition.y + std::sin(ringAngle) * 2.4f, targetPosition.z};
+        if (targetSpeed < 0.5f && distance < 9.0f)
+        {
+            if (DistanceSquared(officerPosition, ringSpot) <= 1.44f)
+                return true;
+            if (state != g_followMovementStates.end() && elapsed < 2200)
+                return true;
+            GoTo(officerHandle, ringSpot, 4);
+            FollowMovementState next{officerHandle, targetHandle, FollowMovementMode::Walk, targetPosition, now};
+            next.lastOfficerPosition = officerPosition;
+            next.lastProgressSampleMs = now;
+            if (state == g_followMovementStates.end())
+                g_followMovementStates.push_back(next);
+            else
+                *state = next;
+            return true;
+        }
+
         if (desiredMode == FollowMovementMode::Walk)
         {
             if (sameTargetAndMode && elapsed < 5000 && !stalledPath)
@@ -2566,16 +2587,8 @@ namespace
             elapsed < policeai::kFollowBurstTaskDurationMs)
             return true;
 
-        // Stop beside the player, never on the spot they are standing on.
-        Vec3 goal = targetPosition;
-        if (distance > 0.1f)
-        {
-            const float backX = (officerPosition.x - targetPosition.x) / distance;
-            const float backY = (officerPosition.y - targetPosition.y) / distance;
-            const float side = (officerHandle >> 8) % 2 == 0 ? 1.5f : -1.5f;
-            goal.x += backX * 1.8f - backY * side;
-            goal.y += backY * 1.8f + backX * side;
-        }
+        // Run to the ring spot, never onto the player.
+        const Vec3 goal = ringSpot;
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
         const int moveMode = static_cast<int>(desiredMode);
         const bool issued = ScriptCommand(0x05F5)
@@ -8115,8 +8128,9 @@ namespace
                         everyoneOut = false;
                         // The leave task was dropped or blocked for too long.
                         const int localHandle = g_getPedRef ? g_getPedRef(player) : -1;
-                        if (g_backupTransportMode == BackupTransportMode::PatrolCruiser &&
-                            g_backupArrivalHandledAtMs && now - g_backupArrivalHandledAtMs > 10000 &&
+                        ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
+                        if (!ridingInResponseVehicle &&
+                            g_backupArrivalHandledAtMs && now - g_backupArrivalHandledAtMs > 4000 &&
                             GetVehicleDriverHandle(g_backupVehicleHandle) != localHandle)
                         {
                             Vec3 at{};
@@ -8124,7 +8138,14 @@ namespace
                                 .Out(reinterpret_cast<int32_t*>(&at.x))
                                 .Out(reinterpret_cast<int32_t*>(&at.y))
                                 .Out(reinterpret_cast<int32_t*>(&at.z)).Run();
-                            ScriptCommand(0x0362).I(handle).F(at.x + 2.5f).F(at.y).F(at.z).Run();
+                            const float side = (handle >> 8) % 2 == 0 ? 2.8f : -2.8f;
+                            const float along = static_cast<float>((handle >> 9) % 3) - 1.0f;
+                            ScriptCommand(0x0362).I(handle).F(at.x + side).F(at.y + along * 1.5f).F(at.z).Run();
+                            if (g_backupTransportMode == BackupTransportMode::AwaitingChoice)
+                            {
+                                g_backupTransportMode = BackupTransportMode::PatrolCruiser;
+                                g_backupChoiceDeadlineAtMs = 0;
+                            }
                             WriteLog("WARN", "Officer stuck in arrived cruiser; placed beside it. officer=%d.", handle);
                         }
                     }
@@ -11771,6 +11792,90 @@ namespace
         g_nextBackupVehicleBlipScanMs = 0;
     }
 
+    // Hold fire when a protected player stands in an officer's line of fire,
+    // and step the officer out to the side.
+    void ClearPlayersFromLineOfFire(void* player)
+    {
+#if defined(__aarch64__)
+        if (!player || !g_getPed || !g_pedGetTaskUseGun)
+            return;
+        const std::vector<int> protectedPlayers = CollectProtectedPlayerHandles(player);
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed(handle);
+            if (!officer || IsInVehicle(officer) ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                continue;
+            void* intelligence = *reinterpret_cast<void**>((uint8_t*)officer + 0x538);
+            if (!intelligence || !g_pedGetTaskUseGun(intelligence))
+                continue;
+            const Vec3 from = PedPosition(officer);
+            const float heading = *(float*)((uint8_t*)officer + 0x6C4);
+            const float fx = -std::sin(heading), fy = std::cos(heading);
+            for (int protectedHandle : protectedPlayers)
+            {
+                void* protectedPed = g_getPed(protectedHandle);
+                if (!protectedPed || IsInVehicle(protectedPed))
+                    continue;
+                const Vec3 at = PedPosition(protectedPed);
+                const float dx = at.x - from.x, dy = at.y - from.y;
+                const float along = dx * fx + dy * fy;
+                const float across = dy * fx - dx * fy;
+                if (along <= 0.0f || along > 30.0f || std::fabs(across) > 1.1f ||
+                    std::fabs(at.z - from.z) > 2.5f)
+                    continue;
+                ScriptCommand(0x0792).I(handle).Run(); // CLEAR_CHAR_TASKS_IMMEDIATELY
+                const float step = across >= 0.0f ? -2.5f : 2.5f;
+                GoTo(handle, Vec3{from.x - fy * step, from.y + fx * step, from.z}, 6);
+                const auto issued = std::find(g_protectTaskIssuedHandles.begin(),
+                    g_protectTaskIssuedHandles.end(), handle);
+                if (issued != g_protectTaskIssuedHandles.end())
+                {
+                    const size_t index = static_cast<size_t>(issued - g_protectTaskIssuedHandles.begin());
+                    if (index < g_protectTaskIssuedAtMs.size())
+                        g_protectTaskIssuedAtMs.erase(g_protectTaskIssuedAtMs.begin() + index);
+                    g_protectTaskIssuedHandles.erase(issued);
+                }
+                break;
+            }
+        }
+#else
+        (void)player;
+#endif
+    }
+
+#if defined(__aarch64__)
+    bool (*g_originalGenerateDamageEvent)(void*, void*, int, int, int, int) = nullptr;
+
+    bool IsBackupOfficerDamager(void* creator)
+    {
+        if (!creator || !g_getPed || !g_getPedRef)
+            return false;
+        for (int handle : g_officers)
+        {
+            void* officer = g_getPed(handle);
+            if (officer == creator)
+                return true;
+        }
+        // The damager can also be a vehicle or object; only peds qualify.
+        const int creatorHandle = g_getPedRef(creator);
+        if (creatorHandle < 0 || g_getPed(creatorHandle) != creator)
+            return false;
+        // Another player's officers arrive here as civilian-type police copies.
+        return IsMirroredPoliceOfficerPed(creator) &&
+            *(int32_t*)((uint8_t*)creator + kPedType) != kCopPedType;
+    }
+
+    // Backup officers can never damage the players they protect.
+    bool HookGenerateDamageEvent(void* victim, void* creator, int weapon, int damage, int piece, int direction)
+    {
+        void* local = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (victim && (victim == local || IsSaCoopPlayerCopy(victim)) && IsBackupOfficerDamager(creator))
+            return false;
+        return g_originalGenerateDamageEvent(victim, creator, weapon, damage, piece, direction);
+    }
+#endif
+
     void GameThreadTick()
     {
         const uint64_t now = NowMs();
@@ -11803,6 +11908,7 @@ namespace
         UpdateAirSupport(player, updateNow);
         UpdateAirSupportCeasefire();
         ProtectOfficersFromLockOn();
+        ClearPlayersFromLineOfFire(player);
     }
  
     bool HookApplicationTick(float deltaTime)
@@ -12036,6 +12142,13 @@ namespace
             g_scriptedTaskRecordsAddress ? "resolved" : "unavailable",
             g_scriptedTaskRecordsAddress ? "enabled" : "disabled");
 
+#if defined(__aarch64__)
+        const uintptr_t damageEventAddress = (uintptr_t)aml->GetSym(g_gameBase,
+            "_ZN7CWeapon19GenerateDamageEventEP4CPedP7CEntity11eWeaponTypei14ePedPieceTypesi");
+        if (!damageEventAddress || !aml->Hook((void*)damageEventAddress, (void*)HookGenerateDamageEvent,
+                (void**)&g_originalGenerateDamageEvent))
+            WriteLog("WARN", "Could not hook CWeapon::GenerateDamageEvent. Officer damage protection is off.");
+#endif
         WriteLog("INFO", "SWAT backup uses a ground-based Enforcer truck with four model-285 officers.");
 
         const uintptr_t applicationTickAddress = (uintptr_t)aml->GetSym(g_gameBase, "_Z18OS_ApplicationTickf");
