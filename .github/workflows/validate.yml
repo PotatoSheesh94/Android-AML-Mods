@@ -140,12 +140,12 @@ jobs:
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
           assert "0.9.131" in source
           interior = source[source.index("void UpdateInteriorPoliceCeasefire"):source.index("void GameThreadTick")]
-          assert "playerArea == 0" in interior and "kPedArea" in interior, "Interior ceasefire must only run in an interior and match the player's area"
+          assert "kPedArea) == 0" in interior and "playerArea" in interior, "Interior ceasefire must only run in an interior and match the player's area"
           assert "kCopPedType" in interior and "IsOfficerHandle(handle)" in interior, "Only nearby ambient COP peds may be reset"
           assert "DistanceSquared(playerPosition, PedPosition(ped)) > kInteriorPoliceCeasefireRadiusSquared" in interior, "Interior ceasefire must remain local"
           assert "IsPedTaskTargetingPed(ped, player, true)" in interior, "ARM64 interior ceasefire must verify that a COP is targeting the player"
           assert "ScriptCommand(0x0687).I(handle).Run()" in interior, "Interior hostile tasks must be cleared"
-          assert "RestoreDefaultDecisionMakerForHandle(handle)" in interior and "ScriptCommand(0x077A).I(handle).I(1).I(0).Run()" in interior, "Interior cops must regain default AI and respect PLAYER1"
+          assert "RestoreNativeDefaultDecisionMakerForHandle(handle)" in interior and "ScriptCommand(0x077A).I(handle).I(1).I(0).Run()" in interior, "Interior cops must regain default AI and respect PLAYER1"
           assert "UpdateInteriorPoliceCeasefire(player, now)" in source, "Interior ceasefire must run after the original game tick"
           print("Police AI backup cruiser disembark guard contract passed.")
           PY
@@ -1269,7 +1269,7 @@ jobs:
           arrival_end = source.index("void OrderRideAlong", arrival_start)
           arrival_exit = source[arrival_start:arrival_end]
           assert "kMaxSimultaneousBackupExits = 8" in arrival_exit, "Backup arrival exits must be a bounded same-tick batch"
-          assert "IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit)" in arrival_exit, "Arrival exit commands must validate live ped and vehicle handles and use the timed fallback"
+          assert "IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit, leaveAnyCar)" in arrival_exit, "Arrival exit commands must validate live ped and vehicle handles and use staged fallbacks"
           assert "exitCommand.WasAccepted()" in source, "Arrival must track action commands independently of their conditional result"
           shared_start = source.index("void UpdateSharedPlayerRideAlong")
           shared_end = source.index("void UpdatePoliceAI", shared_start)
