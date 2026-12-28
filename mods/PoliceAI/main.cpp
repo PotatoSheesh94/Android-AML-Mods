@@ -194,6 +194,7 @@ namespace
     std::vector<int> g_injuredOfficerReportedHandles;
     uint64_t g_lastConfirmedThreatAtMs = 0;
     uint64_t g_lastInjuredOfficerReportAtMs = 0;
+    uint64_t g_lastAutomaticReinforcementAtMs = 0;
 
     struct TaskCommandStamp
     {
@@ -9986,6 +9987,51 @@ namespace
                 WriteLog("INFO", "Shared hostile-threat protection activated or updated for %zu connected player(s). %zu distinct attacker(s) assigned across backup squads. First target=%d.",
                     assignments.size(), claimedTargets.size(), firstThreatHandle);
                 Toast("Police AI: backup squads are responding to confirmed attacks.");
+            }
+
+            const int localPlayerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            const bool localPlayerThreatened = localPlayerHandle >= 0 &&
+                std::any_of(assignments.begin(), assignments.end(),
+                    [localPlayerHandle](const SharedProtectionAssignment& assignment)
+                    {
+                        return assignment.playerHandle == localPlayerHandle &&
+                            assignment.suspectHandle >= 0;
+                    });
+            const std::vector<int> localSquad = GetLocalPlayerSquad(player);
+            const bool squadAlreadyResponding = localSquad.size() >= 2 ||
+                g_pendingBackup > 0 || g_backupVehicleHandle >= 0 ||
+                g_backupOnFootFallbackActive || !g_backupRequestQueue.empty() ||
+                g_airSupportPending || g_airSupportVehicleHandle >= 0;
+            const bool reinforcementAlreadyQueued = std::any_of(
+                g_backupRequestQueue.begin(), g_backupRequestQueue.end(),
+                [](const BackupRequest& request)
+                {
+                    return request.agency == BackupAgency::LAPD;
+                });
+            if (g_enabled && g_mode != OfficerMode::Off &&
+                localPlayerThreatened &&
+                policeai::ShouldRequestNearbySquadReinforcement(
+                    true, squadAlreadyResponding, reinforcementAlreadyQueued,
+                    now, g_lastAutomaticReinforcementAtMs, 30000) &&
+                g_backupRequestQueue.size() < 8)
+            {
+                const bool playerInWater = ScriptCommand(0x04AD)
+                    .I(localPlayerHandle).Run();
+                const bool playerInBoat = ScriptCommand(0x04A7)
+                    .I(localPlayerHandle).Run();
+                const int cityId = GetCityIdAtPosition(PedPosition(player));
+                const policeai::LAPDBackupDispatchType dispatchType =
+                    policeai::SelectLAPDBackupDispatchType(
+                        playerInWater, playerInBoat, cityId);
+                const int requested =
+                    policeai::GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount;
+                g_backupRequestQueue.push_back(
+                    {BackupAgency::LAPD, requested, dispatchType});
+                g_lastAutomaticReinforcementAtMs = now;
+                WriteLog("INFO", "Automatic nearby police reinforcement queued for the local player after a confirmed threat. player=%d dispatch_type=%d requested_officers=%d local_squad=%zu cooldown_ms=30000.",
+                    localPlayerHandle, (int)dispatchType, requested,
+                    localSquad.size());
+                Toast("Nearby police reinforcements are responding.");
             }
         }
     }
