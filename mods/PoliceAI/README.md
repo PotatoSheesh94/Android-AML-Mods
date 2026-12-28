@@ -1,3 +1,7 @@
+## Police AI 0.9.134: retry blocked orders, guaranteed vehicle exit
+
+**0.9.134:** an identical drive or exit order is no longer blocked forever while GTA keeps an old task record. Any backup officer still seated 3 seconds after an exit request is placed beside the vehicle on the next retry (not in water). The motorcycle officer uses the same exit path. Not yet tested in game.
+
 ## Police AI 0.9.133: crews get out again, Maverick fires at close threats
 
 **0.9.133:** after arrival the response driver's road task is cleared and the vehicle is braked, and officers start exiting after 1.5 seconds even if GTA never reports the vehicle as stopped. The Maverick no longer holds fire just because an attacker is within 6 m of a player on foot; it holds fire only when a protected player is on the bullet path. Not yet tested in game.

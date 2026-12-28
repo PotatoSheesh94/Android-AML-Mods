@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.133, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.134, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3025,6 +3025,42 @@ namespace
                 ScriptCommand(0x0118).I(officerHandle).Run(),
                 GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
             return false;
+
+        // Last resort for every exit path: GTA can keep a leave-car task
+        // queued forever. If this officer is still seated 3 seconds after the
+        // first request, place them beside the vehicle instead.
+        struct ExitRequest { int officer; int vehicle; uint64_t firstAtMs; uint64_t lastAtMs; };
+        static std::vector<ExitRequest> requests;
+        requests.erase(std::remove_if(requests.begin(), requests.end(),
+            [now](const ExitRequest& r) { return now < r.lastAtMs || now - r.lastAtMs > 8000; }),
+            requests.end());
+        auto request = std::find_if(requests.begin(), requests.end(),
+            [&](const ExitRequest& r)
+            { return r.officer == officerHandle && r.vehicle == expectedVehicleHandle; });
+        if (request == requests.end())
+            requests.push_back({officerHandle, expectedVehicleHandle, now, now});
+        else
+        {
+            request->lastAtMs = now;
+            if (now - request->firstAtMs >= 3000 &&
+                !ScriptCommand(0x04A7).I(officerHandle).Run()) // never into water
+            {
+                const float side = (officerHandle >> 8) % 2 ? 2.2f : -2.2f;
+                const float along = (float)((officerHandle >> 8) % 4) * 0.8f - 1.2f;
+                Vec3 beside{};
+                ScriptCommand(0x0407).I(expectedVehicleHandle).F(side).F(along).F(0.0f)
+                    .Out(reinterpret_cast<int32_t*>(&beside.x))
+                    .Out(reinterpret_cast<int32_t*>(&beside.y))
+                    .Out(reinterpret_cast<int32_t*>(&beside.z)).Run();
+                ScriptCommand(0x0792).I(officerHandle).Run();
+                ScriptCommand(0x0362).I(officerHandle)
+                    .F(beside.x).F(beside.y).F(beside.z).Run();
+                WriteLog("WARN", "Backup officer would not leave the vehicle. Placed beside it. officer=%d vehicle=%d.",
+                    officerHandle, expectedVehicleHandle);
+                requests.erase(request);
+                return true;
+            }
+        }
 
         // Escalate in distinct native stages. 05CD uses the normal door exit,
         // 0622 requests an immediate exit, and 0633 asks GTA to leave any car.
@@ -7120,7 +7156,7 @@ namespace
                 Toast("Motor Division officer has arrived and dismounted.");
                 return;
             }
-            if (!policeai::HasTimedOut(now, g_policeBikeDismountOrderMs, 8000))
+            if (!policeai::HasTimedOut(now, g_policeBikeDismountOrderMs, 3500))
                 return;
             g_policeBikeDismountIssued = false;
             WriteLog("WARN", "Motor Division arrival dismount timed out. Retrying leave-car task. officer=%d bike=%d.",
@@ -7159,10 +7195,8 @@ namespace
             // reached its stop radius, and confirm the seat actually clears.
             if (!g_policeBikeDismountIssued)
             {
-                ScriptCommand dismountCommand(0x05CD);
-                dismountCommand.I(g_policeBikeOfficerHandle)
-                    .I(g_policeBikeVehicleHandle).Run();
-                if (dismountCommand.WasAccepted())
+                if (IssueGuardedOfficerExit(g_policeBikeOfficerHandle,
+                        g_policeBikeVehicleHandle, now))
                 {
                     g_policeBikeDismountIssued = true;
                     g_policeBikeDismountOrderMs = now;
