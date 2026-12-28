@@ -446,6 +446,9 @@ namespace
     Vec3 g_swatHelicopterLeaveTarget{};
     int g_airSupportVehicleHandle = -1;
     int g_airSupportPilotHandle = -1;
+    uint64_t g_airSupportVehicleMissingSinceMs = 0;
+    Vec3 g_airSupportLastKnownPosition{};
+    bool g_airSupportLastKnownPositionValid = false;
     int g_airSupportTargetHandle = -1;
     int g_airSupportTargetVehicleHandle = -1;
     uint64_t g_airSupportLastModelRequestMs = 0;
@@ -5048,6 +5051,9 @@ namespace
     {
         g_airSupportVehicleHandle = -1;
         g_airSupportPilotHandle = -1;
+        g_airSupportVehicleMissingSinceMs = 0;
+        g_airSupportLastKnownPosition = {};
+        g_airSupportLastKnownPositionValid = false;
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_airSupportLastModelRequestMs = 0;
@@ -5412,6 +5418,9 @@ namespace
 
             g_airSupportVehicleHandle = vehicleHandle;
             g_airSupportPilotHandle = pilotHandle;
+            g_airSupportVehicleMissingSinceMs = 0;
+            g_airSupportLastKnownPosition = spawn;
+            g_airSupportLastKnownPositionValid = true;
             g_airSupportPending = false;
             g_airSupportLeaving = false;
             g_airSupportTargetHandle = -1;
@@ -5429,10 +5438,28 @@ namespace
         void* helicopter = g_getVehicle ? g_getVehicle(g_airSupportVehicleHandle) : nullptr;
         if (!helicopter)
         {
-            WriteLog("WARN", "Maverick air support vehicle disappeared before its controller completed.");
+            if (!g_airSupportVehicleMissingSinceMs)
+            {
+                g_airSupportVehicleMissingSinceMs = now;
+                WriteLog("WARN", "Maverick vehicle handle no longer resolves. Waiting for a short streaming grace period before considering replacement.");
+                return;
+            }
+            const bool missingLongEnough = now >= g_airSupportVehicleMissingSinceMs &&
+                now - g_airSupportVehicleMissingSinceMs >= 3000;
+            const bool playerNearLastPosition = player &&
+                g_airSupportLastKnownPositionValid &&
+                DistanceSquared(PedPosition(player), g_airSupportLastKnownPosition) <= 62500.0f;
+            if (!missingLongEnough || !playerNearLastPosition || g_airSupportLeaving)
+                return;
+
+            WriteLog("WARN", "Maverick appears destroyed near the active scene. Scheduling one replacement air-support helicopter.");
             ClearAirSupportTracking();
+            g_airSupportPending = true;
+            g_airSupportLastModelRequestMs = 0;
+            Toast("Police Maverick lost. A replacement helicopter is responding.");
             return;
         }
+        g_airSupportVehicleMissingSinceMs = 0;
 
         const int currentDriver = GetVehicleDriverHandle(g_airSupportVehicleHandle);
         if (currentDriver != g_airSupportPilotHandle)
@@ -5464,6 +5491,8 @@ namespace
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.x))
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.y))
             .Out(reinterpret_cast<int32_t*>(&helicopterPosition.z)).Run();
+        g_airSupportLastKnownPosition = helicopterPosition;
+        g_airSupportLastKnownPositionValid = true;
 
         if (g_airSupportLeaving)
         {
