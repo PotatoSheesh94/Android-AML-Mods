@@ -531,7 +531,7 @@ namespace
     bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
-    uint64_t g_backupDriveCommandRetryAtMs = 0;
+    uint64_t g_backupDriveCommandLastAttemptMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
     uint64_t g_lastRideAlongOrderMs = 0;
@@ -8329,8 +8329,8 @@ namespace
                     heartbeatPosition.x, heartbeatPosition.y, heartbeatPosition.z,
                     g_backupArrivalNodeValid ? 1 : 0, g_backupRouteBlocked ? 1 : 0,
                     g_backupDriveTaskIssued ? 1 : 0, g_backupArrivalHandled ? 1 : 0,
-                    (!g_backupDriveCommandRetryAtMs || now < g_backupDriveCommandRetryAtMs ||
-                        now >= g_backupDriveCommandRetryAtMs) ? 1 : 0);
+                    (!g_backupDriveCommandLastAttemptMs || now < g_backupDriveCommandLastAttemptMs ||
+                        now - g_backupDriveCommandLastAttemptMs >= 1500) ? 1 : 0);
             }
         }
 
@@ -9044,8 +9044,8 @@ namespace
         }
         const bool routeChanged = !g_backupDriveTaskIssued ||
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
-        const bool driveRetryDue = !g_backupDriveCommandRetryAtMs ||
-            now < g_backupDriveCommandRetryAtMs || now - g_backupDriveCommandRetryAtMs >= 1500;
+        const bool driveRetryDue = !g_backupDriveCommandLastAttemptMs ||
+            now < g_backupDriveCommandLastAttemptMs || now - g_backupDriveCommandLastAttemptMs >= 1500;
         if (routeChanged && driveRetryDue)
         {
             const float taskSpeed = g_backupStallRecoveryCount > 0
@@ -9062,7 +9062,7 @@ namespace
                 .I(policeai::kEmergencyDrivingStyle)
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
             const bool driveCommandAccepted = driveCommand.WasAccepted();
-            g_backupDriveCommandRetryAtMs = now;
+            g_backupDriveCommandLastAttemptMs = now;
             g_backupDriveTaskIssued = driveCommandAccepted;
             g_lastBackupOrderMs = now;
             if (driveCommandAccepted)
