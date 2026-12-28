@@ -10683,9 +10683,36 @@ namespace
                         targetHandle == (g_getPedRef ? g_getPedRef(player) : -1)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
-                if (g_swatTeamActive)
-                    ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                IssueAdaptiveFollowOrder(handle, targetHandle, now);
+                void* squadOfficer = g_getPed ? g_getPed(handle) : nullptr;
+                const bool militaryOfficer = squadOfficer &&
+                    *(int16_t*)((uint8_t*)squadOfficer + kPedModel) == kMilitarySoldierModel;
+                if (militaryOfficer)
+                {
+                    const policeai::TacticalOffset offset =
+                        policeai::SelectMilitaryFormationOffset(static_cast<size_t>(
+                            std::distance(squadOfficers.begin(),
+                                std::find(squadOfficers.begin(), squadOfficers.end(), handle))));
+                    float headingDegrees = 0.0f;
+                    ScriptCommand(0x0173).I(targetHandle)
+                        .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
+                    const float heading = headingDegrees * 0.0174532925f;
+                    const float c = std::cos(heading);
+                    const float sn = std::sin(heading);
+                    const Vec3 playerPosition = PedPosition(targetPlayer);
+                    const Vec3 formationPoint{
+                        playerPosition.x + offset.x * c - offset.y * sn,
+                        playerPosition.y + offset.x * sn + offset.y * c,
+                        playerPosition.z
+                    };
+                    IssueTacticalPositionOrder(handle, targetHandle, formationPoint,
+                        policeai::TacticalOfficerRole::Patrol, now);
+                }
+                else
+                {
+                    if (g_swatTeamActive)
+                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                    IssueAdaptiveFollowOrder(handle, targetHandle, now);
+                }
                 }
             }
         }
@@ -10925,10 +10952,18 @@ namespace
                     hasActiveThreat = hasActiveThreat || assignment.suspectHandle >= 0;
                 if (!hasActiveThreat)
                 {
-                    WriteLog("INFO", "Shared protection threats cleared or left their assigned player areas. Returning squads to their assigned connected players.");
+                    if (!policeai::ShouldMarkAreaSecured(false, now,
+                            g_lastConfirmedThreatAtMs))
+                    {
+                        g_lastOrderMs = now;
+                        return;
+                    }
+                    WriteLog("INFO", "Police AI marked the engagement area secure after the threat-free quiet period. Returning squads to their assigned connected players.");
+                    g_lastConfirmedThreatAtMs = 0;
                     SetMode(OfficerMode::Follow);
                     return;
                 }
+                g_lastConfirmedThreatAtMs = now;
                 for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
                 {
                     void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
@@ -10986,6 +11021,51 @@ namespace
                         if (!validAssignedThreat)
                         {
                             IssueAdaptiveFollowOrder(handle, assignment.playerHandle, now);
+                            continue;
+                        }
+
+                        const policeai::TacticalOfficerRole role =
+                            policeai::SelectTacticalOfficerRole(officerIndex, false);
+                        if (role == policeai::TacticalOfficerRole::Flank ||
+                            role == policeai::TacticalOfficerRole::Perimeter)
+                        {
+                            const Vec3 playerPosition = PedPosition(protectedPed);
+                            const Vec3 threatPosition = PedPosition(attacker);
+                            float dx = playerPosition.x - threatPosition.x;
+                            float dy = playerPosition.y - threatPosition.y;
+                            const float length = std::sqrt(dx * dx + dy * dy);
+                            if (length > 0.01f)
+                            {
+                                dx /= length;
+                                dy /= length;
+                            }
+                            else
+                            {
+                                dx = 1.0f;
+                                dy = 0.0f;
+                            }
+                            const float side = (officerIndex & 1u) ? -1.0f : 1.0f;
+                            const float px = -dy * side;
+                            const float py = dx * side;
+                            Vec3 tacticalPoint{};
+                            if (role == policeai::TacticalOfficerRole::Flank)
+                            {
+                                tacticalPoint = {
+                                    threatPosition.x - dx * 4.0f + px * 8.0f,
+                                    threatPosition.y - dy * 4.0f + py * 8.0f,
+                                    threatPosition.z
+                                };
+                            }
+                            else
+                            {
+                                tacticalPoint = {
+                                    playerPosition.x + dx * 7.0f + px * 4.0f,
+                                    playerPosition.y + dy * 7.0f + py * 4.0f,
+                                    playerPosition.z
+                                };
+                            }
+                            IssueTacticalPositionOrder(handle, assignment.playerHandle,
+                                tacticalPoint, role, now);
                             continue;
                         }
                         if (!ShouldIssueProtectTaskForOfficer(handle, now))
