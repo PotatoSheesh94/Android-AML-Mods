@@ -12629,12 +12629,91 @@ namespace
         };
         eraseRemoved(g_backupOfficerHandles);
         eraseRemoved(g_backupRappelHandles);
+        eraseRemoved(g_swatKnownPedHandles);
         eraseRemoved(g_backupArrivalExitIssuedHandles);
+        eraseRemoved(g_backupArrivalImmediateExitHandles);
         eraseRemoved(g_backupArrivalLeaveAnyCarHandles);
         eraseRemoved(g_followFootstepsIssuedHandles);
         eraseRemoved(g_ambientPoliceDismountingHandles);
         eraseRemoved(g_ambientPoliceRespondingHandles);
         eraseRemoved(g_injuredOfficerReportedHandles);
+        eraseRemoved(g_rideAlongBoardedHandles);
+        eraseRemoved(g_rideAlongAttemptedHandles);
+        eraseRemoved(g_rideAlongExitIssuedHandles);
+        eraseRemoved(g_guardAnimated);
+        eraseRemoved(g_convoyPendingOfficerHandles);
+        eraseRemoved(g_dismountHandles);
+        eraseRemoved(g_collisionResponseClearedHandles);
+        eraseRemoved(g_sharedProtectionAssignments.empty()
+            ? g_collisionResponseClearedHandles : g_collisionResponseClearedHandles);
+        g_provokedOfficers.erase(std::remove_if(g_provokedOfficers.begin(),
+            g_provokedOfficers.end(),
+            [&](const ProvokedOfficer& state) { return wasRemoved(state.handle); }),
+            g_provokedOfficers.end());
+        g_passengerDriveByStates.erase(std::remove_if(g_passengerDriveByStates.begin(),
+            g_passengerDriveByStates.end(),
+            [&](const PassengerDriveByState& state)
+            {
+                return wasRemoved(state.officerHandle) || wasRemoved(state.targetHandle);
+            }), g_passengerDriveByStates.end());
+
+        auto eraseAlignedInts = [&](std::vector<int>& handles, std::vector<int>& values)
+        {
+            for (size_t i = handles.size(); i > 0; --i)
+            {
+                if (!wasRemoved(handles[i - 1]))
+                    continue;
+                handles.erase(handles.begin() + (i - 1));
+                if (i - 1 < values.size())
+                    values.erase(values.begin() + (i - 1));
+            }
+        };
+        auto eraseAlignedTimes = [&](std::vector<int>& handles, std::vector<uint64_t>& values)
+        {
+            for (size_t i = handles.size(); i > 0; --i)
+            {
+                if (!wasRemoved(handles[i - 1]))
+                    continue;
+                handles.erase(handles.begin() + (i - 1));
+                if (i - 1 < values.size())
+                    values.erase(values.begin() + (i - 1));
+            }
+        };
+        eraseAlignedInts(g_rideAlongPendingHandles, g_rideAlongPendingSeats);
+        eraseAlignedTimes(g_rideAlongPendingHandles, g_rideAlongPendingSinceMs);
+        eraseAlignedTimes(g_rideAlongExitIssuedHandles, g_rideAlongExitIssuedAtMs);
+
+        for (SharedPlayerRideAlongState& state : g_sharedPlayerRideAlongStates)
+        {
+            eraseRemoved(state.assignedOfficerHandles);
+            eraseRemoved(state.trackedOfficerHandles);
+            eraseRemoved(state.attemptedHandles);
+            eraseAlignedInts(state.pendingHandles, state.pendingSeats);
+            eraseAlignedTimes(state.pendingHandles, state.pendingSinceMs);
+            eraseAlignedTimes(state.exitIssuedHandles, state.exitIssuedAtMs);
+        }
+        for (size_t i = g_convoyCruisers.size(); i > 0; --i)
+        {
+            ConvoyCruiser& unit = g_convoyCruisers[i - 1];
+            if (!wasRemoved(unit.officerHandle))
+                continue;
+            if (unit.ownedVehicle && unit.vehicleHandle >= 0 &&
+                std::find(g_convoyRetiredVehicleHandles.begin(),
+                    g_convoyRetiredVehicleHandles.end(), unit.vehicleHandle) ==
+                    g_convoyRetiredVehicleHandles.end())
+                g_convoyRetiredVehicleHandles.push_back(unit.vehicleHandle);
+            g_convoyCruisers.erase(g_convoyCruisers.begin() + (i - 1));
+        }
+        g_convoyExitStates.erase(std::remove_if(g_convoyExitStates.begin(),
+            g_convoyExitStates.end(),
+            [&](const ConvoyExitState& state) { return wasRemoved(state.officerHandle); }),
+            g_convoyExitStates.end());
+        g_convoyRiders.erase(std::remove_if(g_convoyRiders.begin(),
+            g_convoyRiders.end(),
+            [&](const ConvoyRider& state) { return wasRemoved(state.officerHandle); }),
+            g_convoyRiders.end());
+        CleanupRetiredConvoyVehicles();
+
         for (SharedOfficerSquad& squad : g_sharedOfficerSquads)
             eraseRemoved(squad.officerHandles);
 
