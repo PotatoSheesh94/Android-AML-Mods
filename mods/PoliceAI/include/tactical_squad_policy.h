@@ -57,6 +57,12 @@ namespace policeai
         return nowMs - lastIssuedAtMs >= kTacticalPositionRefreshMs;
     }
 
+    inline bool ShouldResumeSquadFollowDuringQuietPeriod(
+        bool hasActiveThreat, bool areaSecured) noexcept
+    {
+        return !hasActiveThreat && !areaSecured;
+    }
+
     inline bool ShouldMarkAreaSecured(
         bool hasActiveThreat, uint64_t nowMs,
         uint64_t lastThreatAtMs) noexcept
