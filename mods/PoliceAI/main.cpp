@@ -9465,6 +9465,12 @@ namespace
                     break;
                 playerThreats.push_back(threatHandle);
                 claimedTargets.push_back(threatHandle);
+                void* selectedThreat = g_getPed ? g_getPed(threatHandle) : nullptr;
+                if (selectedThreat &&
+                    *(int32_t*)((uint8_t*)selectedThreat + kPedType) == kCopPedType)
+                    WriteLog("INFO", "Wanted-level police threat acquired for protected player. player=%d police=%d distance=%.1f.",
+                        playerHandle, threatHandle,
+                        std::sqrt(DistanceSquared(PedPosition(protectedPed), PedPosition(selectedThreat))));
                 if (firstThreatHandle < 0)
                     firstThreatHandle = threatHandle;
             }
