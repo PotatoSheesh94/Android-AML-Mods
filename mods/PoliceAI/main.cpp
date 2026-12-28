@@ -2756,6 +2756,69 @@ namespace
         return true;
     }
 
+    bool IssueTacticalPositionOrder(
+        int officerHandle, int targetHandle, const Vec3& destination,
+        policeai::TacticalOfficerRole role, uint64_t now)
+    {
+        if (officerHandle < 0 || targetHandle < 0 || !g_getPed || !g_getPedRef)
+            return false;
+        void* officer = g_getPed(officerHandle);
+        void* target = g_getPed(targetHandle);
+        if (!officer || !target || officer == target ||
+            !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
+            !policeai::IsCurrentPedHandle(targetHandle, g_getPedRef(target)) ||
+            *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
+            *(float*)((uint8_t*)target + kPedHealth) <= 0.0f ||
+            IsSaCoopPlayerCopy(officer) || IsInVehicle(officer) || IsInVehicle(target) ||
+            *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)target + kPedArea))
+            return false;
+
+        const Vec3 targetPosition = PedPosition(target);
+        const Vec3 officerPosition = PedPosition(officer);
+        auto state = std::find_if(g_tacticalPositionStates.begin(),
+            g_tacticalPositionStates.end(),
+            [officerHandle](const TacticalPositionState& item)
+            {
+                return item.officerHandle == officerHandle;
+            });
+        const bool targetChanged = state == g_tacticalPositionStates.end() ||
+            state->targetHandle != targetHandle || state->role != role;
+        const bool positionChanged = state == g_tacticalPositionStates.end() ||
+            DistanceSquared(state->lastTargetPosition, targetPosition) >= 16.0f ||
+            DistanceSquared(state->lastDestination, destination) >= 9.0f;
+        if (!policeai::ShouldRefreshTacticalPosition(now,
+                state == g_tacticalPositionStates.end() ? 0 : state->lastIssuedAtMs,
+                targetChanged, positionChanged))
+            return true;
+
+        if (DistanceSquared(officerPosition, destination) <= 6.25f)
+            return true;
+
+        // 05F5 is GTA's native pedestrian path-network task. Use the path
+        // network for tactical movement rather than sending officers straight
+        // through walls or replacing the task every game tick.
+        const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
+        const bool issued = ScriptCommand(0x05F5)
+            .I(officerHandle)
+            .F(destination.x).F(destination.y).F(destination.z)
+            .I(6).I(kNeverWarpTaskTime).Run();
+        if (!issued || g_suppressedTaskCommandCount != suppressedBefore)
+            return false;
+
+        TacticalPositionState next{};
+        next.officerHandle = officerHandle;
+        next.targetHandle = targetHandle;
+        next.role = role;
+        next.lastTargetPosition = targetPosition;
+        next.lastDestination = destination;
+        next.lastIssuedAtMs = now;
+        if (state == g_tacticalPositionStates.end())
+            g_tacticalPositionStates.push_back(next);
+        else
+            *state = next;
+        return true;
+    }
+
     void LookAt(int officer, int target)
     {
         if (officer < 0 || target < 0 || !g_getPed)
