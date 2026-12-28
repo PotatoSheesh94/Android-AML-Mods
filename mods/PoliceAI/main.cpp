@@ -2983,6 +2983,7 @@ namespace
         CleanupRetiredConvoyVehicles();
     }
 
+    bool PlayPlayerPhoneCallAnimation(void* player);
     void RequestBackupVoiceLine(void* player);
 
     void RequestBackup(void* player, BackupAgency agency = BackupAgency::LAPD)
@@ -3041,6 +3042,7 @@ namespace
             return;
         }
 
+        PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
         g_backupRequestQueue.push_back({agency, requested, dispatchType});
         g_lastBackupRequestAtMs = now;
@@ -3096,6 +3098,7 @@ namespace
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_lastBackupRequestAtMs = now;
+        PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
         Toast("Police Maverick air support requested. The helicopter is approaching.");
         WriteLog("INFO", "Maverick air support request accepted. vehicle_model=%d cooldown_ms=%llu.",
@@ -7328,7 +7331,8 @@ namespace
         if (!combinedDispatch)
         {
             g_lastBackupRequestAtMs = now;
-                RequestBackupVoiceLine(player);
+            PlayPlayerPhoneCallAnimation(player);
+            RequestBackupVoiceLine(player);
         }
         Toast(combinedDispatch
             ? "Motor Division officer added to the backup response."
@@ -10519,6 +10523,34 @@ namespace
 #endif
     }
 
+    bool PlayPlayerPhoneCallAnimation(void* player)
+    {
+        if (!player || IsInVehicle(player) || !g_getPedRef)
+            return false;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0 || !EnsureAnimationLoaded("PED"))
+            return false;
+
+        // Original GTA SA phone conversation animation. Keep this brief and
+        // on-foot only so the backup request never changes vehicle controls.
+        ScriptCommand(0x0605)
+            .I(playerHandle)
+            .S("phone_talk")
+            .S("PED")
+            .F(4.0f)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(2200)
+            .Run();
+
+        WriteLog("INFO", "Issued original PED/phone_talk animation task for the backup request.");
+        return true;
+    }
+
+
     void RequestBackupVoiceLine(void* player)
     {
         if (player && g_pedSayScript)
@@ -10901,12 +10933,13 @@ namespace
                         policeai::SelectMilitaryFormationOffset(static_cast<size_t>(
                             std::distance(squadOfficers.begin(),
                                 std::find(squadOfficers.begin(), squadOfficers.end(), handle))));
-                    // GET_CHAR_HEADING writes an integer degree value. Keep the
-                    // output storage correctly typed before converting to radians.
-                    int32_t headingDegrees = 0;
+                    // GTA's GET_CHAR_HEADING (0173) returns a float in degrees.
+                    // Preserve the native output type and convert degrees to radians
+                    // only for the formation trigonometry below.
+                    float headingDegrees = 0.0f;
                     ScriptCommand(0x0173).I(targetHandle)
                         .Out(&headingDegrees).Run();
-                    const float heading = static_cast<float>(headingDegrees) * 0.0174532925f;
+                    const float heading = headingDegrees * 0.0174532925f;
                     const float c = std::cos(heading);
                     const float sn = std::sin(heading);
                     const Vec3 playerPosition = PedPosition(targetPlayer);
