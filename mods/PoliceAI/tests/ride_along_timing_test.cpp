@@ -261,6 +261,11 @@ int main()
     assert(ShouldRetryBackupVehicleEntry(-1, 10, false, -1, false));
     assert(ShouldRetryBackupVehicleEntry(-1, 10, true, 20, false));
     assert(!ShouldRetryBackupVehicleEntry(-1, 10, true, 20, true));
+    using policeai::IsNearAirSupportLineOfFire;
+    // Player 3 m beside the target is clear; player on the bullet path is not.
+    assert(!IsNearAirSupportLineOfFire(0, 0, 20, 30, 0, 0, 30, 3, 0));
+    assert(IsNearAirSupportLineOfFire(0, 0, 20, 30, 0, 0, 30, 1, 0));
+    assert(IsNearAirSupportLineOfFire(0, 0, 20, 30, 0, 0, 28.5f, 0, 1));
     using policeai::ShouldDisembarkOnArrival;
     assert(ShouldDisembarkOnArrival(true, true, false));
     assert(ShouldDisembarkOnArrival(true, false, false));

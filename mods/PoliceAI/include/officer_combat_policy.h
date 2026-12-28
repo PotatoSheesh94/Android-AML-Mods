@@ -34,6 +34,22 @@ namespace policeai
     constexpr float kAirSupportDepartureAltitudeGain = 180.0f;
     constexpr float kAirSupportDepartureMinimumDistanceSquared = 250000.0f;
     constexpr float kAirSupportDepartureOriginClearDistanceSquared = 90000.0f;
+    // True when a protected ped is within 1.5 m of the bullet path, including a
+    // short overshoot past the target.
+    inline bool IsNearAirSupportLineOfFire(float fromX, float fromY, float fromZ,
+        float aimX, float aimY, float aimZ, float atX, float atY, float atZ) noexcept
+    {
+        const float dx = aimX - fromX, dy = aimY - fromY, dz = aimZ - fromZ;
+        const float lengthSquared = dx * dx + dy * dy + dz * dz;
+        if (lengthSquared <= 0.01f)
+            return true;
+        float t = ((atX - fromX) * dx + (atY - fromY) * dy + (atZ - fromZ) * dz) / lengthSquared;
+        t = t < 0.0f ? 0.0f : (t > 1.15f ? 1.15f : t);
+        const float ox = atX - (fromX + dx * t);
+        const float oy = atY - (fromY + dy * t);
+        const float oz = atZ - (fromZ + dz * t);
+        return ox * ox + oy * oy + oz * oz < 2.25f;
+    }
     inline bool ShouldFinishMaverickDeparture(float playerDistanceSquared,
         float originDistanceSquared, bool helicopterOnScreen) noexcept
     {

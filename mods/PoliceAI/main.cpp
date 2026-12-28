@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.132, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.133, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -3074,7 +3074,24 @@ namespace
             (awaitingChoice ||
              (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
               g_rideAlongVehicleHandle == g_backupVehicleHandle));
-        const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run();
+        // The driver's road task keeps restoring cruise speed after arrival, so
+        // IS_CAR_STOPPED may never pass and nobody gets out. Remove that task,
+        // brake our own driver, and stop waiting after a short grace period.
+        if (!playerDrivingResponseVehicle && g_backupArrivalHandled &&
+            g_backupDriverHandle >= 0 &&
+            GetVehicleDriverHandle(g_backupVehicleHandle) == g_backupDriverHandle)
+        {
+            static uint64_t haltedArrivalAtMs = 0;
+            if (haltedArrivalAtMs != g_backupArrivalHandledAtMs)
+            {
+                haltedArrivalAtMs = g_backupArrivalHandledAtMs;
+                ScriptCommand(0x0687).I(g_backupDriverHandle).Run(); // end drive task
+            }
+            ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
+            ScriptCommand(0x04BA).I(g_backupVehicleHandle).F(0.0f).Run();
+        }
+        const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run() ||
+            (g_backupArrivalHandled && now >= g_backupArrivalHandledAtMs + 1500);
         if (!policeai::ShouldDisembarkOnArrival(
             vehicleStopped, awaitingChoiceWithoutPlayer, ridingInResponseVehicle))
             return;
@@ -4907,6 +4924,8 @@ namespace
 
     // The native police helicopter gun does not reliably engage NPCs, so fire
     // aimed shots at whoever has actually hurt the player or a managed officer.
+    std::vector<int> CollectProtectedPlayerHandles(void* player);
+
     void FireAirSupportGun(void* player, const Vec3& helicopterPosition, uint64_t now)
     {
         static uint64_t lastShotMs = 0;
@@ -4921,9 +4940,22 @@ namespace
             return;
 
         const Vec3 aim = PedPosition(target);
-        if (DistanceSquared(aim, PedPosition(player)) < policeai::kAirSupportMinimumPlayerClearanceSquared)
-            return; // too close: the shot could hit the player or their car
         const float muzzleZ = helicopterPosition.z - 3.0f; // below the fuselage
+        const Vec3 muzzle{helicopterPosition.x, helicopterPosition.y, muzzleZ};
+        // A player in a vehicle is a much bigger thing to hit than one on foot.
+        if (IsInVehicle(player) &&
+            DistanceSquared(aim, PedPosition(player)) < policeai::kAirSupportMinimumPlayerClearanceSquared)
+            return;
+        for (int protectedHandle : CollectProtectedPlayerHandles(player))
+        {
+            void* protectedPed = g_getPed(protectedHandle);
+            if (!protectedPed)
+                continue;
+            const Vec3 at = PedPosition(protectedPed);
+            if (policeai::IsNearAirSupportLineOfFire(muzzle.x, muzzle.y, muzzle.z,
+                    aim.x, aim.y, aim.z, at.x, at.y, at.z))
+                return; // the bullet could hit a protected player
+        }
         // Buildings and objects only: do not shoot through walls.
         if (!ScriptCommand(0x06BD)
             .F(helicopterPosition.x).F(helicopterPosition.y).F(muzzleZ)

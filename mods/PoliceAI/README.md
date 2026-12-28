@@ -1,3 +1,7 @@
+## Police AI 0.9.133: crews get out again, Maverick fires at close threats
+
+**0.9.133:** after arrival the response driver's road task is cleared and the vehicle is braked, and officers start exiting after 1.5 seconds even if GTA never reports the vehicle as stopped. The Maverick no longer holds fire just because an attacker is within 6 m of a player on foot; it holds fire only when a protected player is on the bullet path. Not yet tested in game.
+
 ## Police AI 0.9.132: stop backup cruisers beside the player's vehicle
 
 **0.9.132:** ground backup arrival now measures the final approach against the actual player vehicle center when the player is seated, rather than the ped's offset seat position. A cruiser can complete its response within 20 metres of the player's vehicle. The existing 12-metre on-foot arrival radius remains unchanged. This prevents GTA's native road-node driving task from continuing to circle an awkward final road-node coordinate when the cruiser is already close to the player. Arrival still runs the normal stop, siren-off, and officer disembark or transport-choice sequence.
