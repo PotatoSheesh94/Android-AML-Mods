@@ -12295,18 +12295,103 @@ namespace
         }
     }
 
-    void PruneOfficers()
+    void PruneOfficers(uint64_t now)
     {
+        std::vector<int> removedHandles;
+        auto shouldRemove = [&](int handle)
+        {
+            if (handle < 0)
+                return true;
+            void* ped = g_getPed ? g_getPed(handle) : nullptr;
+            const bool current = ped && (!g_getPedRef ||
+                policeai::IsCurrentPedHandle(handle, g_getPedRef(ped)));
+            if (!current)
+            {
+                auto missing = std::find_if(g_missingOfficerStates.begin(),
+                    g_missingOfficerStates.end(),
+                    [handle](const MissingOfficerState& item) { return item.handle == handle; });
+                if (missing == g_missingOfficerStates.end())
+                {
+                    g_missingOfficerStates.push_back({handle, now});
+                    WriteLog("WARN", "Managed officer temporarily unavailable. Keeping its squad and task references during the SA:COOP streaming grace period. officer=%d grace_ms=%llu.",
+                        handle, (unsigned long long)policeai::kMissingOfficerGraceMs);
+                    return false;
+                }
+                if (policeai::ShouldRetainTemporarilyMissingOfficer(
+                        now, missing->firstMissingAtMs))
+                    return false;
+                removedHandles.push_back(handle);
+                return true;
+            }
+
+            g_missingOfficerStates.erase(std::remove_if(g_missingOfficerStates.begin(),
+                g_missingOfficerStates.end(),
+                [handle](const MissingOfficerState& item) { return item.handle == handle; }),
+                g_missingOfficerStates.end());
+            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
+                ScriptCommand(0x0118).I(handle).Run())
+            {
+                removedHandles.push_back(handle);
+                return true;
+            }
+            return false;
+        };
+
         g_officers.erase(std::remove_if(g_officers.begin(), g_officers.end(),
-            [](int handle) {
-                if (handle < 0)
-                    return true;
-                void* ped = g_getPed ? g_getPed(handle) : nullptr;
-                if (!ped)
-                    return false; // Streaming is not death.
-                return *(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                    ScriptCommand(0x0118).I(handle).Run();
-            }), g_officers.end());
+            shouldRemove), g_officers.end());
+        if (removedHandles.empty())
+            return;
+
+        const auto wasRemoved = [&removedHandles](int handle)
+        {
+            return std::find(removedHandles.begin(), removedHandles.end(), handle) !=
+                removedHandles.end();
+        };
+        auto eraseRemoved = [&](std::vector<int>& handles)
+        {
+            handles.erase(std::remove_if(handles.begin(), handles.end(), wasRemoved),
+                handles.end());
+        };
+        eraseRemoved(g_backupOfficerHandles);
+        eraseRemoved(g_backupRappelHandles);
+        eraseRemoved(g_backupArrivalExitIssuedHandles);
+        eraseRemoved(g_backupArrivalLeaveAnyCarHandles);
+        eraseRemoved(g_followFootstepsIssuedHandles);
+        eraseRemoved(g_ambientPoliceDismountingHandles);
+        eraseRemoved(g_ambientPoliceRespondingHandles);
+        for (SharedOfficerSquad& squad : g_sharedOfficerSquads)
+            eraseRemoved(squad.officerHandles);
+
+        g_followMovementStates.erase(std::remove_if(g_followMovementStates.begin(),
+            g_followMovementStates.end(),
+            [&](const FollowMovementState& state) { return wasRemoved(state.officerHandle); }),
+            g_followMovementStates.end());
+        g_tacticalPositionStates.erase(std::remove_if(g_tacticalPositionStates.begin(),
+            g_tacticalPositionStates.end(),
+            [&](const TacticalPositionState& state) { return wasRemoved(state.officerHandle); }),
+            g_tacticalPositionStates.end());
+        g_taskCommandStamps.erase(std::remove_if(g_taskCommandStamps.begin(),
+            g_taskCommandStamps.end(),
+            [&](const TaskCommandStamp& stamp) { return wasRemoved(stamp.pedHandle); }),
+            g_taskCommandStamps.end());
+
+        for (size_t i = g_protectTaskIssuedHandles.size(); i > 0; --i)
+        {
+            if (!wasRemoved(g_protectTaskIssuedHandles[i - 1]))
+                continue;
+            g_protectTaskIssuedHandles.erase(g_protectTaskIssuedHandles.begin() + (i - 1));
+            if (i - 1 < g_protectTaskIssuedAtMs.size())
+                g_protectTaskIssuedAtMs.erase(g_protectTaskIssuedAtMs.begin() + (i - 1));
+        }
+        for (int handle : removedHandles)
+        {
+            if (g_backupDriverHandle == handle)
+                g_backupDriverHandle = -1;
+            if (g_policeBikeOfficerHandle == handle)
+                g_policeBikeOfficerHandle = -1;
+        }
+        WriteLog("WARN", "Removed %zu confirmed dead or long-unavailable managed officer handle(s) and cleaned associated tactical/task references.",
+            removedHandles.size());
     }
 
     // One rule for every kind of backup, whichever code put them in the car:
@@ -12435,7 +12520,7 @@ namespace
         // Only prune stale handles after normal gameplay has resumed. A
         // cutscene can temporarily invalidate ped lookups without meaning the
         // managed backup team should be dismissed.
-        PruneOfficers();
+        PruneOfficers(now);
         EnsureLAPD1PlayerLoadout(player);
         UpdateBackupSpawning(player, now);
         ReconcileSharedOfficerSquads(player);
