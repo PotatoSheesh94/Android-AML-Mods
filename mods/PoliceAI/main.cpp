@@ -5444,12 +5444,12 @@ namespace
                 WriteLog("WARN", "Maverick vehicle handle no longer resolves. Waiting for a short streaming grace period before considering replacement.");
                 return;
             }
-            const bool missingLongEnough = now >= g_airSupportVehicleMissingSinceMs &&
-                now - g_airSupportVehicleMissingSinceMs >= 3000;
             const bool playerNearLastPosition = player &&
                 g_airSupportLastKnownPositionValid &&
                 DistanceSquared(PedPosition(player), g_airSupportLastKnownPosition) <= 62500.0f;
-            if (!missingLongEnough || !playerNearLastPosition || g_airSupportLeaving)
+            if (!policeai::ShouldReplaceMissingAirSupport(now,
+                    g_airSupportVehicleMissingSinceMs, playerNearLastPosition,
+                    g_airSupportLeaving))
                 return;
 
             WriteLog("WARN", "Maverick appears destroyed near the active scene. Scheduling one replacement air-support helicopter.");
@@ -8448,14 +8448,13 @@ namespace
                 return;
             }
 
-            const bool missingLongEnough = now >= g_backupVehicleMissingSinceMs &&
-                now - g_backupVehicleMissingSinceMs >= 3000;
             const bool nearbyToLastPosition = g_backupLastKnownVehiclePositionValid &&
                 DistanceSquared(PedPosition(player), g_backupLastKnownVehiclePosition) <= 40000.0f;
-            const bool eligibleGroundReplacement = missingLongEnough &&
-                nearbyToLastPosition && !g_backupIsHelicopter &&
-                g_backupVehicleModel != kPredatorModel &&
-                !g_backupArrivalHandled;
+            const bool eligibleGroundReplacement =
+                policeai::ShouldReplaceMissingGroundVehicle(now,
+                    g_backupVehicleMissingSinceMs, nearbyToLastPosition,
+                    g_backupArrivalHandled,
+                    g_backupIsHelicopter || g_backupVehicleModel == kPredatorModel);
             if (!eligibleGroundReplacement)
             {
                 // If the player is far from the last known vehicle position,
