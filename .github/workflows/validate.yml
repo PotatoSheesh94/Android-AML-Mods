@@ -153,6 +153,10 @@ jobs:
           assert "ShouldReplaceMissingGroundVehicle" in tactical
           assert "ShouldReplaceMissingAirSupport" in tactical
           assert "IssueTacticalPositionOrder" in source
+          assert "float headingDegrees = 0.0f;" in source, "GET_CHAR_HEADING must use its native float output"
+          assert "int32_t headingDegrees" not in source, "Do not reinterpret the float heading as an integer"
+          assert "PlayPlayerPhoneCallAnimation(void* player)" in source, "Keep the original backup-call animation"
+          assert source.count("PlayPlayerPhoneCallAnimation(player);") == 3, "Preserve the backup-call animation for backup, air support, and Motor Division"
           assert "Automatic nearby police reinforcement queued" in source
           assert "Scheduling one replacement air-support helicopter" in source
           assert "ScriptCommand(0x05F5)" in source, "Tactical positioning must use GTA pedestrian pathfinding"
