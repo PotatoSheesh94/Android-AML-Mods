@@ -6193,7 +6193,7 @@ namespace
             const Vec3 onFootPosition = PedPosition(player);
             float playerHeadingDegrees = 0.0f;
             ScriptCommand(0x0173).I(playerHandle)
-                .Out(reinterpret_cast<int32_t*>(&playerHeadingDegrees)).Run();
+                .Out(&playerHeadingDegrees).Run();
             const float heading = playerHeadingDegrees * 0.0174532925f;
             const float forwardX = -std::sin(heading);
             const float forwardY = std::cos(heading);
