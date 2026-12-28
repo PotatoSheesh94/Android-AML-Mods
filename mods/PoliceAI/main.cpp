@@ -10561,6 +10561,10 @@ namespace
                     });
             if (assignedPlayerHasActiveThreat)
                 continue; // Keep a squad with an active suspect close to its player.
+            if (!policeai::ShouldRunDistantSquadRecoveryScan(
+                    now, squad.lastRecoveryScanAtMs))
+                continue;
+            squad.lastRecoveryScanAtMs = now;
             void* targetPlayer = g_getPed(squad.playerHandle);
             if (!targetPlayer || !policeai::IsCurrentPedHandle(squad.playerHandle, g_getPedRef(targetPlayer)) ||
                 IsInVehicle(targetPlayer))
