@@ -9865,6 +9865,7 @@ namespace
                                 assignment.suspectHandle == vehicleDriverHandle &&
                                 assignment.victimHandle == officerHandle;
                         });
+                g_lastConfirmedThreatAtMs = now;
                 if (alreadyAssigned)
                     return;
                 std::vector<SharedProtectionAssignment> others = g_sharedProtectionAssignments;
@@ -9904,6 +9905,7 @@ namespace
                             assignment.suspectHandle == attackerHandle &&
                             assignment.victimHandle == officerHandle;
                     });
+            g_lastConfirmedThreatAtMs = now;
             if (alreadyAssigned)
                 return;
             std::vector<SharedProtectionAssignment> others = g_sharedProtectionAssignments;
@@ -9972,6 +9974,7 @@ namespace
         }
         if (firstThreatHandle >= 0)
         {
+            g_lastConfirmedThreatAtMs = now;
             // Player damage attribution can remain set for multiple scans.
             // Do not call SetMode again for an unchanged assignment because it
             // clears task timestamps and would restart the shooting task every
@@ -10047,6 +10050,16 @@ namespace
                     localSquad.size());
                 Toast("Nearby police reinforcements are responding.");
             }
+        }
+        else if (g_mode == OfficerMode::Protect &&
+            policeai::ShouldMarkAreaSecured(false, now,
+                g_lastConfirmedThreatAtMs))
+        {
+            // The hostile scan found no current damage attribution or active
+            // attack task for the full quiet period. Drop stale suspect handles
+            // so ApplyMode can release the squad back to its assigned player.
+            g_sharedProtectionAssignments.clear();
+            WriteLog("INFO", "No current hostile target remains after the secured-area quiet period. Clearing stale suspect assignments.");
         }
     }
 
@@ -11175,7 +11188,6 @@ namespace
                     SetMode(OfficerMode::Follow);
                     return;
                 }
-                g_lastConfirmedThreatAtMs = now;
                 for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
                 {
                     void* protectedPed = g_getPed ? g_getPed(assignment.playerHandle) : nullptr;
