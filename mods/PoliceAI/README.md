@@ -1,3 +1,7 @@
+## Police AI 0.9.136: one stuck officer no longer freezes the team
+
+**0.9.136:** follow, guard, hold and protect orders now continue for officers on foot while another officer is still seated in the response vehicle. The exit rule also applies when a remote squad owner is away but the local player is on foot nearby, and shows an on-screen message with the version when it orders an officer out. Not yet tested in game.
+
 ## Police AI 0.9.135: every ground backup gets out near a player on foot
 
 **0.9.135:** whichever way an officer ended up in a vehicle, if the protected player is on foot within 40 metres for 3 seconds the officer is ordered out, and placed beside the vehicle if the order does not work. Helicopters and boats are excluded. Not yet tested in game.

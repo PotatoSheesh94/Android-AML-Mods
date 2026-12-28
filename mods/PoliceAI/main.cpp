@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.135, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.136, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -10158,19 +10158,8 @@ namespace
         if (!player || g_officers.empty() || now < g_actionHoldUntilMs)
             return;
 
-        // Do not replace a vehicle-exit task while an officer is still seated
-        // in the arriving response cruiser. Once each living officer is on foot,
-        // normal follow behavior can safely take over.
-        if (g_backupArrivalHandled && g_backupVehicleHandle >= 0 && !g_backupIsHelicopter)
-        {
-            for (int handle : g_backupOfficerHandles)
-            {
-                void* officer = g_getPed ? g_getPed(handle) : nullptr;
-                if (officer && *(float*)((uint8_t*)officer + kPedHealth) > 0.0f &&
-                    GetPedVehicleHandle(handle) == g_backupVehicleHandle)
-                    return;
-            }
-        }
+        // Seated officers are skipped one by one in every mode below, so one
+        // officer stuck in the response cruiser never freezes the rest.
 
         // Combat responds to confirmed attackers, active native targeting, and
         // explicitly classified rival gang models. It never hunts generic
@@ -11787,12 +11776,13 @@ namespace
                 ScriptCommand(0x04C8).I(handle).Run() || // in a helicopter
                 ScriptCommand(0x04A7).I(handle).Run())   // in a boat
                 continue;
-            int protectedHandle = GetSharedSquadPlayerHandle(handle);
-            if (protectedHandle < 0)
-                protectedHandle = localHandle;
-            void* protectedPed = g_getPed(protectedHandle);
-            if (!protectedPed || GetPedVehicleHandle(protectedHandle) >= 0 ||
-                DistanceSquared(PedPosition(protectedPed), PedPosition(officer)) > 1600.0f)
+            auto onFootNearby = [&](int playerRef)
+            {
+                void* ped = playerRef >= 0 ? g_getPed(playerRef) : nullptr;
+                return ped && GetPedVehicleHandle(playerRef) < 0 &&
+                    DistanceSquared(PedPosition(ped), PedPosition(officer)) <= 1600.0f;
+            };
+            if (!onFootNearby(localHandle) && !onFootNearby(GetSharedSquadPlayerHandle(handle)))
                 continue;
 
             Seated entry{handle, vehicle, now, 0};
@@ -11817,6 +11807,7 @@ namespace
                     ScriptCommand(0x04BA).I(vehicle).F(0.0f).Run();
                 }
                 IssueGuardedOfficerExit(handle, vehicle, now);
+                Toast("Police AI 0.9.136: ordering a seated officer out.");
             }
             current.push_back(entry);
         }
