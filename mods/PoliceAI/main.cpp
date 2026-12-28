@@ -2928,6 +2928,10 @@ namespace
             }
         }
         g_backupVehicleHandle = -1;
+        g_backupVehicleMissingSinceMs = 0;
+        g_backupLastKnownVehiclePosition = {};
+        g_backupLastKnownVehiclePositionValid = false;
+        g_backupReplacementQueued = false;
         g_backupOnFootFallbackActive = false;
         g_backupDriverHandle = -1;
         g_backupVehicleModel = 0;
@@ -2962,6 +2966,12 @@ namespace
         g_rideAlongNextExitTaskAtMs = 0;
         g_followFootstepsIssuedHandles.clear();
         g_followMovementStates.clear();
+        g_missingOfficerStates.clear();
+        g_tacticalPositionStates.clear();
+        g_injuredOfficerReportedHandles.clear();
+        g_lastConfirmedThreatAtMs = 0;
+        g_lastInjuredOfficerReportAtMs = 0;
+        g_lastAutomaticReinforcementAtMs = 0;
         g_lastRideAlongOrderMs = 0;
         g_convoyPendingOfficerHandles.clear();
         g_convoyModeActive = false;
@@ -8056,6 +8066,7 @@ namespace
             Toast("Police backup could not be dispatched. Please request again.");
             g_pendingBackup = 0;
             g_backupDispatchStartedAtMs = 0;
+            g_backupReplacementQueued = false;
             g_backupIsHelicopter = false;
             g_swatDeploymentPending = false;
             g_backupAgency = BackupAgency::LAPD;
