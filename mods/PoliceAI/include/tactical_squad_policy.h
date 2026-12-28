@@ -28,29 +28,6 @@ namespace policeai
         }
     }
 
-    struct TacticalOffset
-    {
-        float x;
-        float y;
-    };
-
-    // Compact diamond formation keeps military officers around the protected
-    // player without stacking every soldier on the same follow coordinate.
-    inline TacticalOffset SelectMilitaryFormationOffset(std::size_t slot) noexcept
-    {
-        switch (slot % 8)
-        {
-            case 0: return {-3.5f, -5.0f};
-            case 1: return { 3.5f, -5.0f};
-            case 2: return {-6.0f, -1.0f};
-            case 3: return { 6.0f, -1.0f};
-            case 4: return {-3.5f,  4.0f};
-            case 5: return { 3.5f,  4.0f};
-            case 6: return {-8.0f, -5.0f};
-            default:return { 8.0f, -5.0f};
-        }
-    }
-
     constexpr uint64_t kDistantSquadRecoveryScanIntervalMs = 1500;
     constexpr uint64_t kMissingOfficerGraceMs = 15000;
     constexpr uint64_t kTacticalPositionRefreshMs = 4500;
