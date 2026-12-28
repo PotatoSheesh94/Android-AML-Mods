@@ -50,5 +50,24 @@ int main()
         true, false, false, 12000, 10000, 5000));
     assert(ShouldRequestNearbySquadReinforcement(
         true, false, false, 15000, 10000, 5000));
+
+    assert(!ShouldReplaceMissingGroundVehicle(2000, 1000, true, false, false));
+    assert(ShouldReplaceMissingGroundVehicle(
+        4000, 1000, true, false, false));
+    assert(!ShouldReplaceMissingGroundVehicle(
+        4000, 1000, false, false, false));
+    assert(!ShouldReplaceMissingGroundVehicle(
+        4000, 1000, true, true, false));
+    assert(!ShouldReplaceMissingGroundVehicle(
+        4000, 1000, true, false, true));
+    assert(!ShouldReplaceMissingGroundVehicle(
+        1000, 2000, true, false, false));
+    assert(!ShouldReplaceMissingGroundVehicle(
+        4000, 0, true, false, false));
+
+    assert(!ShouldReplaceMissingAirSupport(2000, 1000, true, false));
+    assert(ShouldReplaceMissingAirSupport(4000, 1000, true, false));
+    assert(!ShouldReplaceMissingAirSupport(4000, 1000, false, false));
+    assert(!ShouldReplaceMissingAirSupport(4000, 1000, true, true));
     return 0;
 }
