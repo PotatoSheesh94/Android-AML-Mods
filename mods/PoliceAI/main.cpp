@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.139, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.140, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -929,10 +929,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.138", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.140", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.138 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.140 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -10953,39 +10953,12 @@ namespace
                         targetHandle == (g_getPedRef ? g_getPedRef(player) : -1)) ||
                     std::find(g_rideAlongPendingHandles.begin(), g_rideAlongPendingHandles.end(), handle) != g_rideAlongPendingHandles.end())
                     continue;
-                void* squadOfficer = g_getPed ? g_getPed(handle) : nullptr;
-                const bool militaryOfficer = squadOfficer &&
-                    *(int16_t*)((uint8_t*)squadOfficer + kPedModel) == kMilitarySoldierModel;
-                if (militaryOfficer)
-                {
-                    const policeai::TacticalOffset offset =
-                        policeai::SelectMilitaryFormationOffset(static_cast<size_t>(
-                            std::distance(squadOfficers.begin(),
-                                std::find(squadOfficers.begin(), squadOfficers.end(), handle))));
-                    // GTA's GET_CHAR_HEADING (0173) returns a float in degrees.
-                    // Preserve the native output type and convert degrees to radians
-                    // only for the formation trigonometry below.
-                    float headingDegrees = 0.0f;
-                    ScriptCommand(0x0173).I(targetHandle)
-                        .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
-                    const float heading = headingDegrees * 0.0174532925f;
-                    const float c = std::cos(heading);
-                    const float sn = std::sin(heading);
-                    const Vec3 playerPosition = PedPosition(targetPlayer);
-                    const Vec3 formationPoint{
-                        playerPosition.x + offset.x * c - offset.y * sn,
-                        playerPosition.y + offset.x * sn + offset.y * c,
-                        playerPosition.z
-                    };
-                    IssueTacticalPositionOrder(handle, targetHandle, formationPoint,
-                        policeai::TacticalOfficerRole::Patrol, now);
-                }
-                else
-                {
-                    if (g_swatTeamActive)
-                        ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
-                    IssueAdaptiveFollowOrder(handle, targetHandle, now);
-                }
+                // Military backup officers use the same ordinary adaptive
+                // follow behavior as other backup officers. Do not arrange
+                // soldiers into tactical formations around the player.
+                if (g_swatTeamActive)
+                    ScriptCommand(0x01B9).I(handle).I(kMicroSmgWeaponType).Run();
+                IssueAdaptiveFollowOrder(handle, targetHandle, now);
                 }
             }
         }
@@ -13727,8 +13700,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.138 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.138 native backend ready.");
+    logger->Info("Police AI 0.9.140 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.140 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
