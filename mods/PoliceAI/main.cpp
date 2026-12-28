@@ -7754,14 +7754,9 @@ namespace
             // Keep the tested slower cruise speed and tight water-side
             // waypoint to reduce overshoot and repeated orbiting.
             ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(12.0f).Run();
-            ScriptCommand sailCommand(0x02D3);
-            sailCommand.I(g_backupVehicleHandle)
+            ScriptCommand(0x02D3).I(g_backupVehicleHandle)
                 .F(target.x).F(target.y).F(target.z).Run();
-            const bool sailAccepted = sailCommand.WasAccepted();
             g_lastBackupOrderMs = now;
-            if (!sailAccepted)
-                WriteLog("WARN", "Coast Guard BOAT_GOTO_COORDS command was rejected. It will be retried. boat=%d target=(%.1f,%.1f,%.1f).",
-                    g_backupVehicleHandle, target.x, target.y, target.z);
         }
     }
 
