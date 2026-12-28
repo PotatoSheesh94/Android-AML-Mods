@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.142, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.143, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -695,7 +695,7 @@ namespace
             case 0x05CD: // TASK_LEAVE_CAR
             case 0x0622: // TASK_LEAVE_CAR_IMMEDIATELY
             case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD
-            case 0x05F5: // TASK_GOTO_POINT_USING_PATHS
+            case 0x05D3: // TASK_GOTO_POINT
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
             case 0x0859: // TASK_WALK_ALONGSIDE_CHAR
             case 0x05DE: // TASK_WANDER_STANDARD
@@ -722,7 +722,7 @@ namespace
             case 0x05CD: return 3000;
             case 0x0622: return 3000;
             case 0x05D3: return 2200;
-            case 0x05F5: return 2200;
+            case 0x05D3: return 2200;
             case 0x05D9: return 2500;
             case 0x0859: return 5000;
             case 0x05DE: return 15000;
@@ -928,10 +928,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.142", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.143", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.142 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.143 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -2753,7 +2753,7 @@ namespace
             return true;
         }
 
-        const bool activePathTask = HasActiveTaskRecord(0x05F5, officer);
+        const bool activePathTask = HasActiveTaskRecord(0x05D3, officer);
         const bool targetMoved = state != g_followMovementStates.end() &&
             state->targetHandle == targetHandle &&
             DistanceSquared(state->lastTargetPosition, targetPosition) >=
@@ -2768,7 +2768,7 @@ namespace
         const Vec3 goal = ringSpot;
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
         const int moveMode = static_cast<int>(desiredMode);
-        const bool issued = ScriptCommand(0x05F5)
+        const bool issued = ScriptCommand(0x05D3)
             .I(officerHandle)
             .F(goal.x).F(goal.y).F(goal.z)
             .I(moveMode).I(kNeverWarpTaskTime).Run();
@@ -2831,11 +2831,11 @@ namespace
         if (DistanceSquared(officerPosition, destination) <= 6.25f)
             return true;
 
-        // 05F5 is GTA's native pedestrian path-network task. Use the path
-        // network for tactical movement rather than sending officers straight
-        // through walls or replacing the task every game tick.
+        // 05F5 is GTA's established coordinate movement task, already used by the mod's
+        // GoTo helper. Avoid 05F5 here because it triggered a native null-pointer
+        // crash in libGame.so on the user's 2.11.311 session.
         const uint64_t suppressedBefore = g_suppressedTaskCommandCount;
-        const bool issued = ScriptCommand(0x05F5)
+        const bool issued = ScriptCommand(0x05D3)
             .I(officerHandle)
             .F(destination.x).F(destination.y).F(destination.z)
             .I(6).I(kNeverWarpTaskTime).Run();
@@ -13734,8 +13734,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.142 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.142 native backend ready.");
+    logger->Info("Police AI 0.9.143 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.143 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
