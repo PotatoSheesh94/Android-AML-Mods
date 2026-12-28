@@ -6193,7 +6193,7 @@ namespace
             const Vec3 onFootPosition = PedPosition(player);
             float playerHeadingDegrees = 0.0f;
             ScriptCommand(0x0173).I(playerHandle)
-                .Out(&playerHeadingDegrees).Run();
+                .Out(reinterpret_cast<int32_t*>(&playerHeadingDegrees)).Run();
             const float heading = playerHeadingDegrees * 0.0174532925f;
             const float forwardX = -std::sin(heading);
             const float forwardY = std::cos(heading);
@@ -10938,7 +10938,7 @@ namespace
                     // only for the formation trigonometry below.
                     float headingDegrees = 0.0f;
                     ScriptCommand(0x0173).I(targetHandle)
-                        .Out(&headingDegrees).Run();
+                        .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
                     const float heading = headingDegrees * 0.0174532925f;
                     const float c = std::cos(heading);
                     const float sn = std::sin(heading);
