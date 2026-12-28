@@ -5461,7 +5461,17 @@ namespace
             if (!policeai::ShouldReplaceMissingAirSupport(now,
                     g_airSupportVehicleMissingSinceMs, playerNearLastPosition,
                     g_airSupportLeaving))
+            {
+                if (g_airSupportLeaving &&
+                    now >= g_airSupportVehicleMissingSinceMs &&
+                    now - g_airSupportVehicleMissingSinceMs >=
+                        policeai::kMissingResponseVehicleGraceMs)
+                {
+                    WriteLog("WARN", "Departing Maverick disappeared. Releasing its stale controller without dispatching a replacement.");
+                    ClearAirSupportTracking();
+                }
                 return;
+            }
 
             WriteLog("WARN", "Maverick appears destroyed near the active scene. Scheduling one replacement air-support helicopter.");
             ClearAirSupportTracking();
