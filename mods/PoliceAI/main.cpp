@@ -32,6 +32,7 @@
 #include "include/shared_squad_lifecycle.h"
 #include "include/npc_revive_ownership_policy.h"
 #include "include/player_police_identity_policy.h"
+#include "include/tactical_squad_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -168,8 +169,30 @@ namespace
         int playerHandle = -1;
         uint64_t lastTeleportAtMs = 0;
         uint64_t lastSeenAtMs = 0;
+        uint64_t lastRecoveryScanAtMs = 0;
         std::vector<int> officerHandles;
     };
+
+    struct MissingOfficerState
+    {
+        int handle = -1;
+        uint64_t firstMissingAtMs = 0;
+    };
+
+    struct TacticalPositionState
+    {
+        int officerHandle = -1;
+        int targetHandle = -1;
+        policeai::TacticalOfficerRole role = policeai::TacticalOfficerRole::Patrol;
+        Vec3 lastTargetPosition{};
+        Vec3 lastDestination{};
+        uint64_t lastIssuedAtMs = 0;
+    };
+
+    std::vector<MissingOfficerState> g_missingOfficerStates;
+    std::vector<TacticalPositionState> g_tacticalPositionStates;
+    uint64_t g_lastConfirmedThreatAtMs = 0;
+    uint64_t g_lastInjuredOfficerReportAtMs = 0;
 
     struct TaskCommandStamp
     {
