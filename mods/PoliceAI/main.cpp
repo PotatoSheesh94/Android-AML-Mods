@@ -2110,6 +2110,10 @@ namespace
         return bestHandle;
     }
 
+    // Forward declaration: remote SA:COOP player copies need the directional
+    // aim fallback because damage attribution is local to the victim's phone.
+    bool IsPedAttackingToward(void* attacker, void* protectedTarget);
+
     // Return the driver of the nearest vehicle that GTA confirms damaged this
     // on-foot managed officer. Criminal classification and vehicle proximity
     // alone are never sufficient to trigger this response.
@@ -2215,8 +2219,13 @@ namespace
                 !policeai::IsCurrentPedHandle(candidateHandle, g_getPedRef(candidate)) ||
                 *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area ||
-                *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType ||
-                !IsPedTaskTargetingPed(candidate, protectedTarget))
+                *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType)
+                continue;
+            const bool damageConfirmed =
+                ScriptCommand(0x051A).I(protectedHandle).I(candidateHandle).Run();
+            if (!damageConfirmed &&
+                !IsPedTaskTargetingPed(candidate, protectedTarget, true) &&
+                !IsPedAttackingToward(candidate, protectedTarget))
                 continue;
             const float distanceSquared = DistanceSquared(origin, PedPosition(candidate));
             if (distanceSquared > nearestDistanceSquared)
@@ -2261,6 +2270,26 @@ namespace
         (void)protectedTarget;
         return false;
 #endif
+    }
+
+    bool IsConfirmedPoliceThreat(
+        int attackerHandle,
+        int victimHandle,
+        void* attacker,
+        void* protectedTarget)
+    {
+        if (attackerHandle < 0 || victimHandle < 0 || !attacker ||
+            !protectedTarget || !g_getPedRef ||
+            !policeai::IsCurrentPedHandle(attackerHandle, g_getPedRef(attacker)) ||
+            *(float*)((uint8_t*)attacker + kPedHealth) <= 0.0f ||
+            *(int32_t*)((uint8_t*)attacker + kPedType) != kCopPedType)
+            return false;
+
+        // Accept confirmed damage, a native weapon/fight task locked on the
+        // protected player, or a directional gun aim toward an SA:COOP copy.
+        return ScriptCommand(0x051A).I(victimHandle).I(attackerHandle).Run() ||
+            IsPedTaskTargetingPed(attacker, protectedTarget, true) ||
+            IsPedAttackingToward(attacker, protectedTarget);
     }
 
     int FindNearestTaskTargetingPed(
@@ -9418,6 +9447,12 @@ namespace
                 int threatHandle = FindNearestAttacker(protectedPed, 55.0f, &claimedTargets);
                 if (threatHandle < 0)
                     threatHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets);
+                // Police are excluded from generic attacker selection to avoid
+                // friendly-fire. Re-admit only wanted-level cops that are
+                // actually hurting or aiming at this specific protected player.
+                if (threatHandle < 0)
+                    threatHandle = FindNearestPoliceOfficerTargetingPed(
+                        protectedPed, 60.0f, claimedTargets);
                 if (threatHandle < 0)
                     threatHandle = FindNearestRivalGangMember(protectedPed, 45.0f, claimedTargets);
                 if (threatHandle < 0 ||
@@ -10429,9 +10464,8 @@ namespace
                         // only a live GTA cop actively targeting this player.
                         if (!attacker && rawAttacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(rawAttacker)) &&
-                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
-                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
-                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            IsConfirmedPoliceThreat(
+                                suspectHandle, victimHandle, rawAttacker, protectedPed))
                             attacker = rawAttacker;
                         bool damageStillAttributed = attacker &&
                             ScriptCommand(0x051A).I(victimHandle).I(suspectHandle).Run();
@@ -10600,9 +10634,8 @@ namespace
                             ? GetAttackerByHandle(assignedThreatHandle, victimPed, allowVehicleAttacker) : nullptr;
                         if (!attacker && assignedThreatHandle >= 0 && rawAttacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(rawAttacker)) &&
-                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
-                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
-                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            IsConfirmedPoliceThreat(
+                                assignedThreatHandle, victimHandle, rawAttacker, protectedPed))
                             attacker = rawAttacker;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(attacker)) &&
