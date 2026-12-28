@@ -10465,11 +10465,14 @@ namespace
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = GetAttackerByHandle(suspectHandle, victimPed, allowVehicleAttacker);
                         // The generic attacker validator excludes cops. Re-admit
-                        // only a live GTA cop actively targeting this player.
+                        // only a live GTA cop actively targeting or damaging this player.
+                        const bool rawCopTaskTargetingProtectedPed =
+                            rawAttacker && IsPedTaskTargetingPed(rawAttacker, protectedPed);
                         if (!attacker && rawAttacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(rawAttacker)) &&
-                            IsConfirmedPoliceThreat(
-                                suspectHandle, victimHandle, rawAttacker, protectedPed))
+                            (rawCopTaskTargetingProtectedPed ||
+                                IsConfirmedPoliceThreat(
+                                    suspectHandle, victimHandle, rawAttacker, protectedPed)))
                             attacker = rawAttacker;
                         bool damageStillAttributed = attacker &&
                             ScriptCommand(0x051A).I(victimHandle).I(suspectHandle).Run();
