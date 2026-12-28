@@ -1411,6 +1411,74 @@ namespace
         return IsManagedPoliceOfficerModel(*(int16_t*)((uint8_t*)ped + kPedModel));
     }
 
+    int GetPedVehicleHandle(int pedHandle);
+    bool IsVehiclePassengerSeatFree(int vehicleHandle, int seat);
+
+    // Keep passenger capacity available for nearby story-friendly allies such
+    // as Sweet, Big Smoke, and Ryder. The scan is read-only and uses the
+    // generation-encoded GTA ped-pool handles verified for Android 2.11.311.
+    int ReserveNearbyMissionFriendlySeats(
+        int vehicleHandle,
+        void* player,
+        bool* reservedSeats,
+        int passengerCapacity)
+    {
+        constexpr float kMissionFriendlyBoardingRange = 55.0f;
+        if (vehicleHandle < 0 || !player || !reservedSeats ||
+            passengerCapacity <= 0 || !g_pedPoolSlotAddress ||
+            !g_getPed || !g_getPedRef)
+            return 0;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return 0;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return 0;
+
+        const Vec3 playerPosition = PedPosition(player);
+        const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+        const float maxDistanceSquared =
+            kMissionFriendlyBoardingRange * kMissionFriendlyBoardingRange;
+        int reservedCount = 0;
+
+        for (int index = 0; index < size && reservedCount < passengerCapacity; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            void* candidate = g_getPed(handle);
+            if (!candidate || candidate == player || IsSaCoopPlayerCopy(candidate) ||
+                IsMirroredPoliceOfficerPed(candidate) || IsOfficerHandle(handle) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
+                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)candidate + kPedArea) != playerArea ||
+                !([&candidate]()
+                {
+                    const int model = *(int16_t*)((uint8_t*)candidate + kPedModel);
+                    return model == 269 || model == 270 || model == 271 ||
+                        model == 300 || model == 301 || model == 311;
+                })() ||
+                GetPedVehicleHandle(handle) >= 0 ||
+                DistanceSquared(playerPosition, PedPosition(candidate)) > maxDistanceSquared)
+                continue;
+
+            for (int seat = 0; seat < passengerCapacity; ++seat)
+            {
+                if (reservedSeats[seat] ||
+                    !IsVehiclePassengerSeatFree(vehicleHandle, seat))
+                    continue;
+                reservedSeats[seat] = true;
+                ++reservedCount;
+                WriteLog("INFO", "Reserved passenger seat for nearby mission-friendly ally. ped=%d vehicle=%d seat=%d range=%.0f.",
+                    handle, vehicleHandle, seat, kMissionFriendlyBoardingRange);
+                break;
+            }
+        }
+        return reservedCount;
+    }
+
     int VehiclePoolFreeSlots()
     {
         if (!g_vehiclePoolSlotAddress)
@@ -2042,6 +2110,10 @@ namespace
         return bestHandle;
     }
 
+    // Forward declaration: remote SA:COOP player copies need the directional
+    // aim fallback because damage attribution is local to the victim's phone.
+    bool IsPedAttackingToward(void* attacker, void* protectedTarget);
+
     // Return the driver of the nearest vehicle that GTA confirms damaged this
     // on-foot managed officer. Criminal classification and vehicle proximity
     // alone are never sufficient to trigger this response.
@@ -2147,8 +2219,14 @@ namespace
                 !policeai::IsCurrentPedHandle(candidateHandle, g_getPedRef(candidate)) ||
                 *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != area ||
-                *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType ||
-                !IsPedTaskTargetingPed(candidate, protectedTarget))
+                *(int32_t*)((uint8_t*)candidate + kPedType) != kCopPedType)
+                continue;
+            const bool damageConfirmed =
+                ScriptCommand(0x051A).I(protectedHandle).I(candidateHandle).Run();
+            if (!damageConfirmed &&
+                !IsPedTaskTargetingPed(candidate, protectedTarget) &&
+                !IsPedTaskTargetingPed(candidate, protectedTarget, true) &&
+                !IsPedAttackingToward(candidate, protectedTarget))
                 continue;
             const float distanceSquared = DistanceSquared(origin, PedPosition(candidate));
             if (distanceSquared > nearestDistanceSquared)
@@ -2193,6 +2271,29 @@ namespace
         (void)protectedTarget;
         return false;
 #endif
+    }
+
+    bool IsConfirmedPoliceThreat(
+        int attackerHandle,
+        int victimHandle,
+        void* attacker,
+        void* protectedTarget)
+    {
+        if (attackerHandle < 0 || victimHandle < 0 || !attacker ||
+            !protectedTarget || !g_getPedRef ||
+            !policeai::IsCurrentPedHandle(attackerHandle, g_getPedRef(attacker)) ||
+            *(float*)((uint8_t*)attacker + kPedHealth) <= 0.0f ||
+            *(int32_t*)((uint8_t*)attacker + kPedType) != kCopPedType)
+            return false;
+
+        // Accept confirmed damage, a native weapon/fight task locked on the
+        // protected player, or a directional gun aim toward an SA:COOP copy.
+        const bool directTaskTarget =
+            IsPedTaskTargetingPed(attacker, protectedTarget);
+        return ScriptCommand(0x051A).I(victimHandle).I(attackerHandle).Run() ||
+            directTaskTarget ||
+            IsPedTaskTargetingPed(attacker, protectedTarget, true) ||
+            IsPedAttackingToward(attacker, protectedTarget);
     }
 
     int FindNearestTaskTargetingPed(
@@ -3340,6 +3441,8 @@ namespace
         bool reserved[8] = {};
         for (int seat = 0; seat < maxPassengers; ++seat)
             reserved[seat] = !IsVehiclePassengerSeatFree(vehicleHandle, seat);
+        const int missionFriendlySeats = ReserveNearbyMissionFriendlySeats(
+            vehicleHandle, player, reserved, maxPassengers);
 
         int ordered = 0;
         int exitOrdered = 0;
@@ -3460,8 +3563,8 @@ namespace
         else
             Toast("No available passenger seats or no officers ready to enter.");
 
-        WriteLog("INFO", "Ride-along request processed with native seat queries. player_vehicle=%d entry_tasks=%d exit_tasks=%d.",
-            vehicleHandle, ordered, exitOrdered);
+        WriteLog("INFO", "Ride-along request processed with native seat queries. player_vehicle=%d entry_tasks=%d exit_tasks=%d mission_friendly_seats=%d.",
+            vehicleHandle, ordered, exitOrdered, missionFriendlySeats);
     }
 
     void SetMode(OfficerMode mode, int suspect = -1);
@@ -3676,6 +3779,8 @@ namespace
         bool reserved[8] = {};
         for (int seat = 0; seat < maxPassengers; ++seat)
             reserved[seat] = !IsVehiclePassengerSeatFree(vehicleHandle, seat);
+        const int missionFriendlySeats = ReserveNearbyMissionFriendlySeats(
+            vehicleHandle, player, reserved, maxPassengers);
         for (int seat : g_rideAlongPendingSeats)
             if (seat >= 0 && seat < maxPassengers)
                 reserved[seat] = true;
@@ -3826,9 +3931,9 @@ namespace
             }
         }
 
-        if (ordered > 0 || exitOrdered > 0 || convoyQueued > 0)
-            WriteLog("INFO", "Automatic ride-along native task update. vehicle=%d entry_tasks=%d exit_tasks=%d convoy_queued=%d.",
-                vehicleHandle, ordered, exitOrdered, convoyQueued);
+        if (ordered > 0 || exitOrdered > 0 || convoyQueued > 0 || missionFriendlySeats > 0)
+            WriteLog("INFO", "Automatic ride-along native task update. vehicle=%d entry_tasks=%d exit_tasks=%d convoy_queued=%d mission_friendly_seats=%d.",
+                vehicleHandle, ordered, exitOrdered, convoyQueued, missionFriendlySeats);
     }
 
     std::vector<int> GetSharedSquadOfficerHandles(int playerHandle);
@@ -4242,10 +4347,15 @@ namespace
                     reserved[reservedSeat] = true;
             }
 
+            const int missionFriendlySeats = ReserveNearbyMissionFriendlySeats(
+                state.vehicleHandle, protectedPed, reserved, passengerCapacity);
             int availablePassengerSeats = 0;
             for (int seat = 0; seat < passengerCapacity; ++seat)
                 if (!reserved[seat])
                     ++availablePassengerSeats;
+            if (missionFriendlySeats > 0)
+                WriteLog("INFO", "Reserved passenger capacity for story allies in remote player's vehicle. player=%d vehicle=%d seats=%d.",
+                    state.playerHandle, state.vehicleHandle, missionFriendlySeats);
 
             for (int officerHandle : state.assignedOfficerHandles)
             {
@@ -9341,6 +9451,12 @@ namespace
                 int threatHandle = FindNearestAttacker(protectedPed, 55.0f, &claimedTargets);
                 if (threatHandle < 0)
                     threatHandle = FindNearestTaskTargetingPed(protectedPed, 55.0f, claimedTargets);
+                // Police are excluded from generic attacker selection to avoid
+                // friendly-fire. Re-admit only wanted-level cops that are
+                // actually hurting or aiming at this specific protected player.
+                if (threatHandle < 0)
+                    threatHandle = FindNearestPoliceOfficerTargetingPed(
+                        protectedPed, 60.0f, claimedTargets);
                 if (threatHandle < 0)
                     threatHandle = FindNearestRivalGangMember(protectedPed, 45.0f, claimedTargets);
                 if (threatHandle < 0 ||
@@ -9349,6 +9465,12 @@ namespace
                     break;
                 playerThreats.push_back(threatHandle);
                 claimedTargets.push_back(threatHandle);
+                void* selectedThreat = g_getPed ? g_getPed(threatHandle) : nullptr;
+                if (selectedThreat &&
+                    *(int32_t*)((uint8_t*)selectedThreat + kPedType) == kCopPedType)
+                    WriteLog("INFO", "Wanted-level police threat acquired for protected player. player=%d police=%d distance=%.1f.",
+                        playerHandle, threatHandle,
+                        std::sqrt(DistanceSquared(PedPosition(protectedPed), PedPosition(selectedThreat))));
                 if (firstThreatHandle < 0)
                     firstThreatHandle = threatHandle;
             }
@@ -10349,12 +10471,14 @@ namespace
                         const bool allowVehicleAttacker = rawAttacker && IsInVehicle(rawAttacker);
                         void* attacker = GetAttackerByHandle(suspectHandle, victimPed, allowVehicleAttacker);
                         // The generic attacker validator excludes cops. Re-admit
-                        // only a live GTA cop actively targeting this player.
+                        // only a live GTA cop actively targeting or damaging this player.
+                        const bool rawCopTaskTargetingProtectedPed =
+                            rawAttacker && IsPedTaskTargetingPed(rawAttacker, protectedPed);
                         if (!attacker && rawAttacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(suspectHandle, g_getPedRef(rawAttacker)) &&
-                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
-                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
-                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            (rawCopTaskTargetingProtectedPed ||
+                                IsConfirmedPoliceThreat(
+                                    suspectHandle, victimHandle, rawAttacker, protectedPed)))
                             attacker = rawAttacker;
                         bool damageStillAttributed = attacker &&
                             ScriptCommand(0x051A).I(victimHandle).I(suspectHandle).Run();
@@ -10523,9 +10647,8 @@ namespace
                             ? GetAttackerByHandle(assignedThreatHandle, victimPed, allowVehicleAttacker) : nullptr;
                         if (!attacker && assignedThreatHandle >= 0 && rawAttacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(rawAttacker)) &&
-                            *(float*)((uint8_t*)rawAttacker + kPedHealth) > 0.0f &&
-                            *(int32_t*)((uint8_t*)rawAttacker + kPedType) == kCopPedType &&
-                            IsPedTaskTargetingPed(rawAttacker, protectedPed))
+                            IsConfirmedPoliceThreat(
+                                assignedThreatHandle, victimHandle, rawAttacker, protectedPed))
                             attacker = rawAttacker;
                         const bool validAssignedThreat = attacker && g_getPedRef &&
                             policeai::IsCurrentPedHandle(assignedThreatHandle, g_getPedRef(attacker)) &&
