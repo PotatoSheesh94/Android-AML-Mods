@@ -3008,11 +3008,15 @@ namespace
             return false;
 
         int occupiedVehicleHandle = -1;
-        if (!ScriptCommand(0x0811).I(pedHandle).Out(&occupiedVehicleHandle).Run())
+        ScriptCommand vehicleQuery(0x0811);
+        vehicleQuery.I(pedHandle).Out(&occupiedVehicleHandle).Run();
+        if (!vehicleQuery.WasAccepted())
         {
-            // If GTA confirms car occupancy but the vehicle query fails, do not
-            // release tracking or declare a successful dismount.
-            WriteLog("WARN", "SCM vehicle occupancy query failed while checking backup dismount. officer=%d expected_vehicle=%d.",
+            // 0811 is an unconditional SCM command, so Run()'s condition
+            // result is not its execution status. Use WasAccepted(). If GTA
+            // confirms car occupancy but the query cannot execute, retain the
+            // vehicle association conservatively.
+            WriteLog("WARN", "SCM vehicle occupancy query could not execute during backup dismount check. officer=%d expected_vehicle=%d.",
                 pedHandle, expectedVehicleHandle);
             return true;
         }
