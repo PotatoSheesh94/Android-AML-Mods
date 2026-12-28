@@ -12627,6 +12627,10 @@ namespace
             handles.erase(std::remove_if(handles.begin(), handles.end(), wasRemoved),
                 handles.end());
         };
+        g_missingOfficerStates.erase(std::remove_if(g_missingOfficerStates.begin(),
+            g_missingOfficerStates.end(),
+            [&](const MissingOfficerState& state) { return wasRemoved(state.handle); }),
+            g_missingOfficerStates.end());
         eraseRemoved(g_backupOfficerHandles);
         eraseRemoved(g_backupRappelHandles);
         eraseRemoved(g_swatKnownPedHandles);
