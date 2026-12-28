@@ -1411,6 +1411,67 @@ namespace
         return IsManagedPoliceOfficerModel(*(int16_t*)((uint8_t*)ped + kPedModel));
     }
 
+    // Keep passenger capacity available for nearby story-friendly allies such
+    // as Sweet, Big Smoke, and Ryder. The scan is read-only and uses the
+    // generation-encoded GTA ped-pool handles verified for Android 2.11.311.
+    int ReserveNearbyMissionFriendlySeats(
+        int vehicleHandle,
+        void* player,
+        bool* reservedSeats,
+        int passengerCapacity)
+    {
+        constexpr float kMissionFriendlyBoardingRange = 55.0f;
+        if (vehicleHandle < 0 || !player || !reservedSeats ||
+            passengerCapacity <= 0 || !g_pedPoolSlotAddress ||
+            !g_getPed || !g_getPedRef)
+            return 0;
+
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
+        if (!pool)
+            return 0;
+        int8_t* map = *reinterpret_cast<int8_t**>(pool + 0x08);
+        const int32_t size = *reinterpret_cast<int32_t*>(pool + 0x10);
+        if (!map || !IsValidEntityPoolCapacity(size, EntityPoolKind::Ped))
+            return 0;
+
+        const Vec3 playerPosition = PedPosition(player);
+        const int8_t playerArea = *(int8_t*)((uint8_t*)player + kPedArea);
+        const float maxDistanceSquared =
+            kMissionFriendlyBoardingRange * kMissionFriendlyBoardingRange;
+        int reservedCount = 0;
+
+        for (int index = 0; index < size && reservedCount < passengerCapacity; ++index)
+        {
+            if (map[index] < 0)
+                continue;
+            const int handle = (index << 8) | (uint8_t)map[index];
+            void* candidate = g_getPed(handle);
+            if (!candidate || candidate == player || IsSaCoopPlayerCopy(candidate) ||
+                IsMirroredPoliceOfficerPed(candidate) || IsOfficerHandle(handle) ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
+                *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
+                *(int8_t*)((uint8_t*)candidate + kPedArea) != playerArea ||
+                !policeai::IsProtectedMissionFriendlyModel(
+                    *(int16_t*)((uint8_t*)candidate + kPedModel)) ||
+                GetPedVehicleHandle(handle) >= 0 ||
+                DistanceSquared(playerPosition, PedPosition(candidate)) > maxDistanceSquared)
+                continue;
+
+            for (int seat = 0; seat < passengerCapacity; ++seat)
+            {
+                if (reservedSeats[seat] ||
+                    !IsVehiclePassengerSeatFree(vehicleHandle, seat))
+                    continue;
+                reservedSeats[seat] = true;
+                ++reservedCount;
+                WriteLog("INFO", "Reserved passenger seat for nearby mission-friendly ally. ped=%d vehicle=%d seat=%d range=%.0f.",
+                    handle, vehicleHandle, seat, kMissionFriendlyBoardingRange);
+                break;
+            }
+        }
+        return reservedCount;
+    }
+
     int VehiclePoolFreeSlots()
     {
         if (!g_vehiclePoolSlotAddress)
@@ -3340,6 +3401,8 @@ namespace
         bool reserved[8] = {};
         for (int seat = 0; seat < maxPassengers; ++seat)
             reserved[seat] = !IsVehiclePassengerSeatFree(vehicleHandle, seat);
+        const int missionFriendlySeats = ReserveNearbyMissionFriendlySeats(
+            vehicleHandle, player, reserved, maxPassengers);
 
         int ordered = 0;
         int exitOrdered = 0;
@@ -3676,6 +3739,8 @@ namespace
         bool reserved[8] = {};
         for (int seat = 0; seat < maxPassengers; ++seat)
             reserved[seat] = !IsVehiclePassengerSeatFree(vehicleHandle, seat);
+        const int missionFriendlySeats = ReserveNearbyMissionFriendlySeats(
+            vehicleHandle, player, reserved, maxPassengers);
         for (int seat : g_rideAlongPendingSeats)
             if (seat >= 0 && seat < maxPassengers)
                 reserved[seat] = true;
@@ -3826,9 +3891,9 @@ namespace
             }
         }
 
-        if (ordered > 0 || exitOrdered > 0 || convoyQueued > 0)
-            WriteLog("INFO", "Automatic ride-along native task update. vehicle=%d entry_tasks=%d exit_tasks=%d convoy_queued=%d.",
-                vehicleHandle, ordered, exitOrdered, convoyQueued);
+        if (ordered > 0 || exitOrdered > 0 || convoyQueued > 0 || missionFriendlySeats > 0)
+            WriteLog("INFO", "Automatic ride-along native task update. vehicle=%d entry_tasks=%d exit_tasks=%d convoy_queued=%d mission_friendly_seats=%d.",
+                vehicleHandle, ordered, exitOrdered, convoyQueued, missionFriendlySeats);
     }
 
     std::vector<int> GetSharedSquadOfficerHandles(int playerHandle);
