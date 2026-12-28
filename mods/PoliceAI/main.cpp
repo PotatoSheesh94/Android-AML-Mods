@@ -2997,6 +2997,32 @@ namespace
         return vehicle ? g_getVehicleRef(vehicle) : -1;
     }
 
+    // The CPed vehicle pointer can temporarily clear while GTA still considers
+    // a ped seated. Use SCM's own occupancy query for backup dismount decisions.
+    // 00DF = IS_CHAR_IN_ANY_CAR, 0811 = GET_CAR_CHAR_IS_USING.
+    bool IsPedInSpecificVehicleScript(int pedHandle, int expectedVehicleHandle)
+    {
+        if (pedHandle < 0 || expectedVehicleHandle < 0)
+            return false;
+        if (!ScriptCommand(0x00DF).I(pedHandle).Run())
+            return false;
+
+        int occupiedVehicleHandle = -1;
+        ScriptCommand vehicleQuery(0x0811);
+        vehicleQuery.I(pedHandle).Out(&occupiedVehicleHandle).Run();
+        if (!vehicleQuery.WasAccepted())
+        {
+            // 0811 is an unconditional SCM command, so Run()'s condition
+            // result is not its execution status. Use WasAccepted(). If GTA
+            // confirms car occupancy but the query cannot execute, retain the
+            // vehicle association conservatively.
+            WriteLog("WARN", "SCM vehicle occupancy query could not execute during backup dismount check. officer=%d expected_vehicle=%d.",
+                pedHandle, expectedVehicleHandle);
+            return true;
+        }
+        return occupiedVehicleHandle == expectedVehicleHandle;
+    }
+
     int GetVehicleDriverHandle(int vehicleHandle)
     {
         int driverHandle = -1;
@@ -3144,7 +3170,9 @@ namespace
                 true,
                 !ScriptCommand(0x0118).I(officerHandle).Run(), // alive (0118 = is dead)
                 ScriptCommand(0x00DF).I(officerHandle).Run(), // IS_CHAR_IN_ANY_CAR
-                GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
+                // Replaces the unreliable GetPedVehicleHandle(officerHandle) == expectedVehicleHandle
+                // pointer-only test with GTA's own IS_CHAR_IN_ANY_CAR / GET_CAR_CHAR_IS_USING result.
+                IsPedInSpecificVehicleScript(officerHandle, expectedVehicleHandle)))
             return false;
 
         // Last resort for every exit path: GTA can keep a leave-car task
@@ -3271,7 +3299,7 @@ namespace
             handles.erase(std::remove_if(handles.begin(), handles.end(),
                 [](int handle)
                 {
-                    return GetPedVehicleHandle(handle) != g_backupVehicleHandle;
+                    return !IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle);
                 }), handles.end());
         };
         eraseDepartedExitHandles(g_backupArrivalImmediateExitHandles);
@@ -3287,7 +3315,7 @@ namespace
             for (int handle : g_backupArrivalExitIssuedHandles)
             {
                 if (!policeai::ShouldEscalateBackupVehicleExit(
-                    true, GetPedVehicleHandle(handle) == g_backupVehicleHandle))
+                    true, IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle)))
                     continue;
                 const bool immediateAlreadyIssued =
                     std::find(g_backupArrivalImmediateExitHandles.begin(),
@@ -3323,7 +3351,7 @@ namespace
         {
             if (issuedThisFrame >= kMaxSimultaneousBackupExits)
                 break;
-            if (handle < 0 || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+            if (handle < 0 || !IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
                 continue;
             // Do not eject officers already adopted into the player's ride.
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
@@ -3341,10 +3369,22 @@ namespace
                 std::find(g_backupArrivalImmediateExitHandles.begin(),
                     g_backupArrivalImmediateExitHandles.end(), handle) !=
                 g_backupArrivalImmediateExitHandles.end();
-            if (!IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit, leaveAnyCar))
+            void* officer = g_getPed ? g_getPed(handle) : nullptr;
+            if (!officer || !g_getPedRef ||
+                !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
+                *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
                 continue;
+
+            // Track the attempt even when the SCM task wrapper rejects it.
+            // Otherwise a rejected first TASK_LEAVE_CAR is never escalated to
+            // IMMEDIATELY / LEAVE_ANY_CAR and the officer can remain seated.
+            const bool exitTaskAccepted =
+                IssueGuardedOfficerExit(handle, g_backupVehicleHandle, now, immediateExit, leaveAnyCar);
             ++issuedThisFrame;
             g_backupArrivalExitIssuedHandles.push_back(handle);
+            if (!exitTaskAccepted)
+                WriteLog("WARN", "Backup arrival exit task was not accepted. Keeping officer in the staged retry queue. officer=%d vehicle=%d immediate=%d leave_any=%d.",
+                    handle, g_backupVehicleHandle, immediateExit ? 1 : 0, leaveAnyCar ? 1 : 0);
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
                 std::find(g_rideAlongExitIssuedHandles.begin(), g_rideAlongExitIssuedHandles.end(), handle) == g_rideAlongExitIssuedHandles.end())
             {
@@ -7520,7 +7560,11 @@ namespace
             }
         }
 
+        // UpdateBackupVehicle selects the water-navigation controller by
+        // this model field. The request profile is normally a road cruiser,
+        // so explicitly replace it with the actual spawned Predator model.
         g_backupVehicleHandle = boatHandle;
+        g_backupVehicleModel = kPredatorModel;
         g_backupDriverHandle = driverHandle;
         g_backupRequestedCount = created;
         g_pendingBackup = 0;
@@ -7592,10 +7636,28 @@ namespace
             .Out(reinterpret_cast<int32_t*>(&boatPosition.z)).Run())
             return;
 
+        if (!targetOnWater && (playerInWater || playerInBoat))
+        {
+            // The player being in water is authoritative even when the SCM
+            // water-height query fails for the current streamed cell. Do not
+            // stop the Predator in this case. Sail directly to the player's
+            // water position and use the boat's known waterline as a safe Z.
+            target.x = origin.x;
+            target.y = origin.y;
+            waterHeight = boatPosition.z;
+            target.z = waterHeight;
+            targetOnWater = true;
+            if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
+                now - g_lastBackupOrderMs >= 5000)
+                WriteLog("WARN", "Coast Guard water-height query missed the player's active water cell. Using live player coordinates as the Predator waypoint. boat=%d player_in_water=%d player_in_boat=%d.",
+                    g_backupVehicleHandle, playerInWater ? 1 : 0, playerInBoat ? 1 : 0);
+        }
+
         if (!targetOnWater)
         {
-            // No reachable water point is currently loaded. Hold position and
-            // retry rather than sending the Predator wandering away from shore.
+            // On dry land, keep the Predator at its safe water spawn until a
+            // reachable shoreline waypoint is available. A swimming or boating
+            // player is handled by the direct-water fallback above.
             if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
                 now - g_lastBackupOrderMs >= 2200)
             {
@@ -7717,9 +7779,8 @@ namespace
         if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
             now - g_lastBackupOrderMs >= 2600)
         {
-            // A slower cruise speed and a tighter water-side waypoint reduce
-            // overshoot and the repeated orbiting seen with the previous 22m/s
-            // order and 28m offset.
+            // Keep the tested slower cruise speed and tight water-side
+            // waypoint to reduce overshoot and repeated orbiting.
             ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(12.0f).Run();
             ScriptCommand(0x02D3).I(g_backupVehicleHandle)
                 .F(target.x).F(target.y).F(target.z).Run();
@@ -8424,7 +8485,7 @@ namespace
                 {
                     if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                         continue;
-                    if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    if (IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
                     {
                         // Keep the vehicle stationary and let the staged native
                         // exit tasks finish. Never set a seated ped's coordinates
@@ -8800,6 +8861,42 @@ namespace
             }
         }
         const float playerDistanceSq = DistanceSquared(vehiclePosition, playerArrivalPosition);
+
+        // Trace every stage of the ground-car dispatch. The previous reports
+        // showed vehicle creation but no arrival event, so distinguish a route
+        // that never reaches its arrival gate from a failed seat-exit task.
+        static uint64_t lastGroundBackupDiagnosticMs = 0;
+        if (!lastGroundBackupDiagnosticMs || now < lastGroundBackupDiagnosticMs ||
+            now - lastGroundBackupDiagnosticMs >= 5000)
+        {
+            lastGroundBackupDiagnosticMs = now;
+            int occupiedByExpectedVehicle = 0;
+            int inAnyCar = 0;
+            int liveOfficers = 0;
+            for (int handle : g_backupOfficerHandles)
+            {
+                if (handle < 0 || !g_getPed)
+                    continue;
+                void* officer = g_getPed(handle);
+                if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                    continue;
+                ++liveOfficers;
+                if (ScriptCommand(0x00DF).I(handle).Run())
+                    ++inAnyCar;
+                if (IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
+                    ++occupiedByExpectedVehicle;
+            }
+            WriteLog("INFO", "Ground backup dispatch diagnostic. vehicle=%d model=%d driver=%d expected_driver=%d speed=%.2f player_distance=%.1f node_distance=%.1f arrival_handled=%d drive_task=%d node_valid=%d route_blocked=%d officers_live=%d in_any_car=%d in_response_vehicle=%d transport_mode=%d.",
+                g_backupVehicleHandle, g_backupVehicleModel,
+                GetVehicleDriverHandle(g_backupVehicleHandle), g_backupDriverHandle,
+                ReadVehicleSpeed(g_backupVehicleHandle), std::sqrt(playerDistanceSq),
+                std::sqrt(DistanceSquared(vehiclePosition, g_backupArrivalNode)),
+                g_backupArrivalHandled ? 1 : 0, g_backupDriveTaskIssued ? 1 : 0,
+                g_backupArrivalNodeValid ? 1 : 0, g_backupRouteBlocked ? 1 : 0,
+                liveOfficers, inAnyCar, occupiedByExpectedVehicle,
+                (int)g_backupTransportMode);
+        }
+
         static uint64_t stoppedNearSinceMs = 0;
         if (playerDistanceSq <= 1225.0f)
             SlowForArrival(g_backupVehicleHandle, std::sqrt(playerDistanceSq), playerOnFoot ? 8.0f : 12.0f);
