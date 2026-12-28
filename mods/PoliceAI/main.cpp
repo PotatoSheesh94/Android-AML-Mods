@@ -531,6 +531,7 @@ namespace
     bool g_backupDriveTaskIssued = false;
     uint64_t g_lastBackupModelRequestMs = 0;
     uint64_t g_lastBackupOrderMs = 0;
+    uint64_t g_backupDriveCommandLastAttemptMs = 0;
     uint64_t g_backupSpawnedAtMs = 0;
     uint64_t g_lastBackupEntryRetryMs = 0;
     uint64_t g_lastRideAlongOrderMs = 0;
@@ -8307,6 +8308,32 @@ namespace
             return;
         }
 
+        // Keep a ground-response heartbeat before any route/arrival early return.
+        // This reveals whether the update loop is still reaching the cruiser after spawn.
+        if (!g_backupIsHelicopter)
+        {
+            static uint64_t lastGroundBackupHeartbeatMs = 0;
+            if (!lastGroundBackupHeartbeatMs || now < lastGroundBackupHeartbeatMs ||
+                now - lastGroundBackupHeartbeatMs >= 5000)
+            {
+                lastGroundBackupHeartbeatMs = now;
+                Vec3 heartbeatPosition{};
+                ScriptCommand(0x00AA).I(g_backupVehicleHandle)
+                    .Out(reinterpret_cast<int32_t*>(&heartbeatPosition.x))
+                    .Out(reinterpret_cast<int32_t*>(&heartbeatPosition.y))
+                    .Out(reinterpret_cast<int32_t*>(&heartbeatPosition.z)).Run();
+                WriteLog("INFO", "Ground backup update heartbeat. vehicle=%d model=%d driver=%d expected_driver=%d player_area=%d position=(%.1f,%.1f,%.1f) node_valid=%d route_blocked=%d drive_task=%d arrival_handled=%d retry_due=%d.",
+                    g_backupVehicleHandle, g_backupVehicleModel,
+                    GetVehicleDriverHandle(g_backupVehicleHandle), g_backupDriverHandle,
+                    *(int8_t*)((uint8_t*)player + kPedArea),
+                    heartbeatPosition.x, heartbeatPosition.y, heartbeatPosition.z,
+                    g_backupArrivalNodeValid ? 1 : 0, g_backupRouteBlocked ? 1 : 0,
+                    g_backupDriveTaskIssued ? 1 : 0, g_backupArrivalHandled ? 1 : 0,
+                    (!g_backupDriveCommandLastAttemptMs || now < g_backupDriveCommandLastAttemptMs ||
+                        now - g_backupDriveCommandLastAttemptMs >= 1500) ? 1 : 0);
+            }
+        }
+
         if (g_swatHelicopterLeaving)
         {
             Vec3 heliPos{};
@@ -9017,12 +9044,14 @@ namespace
         }
         const bool routeChanged = !g_backupDriveTaskIssued ||
             DistanceSquared(target, g_backupLastDriveTarget) > 625.0f;
-        if (routeChanged)
+        const bool driveRetryDue = !g_backupDriveCommandLastAttemptMs ||
+            now < g_backupDriveCommandLastAttemptMs || now - g_backupDriveCommandLastAttemptMs >= 1500;
+        if (routeChanged && driveRetryDue)
         {
             const float taskSpeed = g_backupStallRecoveryCount > 0
                 ? policeai::kEmergencyResponseRecoverySpeed : kBackupResponseCruiseSpeed;
-            ScriptCommand(0x05D1)
-                .I(g_backupDriverHandle)
+            ScriptCommand driveCommand(0x05D1);
+            driveCommand.I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
                 .F(target.x)
                 .F(target.y)
@@ -9032,10 +9061,24 @@ namespace
                 .I(g_backupVehicleModel)
                 .I(policeai::kEmergencyDrivingStyle)
                 .Run(); // TASK_CAR_DRIVE_TO_COORD, model argument is required
-            g_backupLastDriveTarget = target;
-            g_backupDriveTaskIssued = true;
+            const bool driveCommandAccepted = driveCommand.WasAccepted();
+            g_backupDriveCommandLastAttemptMs = now;
+            g_backupDriveTaskIssued = driveCommandAccepted;
             g_lastBackupOrderMs = now;
-            if (stalledRecoveryDue)
+            if (driveCommandAccepted)
+            {
+                g_backupLastDriveTarget = target;
+                WriteLog("INFO", "Backup cruiser TASK_CAR_DRIVE_TO_COORD accepted. vehicle=%d driver=%d target=(%.1f,%.1f,%.1f) speed=%.1f recovery=%d.",
+                    g_backupVehicleHandle, g_backupDriverHandle, target.x, target.y,
+                    target.z, taskSpeed, g_backupStallRecoveryCount);
+            }
+            else
+            {
+                WriteLog("WARN", "Backup cruiser TASK_CAR_DRIVE_TO_COORD was not accepted. Will retry. vehicle=%d driver=%d target=(%.1f,%.1f,%.1f) model=%d speed=%.1f.",
+                    g_backupVehicleHandle, g_backupDriverHandle, target.x, target.y,
+                    target.z, g_backupVehicleModel, taskSpeed);
+            }
+            if (driveCommandAccepted && stalledRecoveryDue)
             {
                 ++g_backupStallRecoveryCount;
                 g_backupStalledSinceMs = now;
