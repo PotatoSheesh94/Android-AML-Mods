@@ -12639,7 +12639,6 @@ namespace
         eraseRemoved(g_injuredOfficerReportedHandles);
         eraseRemoved(g_rideAlongBoardedHandles);
         eraseRemoved(g_rideAlongAttemptedHandles);
-        eraseRemoved(g_rideAlongExitIssuedHandles);
         eraseRemoved(g_guardAnimated);
         eraseRemoved(g_convoyPendingOfficerHandles);
         eraseRemoved(g_dismountHandles);
