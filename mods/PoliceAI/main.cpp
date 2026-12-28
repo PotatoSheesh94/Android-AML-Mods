@@ -2224,6 +2224,7 @@ namespace
             const bool damageConfirmed =
                 ScriptCommand(0x051A).I(protectedHandle).I(candidateHandle).Run();
             if (!damageConfirmed &&
+                !IsPedTaskTargetingPed(candidate, protectedTarget) &&
                 !IsPedTaskTargetingPed(candidate, protectedTarget, true) &&
                 !IsPedAttackingToward(candidate, protectedTarget))
                 continue;
@@ -2287,7 +2288,10 @@ namespace
 
         // Accept confirmed damage, a native weapon/fight task locked on the
         // protected player, or a directional gun aim toward an SA:COOP copy.
+        const bool directTaskTarget =
+            IsPedTaskTargetingPed(attacker, protectedTarget);
         return ScriptCommand(0x051A).I(victimHandle).I(attackerHandle).Run() ||
+            directTaskTarget ||
             IsPedTaskTargetingPed(attacker, protectedTarget, true) ||
             IsPedAttackingToward(attacker, protectedTarget);
     }
