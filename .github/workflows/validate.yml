@@ -65,6 +65,8 @@ jobs:
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/tests/backup_arrival_policy_test.cpp
           test -f mods/PoliceAI/include/backup_disembark_policy.h
+          test -f mods/PoliceAI/include/backup_dispatch_lifecycle_policy.h
+          test -f mods/PoliceAI/tests/backup_dispatch_lifecycle_policy_test.cpp
           test -f mods/PoliceAI/tests/backup_disembark_policy_test.cpp
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
@@ -119,6 +121,10 @@ jobs:
           ./build/tests/policeai-backup-disembark-policy-test
           c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include mods/PoliceAI/tests/backup_arrival_policy_test.cpp -o build/tests/policeai-backup-arrival-policy-test
           ./build/tests/policeai-backup-arrival-policy-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/backup_dispatch_lifecycle_policy_test.cpp \
+            -o build/tests/policeai-backup-dispatch-lifecycle-test
+          ./build/tests/policeai-backup-dispatch-lifecycle-test
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
