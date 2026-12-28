@@ -161,7 +161,7 @@ jobs:
           assert source.count("PlayPlayerPhoneCallAnimation(player);") == 3, "Preserve the backup-call animation for backup, air support, and Motor Division"
           assert "Automatic nearby police reinforcement queued" in source
           assert "Scheduling one replacement air-support helicopter" in source
-          assert "ScriptCommand(0x05F5)" in source, "Tactical positioning must use GTA pedestrian pathfinding"
+          assert "ScriptCommand(0x05D3)" in source, "Tactical positioning must use GTA coordinate movement"
           assert "PruneOfficers(now)" in source
           assert "g_backupReplacementQueued" in source
           assert "Ground response vehicle appears destroyed near the active scene" in source
@@ -198,7 +198,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.142" in source
+          assert "0.9.143" in source
           arrival_start = source.index("Vec3 playerArrivalPosition = PedPosition(player)")
           arrival_end = source.index("// Dispatch only after every officer has completed native seat entry.", arrival_start)
           arrival = source[arrival_start:arrival_end]
@@ -545,7 +545,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.142" in source
+          assert "0.9.143" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -610,12 +610,12 @@ jobs:
           assert "ScriptCommand(0x06AC).I(actorHandle).Out(&speedBits)" in speed_reader, "Follow gait must read the assigned player's live movement speed"
           assert "GetActorMovementSpeed(targetHandle, targetSpeed)" in follow and "SelectFollowMoveMode(targetSpeed, distance)" in follow, "Follow gait must adapt to both player speed and catch-up distance"
           assert "ScriptCommand(0x0859).I(officerHandle).I(targetHandle)" in follow, "Walking must use GTA's native walk-alongside task"
-          assert "ScriptCommand(0x05F5)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's pedestrian path network"
+          assert "ScriptCommand(0x05D3)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's coordinate movement task"
           assert "IsInVehicle(officer)" in follow and "IsInVehicle(target)" in follow, "Adaptive on-foot follow must not override vehicle behavior"
           assert "kPedArea" in follow, "Adaptive follow must respect interior/area boundaries"
           assert "kFollowTargetRefreshDistance" in follow and "kFollowTaskRefreshMs" in follow, "Run/sprint tasks must refresh only after meaningful target movement or task expiry"
           assert "case 0x0859" in source and "case 0x0859: return 5000" in source, "Walk-alongside tasks must be protected by the task-record guard"
-          assert "case 0x05F5: return 2200" in source, "Pedestrian path tasks must respect the task-record guard"
+          assert "case 0x05D3: return 2200" in source, "Pedestrian path tasks must respect the task-record guard"
           follow_policy = open("mods/PoliceAI/include/backup_follow_policy.h", encoding="utf-8").read()
           assert "IsFollowPathStalled" in follow_policy and "kFollowPathStallRecoveryMs" in follow_policy, "Blocked on-foot routes must trigger bounded path-task recovery"
           apply_start = source.index("void ApplyMode")
@@ -623,7 +623,7 @@ jobs:
           follow_controller = source[apply_start:apply_end]
           assert "IssueAdaptiveFollowOrder(handle, targetHandle, now)" in follow_controller, "The same adaptive gait controller must serve assigned local and remote squads"
           assert "ScriptCommand(0x05D9)" not in source, "No backup escort path should use the repeated run-to-actor task"
-          assert "ScriptCommand(0x05F5)" in follow, "Run and sprint must use GTA's path-based pedestrian movement task"
+          assert "ScriptCommand(0x05D3)" in follow, "Run and sprint must use GTA's path-based pedestrian movement task"
           assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("ScriptCommand(0x0687).I(officerHandle).Run()")
           crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "HookObjectRender" in source and "+ 0x20" in source
@@ -747,7 +747,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.142' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.143' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -1374,7 +1374,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.142" in source, "Police AI version must be 0.9.142"
+          assert "0.9.143" in source, "Police AI version must be 0.9.143"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
