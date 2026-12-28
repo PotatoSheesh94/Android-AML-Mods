@@ -1,3 +1,7 @@
+## Police AI 0.9.135: every ground backup gets out near a player on foot
+
+**0.9.135:** whichever way an officer ended up in a vehicle, if the protected player is on foot within 40 metres for 3 seconds the officer is ordered out, and placed beside the vehicle if the order does not work. Helicopters and boats are excluded. Not yet tested in game.
+
 ## Police AI 0.9.134: retry blocked orders, guaranteed vehicle exit
 
 **0.9.134:** an identical drive or exit order is no longer blocked forever while GTA keeps an old task record. Any backup officer still seated 3 seconds after an exit request is placed beside the vehicle on the next retry (not in water). The motorcycle officer uses the same exit path. Not yet tested in game.

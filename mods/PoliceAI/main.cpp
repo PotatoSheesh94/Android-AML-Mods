@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.134, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.135, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11753,6 +11753,76 @@ namespace
             }), g_officers.end());
     }
 
+    // One rule for every kind of backup, whichever code put them in the car:
+    // if the protected player is on foot and an officer sits in a nearby
+    // vehicle for 3 seconds, get that officer out. Some exit paths only send a
+    // single leave-car order, which GTA can ignore.
+    void EnforceBackupExitNearPlayer(void* player, uint64_t now)
+    {
+        struct Seated { int officer; int vehicle; uint64_t sinceMs; uint64_t orderedMs; };
+        static std::vector<Seated> seated;
+        const int localHandle = player && g_getPedRef ? g_getPedRef(player) : -1;
+        if (localHandle < 0 || !g_getPed)
+            return;
+
+        std::vector<int> officers = g_officers;
+        auto add = [&](int handle)
+        {
+            if (handle >= 0 && std::find(officers.begin(), officers.end(), handle) == officers.end())
+                officers.push_back(handle);
+        };
+        for (int handle : g_backupOfficerHandles) add(handle);
+        for (const ConvoyCruiser& unit : g_convoyCruisers) add(unit.officerHandle);
+        add(g_cruiserDriverHandle);
+
+        std::vector<Seated> current;
+        for (int handle : officers)
+        {
+            void* officer = handle >= 0 ? g_getPed(handle) : nullptr;
+            if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                continue;
+            const int vehicle = GetPedVehicleHandle(handle);
+            if (vehicle < 0 || vehicle == g_airSupportVehicleHandle ||
+                (g_backupIsHelicopter && vehicle == g_backupVehicleHandle) ||
+                ScriptCommand(0x04C8).I(handle).Run() || // in a helicopter
+                ScriptCommand(0x04A7).I(handle).Run())   // in a boat
+                continue;
+            int protectedHandle = GetSharedSquadPlayerHandle(handle);
+            if (protectedHandle < 0)
+                protectedHandle = localHandle;
+            void* protectedPed = g_getPed(protectedHandle);
+            if (!protectedPed || GetPedVehicleHandle(protectedHandle) >= 0 ||
+                DistanceSquared(PedPosition(protectedPed), PedPosition(officer)) > 1600.0f)
+                continue;
+
+            Seated entry{handle, vehicle, now, 0};
+            for (const Seated& old : seated)
+                if (old.officer == handle && old.vehicle == vehicle)
+                    entry = old;
+            if (now - entry.sinceMs >= 3000 &&
+                (!entry.orderedMs || now - entry.orderedMs >= 1500))
+            {
+                entry.orderedMs = now;
+                if (vehicle == g_backupVehicleHandle && !g_backupArrivalHandled)
+                {
+                    g_backupArrivalHandled = true; // stops the seat-entry retries
+                    g_backupArrivalHandledAtMs = now;
+                }
+                g_convoyPendingOfficerHandles.erase(std::remove(g_convoyPendingOfficerHandles.begin(),
+                    g_convoyPendingOfficerHandles.end(), handle), g_convoyPendingOfficerHandles.end());
+                if (GetVehicleDriverHandle(vehicle) == handle)
+                {
+                    ScriptCommand(0x0687).I(handle).Run(); // end drive task
+                    ScriptCommand(0x00AD).I(vehicle).F(0.0f).Run();
+                    ScriptCommand(0x04BA).I(vehicle).F(0.0f).Run();
+                }
+                IssueGuardedOfficerExit(handle, vehicle, now);
+            }
+            current.push_back(entry);
+        }
+        seated.swap(current);
+    }
+
     void UpdatePoliceAI(uint64_t now)
     {
         if (!g_enabled)
@@ -11824,6 +11894,7 @@ namespace
         UpdateBackupConvoy(player, now);
         UpdateAutomaticPlayerDefense(player, now);
         ApplyMode(player, now);
+        EnforceBackupExitNearPlayer(player, now);
     }
 
     // Anti team kill: keep the lock-on aim from choosing our own officers.
