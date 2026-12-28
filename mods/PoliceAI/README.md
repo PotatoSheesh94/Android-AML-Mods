@@ -1,3 +1,7 @@
+## Police AI 0.9.138: backups pull up closer and brake gradually
+
+**0.9.138:** ground backup now arrives within about 9 m of a player on foot (14 m in a vehicle), slows down on the approach instead of stopping dead, and the exit rule no longer acts on a vehicle that is still driving. The motorcycle aims closer and dismounts within 10 m, or after being stopped nearby for 5 seconds. Not yet tested in game.
+
 ## Police AI 0.9.137: fix the exit check that blocked every living officer
 
 **0.9.137:** the guard before each leave-car order used the "is this ped dead" opcode (0118) as if it were "is this ped in a car" (00DF), so no living officer was ever ordered out through it. The log now also reports the real mod version. Not yet tested in game.

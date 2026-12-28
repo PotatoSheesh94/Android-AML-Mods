@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.137, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.138, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -893,10 +893,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.137", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.138", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.137 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.138 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3009,6 +3009,25 @@ namespace
     // Issue a native leave-any-car task only after validating both pool handles,
     // the live ped identity, health, and current vehicle ownership. Batch callers
     // are capped at eight officers so one frame cannot flood the SCM task queue.
+    float ReadVehicleSpeed(int vehicleHandle)
+    {
+        int32_t bits = 0;
+        ScriptCommand(0x02E3).I(vehicleHandle).Out(&bits).Run();
+        float speed = 0.0f;
+        std::memcpy(&speed, &bits, sizeof(speed));
+        return std::isfinite(speed) ? speed : 0.0f;
+    }
+
+    // Ease off as the vehicle closes on its stopping point instead of
+    // cruising in and stopping dead. Called every tick while approaching.
+    void SlowForArrival(int vehicleHandle, float distance, float stopDistance)
+    {
+        const float speed = ReadVehicleSpeed(vehicleHandle);
+        const float limit = std::sqrt(10.0f * std::max(0.0f, distance - stopDistance)) + 3.0f;
+        if (speed > limit + 0.5f)
+            ScriptCommand(0x04BA).I(vehicleHandle).F(std::max(limit * 1.2f, speed * 1.1f)).Run();
+    }
+
     bool IssueGuardedOfficerExit(int officerHandle, int expectedVehicleHandle, uint64_t now,
         bool immediate = false, bool leaveAnyCar = false)
     {
@@ -3125,7 +3144,8 @@ namespace
                 ScriptCommand(0x0687).I(g_backupDriverHandle).Run(); // end drive task
             }
             ScriptCommand(0x00AD).I(g_backupVehicleHandle).F(0.0f).Run();
-            ScriptCommand(0x04BA).I(g_backupVehicleHandle).F(0.0f).Run();
+            const float rolling = ReadVehicleSpeed(g_backupVehicleHandle);
+            ScriptCommand(0x04BA).I(g_backupVehicleHandle).F(rolling > 1.0f ? rolling : 0.0f).Run();
         }
         const bool vehicleStopped = ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run() ||
             (g_backupArrivalHandled && now >= g_backupArrivalHandledAtMs + 1500);
@@ -7182,8 +7202,19 @@ namespace
             .Out(reinterpret_cast<int32_t*>(&bikePosition.z)).Run();
         const Vec3 playerPosition = PedPosition(player);
         const float distanceSquared = DistanceSquared(bikePosition, playerPosition);
+        static uint64_t bikeStoppedSinceMs = 0;
+        if (distanceSquared <= 625.0f && ReadVehicleSpeed(g_policeBikeVehicleHandle) < 1.0f)
+        {
+            if (!bikeStoppedSinceMs || now < bikeStoppedSinceMs)
+                bikeStoppedSinceMs = now;
+        }
+        else
+            bikeStoppedSinceMs = 0;
+        if (distanceSquared <= 1225.0f)
+            SlowForArrival(g_policeBikeVehicleHandle, std::sqrt(distanceSquared), 8.0f);
         if (policeai::ShouldDismountMotorcycleOfficer(distanceSquared,
-            g_policeBikeDismounted))
+            g_policeBikeDismounted) ||
+            (bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 5000))
         {
             if (!g_policeBikeLastOrderMs ||
                 policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 3000))
@@ -7214,7 +7245,7 @@ namespace
         }
 
         const float playerHeading = *(float*)((uint8_t*)player + 0x6C4) * 0.0174532925f;
-        const float trailingDistance = 22.0f;
+        const float trailingDistance = 6.0f;
         const Vec3 desiredTarget{
             playerPosition.x + std::sin(playerHeading) * trailingDistance,
             playerPosition.y - std::cos(playerHeading) * trailingDistance,
@@ -8660,7 +8691,9 @@ namespace
         }
         const float playerDistanceSq = DistanceSquared(vehiclePosition, playerArrivalPosition);
         static uint64_t stoppedNearSinceMs = 0;
-        if (playerDistanceSq <= 900.0f && ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run())
+        if (playerDistanceSq <= 1225.0f)
+            SlowForArrival(g_backupVehicleHandle, std::sqrt(playerDistanceSq), playerOnFoot ? 8.0f : 12.0f);
+        if (playerDistanceSq <= 625.0f && ScriptCommand(0x01C1).I(g_backupVehicleHandle).Run())
         {
             if (!stoppedNearSinceMs || now < stoppedNearSinceMs)
                 stoppedNearSinceMs = now;
@@ -8669,9 +8702,9 @@ namespace
             stoppedNearSinceMs = 0;
         // Vehicle responses get a wider arrival radius so GTA's road task does
         // not keep circling an awkward road-node coordinate beside the player.
-        if (DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f ||
+        if ((DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f && playerDistanceSq <= 225.0f) ||
             policeai::IsWithinBackupArrivalPlayerRadius(playerOnFoot, playerDistanceSq) ||
-            (stoppedNearSinceMs && now - stoppedNearSinceMs >= 3000))
+            (stoppedNearSinceMs && now - stoppedNearSinceMs >= 5000))
         {
             stoppedNearSinceMs = 0;
             ScriptCommand(0x00A9).I(g_backupVehicleHandle).Run(); // end the drive
@@ -11785,6 +11818,9 @@ namespace
             };
             if (!onFootNearby(localHandle) && !onFootNearby(GetSharedSquadPlayerHandle(handle)))
                 continue;
+            if ((vehicle == g_backupVehicleHandle && !g_backupArrivalHandled) ||
+                ReadVehicleSpeed(vehicle) > 1.0f)
+                continue; // still driving
 
             Seated entry{handle, vehicle, now, 0};
             for (const Seated& old : seated)
@@ -11794,11 +11830,6 @@ namespace
                 (!entry.orderedMs || now - entry.orderedMs >= 1500))
             {
                 entry.orderedMs = now;
-                if (vehicle == g_backupVehicleHandle && !g_backupArrivalHandled)
-                {
-                    g_backupArrivalHandled = true; // stops the seat-entry retries
-                    g_backupArrivalHandledAtMs = now;
-                }
                 g_convoyPendingOfficerHandles.erase(std::remove(g_convoyPendingOfficerHandles.begin(),
                     g_convoyPendingOfficerHandles.end(), handle), g_convoyPendingOfficerHandles.end());
                 if (GetVehicleDriverHandle(vehicle) == handle)
@@ -11808,7 +11839,6 @@ namespace
                     ScriptCommand(0x04BA).I(vehicle).F(0.0f).Run();
                 }
                 IssueGuardedOfficerExit(handle, vehicle, now);
-                Toast("Police AI 0.9.137: ordering a seated officer out.");
             }
             current.push_back(entry);
         }
@@ -12660,8 +12690,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.137 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.137 native backend ready.");
+    logger->Info("Police AI 0.9.138 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.138 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

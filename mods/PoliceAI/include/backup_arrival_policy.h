@@ -5,8 +5,8 @@ namespace policeai
         bool playerOnFoot,
         float playerDistanceSquared) noexcept
     {
-        constexpr float kOnFootArrivalRadiusSquared = 12.0f * 12.0f;
-        constexpr float kVehicleArrivalRadiusSquared = 20.0f * 20.0f;
+        constexpr float kOnFootArrivalRadiusSquared = 9.0f * 9.0f;
+        constexpr float kVehicleArrivalRadiusSquared = 14.0f * 14.0f;
         return playerDistanceSquared <= (playerOnFoot
             ? kOnFootArrivalRadiusSquared
             : kVehicleArrivalRadiusSquared);

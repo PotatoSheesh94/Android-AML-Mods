@@ -52,7 +52,7 @@ int main()
     assert(policeai::IsSeparatedMotorcycleBackupSpawn(false, 0.0f));
     assert(policeai::IsSeparatedMotorcycleBackupSpawn(true, 22.0f * 22.0f));
     assert(!policeai::IsSeparatedMotorcycleBackupSpawn(true, 21.9f * 21.9f));
-    assert(policeai::kMotorcycleBackupFollowStopDistance == 18.0f);
+    assert(policeai::kMotorcycleBackupFollowStopDistance == 10.0f);
 
     // NPC revival only accepts a nearby dead NPC in the same area. Player
     // entities, managed backup officers, and vehicle occupants are excluded.
@@ -65,9 +65,9 @@ int main()
     assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, true, false, false));
     assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, false, true, false));
     assert(!policeai::IsNpcReviveCandidate(1.0f, true, true, false, false, true));
-    assert(policeai::ShouldDismountMotorcycleOfficer(18.0f * 18.0f, false));
     assert(policeai::ShouldDismountMotorcycleOfficer(10.0f * 10.0f, false));
-    assert(!policeai::ShouldDismountMotorcycleOfficer(18.1f * 18.1f, false));
+    assert(policeai::ShouldDismountMotorcycleOfficer(10.0f * 10.0f, false));
+    assert(!policeai::ShouldDismountMotorcycleOfficer(10.1f * 10.1f, false));
     assert(!policeai::ShouldDismountMotorcycleOfficer(0.0f, true));
     assert(policeai::IsLAPDBackupPedModel(policeai::kLAPDMotorOfficerPedModel));
     assert(!policeai::IsLAPDBackupPedModel(285));
