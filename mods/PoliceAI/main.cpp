@@ -191,6 +191,7 @@ namespace
 
     std::vector<MissingOfficerState> g_missingOfficerStates;
     std::vector<TacticalPositionState> g_tacticalPositionStates;
+    std::vector<int> g_injuredOfficerReportedHandles;
     uint64_t g_lastConfirmedThreatAtMs = 0;
     uint64_t g_lastInjuredOfficerReportAtMs = 0;
 
@@ -3004,6 +3005,24 @@ namespace
             requested = 3;
         else
             requested = 8;
+
+        const bool duplicateActiveRequest =
+            (g_pendingBackup > 0 || g_backupVehicleHandle >= 0) &&
+            g_backupAgency == agency && g_backupDispatchType == dispatchType;
+        const bool duplicateQueuedRequest = std::any_of(
+            g_backupRequestQueue.begin(), g_backupRequestQueue.end(),
+            [agency, dispatchType](const BackupRequest& request)
+            {
+                return request.agency == agency && request.dispatchType == dispatchType;
+            });
+        if (duplicateActiveRequest || duplicateQueuedRequest)
+        {
+            Toast("A matching police response is already active or queued.");
+            WriteLog("INFO", "Suppressed duplicate backup request. agency=%d dispatch_type=%d active_duplicate=%d queued_duplicate=%d.",
+                (int)agency, (int)dispatchType,
+                duplicateActiveRequest ? 1 : 0, duplicateQueuedRequest ? 1 : 0);
+            return;
+        }
 
         PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
@@ -12332,11 +12351,45 @@ namespace
                 g_missingOfficerStates.end(),
                 [handle](const MissingOfficerState& item) { return item.handle == handle; }),
                 g_missingOfficerStates.end());
-            if (*(float*)((uint8_t*)ped + kPedHealth) <= 0.0f ||
-                ScriptCommand(0x0118).I(handle).Run())
+            const float health = *(float*)((uint8_t*)ped + kPedHealth);
+            if (health <= 0.0f || ScriptCommand(0x0118).I(handle).Run())
             {
                 removedHandles.push_back(handle);
                 return true;
+            }
+
+            const bool injured = health <= 35.0f;
+            const bool alreadyReported = std::find(
+                g_injuredOfficerReportedHandles.begin(),
+                g_injuredOfficerReportedHandles.end(), handle) !=
+                g_injuredOfficerReportedHandles.end();
+            if (injured && !alreadyReported)
+            {
+                g_injuredOfficerReportedHandles.push_back(handle);
+                WriteLog("WARN", "Managed police officer is critically injured and signaling for assistance. officer=%d health=%.1f owner=%d.",
+                    handle, health, GetSharedSquadPlayerHandle(handle));
+                if (!g_lastInjuredOfficerReportAtMs ||
+                    now < g_lastInjuredOfficerReportAtMs ||
+                    now - g_lastInjuredOfficerReportAtMs >= 10000)
+                {
+                    Toast("Police AI: an injured officer needs assistance.");
+                    g_lastInjuredOfficerReportAtMs = now;
+                }
+                const int ownerHandle = GetSharedSquadPlayerHandle(handle);
+                void* owner = ownerHandle >= 0 && g_getPed
+                    ? g_getPed(ownerHandle) : (g_findPlayerPed ? g_findPlayerPed(-1) : nullptr);
+                const int ownerRef = owner && g_getPedRef ? g_getPedRef(owner) : -1;
+                if (ownerRef >= 0 && g_mode != OfficerMode::Protect && !IsInVehicle(ped))
+                    LookAt(handle, ownerRef);
+            }
+            else if (!injured && alreadyReported)
+            {
+                g_injuredOfficerReportedHandles.erase(std::remove(
+                    g_injuredOfficerReportedHandles.begin(),
+                    g_injuredOfficerReportedHandles.end(), handle),
+                    g_injuredOfficerReportedHandles.end());
+                WriteLog("INFO", "Managed police officer recovered above the assistance threshold. officer=%d health=%.1f.",
+                    handle, health);
             }
             return false;
         };
@@ -12363,6 +12416,7 @@ namespace
         eraseRemoved(g_followFootstepsIssuedHandles);
         eraseRemoved(g_ambientPoliceDismountingHandles);
         eraseRemoved(g_ambientPoliceRespondingHandles);
+        eraseRemoved(g_injuredOfficerReportedHandles);
         for (SharedOfficerSquad& squad : g_sharedOfficerSquads)
             eraseRemoved(squad.officerHandles);
 
