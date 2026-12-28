@@ -1,6 +1,10 @@
-## Police AI 0.9.141: task retries respect actual task timeouts
+## Police AI 0.9.142: backup officers resume movement after combat
 
-**0.9.141:** corrected the scripted-task duplicate guard so it uses the configured opcode retry interval exactly instead of doubling it for identical commands. Passenger-entry commands can now retry at their 12-second task interval rather than being blocked for 24 seconds. Driver-entry retries use their 10-second interval, and vehicle-exit retries are no longer extended from 3 seconds to 6 seconds by the guard. Added regression tests for the exact retry boundaries. This is a source-level scheduling fix. Live in-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
+**0.9.142:** when the hostile scan finds no active attacker, eligible on-foot backup officers immediately resume their normal adaptive follow behavior during the existing 10-second threat-free security window. The quiet period remains intact, so newly appearing attackers are still detected and can retake the squad with defensive tasks. This prevents officers from standing idle after their shooting task ends while the security scan is still running. Added regression coverage for the quiet-period follow decision. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.142: task retries respect actual task timeouts
+
+**0.9.142:** corrected the scripted-task duplicate guard so it uses the configured opcode retry interval exactly instead of doubling it for identical commands. Passenger-entry commands can now retry at their 12-second task interval rather than being blocked for 24 seconds. Driver-entry retries use their 10-second interval, and vehicle-exit retries are no longer extended from 3 seconds to 6 seconds by the guard. Added regression tests for the exact retry boundaries. This is a source-level scheduling fix. Live in-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
 
 **0.9.138:** ground backup now arrives within about 9 m of a player on foot (14 m in a vehicle), slows down on the approach instead of stopping dead, and the exit rule no longer acts on a vehicle that is still driving. The motorcycle aims closer and dismounts within 10 m, or after being stopped nearby for 5 seconds. Not yet tested in game.
 
