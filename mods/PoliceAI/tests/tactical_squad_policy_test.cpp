@@ -28,6 +28,10 @@ int main()
     assert(ShouldRefreshTacticalPosition(
         900 + kTacticalPositionRefreshMs, 900, false, false));
 
+    assert(ShouldResumeSquadFollowDuringQuietPeriod(false, false));
+    assert(!ShouldResumeSquadFollowDuringQuietPeriod(true, false));
+    assert(!ShouldResumeSquadFollowDuringQuietPeriod(false, true));
+
     assert(!ShouldMarkAreaSecured(true, 20000, 1000));
     assert(!ShouldMarkAreaSecured(false, 10999, 1000));
     assert(ShouldMarkAreaSecured(false, 11000, 1000));
