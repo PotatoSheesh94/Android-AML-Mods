@@ -125,10 +125,10 @@ jobs:
           start = source.index("bool IssueGuardedOfficerExit")
           end = source.index("void IssueBackupArrivalExitTasks", start)
           guard = source[start:end]
-          assert "ScriptCommand(0x0118).I(officerHandle).Run()" in guard
+          assert "!ScriptCommand(0x0118).I(officerHandle).Run()" in guard, "0118 is IS_CHAR_DEAD and must be negated"
           assert "ShouldIssueBackupVehicleExit" in guard
           assert "GetPedVehicleHandle(officerHandle) == expectedVehicleHandle" in guard
-          assert "!ScriptCommand(0x0118).I(officerHandle).Run()" not in guard, "IS_CHAR_IN_ANY_CAR must be treated as true for seated officers"
+          assert "ScriptCommand(0x00DF).I(officerHandle).Run()" in guard, "00DF is IS_CHAR_IN_ANY_CAR"
           assert "const uint16_t exitOpcode = immediate ? 0x0622 : 0x05CD" in guard
           assert "exitCommand.I(officerHandle).I(expectedVehicleHandle)" in guard
           assert "TASK_LEAVE_CAR_IMMEDIATELY" in guard
@@ -141,7 +141,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.136" in source
+          assert "0.9.137" in source
           arrival_start = source.index("Vec3 playerArrivalPosition = PedPosition(player)")
           arrival_end = source.index("// Dispatch only after every officer has completed native seat entry.", arrival_start)
           arrival = source[arrival_start:arrival_end]
@@ -488,7 +488,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.136" in source
+          assert "0.9.137" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -690,7 +690,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.136' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.137' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -1313,7 +1313,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.136" in source, "Police AI version must be 0.9.136"
+          assert "0.9.137" in source, "Police AI version must be 0.9.137"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"

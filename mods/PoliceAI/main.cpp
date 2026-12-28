@@ -49,7 +49,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.136, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.137, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -893,10 +893,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.77", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.137", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.77 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.137 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -3021,8 +3021,9 @@ namespace
                 officerHandle, g_getPedRef(officer)) ||
             *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
             !policeai::ShouldIssueBackupVehicleExit(
-                true, true,
-                ScriptCommand(0x0118).I(officerHandle).Run(),
+                true,
+                !ScriptCommand(0x0118).I(officerHandle).Run(), // alive (0118 = is dead)
+                ScriptCommand(0x00DF).I(officerHandle).Run(), // IS_CHAR_IN_ANY_CAR
                 GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
             return false;
 
@@ -11807,7 +11808,7 @@ namespace
                     ScriptCommand(0x04BA).I(vehicle).F(0.0f).Run();
                 }
                 IssueGuardedOfficerExit(handle, vehicle, now);
-                Toast("Police AI 0.9.136: ordering a seated officer out.");
+                Toast("Police AI 0.9.137: ordering a seated officer out.");
             }
             current.push_back(entry);
         }
@@ -12659,8 +12660,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.78 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.78 native backend ready.");
+    logger->Info("Police AI 0.9.137 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.137 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

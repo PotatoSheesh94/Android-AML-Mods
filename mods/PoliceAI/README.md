@@ -1,3 +1,7 @@
+## Police AI 0.9.137: fix the exit check that blocked every living officer
+
+**0.9.137:** the guard before each leave-car order used the "is this ped dead" opcode (0118) as if it were "is this ped in a car" (00DF), so no living officer was ever ordered out through it. The log now also reports the real mod version. Not yet tested in game.
+
 ## Police AI 0.9.136: one stuck officer no longer freezes the team
 
 **0.9.136:** follow, guard, hold and protect orders now continue for officers on foot while another officer is still seated in the response vehicle. The exit rule also applies when a remote squad owner is away but the local player is on foot nearby, and shows an on-screen message with the version when it orders an officer out. Not yet tested in game.
