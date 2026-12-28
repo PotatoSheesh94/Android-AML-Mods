@@ -7532,7 +7532,11 @@ namespace
             }
         }
 
+        // UpdateBackupVehicle selects the water-navigation controller by
+        // this model field. The request profile is normally a road cruiser,
+        // so explicitly replace it with the actual spawned Predator model.
         g_backupVehicleHandle = boatHandle;
+        g_backupVehicleModel = kPredatorModel;
         g_backupDriverHandle = driverHandle;
         g_backupRequestedCount = created;
         g_pendingBackup = 0;
