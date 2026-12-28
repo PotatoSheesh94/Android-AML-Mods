@@ -8779,9 +8779,9 @@ namespace
             return;
         }
 
-        if (*(int8_t*)((uint8_t*)player + kPedArea) != 0)
-            return;
-
+        // Never send a response cruiser into an interior. Keep its route on
+        // the nearest GTA road node and allow the crew to dismount there.
+        const bool playerInInterior = *(int8_t*)((uint8_t*)player + kPedArea) != 0;
         const Vec3 currentPlayerPosition = PedPosition(player);
         if ((g_backupAlternateRouteActive || g_backupRouteBlocked) &&
             DistanceSquared(currentPlayerPosition, g_backupAlternateRoutePlayerPosition) > 400.0f)
@@ -8886,8 +8886,8 @@ namespace
                 if (IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
                     ++occupiedByExpectedVehicle;
             }
-            WriteLog("INFO", "Ground backup dispatch diagnostic. vehicle=%d model=%d driver=%d expected_driver=%d speed=%.2f player_distance=%.1f node_distance=%.1f arrival_handled=%d drive_task=%d node_valid=%d route_blocked=%d officers_live=%d in_any_car=%d in_response_vehicle=%d transport_mode=%d.",
-                g_backupVehicleHandle, g_backupVehicleModel,
+            WriteLog("INFO", "Ground backup dispatch diagnostic. vehicle=%d model=%d player_area=%d driver=%d expected_driver=%d speed=%.2f player_distance=%.1f node_distance=%.1f arrival_handled=%d drive_task=%d node_valid=%d route_blocked=%d officers_live=%d in_any_car=%d in_response_vehicle=%d transport_mode=%d.",
+                g_backupVehicleHandle, g_backupVehicleModel, playerInInterior ? 1 : 0,
                 GetVehicleDriverHandle(g_backupVehicleHandle), g_backupDriverHandle,
                 ReadVehicleSpeed(g_backupVehicleHandle), std::sqrt(playerDistanceSq),
                 std::sqrt(DistanceSquared(vehiclePosition, g_backupArrivalNode)),
@@ -8909,9 +8909,10 @@ namespace
             stoppedNearSinceMs = 0;
         // Vehicle responses get a wider arrival radius so GTA's road task does
         // not keep circling an awkward road-node coordinate beside the player.
-        if ((DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f && playerDistanceSq <= 225.0f) ||
-            policeai::IsWithinBackupArrivalPlayerRadius(playerOnFoot, playerDistanceSq) ||
-            (stoppedNearSinceMs && now - stoppedNearSinceMs >= 5000))
+        const bool reachedRoadNode = DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f;
+        if ((reachedRoadNode && (playerDistanceSq <= 225.0f || playerInInterior)) ||
+            (!playerInInterior && policeai::IsWithinBackupArrivalPlayerRadius(playerOnFoot, playerDistanceSq)) ||
+            (!playerInInterior && stoppedNearSinceMs && now - stoppedNearSinceMs >= 5000))
         {
             stoppedNearSinceMs = 0;
             ScriptCommand(0x00A9).I(g_backupVehicleHandle).Run(); // end the drive
