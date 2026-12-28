@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.141, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.142, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -928,10 +928,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.141", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.142", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.141 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.142 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -11197,9 +11197,44 @@ namespace
                     hasActiveThreat = hasActiveThreat || assignment.suspectHandle >= 0;
                 if (!hasActiveThreat)
                 {
-                    if (!policeai::ShouldMarkAreaSecured(false, now,
-                            g_lastConfirmedThreatAtMs))
+                    const bool areaSecured = policeai::ShouldMarkAreaSecured(
+                        false, now, g_lastConfirmedThreatAtMs);
+                    if (policeai::ShouldResumeSquadFollowDuringQuietPeriod(
+                            false, areaSecured))
                     {
+                        // A dead/removed hostile can end TASK_SHOOT_AT_CHAR
+                        // before the 10-second security scan window expires.
+                        // Resume normal movement immediately instead of leaving
+                        // the squad idle while retaining the full threat re-scan
+                        // window. A newly detected attacker will replace these
+                        // follow tasks with the normal defensive combat task.
+                        for (const SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
+                        {
+                            void* protectedPed = g_getPed
+                                ? g_getPed(assignment.playerHandle) : nullptr;
+                            if (!protectedPed || !g_getPedRef ||
+                                !policeai::IsCurrentPedHandle(
+                                    assignment.playerHandle, g_getPedRef(protectedPed)) ||
+                                *(float*)((uint8_t*)protectedPed + kPedHealth) <= 0.0f)
+                                continue;
+                            const std::vector<int> squadOfficers =
+                                GetSharedSquadOfficerHandles(assignment.playerHandle);
+                            for (int handle : squadOfficers)
+                            {
+                                void* officer = g_getPed ? g_getPed(handle) : nullptr;
+                                if (!officer || officer == protectedPed ||
+                                    !g_getPedRef ||
+                                    !policeai::IsCurrentPedHandle(handle, g_getPedRef(officer)) ||
+                                    IsSaCoopPlayerCopy(officer) ||
+                                    ScriptCommand(0x0118).I(handle).Run() ||
+                                    IsInVehicle(officer))
+                                    continue;
+                                IssueAdaptiveFollowOrder(
+                                    handle, assignment.playerHandle, now);
+                            }
+                        }
+                        g_protectTaskIssuedHandles.clear();
+                        g_protectTaskIssuedAtMs.clear();
                         g_lastOrderMs = now;
                         return;
                     }
@@ -13699,8 +13734,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.141 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.141 native backend ready.");
+    logger->Info("Police AI 0.9.142 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.142 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
