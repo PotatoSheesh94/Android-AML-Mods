@@ -12762,6 +12762,14 @@ namespace
                 g_backupDriverHandle = -1;
             if (g_policeBikeOfficerHandle == handle)
                 g_policeBikeOfficerHandle = -1;
+            if (g_cruiserDriverHandle == handle)
+                g_cruiserDriverHandle = -1;
+            if (g_suspectHandle == handle)
+                g_suspectHandle = -1;
+            if (g_airSupportTargetHandle == handle)
+                g_airSupportTargetHandle = -1;
+            if (g_airSupportPilotHandle == handle)
+                ClearAirSupportTracking();
         }
         WriteLog("WARN", "Removed %zu confirmed dead or long-unavailable managed officer handle(s) and cleaned associated tactical/task references.",
             removedHandles.size());
