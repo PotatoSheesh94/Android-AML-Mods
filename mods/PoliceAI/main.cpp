@@ -7751,13 +7751,9 @@ namespace
         if (!g_lastBackupOrderMs || now < g_lastBackupOrderMs ||
             now - g_lastBackupOrderMs >= 2600)
         {
-            // A slower cruise speed and a tighter water-side waypoint reduce
-            // overshoot and the repeated orbiting seen with the previous 22m/s
-            // order and 28m offset.
-            // Keep enough cruise speed for the Predator to make visible
-            // progress from the outer spawn radius while retaining a controlled
-            // approach near the player.
-            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(24.0f).Run();
+            // Keep the tested slower cruise speed and tight water-side
+            // waypoint to reduce overshoot and repeated orbiting.
+            ScriptCommand(0x02DB).I(g_backupVehicleHandle).F(12.0f).Run();
             ScriptCommand sailCommand(0x02D3);
             sailCommand.I(g_backupVehicleHandle)
                 .F(target.x).F(target.y).F(target.z).Run();
