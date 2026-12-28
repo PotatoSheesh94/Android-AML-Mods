@@ -8460,6 +8460,9 @@ namespace
                 return;
             }
 
+            const bool missingLongEnough = now >= g_backupVehicleMissingSinceMs &&
+                now - g_backupVehicleMissingSinceMs >=
+                    policeai::kMissingResponseVehicleGraceMs;
             const bool nearbyToLastPosition = g_backupLastKnownVehiclePositionValid &&
                 DistanceSquared(PedPosition(player), g_backupLastKnownVehiclePosition) <= 40000.0f;
             const bool eligibleGroundReplacement =
