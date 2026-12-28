@@ -100,4 +100,25 @@ namespace policeai
         return lastReinforcementAtMs == 0 || nowMs < lastReinforcementAtMs ||
             nowMs - lastReinforcementAtMs >= cooldownMs;
     }
+
+    constexpr uint64_t kMissingResponseVehicleGraceMs = 3000;
+    inline bool ShouldReplaceMissingGroundVehicle(
+        uint64_t nowMs, uint64_t missingSinceMs,
+        bool playerNearLastPosition, bool responseAlreadyArrived,
+        bool isAirOrWaterVehicle) noexcept
+    {
+        return missingSinceMs != 0 && nowMs >= missingSinceMs &&
+            nowMs - missingSinceMs >= kMissingResponseVehicleGraceMs &&
+            playerNearLastPosition && !responseAlreadyArrived &&
+            !isAirOrWaterVehicle;
+    }
+
+    inline bool ShouldReplaceMissingAirSupport(
+        uint64_t nowMs, uint64_t missingSinceMs,
+        bool playerNearLastPosition, bool helicopterLeaving) noexcept
+    {
+        return missingSinceMs != 0 && nowMs >= missingSinceMs &&
+            nowMs - missingSinceMs >= kMissingResponseVehicleGraceMs &&
+            playerNearLastPosition && !helicopterLeaving;
+    }
 }
