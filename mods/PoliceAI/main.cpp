@@ -2997,6 +2997,28 @@ namespace
         return vehicle ? g_getVehicleRef(vehicle) : -1;
     }
 
+    // The CPed vehicle pointer can temporarily clear while GTA still considers
+    // a ped seated. Use SCM's own occupancy query for backup dismount decisions.
+    // 00DF = IS_CHAR_IN_ANY_CAR, 0811 = GET_CAR_CHAR_IS_USING.
+    bool IsPedInSpecificVehicleScript(int pedHandle, int expectedVehicleHandle)
+    {
+        if (pedHandle < 0 || expectedVehicleHandle < 0)
+            return false;
+        if (!ScriptCommand(0x00DF).I(pedHandle).Run())
+            return false;
+
+        int occupiedVehicleHandle = -1;
+        if (!ScriptCommand(0x0811).I(pedHandle).Out(&occupiedVehicleHandle).Run())
+        {
+            // If GTA confirms car occupancy but the vehicle query fails, do not
+            // release tracking or declare a successful dismount.
+            WriteLog("WARN", "SCM vehicle occupancy query failed while checking backup dismount. officer=%d expected_vehicle=%d.",
+                pedHandle, expectedVehicleHandle);
+            return true;
+        }
+        return occupiedVehicleHandle == expectedVehicleHandle;
+    }
+
     int GetVehicleDriverHandle(int vehicleHandle)
     {
         int driverHandle = -1;
@@ -3144,7 +3166,7 @@ namespace
                 true,
                 !ScriptCommand(0x0118).I(officerHandle).Run(), // alive (0118 = is dead)
                 ScriptCommand(0x00DF).I(officerHandle).Run(), // IS_CHAR_IN_ANY_CAR
-                GetPedVehicleHandle(officerHandle) == expectedVehicleHandle))
+                IsPedInSpecificVehicleScript(officerHandle, expectedVehicleHandle)))
             return false;
 
         // Last resort for every exit path: GTA can keep a leave-car task
@@ -3271,7 +3293,7 @@ namespace
             handles.erase(std::remove_if(handles.begin(), handles.end(),
                 [](int handle)
                 {
-                    return GetPedVehicleHandle(handle) != g_backupVehicleHandle;
+                    return !IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle);
                 }), handles.end());
         };
         eraseDepartedExitHandles(g_backupArrivalImmediateExitHandles);
@@ -3287,7 +3309,7 @@ namespace
             for (int handle : g_backupArrivalExitIssuedHandles)
             {
                 if (!policeai::ShouldEscalateBackupVehicleExit(
-                    true, GetPedVehicleHandle(handle) == g_backupVehicleHandle))
+                    true, IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle)))
                     continue;
                 const bool immediateAlreadyIssued =
                     std::find(g_backupArrivalImmediateExitHandles.begin(),
@@ -3323,7 +3345,7 @@ namespace
         {
             if (issuedThisFrame >= kMaxSimultaneousBackupExits)
                 break;
-            if (handle < 0 || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+            if (handle < 0 || !IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
                 continue;
             // Do not eject officers already adopted into the player's ride.
             if (g_backupTransportMode == BackupTransportMode::RideWithPlayer &&
@@ -8457,7 +8479,7 @@ namespace
                 {
                     if (handle < 0 || ScriptCommand(0x0118).I(handle).Run())
                         continue;
-                    if (GetPedVehicleHandle(handle) == g_backupVehicleHandle)
+                    if (IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
                     {
                         // Keep the vehicle stationary and let the staged native
                         // exit tasks finish. Never set a seated ped's coordinates
