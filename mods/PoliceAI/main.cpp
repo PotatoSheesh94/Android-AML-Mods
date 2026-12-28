@@ -8936,9 +8936,31 @@ namespace
             stoppedNearSinceMs = 0;
         // Vehicle responses get a wider arrival radius so GTA's road task does
         // not keep circling an awkward road-node coordinate beside the player.
-        const bool reachedRoadNode = DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f;
+        const float vehicleToRoadNodeDistance =
+            std::sqrt(DistanceSquared(vehiclePosition, g_backupArrivalNode));
+        const bool reachedRoadNode = vehicleToRoadNodeDistance <= 12.0f;
         const float playerToRoadNodeDistance =
             std::sqrt(DistanceSquared(currentPlayerPosition, g_backupArrivalNode));
+        // Keep this decision trace adjacent to the actual arrival predicate.
+        // It distinguishes a stale/moving waypoint from an arrival branch that
+        // is reached but whose exit tasks fail later.
+        static uint64_t lastArrivalGateTraceMs = 0;
+        if (!lastArrivalGateTraceMs || now < lastArrivalGateTraceMs ||
+            now - lastArrivalGateTraceMs >= 2000)
+        {
+            lastArrivalGateTraceMs = now;
+            WriteLog("INFO", "Backup cruiser arrival gate trace. vehicle=%d driver=%d expected_driver=%d driver_seated=%d player_on_foot=%d player_area=%d vehicle_to_node=%.2f player_to_node=%.2f vehicle_to_player=%.2f node=(%.1f,%.1f,%.1f) vehicle=(%.1f,%.1f,%.1f) reached_node=%d arrival_handled=%d route_blocked=%d.",
+                g_backupVehicleHandle, GetVehicleDriverHandle(g_backupVehicleHandle),
+                g_backupDriverHandle,
+                GetVehicleDriverHandle(g_backupVehicleHandle) == g_backupDriverHandle ? 1 : 0,
+                playerOnFoot ? 1 : 0, playerInInterior ? 1 : 0,
+                vehicleToRoadNodeDistance, playerToRoadNodeDistance,
+                std::sqrt(playerDistanceSq),
+                g_backupArrivalNode.x, g_backupArrivalNode.y, g_backupArrivalNode.z,
+                vehiclePosition.x, vehiclePosition.y, vehiclePosition.z,
+                reachedRoadNode ? 1 : 0, g_backupArrivalHandled ? 1 : 0,
+                g_backupRouteBlocked ? 1 : 0);
+        }
         // FindClosestBackupRoadNode already limits the selected waypoint to a
         // safe GTA car-path node near the player. Requiring the cruiser to be
         // within a second, tighter 15m player radius can strand it permanently
