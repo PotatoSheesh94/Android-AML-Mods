@@ -10910,7 +10910,12 @@ namespace
                         sharedRideAlongPending = true;
                         break;
                     }
-                if (!officer || !targetPlayer || officer == targetPlayer || IsInVehicle(officer) || sharedRideAlongPending ||
+                // Never issue an AI task to a connected player ped. In SA:COOP,
+                // player handles can appear in shared squad data during ownership
+                // transitions, so explicitly exclude every protected player handle.
+                if (!officer || !targetPlayer || officer == targetPlayer ||
+                    std::find(protectedPlayers.begin(), protectedPlayers.end(), handle) != protectedPlayers.end() ||
+                    IsSaCoopPlayerCopy(officer) || IsInVehicle(officer) || sharedRideAlongPending ||
                     (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
                     (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
                         g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
@@ -10927,10 +10932,12 @@ namespace
                         policeai::SelectMilitaryFormationOffset(static_cast<size_t>(
                             std::distance(squadOfficers.begin(),
                                 std::find(squadOfficers.begin(), squadOfficers.end(), handle))));
-                    float headingDegrees = 0.0f;
+                    // GET_CHAR_HEADING writes an integer degree value. Keep the
+                    // output storage correctly typed before converting to radians.
+                    int32_t headingDegrees = 0;
                     ScriptCommand(0x0173).I(targetHandle)
-                        .Out(reinterpret_cast<int32_t*>(&headingDegrees)).Run();
-                    const float heading = headingDegrees * 0.0174532925f;
+                        .Out(&headingDegrees).Run();
+                    const float heading = static_cast<float>(headingDegrees) * 0.0174532925f;
                     const float c = std::cos(heading);
                     const float sn = std::sin(heading);
                     const Vec3 playerPosition = PedPosition(targetPlayer);
