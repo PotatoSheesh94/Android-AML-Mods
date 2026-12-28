@@ -12655,17 +12655,6 @@ namespace
                 return wasRemoved(state.officerHandle) || wasRemoved(state.targetHandle);
             }), g_passengerDriveByStates.end());
 
-        auto eraseAlignedInts = [&](std::vector<int>& handles, std::vector<int>& values)
-        {
-            for (size_t i = handles.size(); i > 0; --i)
-            {
-                if (!wasRemoved(handles[i - 1]))
-                    continue;
-                handles.erase(handles.begin() + (i - 1));
-                if (i - 1 < values.size())
-                    values.erase(values.begin() + (i - 1));
-            }
-        };
         auto eraseAlignedTimes = [&](std::vector<int>& handles, std::vector<uint64_t>& values)
         {
             for (size_t i = handles.size(); i > 0; --i)
