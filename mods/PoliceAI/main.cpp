@@ -8861,6 +8861,42 @@ namespace
             }
         }
         const float playerDistanceSq = DistanceSquared(vehiclePosition, playerArrivalPosition);
+
+        // Trace every stage of the ground-car dispatch. The previous reports
+        // showed vehicle creation but no arrival event, so distinguish a route
+        // that never reaches its arrival gate from a failed seat-exit task.
+        static uint64_t lastGroundBackupDiagnosticMs = 0;
+        if (!lastGroundBackupDiagnosticMs || now < lastGroundBackupDiagnosticMs ||
+            now - lastGroundBackupDiagnosticMs >= 5000)
+        {
+            lastGroundBackupDiagnosticMs = now;
+            int occupiedByExpectedVehicle = 0;
+            int inAnyCar = 0;
+            int liveOfficers = 0;
+            for (int handle : g_backupOfficerHandles)
+            {
+                if (handle < 0 || !g_getPed)
+                    continue;
+                void* officer = g_getPed(handle);
+                if (!officer || *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                    continue;
+                ++liveOfficers;
+                if (ScriptCommand(0x00DF).I(handle).Run())
+                    ++inAnyCar;
+                if (IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle))
+                    ++occupiedByExpectedVehicle;
+            }
+            WriteLog("INFO", "Ground backup dispatch diagnostic. vehicle=%d model=%d driver=%d expected_driver=%d speed=%.2f player_distance=%.1f node_distance=%.1f arrival_handled=%d drive_task=%d node_valid=%d route_blocked=%d officers_live=%d in_any_car=%d in_response_vehicle=%d transport_mode=%d.",
+                g_backupVehicleHandle, g_backupVehicleModel,
+                GetVehicleDriverHandle(g_backupVehicleHandle), g_backupDriverHandle,
+                ReadVehicleSpeed(g_backupVehicleHandle), std::sqrt(playerDistanceSq),
+                std::sqrt(DistanceSquared(vehiclePosition, g_backupArrivalNode)),
+                g_backupArrivalHandled ? 1 : 0, g_backupDriveTaskIssued ? 1 : 0,
+                g_backupArrivalNodeValid ? 1 : 0, g_backupRouteBlocked ? 1 : 0,
+                liveOfficers, inAnyCar, occupiedByExpectedVehicle,
+                (int)g_backupTransportMode);
+        }
+
         static uint64_t stoppedNearSinceMs = 0;
         if (playerDistanceSq <= 1225.0f)
             SlowForArrival(g_backupVehicleHandle, std::sqrt(playerDistanceSq), playerOnFoot ? 8.0f : 12.0f);
