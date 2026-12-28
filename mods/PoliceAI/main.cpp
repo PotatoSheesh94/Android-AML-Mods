@@ -2983,7 +2983,6 @@ namespace
         CleanupRetiredConvoyVehicles();
     }
 
-    bool PlayPlayerPhoneCallAnimation(void* player);
     void RequestBackupVoiceLine(void* player);
 
     void RequestBackup(void* player, BackupAgency agency = BackupAgency::LAPD)
@@ -3042,7 +3041,6 @@ namespace
             return;
         }
 
-        PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
         g_backupRequestQueue.push_back({agency, requested, dispatchType});
         g_lastBackupRequestAtMs = now;
@@ -3098,7 +3096,6 @@ namespace
         g_airSupportTargetHandle = -1;
         g_airSupportTargetVehicleHandle = -1;
         g_lastBackupRequestAtMs = now;
-        PlayPlayerPhoneCallAnimation(player);
         RequestBackupVoiceLine(player);
         Toast("Police Maverick air support requested. The helicopter is approaching.");
         WriteLog("INFO", "Maverick air support request accepted. vehicle_model=%d cooldown_ms=%llu.",
@@ -7331,8 +7328,7 @@ namespace
         if (!combinedDispatch)
         {
             g_lastBackupRequestAtMs = now;
-            PlayPlayerPhoneCallAnimation(player);
-            RequestBackupVoiceLine(player);
+                RequestBackupVoiceLine(player);
         }
         Toast(combinedDispatch
             ? "Motor Division officer added to the backup response."
@@ -10521,33 +10517,6 @@ namespace
             Toast("CPR was interrupted. You can try again.");
         }
 #endif
-    }
-
-    bool PlayPlayerPhoneCallAnimation(void* player)
-    {
-        if (!player || IsInVehicle(player) || !g_getPedRef)
-            return false;
-
-        const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0 || !EnsureAnimationLoaded("PED"))
-            return false;
-
-        // Original GTA SA phone conversation animation. Keep this brief and
-        // on-foot only so the backup request never changes vehicle controls.
-        ScriptCommand(0x0605)
-            .I(playerHandle)
-            .S("phone_talk")
-            .S("PED")
-            .F(4.0f)
-            .I(0)
-            .I(0)
-            .I(0)
-            .I(0)
-            .I(2200)
-            .Run();
-
-        WriteLog("INFO", "Issued original PED/phone_talk animation task for the backup request.");
-        return true;
     }
 
     void RequestBackupVoiceLine(void* player)
