@@ -2626,7 +2626,10 @@ namespace
             return false;
         void* officer = g_getPed(officerHandle);
         void* target = g_getPed(targetHandle);
-        if (!officer || !target || officer == target ||
+        void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        // A local player ped does not carry SA:COOP's remote-player data pointer.
+        // Explicitly reject it as an AI task subject before issuing any follow task.
+        if (!officer || !target || officer == target || officer == localPlayer || IsSaCoopPlayerCopy(officer) ||
             !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
             !policeai::IsCurrentPedHandle(targetHandle, g_getPedRef(target)) ||
             *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
@@ -2773,12 +2776,15 @@ namespace
             return false;
         void* officer = g_getPed(officerHandle);
         void* target = g_getPed(targetHandle);
-        if (!officer || !target || officer == target ||
+        void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        // Do not allow a player entity to become the subject of a tactical
+        // formation task, even if a stale squad handle slips into the roster.
+        if (!officer || !target || officer == target || officer == localPlayer || IsSaCoopPlayerCopy(officer) ||
             !policeai::IsCurrentPedHandle(officerHandle, g_getPedRef(officer)) ||
             !policeai::IsCurrentPedHandle(targetHandle, g_getPedRef(target)) ||
             *(float*)((uint8_t*)officer + kPedHealth) <= 0.0f ||
             *(float*)((uint8_t*)target + kPedHealth) <= 0.0f ||
-            IsSaCoopPlayerCopy(officer) || IsInVehicle(officer) || IsInVehicle(target) ||
+            IsInVehicle(officer) || IsInVehicle(target) ||
             *(int8_t*)((uint8_t*)officer + kPedArea) != *(int8_t*)((uint8_t*)target + kPedArea))
             return false;
 
@@ -2835,7 +2841,7 @@ namespace
 
         void* ped = g_getPed(officer);
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        if (!ped || ped == player || !g_getPed(target))
+        if (!ped || ped == player || IsSaCoopPlayerCopy(ped) || !g_getPed(target))
             return;
 
         ScriptCommand(0x05BF).I(officer).I(target).I(2500).Run();
