@@ -8937,7 +8937,14 @@ namespace
         // Vehicle responses get a wider arrival radius so GTA's road task does
         // not keep circling an awkward road-node coordinate beside the player.
         const bool reachedRoadNode = DistanceSquared(vehiclePosition, g_backupArrivalNode) <= 144.0f;
-        if ((reachedRoadNode && (playerDistanceSq <= 225.0f || playerInInterior)) ||
+        const float playerToRoadNodeDistance =
+            std::sqrt(DistanceSquared(currentPlayerPosition, g_backupArrivalNode));
+        // FindClosestBackupRoadNode already limits the selected waypoint to a
+        // safe GTA car-path node near the player. Requiring the cruiser to be
+        // within a second, tighter 15m player radius can strand it permanently
+        // at a valid node on the edge of that search radius. Reaching the
+        // selected node is itself a valid roadside arrival and dismount point.
+        if (reachedRoadNode ||
             (!playerInInterior && policeai::IsWithinBackupArrivalPlayerRadius(playerOnFoot, playerDistanceSq)) ||
             (!playerInInterior && stoppedNearSinceMs && now - stoppedNearSinceMs >= 5000))
         {
@@ -8969,7 +8976,8 @@ namespace
             const char* transportName =
                 g_backupTransportMode == BackupTransportMode::AwaitingChoice ? "awaiting_choice" :
                 g_backupTransportMode == BackupTransportMode::RideWithPlayer ? "ride_with_player" : "patrol_cruiser";
-            WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s.", transportName);
+            WriteLog("INFO", "Backup cruiser reached arrival node. transport_mode=%s player_to_road_node=%.1f player_to_vehicle=%.1f.", transportName,
+                playerToRoadNodeDistance, std::sqrt(playerDistanceSq));
             return;
         }
 
