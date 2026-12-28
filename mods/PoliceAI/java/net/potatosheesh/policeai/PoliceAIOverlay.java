@@ -28,7 +28,7 @@ public final class PoliceAIOverlay {
     private static final String[] LABELS = {
         "POLICE AI", "STOP AI", "CALL BACKUP", "JOIN TEAM", "LEAVE TEAM",
         "RIDE WITH ME", "USE CRUISER", "SWAT BACKUP", "FBI BACKUP",
-        "CALL AIR SUPPORT", "DISMISS HELICOPTER BACKUP", "MILITARY BACKUP", "POLICE BIKE BACKUP", "EDIT BUTTONS"
+        "CALL AIR SUPPORT", "DISMISS HELICOPTER BACKUP", "MILITARY BACKUP", "Revive NPC", "EDIT BUTTONS"
     };
 
     private static final int[] ACTION_CODES = { 0, 1, 2, 3, 4, 23, 24, 25, 26, 27, 28, 29, 30 };
@@ -75,9 +75,8 @@ public final class PoliceAIOverlay {
             final Button button = makeButton(activity, LABELS[i]);
             controls.add(button);
             FrameLayout.LayoutParams params = defaultParams(activity, i);
-            // Keep the old edit-button preference slot (9) reserved. The two
-            // new air-support controls use slots 10 and 11 so saved layouts do
-            // not unexpectedly move the new buttons to the old edit position.
+            // Keep the old edit-button preference slot (9) reserved so saved
+            // button positions remain stable after removing the bike-only control.
             int positionIndex = i < 9 ? i : i + 1;
             String key = "button_" + positionIndex;
             if (prefs.contains(key + "_x") && prefs.contains(key + "_y")) {

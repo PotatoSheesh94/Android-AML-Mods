@@ -17,10 +17,11 @@ namespace policeai
     {
         if (!hasActiveRecord || !hasPreviousStamp)
             return false;
-        if (sameCommand)
-            return true;
+        // An identical order is blocked for longer, but never forever: a
+        // stale task record would otherwise stop drive and exit retries.
+        const uint64_t window = sameCommand ? minimumRetryMs * 2 : minimumRetryMs;
         return nowMs >= previousIssuedAtMs &&
-            nowMs - previousIssuedAtMs < minimumRetryMs;
+            nowMs - previousIssuedAtMs < window;
     }
 
     // Keep a reserve for SA:COOP's own remote-ped tasks when the shared
