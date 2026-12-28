@@ -6,8 +6,8 @@ int main()
 {
     using policeai::ShouldSuppressTaskRecordCommand;
 
-    assert(!ShouldSuppressTaskRecordCommand(false, true, true, 1000, 500, 2500));
-    assert(!ShouldSuppressTaskRecordCommand(true, false, false, 1000, 500, 2500));
+    assert(!ShouldSuppressTaskRecordCommand(false, true, 1000, 500, 2500));
+    assert(!ShouldSuppressTaskRecordCommand(true, false, 1000, 500, 2500));
     // Identical and changed commands share the configured retry interval.
     // The old implementation doubled identical-command suppression, delaying
     // passenger-entry retries to 24 seconds and exit retries to 6 seconds.
