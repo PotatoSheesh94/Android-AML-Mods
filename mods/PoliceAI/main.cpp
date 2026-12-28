@@ -7159,6 +7159,8 @@ namespace
             if (!policeai::HasTimedOut(now, g_policeBikeDismountOrderMs, 3500))
                 return;
             g_policeBikeDismountIssued = false;
+            // Registers the stuck rider; a later timeout places them beside the bike.
+            IssueGuardedOfficerExit(g_policeBikeOfficerHandle, g_policeBikeVehicleHandle, now);
             WriteLog("WARN", "Motor Division arrival dismount timed out. Retrying leave-car task. officer=%d bike=%d.",
                 g_policeBikeOfficerHandle, g_policeBikeVehicleHandle);
         }
@@ -7195,8 +7197,10 @@ namespace
             // reached its stop radius, and confirm the seat actually clears.
             if (!g_policeBikeDismountIssued)
             {
-                if (IssueGuardedOfficerExit(g_policeBikeOfficerHandle,
-                        g_policeBikeVehicleHandle, now))
+                ScriptCommand dismountCommand(0x05CD);
+                dismountCommand.I(g_policeBikeOfficerHandle)
+                    .I(g_policeBikeVehicleHandle).Run();
+                if (dismountCommand.WasAccepted())
                 {
                     g_policeBikeDismountIssued = true;
                     g_policeBikeDismountOrderMs = now;
