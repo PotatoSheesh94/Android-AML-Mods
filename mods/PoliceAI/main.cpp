@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.140, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.141, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -791,7 +791,6 @@ namespace
         void* ped = g_getPed(pedHandle);
         if (!ped || !HasActiveTaskRecord(opcode, ped))
             return false;
-        const uint64_t fingerprint = TaskCommandFingerprint(code, size);
         const auto stamp = std::find_if(g_taskCommandStamps.begin(), g_taskCommandStamps.end(),
             [pedHandle, opcode](const TaskCommandStamp& item)
             {
@@ -800,8 +799,8 @@ namespace
         if (stamp == g_taskCommandStamps.end())
             return false;
         return policeai::ShouldSuppressTaskRecordCommand(
-            true, true, stamp->fingerprint == fingerprint, now,
-            stamp->issuedAtMs, TaskCommandMinimumInterval(opcode));
+            true, true, now, stamp->issuedAtMs,
+            TaskCommandMinimumInterval(opcode));
     }
 
     void RememberTaskCommand(uint16_t opcode, const uint8_t* code, size_t size, uint64_t now)
