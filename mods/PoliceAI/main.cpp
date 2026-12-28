@@ -536,6 +536,10 @@ namespace
     uint64_t g_backupVoiceLoadAtMs = 0;
     uint64_t g_backupVoicePlayAtMs = 0;
     int g_backupVehicleHandle = -1;
+    uint64_t g_backupVehicleMissingSinceMs = 0;
+    Vec3 g_backupLastKnownVehiclePosition{};
+    bool g_backupLastKnownVehiclePositionValid = false;
+    bool g_backupReplacementQueued = false;
     bool g_backupOnFootFallbackActive = false;
     int g_backupDriverHandle = -1;
     int g_backupVehicleModel = 0;
@@ -7926,7 +7930,8 @@ namespace
                     break;
                 }
             }
-            if (livingFallbackOfficer || temporarilyUnavailableOfficer)
+            if ((livingFallbackOfficer || temporarilyUnavailableOfficer) &&
+                g_backupRequestQueue.empty())
                 return;
             g_backupOnFootFallbackActive = false;
             g_backupOfficerHandles.clear();
@@ -8232,6 +8237,10 @@ namespace
         }
 
         g_backupVehicleHandle = carHandle;
+        g_backupVehicleMissingSinceMs = 0;
+        g_backupLastKnownVehiclePosition = spawn;
+        g_backupLastKnownVehiclePositionValid = true;
+        g_backupReplacementQueued = false;
         g_backupDriverHandle = driverHandle;
         if (g_backupAgency == BackupAgency::SWAT && created != 4)
         {
@@ -8401,7 +8410,90 @@ namespace
         void* car = g_getVehicle ? g_getVehicle(g_backupVehicleHandle) : nullptr;
         if (!car)
         {
-            WriteLog("WARN", "Native backup vehicle became unavailable.");
+            if (!g_backupVehicleMissingSinceMs)
+            {
+                g_backupVehicleMissingSinceMs = now;
+                WriteLog("WARN", "Backup vehicle handle no longer resolves. Waiting briefly to distinguish destruction from a transient pool/streaming gap. vehicle=%d model=%d arrived=%d.",
+                    g_backupVehicleHandle, g_backupVehicleModel,
+                    g_backupArrivalHandled ? 1 : 0);
+                return;
+            }
+
+            const bool missingLongEnough = now >= g_backupVehicleMissingSinceMs &&
+                now - g_backupVehicleMissingSinceMs >= 3000;
+            const bool nearbyToLastPosition = g_backupLastKnownVehiclePositionValid &&
+                DistanceSquared(PedPosition(player), g_backupLastKnownVehiclePosition) <= 40000.0f;
+            const bool eligibleGroundReplacement = missingLongEnough &&
+                nearbyToLastPosition && !g_backupIsHelicopter &&
+                g_backupVehicleModel != kPredatorModel &&
+                !g_backupArrivalHandled;
+            if (!eligibleGroundReplacement)
+            {
+                // If the player is far from the last known vehicle position,
+                // retain the handle and crew state. This is likely streaming,
+                // not proof that the vehicle was destroyed.
+                if (!missingLongEnough || !g_backupLastKnownVehiclePositionValid ||
+                    !nearbyToLastPosition)
+                    return;
+            }
+            else if (!g_backupReplacementQueued && g_backupRequestQueue.size() < 8)
+            {
+                const BackupAgency replacementAgency = g_backupAgency;
+                const policeai::LAPDBackupDispatchType replacementType = g_backupDispatchType;
+                const int replacementCount = replacementAgency == BackupAgency::SWAT ? 4 :
+                    replacementAgency == BackupAgency::FBI ? 3 :
+                    replacementAgency == BackupAgency::Military ? 8 :
+                    std::max(2, g_backupRequestedCount);
+                const bool alreadyQueued = std::any_of(
+                    g_backupRequestQueue.begin(), g_backupRequestQueue.end(),
+                    [replacementAgency, replacementType](const BackupRequest& request)
+                    {
+                        return request.agency == replacementAgency &&
+                            request.dispatchType == replacementType;
+                    });
+                if (!alreadyQueued)
+                {
+                    g_backupRequestQueue.push_front(
+                        {replacementAgency, replacementCount, replacementType});
+                    g_backupReplacementQueued = true;
+                    g_backupOnFootFallbackActive = true;
+                    WriteLog("WARN", "Ground response vehicle appears destroyed near the active scene. Queued one replacement unit while preserving surviving officers on foot. agency=%d dispatch_type=%d survivors_tracked=%zu last_position=(%.1f,%.1f,%.1f).",
+                        (int)replacementAgency, (int)replacementType,
+                        g_backupOfficerHandles.size(),
+                        g_backupLastKnownVehiclePosition.x,
+                        g_backupLastKnownVehiclePosition.y,
+                        g_backupLastKnownVehiclePosition.z);
+                    Toast("Police backup vehicle destroyed. A replacement unit is responding.");
+                }
+            }
+
+            if (eligibleGroundReplacement)
+            {
+                g_backupVehicleHandle = -1;
+                g_backupDriverHandle = -1;
+                g_backupVehicleModel = 0;
+                g_backupPedModel = kLAPD1Model;
+                g_backupAgency = BackupAgency::LAPD;
+                g_backupRequestedCount = 0;
+                g_backupSpawnedAtMs = 0;
+                g_backupArrivalHandled = false;
+                g_backupArrivalHandledAtMs = 0;
+                g_backupArrivalNodeValid = false;
+                g_backupDriveTaskIssued = false;
+                g_backupProgressSampleValid = false;
+                g_backupLastProgressSampleMs = 0;
+                g_backupStalledSinceMs = 0;
+                g_backupStallRecoveryCount = 0;
+                g_backupPatrolWanderIssued = false;
+                g_backupPassengerSeats.clear();
+                g_backupArrivalExitIssuedHandles.clear();
+                g_backupArrivalLeaveAnyCarHandles.clear();
+                g_backupVehicleMissingSinceMs = 0;
+                g_backupLastKnownVehiclePositionValid = false;
+                return;
+            }
+
+            WriteLog("WARN", "Native backup vehicle became unavailable after arrival or without a safe replacement condition. Releasing vehicle tracking while preserving surviving officers.");
             g_backupVehicleHandle = -1;
             if (g_backupIsHelicopter)
                 g_swatDeploymentPending = false;
@@ -8456,6 +8548,9 @@ namespace
                     .Out(reinterpret_cast<int32_t*>(&heartbeatPosition.x))
                     .Out(reinterpret_cast<int32_t*>(&heartbeatPosition.y))
                     .Out(reinterpret_cast<int32_t*>(&heartbeatPosition.z)).Run();
+                g_backupLastKnownVehiclePosition = heartbeatPosition;
+                g_backupLastKnownVehiclePositionValid = true;
+                g_backupVehicleMissingSinceMs = 0;
                 WriteLog("INFO", "Ground backup update heartbeat. vehicle=%d model=%d driver=%d expected_driver=%d player_area=%d position=(%.1f,%.1f,%.1f) node_valid=%d route_blocked=%d drive_task=%d arrival_handled=%d retry_due=%d.",
                     g_backupVehicleHandle, g_backupVehicleModel,
                     GetVehicleDriverHandle(g_backupVehicleHandle), g_backupDriverHandle,
