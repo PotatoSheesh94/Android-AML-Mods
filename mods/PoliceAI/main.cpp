@@ -518,6 +518,7 @@ namespace
     bool g_swatDeploymentPending = false;
     int g_backupRequestedCount = 0;
     Vec3 g_backupArrivalNode{};
+    Vec3 g_backupArrivalNodePlayerPosition{};
     bool g_backupArrivalNodeValid = false;
     bool g_backupAlternateRouteActive = false;
     bool g_backupRouteBlocked = false;
@@ -7030,6 +7031,7 @@ namespace
         g_backupDriverHandle = driver;
         float heading = 0.0f;
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, heading, 18.0f);
+        g_backupArrivalNodePlayerPosition = origin;
         g_backupDriveTaskIssued = false;
         g_backupProgressSampleValid = false;
         g_backupLastProgressSampleMs = 0;
@@ -8124,6 +8126,7 @@ namespace
         }
         g_swatTeamActive = g_backupAgency == BackupAgency::SWAT;
         g_backupArrivalNodeValid = FindClosestBackupRoadNode(origin, g_backupArrivalNode, spawnHeading, 18.0f);
+        g_backupArrivalNodePlayerPosition = origin;
         g_backupDriveTaskIssued = false;
         g_backupProgressSampleValid = false;
         g_backupLastProgressSampleMs = 0;
@@ -8819,11 +8822,32 @@ namespace
         }
         Vec3 arrivalNode{};
         float arrivalHeading = 0.0f;
+        // Keep the arrival waypoint stable for the entire response. Re-selecting
+        // the nearest road node every update can move the arrival gate away from
+        // the coordinate the driver is already following. The route command is
+        // only replaced for a meaningful player move, not for small node-search
+        // fluctuations while the cruiser is approaching.
+        const bool playerMovedFromArrivalAnchor = g_backupArrivalNodeValid &&
+            DistanceSquared(currentPlayerPosition, g_backupArrivalNodePlayerPosition) > 400.0f;
         if (!g_backupAlternateRouteActive &&
+            (!g_backupArrivalNodeValid || playerMovedFromArrivalAnchor) &&
             FindClosestBackupRoadNode(currentPlayerPosition, arrivalNode, arrivalHeading, 18.0f))
         {
+            const bool replacingArrivalTarget = g_backupArrivalNodeValid;
             g_backupArrivalNode = arrivalNode;
             g_backupArrivalNodeValid = true;
+            g_backupArrivalNodePlayerPosition = currentPlayerPosition;
+            if (replacingArrivalTarget)
+            {
+                g_backupDriveTaskIssued = false;
+                g_backupDriveCommandLastAttemptMs = 0;
+                g_backupProgressSampleValid = false;
+                g_backupLastProgressSampleMs = 0;
+                g_backupStalledSinceMs = 0;
+                WriteLog("INFO", "Backup cruiser arrival waypoint refreshed after the player moved more than 20 metres. vehicle=%d node=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f).",
+                    g_backupVehicleHandle, arrivalNode.x, arrivalNode.y, arrivalNode.z,
+                    currentPlayerPosition.x, currentPlayerPosition.y, currentPlayerPosition.z);
+            }
         }
         if (!g_backupArrivalNodeValid)
             return;
@@ -9041,6 +9065,7 @@ namespace
                     g_backupArrivalNode, alternateNode, alternateHeading))
             {
                 g_backupArrivalNode = alternateNode;
+                g_backupArrivalNodePlayerPosition = currentPlayerPosition;
                 g_backupAlternateRouteActive = true;
                 g_backupAlternateRoutePlayerPosition = currentPlayerPosition;
                 ++g_backupStallRecoveryCount;
