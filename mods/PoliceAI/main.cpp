@@ -4314,10 +4314,15 @@ namespace
                     reserved[reservedSeat] = true;
             }
 
+            const int missionFriendlySeats = ReserveNearbyMissionFriendlySeats(
+                state.vehicleHandle, protectedPed, reserved, passengerCapacity);
             int availablePassengerSeats = 0;
             for (int seat = 0; seat < passengerCapacity; ++seat)
                 if (!reserved[seat])
                     ++availablePassengerSeats;
+            if (missionFriendlySeats > 0)
+                WriteLog("INFO", "Reserved passenger capacity for story allies in remote player's vehicle. player=%d vehicle=%d seats=%d.",
+                    state.playerHandle, state.vehicleHandle, missionFriendlySeats);
 
             for (int officerHandle : state.assignedOfficerHandles)
             {
