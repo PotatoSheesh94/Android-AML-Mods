@@ -8698,16 +8698,38 @@ namespace
             return;
 
         bool allInside = true;
+        int confirmedInsideCount = 0;
         for (int handle : g_backupOfficerHandles)
         {
             void* officer = g_getPed ? g_getPed(handle) : nullptr;
-            if (!officer || GetPedVehicleHandle(handle) != g_backupVehicleHandle)
+            if (!officer)
             {
                 allInside = false;
+                WriteLog("WARN", "Ground backup dispatch is waiting for a tracked officer entity. officer=%d vehicle=%d.",
+                    handle, g_backupVehicleHandle);
                 break;
             }
+            if (*(float*)((uint8_t*)officer + kPedHealth) <= 0.0f)
+                continue;
+
+            // CPed's cached vehicle pointer can temporarily be null even while
+            // GTA's script vehicle query still reports the officer seated.
+            // Do not block the cruiser arrival controller on that transient
+            // pointer state. Use GTA's own IS_CHAR_IN_ANY_CAR / GET_CAR_CHAR_IS_USING
+            // query, matching the checks used by the staged dismount controller.
+            const bool confirmedInResponseVehicle =
+                IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle);
+            if (!confirmedInResponseVehicle)
+            {
+                allInside = false;
+                WriteLog("WARN", "Ground backup dispatch is waiting for officer seat registration. officer=%d vehicle=%d ped_vehicle_pointer=%d in_vehicle_flag=%d.",
+                    handle, g_backupVehicleHandle, GetPedVehicleHandle(handle),
+                    IsInVehicle(officer) ? 1 : 0);
+                break;
+            }
+            ++confirmedInsideCount;
         }
-        if (!allInside)
+        if (!allInside || confirmedInsideCount == 0)
             return;
 
         if (g_backupIsHelicopter)

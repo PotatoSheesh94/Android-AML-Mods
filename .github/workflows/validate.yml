@@ -137,6 +137,12 @@ jobs:
           arrival_end = source.index("void OrderRideAlong", arrival_start)
           arrival = source[arrival_start:arrival_end]
           assert "ShouldEscalateBackupVehicleExit" in arrival
+          dispatch_start = source.index("bool allInside = true", source.index("void UpdateBackupVehicle"))
+          dispatch_end = source.index("if (!allInside || confirmedInsideCount == 0)", dispatch_start)
+          dispatch_gate = source[dispatch_start:dispatch_end]
+          assert "IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle)" in dispatch_gate, "Ground backup dispatch must use GTA's native vehicle occupancy query"
+          assert "GetPedVehicleHandle(handle) != g_backupVehicleHandle" not in dispatch_gate, "A stale CPed vehicle pointer must not block the cruiser arrival gate"
+          assert "confirmedInsideCount" in dispatch_gate
           assert "g_backupNextExitTaskAtMs = now + 3200" in arrival, "Cruiser retries must respect the three-second duplicate-task guard"
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
