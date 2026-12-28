@@ -1353,8 +1353,8 @@ jobs:
           prune_start = source.index("void PruneOfficers")
           prune_end = source.index("void UpdatePoliceAI", prune_start)
           prune = source[prune_start:prune_end]
-          assert "if (!ped)" in prune and "return false" in prune, "Streamed-out officers must remain registered"
-          assert "kPedHealth" in prune, "Only confirmed dead officers should be pruned"
+          assert "if (!current)" in prune and "ShouldRetainTemporarilyMissingOfficer" in prune, "Streamed-out officers must remain registered during the bounded grace period"
+          assert "kPedHealth" in prune, "Only confirmed dead officers or long-unavailable handles should be pruned"
           convoy_start = source.index("void UpdateBackupConvoy(void* player")
           convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
           convoy = source[convoy_start:convoy_end]
