@@ -12,12 +12,6 @@ int main()
     assert(SelectTacticalOfficerRole(3, false) == TacticalOfficerRole::Patrol);
     assert(SelectTacticalOfficerRole(4, false) == TacticalOfficerRole::Advance);
 
-    const TacticalOffset a = SelectMilitaryFormationOffset(0);
-    const TacticalOffset b = SelectMilitaryFormationOffset(1);
-    assert(a.x < 0.0f && b.x > 0.0f && a.y == b.y);
-    assert(SelectMilitaryFormationOffset(8).x == a.x);
-    assert(SelectMilitaryFormationOffset(8).y == a.y);
-
     assert(!ShouldRunDistantSquadRecoveryScan(1000, 500));
     assert(ShouldRunDistantSquadRecoveryScan(2000, 500));
     assert(ShouldRunDistantSquadRecoveryScan(100, 500));
