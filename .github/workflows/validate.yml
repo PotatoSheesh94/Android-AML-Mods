@@ -145,13 +145,14 @@ jobs:
           assert "g_backupDispatchStartedAtMs = 0;" in dispatch, "Clear the dispatch timer when a pending request times out"
           tactical = Path("mods/PoliceAI/include/tactical_squad_policy.h").read_text()
           assert "SelectTacticalOfficerRole" in tactical
-          assert "SelectMilitaryFormationOffset" in tactical
           assert "ShouldRunDistantSquadRecoveryScan" in tactical
           assert "ShouldRetainTemporarilyMissingOfficer" in tactical
           assert "ShouldMarkAreaSecured" in tactical
           assert "ShouldRequestNearbySquadReinforcement" in tactical
           assert "ShouldReplaceMissingGroundVehicle" in tactical
           assert "ShouldReplaceMissingAirSupport" in tactical
+          assert "SelectMilitaryFormationOffset" not in source and "SelectMilitaryFormationOffset" not in tactical, "Military soldiers must not use tactical player formations"
+          assert "Military backup officers use the same ordinary adaptive" in source, "Military backup must use ordinary adaptive follow behavior"
           assert "IssueTacticalPositionOrder" in source
           assert "float headingDegrees = 0.0f;" in source, "GET_CHAR_HEADING must use float storage"
           assert "reinterpret_cast<int32_t*>(&headingDegrees)" in source, "Pass float storage through the SCM int32 output adapter"
