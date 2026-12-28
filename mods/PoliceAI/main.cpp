@@ -7277,7 +7277,10 @@ namespace
         GrantBackupAgencyLoadout(officerHandle, BackupAgency::LAPD);
         ApplyBackupCombatProfile(officerHandle, BackupAgency::LAPD);
         g_officers.push_back(officerHandle);
-        g_backupOfficerHandles.push_back(officerHandle);
+        // The Motor Division rider is tracked independently from the primary
+        // response vehicle crew. Adding this ped to g_backupOfficerHandles makes
+        // the cruiser seat-readiness gate wait for a motorcycle rider to enter
+        // the cruiser, preventing the LAPD crew from ever reaching its exit stage.
         g_policeBikeVehicleHandle = bikeHandle;
         g_policeBikeOfficerHandle = officerHandle;
         g_policeBikeLastOrderMs = 0;

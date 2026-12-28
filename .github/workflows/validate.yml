@@ -143,6 +143,12 @@ jobs:
           assert "IsPedInSpecificVehicleScript(handle, g_backupVehicleHandle)" in dispatch_gate, "Ground backup dispatch must use GTA's native vehicle occupancy query"
           assert "GetPedVehicleHandle(handle) != g_backupVehicleHandle" not in dispatch_gate, "A stale CPed vehicle pointer must not block the cruiser arrival gate"
           assert "confirmedInsideCount" in dispatch_gate
+          motor_start = source.index("void UpdatePoliceBikeBackup")
+          motor_end = source.index("void UpdatePoliceBikeEscort", motor_start)
+          motor_backup = source[motor_start:motor_end]
+          assert "g_officers.push_back(officerHandle)" in motor_backup, "Motor Division rider must remain in the shared squad"
+          assert "g_policeBikeOfficerHandle = officerHandle" in motor_backup, "Motor Division rider must remain independently tracked"
+          assert "g_backupOfficerHandles.push_back(officerHandle)" not in motor_backup, "Motorcycle rider must not block the primary cruiser crew seat-readiness gate"
           assert "g_backupNextExitTaskAtMs = now + 3200" in arrival, "Cruiser retries must respect the three-second duplicate-task guard"
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
