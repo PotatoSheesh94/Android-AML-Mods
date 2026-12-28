@@ -17,6 +17,7 @@
 #include "include/officer_combat_policy.h"
 #include "include/shared_protection_policy.h"
 #include "include/backup_arrival_policy.h"
+#include "include/backup_dispatch_lifecycle_policy.h"
 #include "include/backup_disembark_policy.h"
 #include "include/backup_driving_policy.h"
 #include "include/backup_request_policy.h"
@@ -504,6 +505,7 @@ namespace
     int g_lapd1LoadoutHandle = -1;
     bool g_lapd1LoadoutWarningLogged = false;
     int g_pendingBackup = 0;
+    uint64_t g_backupDispatchStartedAtMs = 0;
     int g_backupVoiceSlot = -1;
     int g_backupVoicePhase = 0; // 0 idle, 1 waiting for load, 2 playing
     uint64_t g_backupVoiceRequestedAtMs = 0;
@@ -7833,6 +7835,7 @@ namespace
             const BackupRequest request = g_backupRequestQueue.front();
             g_backupRequestQueue.pop_front();
             g_pendingBackup = request.requestedCount;
+            g_backupDispatchStartedAtMs = now;
             g_backupDispatchType = request.dispatchType;
             // SWAT now uses the same ground-response path as other agencies.
             // Four model-285 officers ride in an Enforcer (model 427).
@@ -7899,6 +7902,26 @@ namespace
         }
         if (g_pendingBackup <= 0 || g_backupVehicleHandle >= 0)
             return;
+
+        // Model streaming, pool pressure, or an unavailable spawn location must
+        // not leave a queued backup request pending forever. Mission/cutscene
+        // pauses do not consume this timeout because UpdatePoliceAI is suspended.
+        if (policeai::ShouldTimeoutPendingBackupDispatch(
+                now, g_backupDispatchStartedAtMs,
+                g_pendingBackup > 0, g_backupVehicleHandle >= 0))
+        {
+            WriteLog("WARN", "Pending backup dispatch timed out before a response unit could be created. agency=%d dispatch_type=%d pending=%d elapsed_ms=%llu. Releasing the dispatch slot.",
+                (int)g_backupAgency, (int)g_backupDispatchType, g_pendingBackup,
+                (unsigned long long)(now - g_backupDispatchStartedAtMs));
+            Toast("Police backup could not be dispatched. Please request again.");
+            g_pendingBackup = 0;
+            g_backupDispatchStartedAtMs = 0;
+            g_backupIsHelicopter = false;
+            g_swatDeploymentPending = false;
+            g_backupAgency = BackupAgency::LAPD;
+            g_backupRequestedCount = 0;
+            return;
+        }
         if (!PedPoolHasRoom())
         {
             if (!g_poolWarning)
