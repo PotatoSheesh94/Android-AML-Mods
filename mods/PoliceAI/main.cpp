@@ -8436,7 +8436,12 @@ namespace
                     !nearbyToLastPosition)
                     return;
             }
-            else if (!g_backupReplacementQueued && g_backupRequestQueue.size() < 8)
+            else if (eligibleGroundReplacement)
+            {
+                g_backupOnFootFallbackActive = true;
+            }
+            if (eligibleGroundReplacement && !g_backupReplacementQueued &&
+                g_backupRequestQueue.size() < 8)
             {
                 const BackupAgency replacementAgency = g_backupAgency;
                 const policeai::LAPDBackupDispatchType replacementType = g_backupDispatchType;
@@ -8528,6 +8533,7 @@ namespace
             return;
         }
 
+        g_backupVehicleMissingSinceMs = 0;
         if (g_backupVehicleModel == kPredatorModel)
         {
             UpdateCoastGuardPredatorBoat(player, now);
@@ -11182,9 +11188,16 @@ namespace
                                     playerPosition.z
                                 };
                             }
-                            IssueTacticalPositionOrder(handle, assignment.playerHandle,
-                                tacticalPoint, role, now);
-                            continue;
+                            const bool reachedTacticalPosition =
+                                DistanceSquared(PedPosition(officer), tacticalPoint) <= 6.25f;
+                            if (!reachedTacticalPosition)
+                            {
+                                IssueTacticalPositionOrder(handle, assignment.playerHandle,
+                                    tacticalPoint, role, now);
+                                continue;
+                            }
+                            // Once in position, the flank and perimeter roles
+                            // join the same bounded native defensive fire task.
                         }
                         if (!ShouldIssueProtectTaskForOfficer(handle, now))
                             continue;
