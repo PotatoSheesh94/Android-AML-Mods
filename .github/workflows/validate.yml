@@ -65,6 +65,8 @@ jobs:
           test -f mods/PoliceAI/include/backup_arrival_policy.h
           test -f mods/PoliceAI/tests/backup_arrival_policy_test.cpp
           test -f mods/PoliceAI/include/backup_disembark_policy.h
+          test -f mods/PoliceAI/include/backup_dispatch_lifecycle_policy.h
+          test -f mods/PoliceAI/tests/backup_dispatch_lifecycle_policy_test.cpp
           test -f mods/PoliceAI/tests/backup_disembark_policy_test.cpp
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
@@ -119,9 +121,22 @@ jobs:
           ./build/tests/policeai-backup-disembark-policy-test
           c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include mods/PoliceAI/tests/backup_arrival_policy_test.cpp -o build/tests/policeai-backup-arrival-policy-test
           ./build/tests/policeai-backup-arrival-policy-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/backup_dispatch_lifecycle_policy_test.cpp \
+            -o build/tests/policeai-backup-dispatch-lifecycle-test
+          ./build/tests/policeai-backup-dispatch-lifecycle-test
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
+          dispatch_policy = Path("mods/PoliceAI/include/backup_dispatch_lifecycle_policy.h").read_text()
+          dispatch_start = source.index("void UpdateBackupSpawning(void* player")
+          dispatch_end = source.index("void UpdateBackupVehicle(void* player", dispatch_start)
+          dispatch = source[dispatch_start:dispatch_end]
+          assert "g_backupDispatchStartedAtMs = now;" in dispatch, "Start the timeout when a queued backup becomes active"
+          assert "ShouldTimeoutPendingBackupDispatch" in dispatch, "Pending backup dispatch must have a bounded lifetime"
+          assert "g_backupPendingBackup" not in dispatch, "Do not introduce duplicate pending state"
+          assert "kPendingBackupDispatchTimeoutMs = 45000" in dispatch_policy
+          assert "g_backupDispatchStartedAtMs = 0;" in dispatch, "Clear the dispatch timer when a pending request times out"
           start = source.index("bool IssueGuardedOfficerExit")
           end = source.index("void IssueBackupArrivalExitTasks", start)
           guard = source[start:end]
