@@ -12644,8 +12644,6 @@ namespace
         eraseRemoved(g_convoyPendingOfficerHandles);
         eraseRemoved(g_dismountHandles);
         eraseRemoved(g_collisionResponseClearedHandles);
-        eraseRemoved(g_sharedProtectionAssignments.empty()
-            ? g_collisionResponseClearedHandles : g_collisionResponseClearedHandles);
         g_provokedOfficers.erase(std::remove_if(g_provokedOfficers.begin(),
             g_provokedOfficers.end(),
             [&](const ProvokedOfficer& state) { return wasRemoved(state.handle); }),
@@ -12679,8 +12677,22 @@ namespace
                     values.erase(values.begin() + (i - 1));
             }
         };
-        eraseAlignedInts(g_rideAlongPendingHandles, g_rideAlongPendingSeats);
-        eraseAlignedTimes(g_rideAlongPendingHandles, g_rideAlongPendingSinceMs);
+        auto eraseAlignedPending = [&](std::vector<int>& handles,
+            std::vector<int>& seats, std::vector<uint64_t>& since)
+        {
+            for (size_t i = handles.size(); i > 0; --i)
+            {
+                if (!wasRemoved(handles[i - 1]))
+                    continue;
+                handles.erase(handles.begin() + (i - 1));
+                if (i - 1 < seats.size())
+                    seats.erase(seats.begin() + (i - 1));
+                if (i - 1 < since.size())
+                    since.erase(since.begin() + (i - 1));
+            }
+        };
+        eraseAlignedPending(g_rideAlongPendingHandles,
+            g_rideAlongPendingSeats, g_rideAlongPendingSinceMs);
         eraseAlignedTimes(g_rideAlongExitIssuedHandles, g_rideAlongExitIssuedAtMs);
 
         for (SharedPlayerRideAlongState& state : g_sharedPlayerRideAlongStates)
@@ -12688,10 +12700,24 @@ namespace
             eraseRemoved(state.assignedOfficerHandles);
             eraseRemoved(state.trackedOfficerHandles);
             eraseRemoved(state.attemptedHandles);
-            eraseAlignedInts(state.pendingHandles, state.pendingSeats);
-            eraseAlignedTimes(state.pendingHandles, state.pendingSinceMs);
+            eraseAlignedPending(state.pendingHandles,
+                state.pendingSeats, state.pendingSinceMs);
             eraseAlignedTimes(state.exitIssuedHandles, state.exitIssuedAtMs);
         }
+        for (SharedProtectionAssignment& assignment : g_sharedProtectionAssignments)
+        {
+            eraseRemoved(assignment.suspectHandles);
+            if (wasRemoved(assignment.suspectHandle))
+                assignment.suspectHandle = -1;
+            if (wasRemoved(assignment.victimHandle))
+                assignment.victimHandle = -1;
+        }
+        g_sharedProtectionAssignments.erase(std::remove_if(
+            g_sharedProtectionAssignments.begin(), g_sharedProtectionAssignments.end(),
+            [](const SharedProtectionAssignment& assignment)
+            {
+                return assignment.suspectHandle < 0 && assignment.suspectHandles.empty();
+            }), g_sharedProtectionAssignments.end());
         for (size_t i = g_convoyCruisers.size(); i > 0; --i)
         {
             ConvoyCruiser& unit = g_convoyCruisers[i - 1];
