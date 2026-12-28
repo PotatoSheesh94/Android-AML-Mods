@@ -1454,8 +1454,12 @@ namespace
                 !policeai::IsCurrentPedHandle(handle, g_getPedRef(candidate)) ||
                 *(float*)((uint8_t*)candidate + kPedHealth) <= 0.0f ||
                 *(int8_t*)((uint8_t*)candidate + kPedArea) != playerArea ||
-                !policeai::IsProtectedMissionFriendlyModel(
-                    *(int16_t*)((uint8_t*)candidate + kPedModel)) ||
+                !([&candidate]()
+                {
+                    const int model = *(int16_t*)((uint8_t*)candidate + kPedModel);
+                    return model == 269 || model == 270 || model == 271 ||
+                        model == 300 || model == 301 || model == 311;
+                })() ||
                 GetPedVehicleHandle(handle) >= 0 ||
                 DistanceSquared(playerPosition, PedPosition(candidate)) > maxDistanceSquared)
                 continue;
@@ -3526,8 +3530,8 @@ namespace
         else
             Toast("No available passenger seats or no officers ready to enter.");
 
-        WriteLog("INFO", "Ride-along request processed with native seat queries. player_vehicle=%d entry_tasks=%d exit_tasks=%d.",
-            vehicleHandle, ordered, exitOrdered);
+        WriteLog("INFO", "Ride-along request processed with native seat queries. player_vehicle=%d entry_tasks=%d exit_tasks=%d mission_friendly_seats=%d.",
+            vehicleHandle, ordered, exitOrdered, missionFriendlySeats);
     }
 
     void SetMode(OfficerMode mode, int suspect = -1);
