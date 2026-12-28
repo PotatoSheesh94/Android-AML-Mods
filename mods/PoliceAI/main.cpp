@@ -969,6 +969,9 @@ namespace
         int m_previous;
     };
 
+    // Defined with the SA:COOP player-ped identity helpers below.
+    bool IsSaCoopPlayerCopy(void* ped);
+
     class ScriptCommand
     {
     public:
@@ -1042,6 +1045,26 @@ namespace
             uint16_t opcode = 0;
             std::memcpy(&opcode, m_code, sizeof(opcode));
             const uint64_t now = NowMs();
+
+            // Final safety boundary: no Police AI scripted task may ever use
+            // the local or a mirrored SA:COOP player ped as its subject.
+            // Caller-level checks are not sufficient because handles can be
+            // recycled or resolved differently after vehicle disembarkation.
+            if (IsTrackedTaskOpcode(opcode) && m_size >= 7 && m_code[2] == 0x01 && g_getPed)
+            {
+                int32_t subjectHandle = -1;
+                std::memcpy(&subjectHandle, m_code + 3, sizeof(subjectHandle));
+                void* subject = subjectHandle >= 0 ? g_getPed(subjectHandle) : nullptr;
+                void* localPlayer = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+                if (subject && (subject == localPlayer || IsSaCoopPlayerCopy(subject)))
+                {
+                    ++g_suppressedTaskCommandCount;
+                    WriteLog("WARN", "Blocked scripted task from targeting a player ped. opcode=0x%04X subject=%d local=%d.",
+                        opcode, subjectHandle, subject == localPlayer ? 1 : 0);
+                    return false;
+                }
+            }
+
             if (ShouldSuppressDuplicateTaskCommand(opcode, m_code, m_size, now))
             {
                 ++g_suppressedTaskCommandCount;
