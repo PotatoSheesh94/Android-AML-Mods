@@ -1355,6 +1355,10 @@ jobs:
           prune = source[prune_start:prune_end]
           assert "if (!current)" in prune and "ShouldRetainTemporarilyMissingOfficer" in prune, "Streamed-out officers must remain registered during the bounded grace period"
           assert "kPedHealth" in prune, "Only confirmed dead officers or long-unavailable handles should be pruned"
+          assert "g_sharedPlayerRideAlongStates" in prune and "eraseAlignedPending" in prune, "Nested ride-along handles and parallel seat/timer arrays must be cleaned together"
+          assert "g_rideAlongExitIssuedHandles" in prune and "eraseAlignedTimes" in prune, "Global ride-along exit timers must stay aligned with handles"
+          assert "g_convoyRetiredVehicleHandles" in prune and "CleanupRetiredConvoyVehicles()" in prune, "Owned convoy vehicles must be retired safely when their driver disappears"
+          assert "g_taskCommandStamps" in prune and "g_tacticalPositionStates" in prune, "Delayed task and tactical references must be cleaned with removed officers"
           convoy_start = source.index("void UpdateBackupConvoy(void* player")
           convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
           convoy = source[convoy_start:convoy_end]
