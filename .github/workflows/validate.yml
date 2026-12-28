@@ -150,7 +150,11 @@ jobs:
           assert "ShouldRetainTemporarilyMissingOfficer" in tactical
           assert "ShouldMarkAreaSecured" in tactical
           assert "ShouldRequestNearbySquadReinforcement" in tactical
+          assert "ShouldReplaceMissingGroundVehicle" in tactical
+          assert "ShouldReplaceMissingAirSupport" in tactical
           assert "IssueTacticalPositionOrder" in source
+          assert "Automatic nearby police reinforcement queued" in source
+          assert "Scheduling one replacement air-support helicopter" in source
           assert "ScriptCommand(0x05F5)" in source, "Tactical positioning must use GTA pedestrian pathfinding"
           assert "PruneOfficers(now)" in source
           assert "g_backupReplacementQueued" in source
