@@ -3170,6 +3170,8 @@ namespace
                 true,
                 !ScriptCommand(0x0118).I(officerHandle).Run(), // alive (0118 = is dead)
                 ScriptCommand(0x00DF).I(officerHandle).Run(), // IS_CHAR_IN_ANY_CAR
+                // Replaces the unreliable GetPedVehicleHandle(officerHandle) == expectedVehicleHandle
+                // pointer-only test with GTA's own IS_CHAR_IN_ANY_CAR / GET_CAR_CHAR_IS_USING result.
                 IsPedInSpecificVehicleScript(officerHandle, expectedVehicleHandle)))
             return false;
 
