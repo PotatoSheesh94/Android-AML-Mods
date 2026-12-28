@@ -1411,6 +1411,9 @@ namespace
         return IsManagedPoliceOfficerModel(*(int16_t*)((uint8_t*)ped + kPedModel));
     }
 
+    int GetPedVehicleHandle(int pedHandle);
+    bool IsVehiclePassengerSeatFree(int vehicleHandle, int seat);
+
     // Keep passenger capacity available for nearby story-friendly allies such
     // as Sweet, Big Smoke, and Ryder. The scan is read-only and uses the
     // generation-encoded GTA ped-pool handles verified for Android 2.11.311.
