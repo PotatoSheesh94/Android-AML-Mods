@@ -27,6 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p build/tests
           c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
             mods/PoliceAI/tests/service_siren_policy_test.cpp \
             -o build/tests/policeai-service-siren-policy-test
