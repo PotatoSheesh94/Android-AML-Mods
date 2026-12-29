@@ -200,6 +200,7 @@ jobs:
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
           assert "0.9.144" in source
+          assert "bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 1200" in source, "Motorcycle backup should dismount promptly after stopping near the player"
           arrival_start = source.index("Vec3 playerArrivalPosition = PedPosition(player)")
           arrival_end = source.index("// Dispatch only after every officer has completed native seat entry.", arrival_start)
           arrival = source[arrival_start:arrival_end]
