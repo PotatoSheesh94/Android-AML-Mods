@@ -871,6 +871,8 @@ jobs:
           assert 'IsCurrentPedHandle(handle, g_getPedRef(ped))' in attacker_scan, 'Threat scans must reject stale recycled ped handles'
           voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
           assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'LAPD1 contexts must override silence and force audible playback'
+          assert 'if (g_pedGetTalking && g_pedGetTalking(player))' not in voice, 'A stale native talking flag must not permanently suppress LAPD1 speech requests'
+          assert 'native result decide whether this request succeeded' in voice, 'Native speech slot arbitration must remain authoritative'
           hook_start = source.index('bool HookApplicationTick')
           hook = source[hook_start:]
           wanted_guard = hook.index('void* wantedPlayer = g_findPlayerPed ? g_findPlayerPed(0) : nullptr;')
