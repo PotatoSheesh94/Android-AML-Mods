@@ -92,3 +92,10 @@ Reference behavior and structure:
 - SA:COOP's Android speech bridge continues to own the AddSayEvent and LoadAndPlaySpeech hooks. Police AI does not install competing hooks.
 
 These changes are source-verified against the Android 2.11.311 speech bridge and the reference speech lookup tables. CI can verify compilation and source contracts, but audible playback still requires an in-game test on the target device.
+
+
+### Native CHAT frame gate correction (0.9.158)
+
+The Android native `CPed::Say` path has an additional special case for `CTX_GLOBAL_CHAT` (45). It rejects the request unless `CTimer::GetFrameCounter() % 64 == 0` and no ped or player conversation is active. The old mod attempted this context only once every 18 seconds. If those attempts repeatedly landed outside the permitted frame, every request returned -1 even though the LAPD1 voice table contains valid EMG_CHAT recordings.
+
+Police AI now retries rejected CHAT requests after 80 ms rather than waiting 1.8 seconds. This gives the native 64-frame gate repeated opportunities to accept the request while retaining the normal 18-second successful-line cooldown. Chase and target contexts keep the longer rejection retry because they do not use this CHAT-specific frame gate.
