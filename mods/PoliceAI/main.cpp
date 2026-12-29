@@ -11894,8 +11894,9 @@ namespace
         uint8_t previousSpeech[0x130];
         std::memcpy(previousSpeech, speech, sizeof(previousSpeech));
         const bool wasInitialized = speech[kPedSpeechInitializedOffset] != 0;
-        if (wasInitialized && speech[kPedSpeechPlayingOffset])
-            g_pedSpeechStop(speech);
+        // Match SA:COOP's verified player-skin path: stop the entity before
+        // rebuilding it, even if its playing flag is stale or inconsistent.
+        g_pedSpeechStop(speech);
 
         g_pedSpeechInitialise(speech, player);
 
