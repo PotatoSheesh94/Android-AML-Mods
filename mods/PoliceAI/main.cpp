@@ -11880,11 +11880,11 @@ namespace
             return false;
         g_lapd1SpeechInitRetryAtMs = now + 2000;
 
-        if (!g_pedSpeechStop || !g_pedSpeechInitialise || !g_pedSayContext)
+        if (!g_pedSpeechStop || !g_pedSpeechInitialise || !g_pedSpeechEnableScriptSpeech || !g_pedSayContext)
         {
             if (!g_lapd1SpeechInitWarningLogged)
             {
-                WriteLog("WARN", "LAPD1 voice setup waiting for Android CPed::Say, CAEPedSpeechAudioEntity::StopCurrentSpeech, and CAEPedSpeechAudioEntity::Initialise symbols.");
+                WriteLog("WARN", "LAPD1 voice setup waiting for Android CPed::Say, speech stop, speech initialize, or EnablePedSpeechForScriptSpeech symbols.");
                 g_lapd1SpeechInitWarningLogged = true;
             }
             return false;
