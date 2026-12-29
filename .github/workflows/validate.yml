@@ -218,7 +218,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.163" in source
+          assert "0.9.164" in source
           assert "IsCoastGuardCrewInBoat(handle)" in source, "Coast Guard boat crew must not receive on-foot follow tasks while aboard"
           assert "ScriptCommand(0x04A7).I(officerHandle).Run()" in source, "Use GTA boat occupancy state to protect Predator crew from premature dismount"
           assert "bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 1200" in source, "Motorcycle backup should dismount promptly after stopping near the player"
@@ -570,7 +570,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.163" in source
+          assert "0.9.164" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -772,7 +772,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.163' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.164' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -894,7 +894,7 @@ jobs:
           assert 'constexpr size_t kPedSpeechInitializedOffset = 0xB8' in source, 'Use verified speech initialized field offset'
           assert 'constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA' in source, 'Use verified speech audio ped type offset'
           assert 'constexpr int16_t kLAPD1AudioPedType = 1' in source, 'Use PED_TYPE_EMG for the audio entity category'
-          assert '0.9.163' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
+          assert '0.9.164' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
           assert 'constexpr size_t kPedSpeechVoiceIdOffset = 0xBC' in source, 'Read the category-relative speech voice ID'
           assert 'constexpr int16_t kLAPD1VoiceId = 13' in source, 'Model 280 uses VOICE_EMG_LAPD1 index 13 inside PED_TYPE_EMG'
           assert 'g_pedSpeechInitialise(speech, player)' in source, 'Rebuild the player speech entity from the active model using the native initializer'
@@ -1015,11 +1015,13 @@ jobs:
           assert "UpdateLAPD1IdleAnimations(player, now);" not in source, "Do not call an AFK idle update from the game thread"
           assert "bool g_lapd1DrivingWeaponSuppressed" in source, "Track temporary driver weapon suppression"
           assert "g_lapd1SavedDrivingWeapon = GetPedCurrentWeaponType(playerHandle)" in vehicle, "Save the selected weapon before suppressing it"
-          assert "ScriptCommand(0x01B9).I(playerHandle).I(0).Run();" in vehicle, "Switch the LAPD1 driver to unarmed for the native steering pose"
-          assert "GetPedCurrentWeaponType(playerHandle) != 0" in vehicle, "Prevent weapon selection from remaining active while driving"
+          assert "ScriptCommand(0x01B9).I(playerHandle).I(0).Run();" in vehicle, "Switch every local player driver to unarmed while driving"
+          assert "GetPedCurrentWeaponType(playerHandle) != 0" in vehicle and "Weapon hiding applies to every local player skin" in vehicle, "Prevent every player skin from keeping a weapon equipped while driving"
           assert "ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();" in vehicle, "Restore the player's selected weapon after driving"
           assert "g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46" in vehicle, "Validate the saved weapon before restoring it"
           assert "ScriptCommand(0x0555)" not in vehicle, "Do not remove the player's weapon from inventory"
+          assert "bool InitialiseLAPD1PlayerSpeech(void* player);" in source and "SayLAPD1PoliceContext(player, 199)" in source, "Alternate the backup request recording with an original LAPD1 solo voice response"
+          assert "nextUsesSoloCallout" in source and "g_pedSayScript(player, 36000, true, true, false);" in source, "Keep the original Bank_171 backup recording in the alternating voice cycle"
           assert "g_lapd1DrivingWeaponVehicleHandle" in vehicle, "Track the vehicle associated with the suppressed weapon state"
           assert "ScriptCommand(0x0605)" not in vehicle, "Vehicle presentation must not issue custom idle animations"
           assert "Tap_hand" not in vehicle and "Sit_relaxed" not in vehicle, "Remove all custom car idle animation choices"
@@ -1455,7 +1457,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.163" in source, "Police AI version must be 0.9.163"
+          assert "0.9.164" in source, "Police AI version must be 0.9.164"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
