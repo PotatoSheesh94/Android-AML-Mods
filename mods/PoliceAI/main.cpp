@@ -14009,8 +14009,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.156 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.156 native backend ready.");
+    logger->Info("Police AI 0.9.157 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.157 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
