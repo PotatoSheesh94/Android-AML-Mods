@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.147, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.148, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11798,11 +11798,10 @@ namespace
     constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC maps to EMG_SHOOT_GENERIC
-    constexpr size_t kPedSpeechOffset = 0x294;
+    constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
     constexpr size_t kPedSpeechSize = 0x100;
-    constexpr size_t kPedSpeechInitializedOffset = 0x90;
-    constexpr size_t kPedSpeechVoiceTypeOffset = 0x92;
-    constexpr size_t kPedSpeechVoiceIdOffset = 0x94;
+    constexpr size_t kPedSpeechInitializedOffset = 0xB8;
+    constexpr size_t kPedSpeechVoiceTypeOffset = 0xBA;
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
@@ -11833,14 +11832,13 @@ namespace
             return false;
         }
 
-        // SA:COOP's player-model implementation uses this exact CPed layout:
-        // m_pedSpeech begins at 0x294 and occupies 0x100 bytes. Stop the old
-        // speech slot, rebuild from model 280, and restore the previous entity
-        // if the model has no initialized voice.
+        // SA:COOP's exact Android 2.11.311 layout places CPed::m_pedSpeech
+        // at 0x340. Preserve the existing entity before stopping it so a failed
+        // model-280 initialization can restore the original speech state.
         uint8_t* speech = (uint8_t*)player + kPedSpeechOffset;
-        g_pedSpeechStop(speech);
         uint8_t previousSpeech[kPedSpeechSize]{};
         std::memcpy(previousSpeech, speech, sizeof(previousSpeech));
+        g_pedSpeechStop(speech);
         g_pedSpeechInitialise(speech, player);
 
         const bool initialized = speech[kPedSpeechInitializedOffset] != 0;
@@ -11852,10 +11850,9 @@ namespace
         }
 
         const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
-        const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
         g_lapd1SpeechReady = true;
-        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_voice_type=%d speech_voice_id=%d.",
-            voiceType, voiceId);
+        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_audio_ped_type=%d.",
+            voiceType);
         return true;
     }
 
@@ -11985,10 +11982,9 @@ namespace
         {
             const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
             const int audioType = *(const int16_t*)(speech + kPedSpeechVoiceTypeOffset);
-            const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
-            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_type=%d voice_id=%d say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
+            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_ped_type=%d say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
                 (int)*(int16_t*)((uint8_t*)player + kPedModel), g_lapd1SpeechReady ? 1 : 0,
-                audioType, voiceId, g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
+                audioType, g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
                 talking ? 1 : 0, inVehicle ? 1 : 0, speed, nearbyCriminal,
                 g_lapd1PendingKillVoice ? 1 : 0);
             g_lapd1LastDiagnosticMs = now;
