@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.144, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.145, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -10900,6 +10900,15 @@ namespace
         }
     }
 
+    bool IsCoastGuardCrewInBoat(int officerHandle)
+    {
+        if (g_backupVehicleModel != kPredatorModel ||
+            std::find(g_backupOfficerHandles.begin(), g_backupOfficerHandles.end(), officerHandle) == g_backupOfficerHandles.end())
+            return false;
+        // SCM's boat occupancy query remains reliable during brief CPed vehicle-pointer transitions.
+        return ScriptCommand(0x04A7).I(officerHandle).Run();
+    }
+
     void ApplyMode(void* player, uint64_t now)
     {
         const std::vector<int> localSquad = GetLocalPlayerSquad(player);
@@ -10942,7 +10951,8 @@ namespace
                 // transitions, so explicitly exclude every protected player handle.
                 if (!officer || !targetPlayer || officer == targetPlayer ||
                     std::find(protectedPlayers.begin(), protectedPlayers.end(), handle) != protectedPlayers.end() ||
-                    IsSaCoopPlayerCopy(officer) || IsInVehicle(officer) || sharedRideAlongPending ||
+                    IsSaCoopPlayerCopy(officer) || IsInVehicle(officer) ||
+                    IsCoastGuardCrewInBoat(handle) || sharedRideAlongPending ||
                     (g_convoyModeActive && (IsAssignedConvoyOfficer(handle) ||
                     (g_convoyPlayerInVehicle && std::find(g_convoyPendingOfficerHandles.begin(),
                         g_convoyPendingOfficerHandles.end(), handle) != g_convoyPendingOfficerHandles.end()))) ||
