@@ -7,14 +7,15 @@ The mod does not synthesize replacement dialogue. Android TextToSpeech, custom d
 The local player remains PEDTYPE_PLAYER, but the speech entity has its own audio-ped-type field. GTA initializes that field from the active model's ped model information, not directly from CPed::m_nPedType. Police AI explicitly rebuilds the local player's speech entity from LAPD1 model 280 using the native CAEPedSpeechAudioEntity::Initialise(entity, player) function. It preserves the previous 0x130-byte entity if the model has no valid voice or native initialization fails, matching SA:COOP's player-skin implementation. LAPD1 player context playback passes overrideSilence=true and forceAudible=true so local player silence flags cannot suppress the requested police chatter. SA:COOP's existing AddSayEvent and LoadAndPlaySpeech hooks remain untouched and continue to replicate the resulting native speech event.
 
 The global contexts used by the mod are:
-- 45, `CTX_GLOBAL_CHAT`, which maps to `CTX_EMG_CHAT` for emergency audio entities. This is the native walking chatter context. `CTaskComplexWander::CreateNextSubTask` calls `ped->Say(CTX_GLOBAL_CHAT)` when the movement state is walking or slower.
-- 43, `CTX_GLOBAL_CHASE_FOOT`, which maps to `CTX_EMG_CHASE_FOOT` for emergency audio entities.
-- 220, `CTX_GLOBAL_TARGET`, which maps to `CTX_EMG_TARGET` and is called by `CCopPed::ProcessControl` when the officer has a targeted object. The native gun task also uses this context when a non-player ped aims.
+- 45, `CTX_GLOBAL_CHAT`, which maps to `CTX_EMG_CHAT`. GTA's native wander task uses this for walking chatter. The LAPD1 lookup table has a short pool of three CHAT sounds.
+- 199, `CTX_GLOBAL_SOLO`, which maps to `CTX_EMG_SOLO`. Police AI alternates this original LAPD1 voice pool with CHAT during ordinary on-foot patrol movement.
+- 180, `CTX_GLOBAL_SEARCH`, which maps to `CTX_EMG_SEARCH`. Police AI uses this only when a criminal or gang suspect is nearby and no foot pursuit has been confirmed.
+- 43, `CTX_GLOBAL_CHASE_FOOT`, which maps to `CTX_EMG_CHASE_FOOT` for foot-pursuit callouts.
+- 220, `CTX_GLOBAL_TARGET`, which maps to `CTX_EMG_TARGET` and is called by `CCopPed::ProcessControl` when an officer has a targeted object. The native gun task also uses this context when a non-player ped aims. Police AI uses it for the confirmed player-attributed kill response.
 - 13, `CTX_GLOBAL_ARREST`, which maps to `CTX_EMG_ARREST` and is used by `CTaskSimpleArrestPed` when arresting the player.
 - 14, `CTX_GLOBAL_ARREST_CRIM`, which maps to `CTX_EMG_ARREST_CRIM` for the cop's criminal-arrest response.
-- 184, `CTX_GLOBAL_SHOOT_GENERIC`, which maps to `CTX_EMG_SHOOT_GENERIC` for the confirmed player-attributed kill response.
 
-The walking chatter context has a native 15,000 ms repeat interval. Police AI retries it after 18 seconds during on-foot movement, including walking and running, but not while a confirmed pursuit is active. Foot pursuit remains separate and requires a sustained closing sprint toward the same suspect. Once confirmed, the pursuit target is locked and the chase state remains active while the officer continues running after that same live suspect. Brief changes in the suspect's pace no longer cancel the pursuit. The state clears when the target is lost or the officer stops pursuing. Chase callouts are retried using the native 7,000 ms repeat interval for `CTX_GLOBAL_CHASE_FOOT`, with the mod's 10-second minimum spacing. Combat and arrest contexts are not used for ordinary movement.
+The native CHAT context has a 15,000 ms repeat interval. Police AI alternates CHAT and SOLO patrol lines after a 16-second minimum movement interval. Successful movement lines do not consume the cooldown when native playback rejects a request. A nearby criminal can trigger the SEARCH callout on its own 24-second cooldown. Foot pursuit remains separate. The chase target is locked while valid, and the chase state remains active while the officer continues running after that target. The native CHASE_FOOT repeat interval is 7,000 ms, while Police AI uses an 8-second minimum spacing.
 
 The context lookup and repeat-time behavior are documented in the GTA reverse-engineering reference below. The source confirms the semantics of the original PC game implementation. SA:COOP's Android 2.11.311 source separately documents the Android speech entity layout and native `CPed::Say` symbol used by this mod. PC addresses and PC structure offsets are not used for the Android 2.11.311 AML build.
 
@@ -38,7 +39,10 @@ When the player requests backup, the preferred path calls `CPed::SayScript(36000
 The GTA SA speech-context tables identify these native contexts for emergency audio entities:
 
 - `CTX_GLOBAL_CHASE_FOOT` is global context 43 and resolves to `CTX_EMG_CHASE_FOOT` (26) for emergency pedestrians.
-- `CTX_GLOBAL_SHOOT_GENERIC` is global context 184 and resolves to `CTX_EMG_SHOOT_GENERIC` (13) for emergency pedestrians.
+- `CTX_GLOBAL_TARGET` is global context 220 and resolves to `CTX_EMG_TARGET` (20) for emergency pedestrians. The LAPD1 kill response uses this supported context.
+- `CTX_GLOBAL_SOLO` is global context 199 and resolves to `CTX_EMG_SOLO` (29).
+- `CTX_GLOBAL_SEARCH` is global context 180 and resolves to `CTX_EMG_SEARCH` (21).
+- `CTX_GLOBAL_CHASE_FOOT` is global context 43 and resolves to `CTX_EMG_CHASE_FOOT` (26).
 
 The context definitions and lookup table are available in the open-source GTA SA reverse-engineering project:
 - https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Enums/PedSpeechContexts.h
@@ -81,14 +85,14 @@ The silence root cause was that changing the local player's model did not reliab
 
 The 0.9.157 runtime log confirmed that model 280 was initialized as emergency audio type 1 with LAPD1 voice 13, but `CPed::Say` still returned -1. The native Android speech implementation has a second independent gate: `CAEPedSpeechAudioEntity::I_AddSayEvent` rejects requests whenever `m_IsSpeechForScriptsDisabled` is set. The existing `overrideSilence=true` argument only bypasses `m_IsSpeechDisabled`. It does not bypass the script-speech-disabled flag.
 
-Police AI 0.9.158 resolves and calls the native `EnablePedSpeechForScriptSpeech` method on the local player's speech entity before each LAPD1 request. It also resolves `CanPedSayGlobalContext` and checks whether the active LAPD1 voice has a recording for the requested global context before submitting it. Rejection diagnostics now report the script-speech-disabled flag, normal speech-disabled flag, global all-speech-disabled state, widescreen state, voice mapping, and context availability.
+Police AI 0.9.158 resolves and calls the native `EnablePedSpeechForScriptSpeech` method on the local player's speech entity before each LAPD1 request. It validates requested contexts against the verified LAPD1 context set. `CanPedSayGlobalContext` is a reverse-engineering helper and is not an exported Android game symbol, so Police AI does not attempt to resolve it. Rejection diagnostics report the script-speech-disabled flag, normal speech-disabled flag, global all-speech-disabled state, widescreen state, voice mapping, and context availability.
 
-The previous post-kill request used global context 184 (`CTX_GLOBAL_SHOOT_GENERIC`). The reference emergency voice table has no LAPD1 recording for `CTX_EMG_SHOOT_GENERIC`, so this request could never succeed. It now uses global context 220 (`CTX_GLOBAL_TARGET`), whose `CTX_EMG_TARGET` lookup contains LAPD1 recordings. Walking chatter remains global context 45 and foot pursuit remains global context 43.
+The previous post-kill request used global context 184 (`CTX_GLOBAL_SHOOT_GENERIC`). The reference emergency voice table has no LAPD1 recording for `CTX_EMG_SHOOT_GENERIC`, so this request could never succeed. It now uses global context 220 (`CTX_GLOBAL_TARGET`), whose `CTX_EMG_TARGET` lookup contains LAPD1 recordings. Walking chatter uses global context 45, additional patrol lines use 199, nearby-suspect search uses 180, and foot pursuit uses 43.
 
 Reference behavior and structure:
 - `I_AddSayEvent` checks `m_IsSpeechForScriptsDisabled` independently of `overrideSilence`.
 - `EnablePedSpeechForScriptSpeech` clears that specific gate when the entity is initialized.
-- `CanPedSayGlobalContext` verifies that the selected audio type and voice have a usable phrase for a context.
+- The verified LAPD1 context set is checked locally. No nonexistent `CanPedSayGlobalContext` Android symbol is resolved.
 - SA:COOP's Android speech bridge continues to own the AddSayEvent and LoadAndPlaySpeech hooks. Police AI does not install competing hooks.
 
 These changes are source-verified against the Android 2.11.311 speech bridge and the reference speech lookup tables. CI can verify compilation and source contracts, but audible playback still requires an in-game test on the target device.
@@ -98,4 +102,17 @@ These changes are source-verified against the Android 2.11.311 speech bridge and
 
 The Android native `CPed::Say` path has an additional special case for `CTX_GLOBAL_CHAT` (45). It rejects the request unless `CTimer::GetFrameCounter() % 64 == 0` and no ped or player conversation is active. The old mod attempted this context only once every 18 seconds. If those attempts repeatedly landed outside the permitted frame, every request returned -1 even though the LAPD1 voice table contains valid EMG_CHAT recordings.
 
-Police AI now retries rejected CHAT requests after 80 ms rather than waiting 1.8 seconds. This gives the native 64-frame gate repeated opportunities to accept the request while retaining the normal 18-second successful-line cooldown. Chase and target contexts keep the longer rejection retry because they do not use this CHAT-specific frame gate.
+Police AI retries rejected CHAT requests after 80 ms rather than waiting 1.8 seconds. This gives the native 64-frame gate repeated opportunities to accept the request. The later 0.9.159 patrol loop alternates CHAT and SOLO so the same three CHAT lines are not the only movement dialogue. Chase and target contexts keep the longer rejection retry because they do not use this CHAT-specific frame gate.
+
+
+## Patrol voice rotation and pursuit target detection (0.9.159)
+
+The 0.9.158 runtime log showed that the speech backend was working, but normal walking chatter only produced the small LAPD1 `EMG_CHAT` pool. Police AI 0.9.159 alternates global context 45 (`EMG_CHAT`) with global context 199 (`EMG_SOLO`) during walking, wandering, and running. The original LAPD1 lookup table contains three CHAT sounds and eleven SOLO sounds, providing a larger pool of original GTA dialogue without adding custom audio or changing the player voice.
+
+When a criminal or gang suspect is nearby but no foot pursuit is active, Police AI can also play the native global context 180 (`EMG_SEARCH`) callout. It has its own cooldown and does not replace the normal patrol rotation.
+
+The uploaded 0.9.158 runtime log consistently reported `suspect=-1` during movement. The old scanner only considered ped types classified as criminals or gang members. It therefore missed ordinary civilian NPCs that the player was actively fighting or shooting. The 0.9.159 scanner now also accepts a non-police NPC when the player has a native fight or gun task targeting it, when the NPC is targeting the player, or when native damage attribution confirms either side of the fight. An actively engaged target is prioritized over an unrelated nearby gang member.
+
+Foot pursuit can now confirm after a short continuous run toward an actively engaged target without requiring the officer to gain distance on every sample. This covers a fleeing NPC that maintains a similar pace. Criminal and gang suspects that are not directly engaged still use the existing closing-distance confirmation. Once confirmed, the locked target continues to receive original `EMG_CHASE_FOOT` lines at an 8-second minimum interval.
+
+CI can verify the source contracts and both Android ABIs can be built, but audible patrol rotation and chase callouts still require an in-game test on GTA SA Android 2.11.311 with SA:COOP.

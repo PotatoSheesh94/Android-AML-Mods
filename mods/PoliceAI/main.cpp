@@ -52,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.158, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.159, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -398,6 +398,8 @@ namespace
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
     uint64_t g_lapd1LastWalkVoiceMs = 0;
+    bool g_lapd1NextPatrolVoiceUsesSolo = false;
+    uint64_t g_lapd1LastSearchVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     int g_lapd1ChaseCandidateHandle = -1;
     float g_lapd1ChaseLastDistance = 0.0f;
@@ -947,10 +949,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.158", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.159", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.158 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.159 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -1729,6 +1731,19 @@ namespace
     }
 
     bool IsInVehicle(void* ped);
+    bool IsPedTaskTargetingPed(void* attacker, void* protectedTarget, bool includeAimPoint);
+
+    bool IsLAPD1PedEngagedWithPlayer(void* player, int playerHandle, int pedHandle, void* ped)
+    {
+        if (!player || playerHandle < 0 || pedHandle < 0 || !ped || ped == player)
+            return false;
+        // Include both sides of a live fight, weapon lock, and native damage
+        // attribution. A civilian becomes a suspect only after real engagement.
+        return IsPedTaskTargetingPed(player, ped, true) ||
+            IsPedTaskTargetingPed(ped, player, true) ||
+            ScriptCommand(0x051A).I(pedHandle).I(playerHandle).Run() ||
+            ScriptCommand(0x051A).I(playerHandle).I(pedHandle).Run();
+    }
 
     void* GetAttackerByHandle(int handle, void* player, bool allowVehicle = false)
     {
@@ -1758,7 +1773,11 @@ namespace
 
     int FindNearestPoliceVoiceSuspect(void* player, float maxDistance)
     {
-        if (!player || !g_getPed || !g_pedPoolSlotAddress)
+        if (!player || !g_getPed || !g_getPedRef || !g_pedPoolSlotAddress)
+            return -1;
+
+        const int playerHandle = g_getPedRef(player);
+        if (playerHandle < 0)
             return -1;
 
         uint8_t* pool = *reinterpret_cast<uint8_t**>(g_pedPoolSlotAddress);
@@ -1774,6 +1793,7 @@ namespace
         const int8_t area = *(int8_t*)((uint8_t*)player + kPedArea);
         const float maxDistanceSquared = maxDistance * maxDistance;
         float bestDistance = maxDistanceSquared;
+        int bestPriority = 0;
         int bestHandle = -1;
 
         for (int i = 0; i < size; ++i)
@@ -1782,7 +1802,7 @@ namespace
                 continue;
 
             const int handle = (i << 8) | (uint8_t)map[i];
-            if (IsOfficerHandle(handle))
+            if (handle == playerHandle || IsOfficerHandle(handle))
                 continue;
 
             void* ped = g_getPed(handle);
@@ -1794,16 +1814,30 @@ namespace
                 continue;
 
             const int type = *(int32_t*)((uint8_t*)ped + kPedType);
-            if (type != kCriminalPedType &&
-                (type < kFirstGangPedType || type > kLastGangPedType))
+            if (type == kCopPedType || policeai::IsProtectedPlayerPedType(type))
                 continue;
 
             const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestHandle = handle;
-            }
+            if (distance >= maxDistanceSquared)
+                continue;
+
+            const bool criminalOrGang = type == kCriminalPedType ||
+                (type >= kFirstGangPedType && type <= kLastGangPedType);
+            const bool engagedWithPlayer = IsLAPD1PedEngagedWithPlayer(
+                player, playerHandle, handle, ped);
+            if (!criminalOrGang && !engagedWithPlayer)
+                continue;
+
+            // Prefer the NPC the player is actually aiming at or fighting over
+            // an unrelated nearby gang member or criminal.
+            const int priority = engagedWithPlayer ? 2 : 1;
+            if (priority < bestPriority ||
+                (priority == bestPriority && distance >= bestDistance))
+                continue;
+
+            bestPriority = priority;
+            bestDistance = distance;
+            bestHandle = handle;
         }
         return bestHandle;
     }
@@ -11822,6 +11856,8 @@ namespace
     // GTA's global speech contexts are translated through the active ped speech
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
     constexpr uint16_t kSpeechContextWander = 45; // CTX_GLOBAL_CHAT is the native walking chatter context used by CTaskComplexWander.
+    constexpr uint16_t kSpeechContextSolo = 199; // CTX_GLOBAL_SOLO provides additional original LAPD1 patrol phrases.
+    constexpr uint16_t kSpeechContextSearch = 180; // CTX_GLOBAL_SEARCH provides an original nearby-suspect callout.
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextTarget = 220; // CTX_GLOBAL_TARGET maps to EMG_TARGET, which has LAPD1 recordings
     constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
@@ -11846,6 +11882,8 @@ namespace
         // exported Android game symbol, so validate the supported contexts
         // against the exact context mappings instead of resolving a fake API.
         return context == kSpeechContextWander ||
+            context == kSpeechContextSolo ||
+            context == kSpeechContextSearch ||
             context == kSpeechContextChaseFoot ||
             context == kSpeechContextTarget;
     }
@@ -11869,6 +11907,8 @@ namespace
             g_lapd1SpeechSampleValid = false;
             g_lapd1SpeechLastSampleMs = 0;
             g_lapd1LastWalkVoiceMs = 0;
+            g_lapd1NextPatrolVoiceUsesSolo = false;
+            g_lapd1LastSearchVoiceMs = 0;
             g_lapd1LastChaseVoiceMs = 0;
             g_lapd1ChaseCandidateHandle = -1;
             g_lapd1ChaseLastDistance = 0.0f;
@@ -12167,12 +12207,16 @@ namespace
                 const int suspectType = *(int32_t*)((uint8_t*)suspect + kPedType);
                 const bool criminalOrGang = suspectType == kCriminalPedType ||
                     (suspectType >= kFirstGangPedType && suspectType <= kLastGangPedType);
+                const bool engagedWithPlayer = IsLAPD1PedEngagedWithPlayer(
+                    player, playerHandle, candidateHandle, suspect);
                 suspectDistance = std::sqrt(DistanceSquared(position, PedPosition(suspect)));
-                suspectValid = criminalOrGang && suspectDistance <=
+                suspectValid = (criminalOrGang || engagedWithPlayer) && suspectDistance <=
                     (g_lapd1ChaseActive ? 30.0f : 18.0f);
             }
 
-            if (suspectValid && speed >= 2.0f)
+            const bool engagedWithPlayer = suspectValid &&
+                IsLAPD1PedEngagedWithPlayer(player, playerHandle, candidateHandle, suspect);
+            if (suspectValid && speed >= 1.5f)
             {
                 if (g_lapd1ChaseCandidateHandle != candidateHandle)
                 {
@@ -12186,7 +12230,17 @@ namespace
                 }
                 else if (!g_lapd1ChaseActive)
                 {
-                    if (g_lapd1ChaseLastSampleMs && now > g_lapd1ChaseLastSampleMs)
+                    if (engagedWithPlayer)
+                    {
+                        // A live player lock or confirmed damage event is
+                        // stronger evidence than distance samples. Require a
+                        // short continuous run, but do not demand that the
+                        // suspect move closer while fleeing at a similar pace.
+                        if (g_lapd1ChaseClosingSamples == 0)
+                            g_lapd1ChaseStartedMs = now;
+                        g_lapd1ChaseClosingSamples = 2;
+                    }
+                    else if (g_lapd1ChaseLastSampleMs && now > g_lapd1ChaseLastSampleMs)
                     {
                         const float elapsed = (float)(now - g_lapd1ChaseLastSampleMs) / 1000.0f;
                         const float closingSpeed = elapsed > 0.0f ?
@@ -12271,7 +12325,7 @@ namespace
 
         if (activelyChasing)
         {
-            if (now - g_lapd1LastChaseVoiceMs >= 10000 &&
+            if (now - g_lapd1LastChaseVoiceMs >= 8000 &&
                 SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
             {
                 g_lapd1LastChaseVoiceMs = now;
@@ -12281,16 +12335,44 @@ namespace
             return;
         }
 
-        // CTX_GLOBAL_CHAT maps to EMG_CHAT for model 280. Use it for normal
-        // on-foot movement, including wandering, walking and running when no
-        // confirmed suspect pursuit is active. This keeps movement chatter
-        // calm instead of incorrectly using chase or solo callouts.
-        if (speed >= 0.15f && speed < 7.0f && now - g_lapd1LastWalkVoiceMs >= 18000)
+        // A nearby criminal who is not yet being chased can trigger the
+        // original LAPD1 SEARCH line. Keep this separate from the normal patrol
+        // loop so the tactical phrase is only used when a suspect is nearby.
+        if (nearbyCriminal >= 0 && speed >= 0.15f &&
+            now - g_lapd1LastSearchVoiceMs >= 24000)
         {
-            if (SayLAPD1PoliceContext(player, kSpeechContextWander))
+            void* nearbyPed = g_getPed ? g_getPed(nearbyCriminal) : nullptr;
+            if (nearbyPed)
+            {
+                const int nearbyType = *(int32_t*)((uint8_t*)nearbyPed + kPedType);
+                const bool criminalOrGang = nearbyType == kCriminalPedType ||
+                    (nearbyType >= kFirstGangPedType && nearbyType <= kLastGangPedType);
+                if (criminalOrGang && SayLAPD1PoliceContext(player, kSpeechContextSearch))
+                {
+                    g_lapd1LastSearchVoiceMs = now;
+                    g_lapd1LastWalkVoiceMs = now;
+                    WriteLog("INFO", "Played LAPD1 native EMG_SEARCH callout near a criminal or gang suspect. suspect=%d speed=%.2f.",
+                        nearbyCriminal, speed);
+                    return;
+                }
+            }
+        }
+
+        // The original LAPD1 voice bank has more patrol dialogue than the
+        // three-line EMG_CHAT pool. Alternate native CHAT and SOLO contexts
+        // while walking, wandering, or running so the same short pool does not
+        // exhaust after the first few lines. Both contexts use original game audio.
+        if (speed >= 0.15f && speed < 7.0f && now - g_lapd1LastWalkVoiceMs >= 16000)
+        {
+            const uint16_t patrolContext = g_lapd1NextPatrolVoiceUsesSolo
+                ? kSpeechContextSolo : kSpeechContextWander;
+            if (SayLAPD1PoliceContext(player, patrolContext))
             {
                 g_lapd1LastWalkVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 native EMG_CHAT on-foot movement chatter. speed=%.2f suspect_nearby=%d.", speed, nearbyCriminal);
+                g_lapd1NextPatrolVoiceUsesSolo = !g_lapd1NextPatrolVoiceUsesSolo;
+                WriteLog("INFO", "Played LAPD1 native %s on-foot patrol chatter. speed=%.2f suspect_nearby=%d.",
+                    patrolContext == kSpeechContextSolo ? "EMG_SOLO" : "EMG_CHAT",
+                    speed, nearbyCriminal);
             }
         }
     }
@@ -14053,8 +14135,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.158 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.158 native backend ready.");
+    logger->Info("Police AI 0.9.159 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.159 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
