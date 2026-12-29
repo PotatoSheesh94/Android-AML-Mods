@@ -4,14 +4,19 @@ LAPD1 (ped model 280) uses the original GTA SA `VOICE_EMG_LAPD1` emergency voice
 
 The mod does not synthesize replacement dialogue. Android TextToSpeech, custom dialogue strings, and bundled Rockstar audio are not used. Backup LAPD1 pedestrians rely on the native voice group assigned by their original model definition.
 
-The local player remains PEDTYPE_PLAYER, but the speech entity has its own audio-ped-type field. GTA initializes that field from the active model's ped model information, not directly from CPed::m_nPedType. Police AI rebuilds the local player's speech entity from LAPD1 model 280 using the same native StopCurrentSpeech/Initialise pattern used by SA:COOP's player-skin implementation. Context playback now sets both native override-silence and force-audible flags, matching the known-working backup request speech path, while preserving the player's network identity and PEDTYPE_PLAYER classification.
+The local player remains PEDTYPE_PLAYER, but the speech entity has its own audio-ped-type field. GTA initializes that field from the active model's ped model information, not directly from CPed::m_nPedType. Police AI rebuilds the local player's speech entity from LAPD1 model 280 using the same native StopCurrentSpeech/Initialise pattern used by SA:COOP's player-skin implementation. Ambient context playback uses the same default flags as ordinary native pedestrian speech. It does not override silence or force the line audible. This preserves normal game speech arbitration while retaining the player's network identity and PEDTYPE_PLAYER classification.
 
 The global contexts used by the mod are:
-- 180, CTX_GLOBAL_SEARCH, which maps to CTX_EMG_SEARCH for emergency audio entities.
-- 43, CTX_GLOBAL_CHASE_FOOT, which maps to CTX_EMG_CHASE_FOOT for emergency audio entities.
-- 184, CTX_GLOBAL_SHOOT_GENERIC, which maps to CTX_EMG_SHOOT_GENERIC for emergency audio entities.
+- 45, `CTX_GLOBAL_CHAT`, which maps to `CTX_EMG_CHAT` for emergency audio entities. This is the native walking chatter context. `CTaskComplexWander::CreateNextSubTask` calls `ped->Say(CTX_GLOBAL_CHAT)` when the movement state is walking or slower.
+- 43, `CTX_GLOBAL_CHASE_FOOT`, which maps to `CTX_EMG_CHASE_FOOT` for emergency audio entities.
+- 220, `CTX_GLOBAL_TARGET`, which maps to `CTX_EMG_TARGET` and is called by `CCopPed::ProcessControl` when the officer has a targeted object. The native gun task also uses this context when a non-player ped aims.
+- 13, `CTX_GLOBAL_ARREST`, which maps to `CTX_EMG_ARREST` and is used by `CTaskSimpleArrestPed` when arresting the player.
+- 14, `CTX_GLOBAL_ARREST_CRIM`, which maps to `CTX_EMG_ARREST_CRIM` for the cop's criminal-arrest response.
+- 184, `CTX_GLOBAL_SHOOT_GENERIC`, which maps to `CTX_EMG_SHOOT_GENERIC` for the confirmed player-attributed kill response.
 
-The speech-context lookup table explicitly maps these contexts to unknown entries for PED_TYPE_PLAYER and to emergency-specific entries for PED_TYPE_EMG. This is why checking the runtime audio type after initialization is essential. The 0.9.80 build logs the model ID, initialized state, audio type, voice ID, native Say symbol availability, talking state, vehicle state, measured movement speed, nearby suspect handle, and pending kill response every ten seconds. It also logs when a context is deferred because the player is already talking or when GTA returns no playable sound.
+The walking chatter context has a native 15,000 ms repeat interval. Police AI retries it after 18 seconds and only while walking, not while running. Foot pursuit remains separate and requires a sustained closing sprint toward the same suspect. Once confirmed, the pursuit target is locked and the chase state remains active while the officer continues running after that same live suspect. Brief changes in the suspect's pace no longer cancel the pursuit. The state clears when the target is lost or the officer stops pursuing. Chase callouts are retried using the native 7,000 ms repeat interval for `CTX_GLOBAL_CHASE_FOOT`, with the mod's 10-second minimum spacing. Combat and arrest contexts are not used for ordinary movement.
+
+The context lookup and repeat-time behavior are documented in the GTA reverse-engineering reference below. The source confirms the semantics of the original PC game implementation. SA:COOP's Android 2.11.311 source separately documents the Android speech entity layout and native `CPed::Say` symbol used by this mod. PC addresses and PC structure offsets are not used for the Android 2.11.311 AML build.
 
 The context IDs and lookup-table behavior are documented in the GTA reverse-engineering reference below. That project is used only to understand the native speech semantics. Its PC addresses and structure offsets are not used for the Android 2.11.311 AML build.
 
@@ -42,8 +47,21 @@ The context definitions and lookup table are available in the open-source GTA SA
 These values are semantic references for context selection, not permission to reuse PC addresses or offsets. Android 2.11.311 runtime behavior still needs confirmation from the Police AI diagnostic log and in-game testing. In particular, verify that model 280 initialization reports the expected emergency audio type and that CPed::Say returns a non-negative sound ID.
 
 
+## Native police speech behavior
+
+- `CTaskComplexWander` uses `CTX_GLOBAL_CHAT` while walking: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskComplexWander.cpp
+- `CCopPed::ProcessControl` uses `CTX_GLOBAL_TARGET` when an officer has a targeted object: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/CopPed.cpp
+- `CTaskSimpleArrestPed` uses `CTX_GLOBAL_ARREST` during a player arrest: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskSimpleArrestPed.cpp
+- Global context mappings and native repeat intervals: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/Entities/PedSpeechAudioEntityLUTs.inc.h
+- SA:COOP Android native speech hook and camera-distance behavior: https://github.com/Karimov-Akbar/sa-coop-android/blob/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8/src/android/features/ped-speech/PedSpeech.cpp
+
 ## Native source references
 
 - `CPed::SayScript` dispatches to `m_pedSpeech.AddScriptSayEvent(AE_SCRIPT_SPEECH_PED, ...)`: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/Ped.cpp
 - Script-slot event 36000 is `AE_SCRIPT_SLOT_SOLO_AA`: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Enums/eAudioEvents.h
 - The event-to-bank mapping resolves 36000 to script bank 171, sound 0: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/AEAudioUtility.cpp
+
+
+## Persistent chase callouts (0.9.155)
+
+The previous chase detector required the officer to gain distance on the same suspect on every sample. That was too strict. A suspect can slow down, turn, or briefly create distance during a continuous pursuit. Police AI now confirms the chase using the original closing-sprint samples, locks that suspect handle, and keeps the chase context active while the officer continues running after that live target. It allows a short 2.5-second pace-change grace period, but clears the chase if the target is no longer valid or the officer stops pursuing. The native lookup table gives `CTX_GLOBAL_CHASE_FOOT` a 7-second repeat interval. The mod keeps a 10-second minimum spacing and retries rejected native requests without consuming the successful-callout cooldown.

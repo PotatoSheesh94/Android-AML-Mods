@@ -52,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.152, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.155, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -395,6 +395,13 @@ namespace
     uint64_t g_lapd1SpeechLastSampleMs = 0;
     uint64_t g_lapd1LastWalkVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
+    int g_lapd1ChaseCandidateHandle = -1;
+    float g_lapd1ChaseLastDistance = 0.0f;
+    uint64_t g_lapd1ChaseLastSampleMs = 0;
+    uint64_t g_lapd1ChaseStartedMs = 0;
+    int g_lapd1ChaseClosingSamples = 0;
+    bool g_lapd1ChaseActive = false;
+    uint64_t g_lapd1ChaseLastActiveMs = 0;
     uint64_t g_lapd1LastKillVoiceMs = 0;
     uint64_t g_lapd1NextVoiceAttemptMs = 0;
     uint64_t g_lapd1LastDiagnosticMs = 0;
@@ -936,10 +943,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.151", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.155", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.151 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.155 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -11810,7 +11817,7 @@ namespace
 
     // GTA's global speech contexts are translated through the active ped speech
     // entity. Model 280 is configured as VOICE_EMG_LAPD1 in the game's ped data.
-    constexpr uint16_t kSpeechContextSearch = 180;
+    constexpr uint16_t kSpeechContextWander = 45; // CTX_GLOBAL_CHAT is the native walking chatter context used by CTaskComplexWander.
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC maps to EMG_SHOOT_GENERIC
     constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
@@ -11844,6 +11851,13 @@ namespace
             g_lapd1SpeechLastSampleMs = 0;
             g_lapd1LastWalkVoiceMs = 0;
             g_lapd1LastChaseVoiceMs = 0;
+            g_lapd1ChaseCandidateHandle = -1;
+            g_lapd1ChaseLastDistance = 0.0f;
+            g_lapd1ChaseLastSampleMs = 0;
+            g_lapd1ChaseStartedMs = 0;
+            g_lapd1ChaseClosingSamples = 0;
+            g_lapd1ChaseActive = false;
+            g_lapd1ChaseLastActiveMs = 0;
             g_lapd1LastKillVoiceMs = 0;
             g_lapd1NextVoiceAttemptMs = 0;
             g_lapd1LastDiagnosticMs = 0;
@@ -11927,9 +11941,10 @@ namespace
         // speech slots and return -1 when the native audio system cannot play.
         // Let that native result decide whether this request succeeded.
 
-        // The working backup-request phrase uses both flags. Apply the same
-        // native override-silence and force-audible behavior to LAPD1 contexts.
-        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, true, true, false);
+        // Match ordinary native pedestrian speech. CTaskComplexWander calls
+        // CPed::Say(CTX_GLOBAL_CHAT) with the default false flags. Do not force
+        // ambient chatter through silence or make it globally audible.
+        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
 #if defined(__aarch64__)
         const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
         const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
@@ -11967,6 +11982,12 @@ namespace
                 g_lapd1SpeechReady = false;
                 g_lapd1SpeechSampleValid = false;
                 g_lapd1LastDiagnosticMs = 0;
+                g_lapd1ChaseCandidateHandle = -1;
+                g_lapd1ChaseLastSampleMs = 0;
+                g_lapd1ChaseStartedMs = 0;
+                g_lapd1ChaseClosingSamples = 0;
+                g_lapd1ChaseActive = false;
+                g_lapd1ChaseLastActiveMs = 0;
                 g_lapd1PendingKillVoice = false;
                 g_lapd1ReportedKillHandles.clear();
             }
@@ -12045,7 +12066,7 @@ namespace
         g_lapd1SpeechSampleValid = true;
 
         const bool inVehicle = IsInVehicle(player);
-        const int nearbyCriminal = inVehicle ? -1 : FindNearestPoliceVoiceSuspect(player, 40.0f);
+        const int nearbyCriminal = inVehicle ? -1 : FindNearestPoliceVoiceSuspect(player, 18.0f);
         const bool talking = g_pedGetTalking ? g_pedGetTalking(player) : false;
         if (now >= g_lapd1LastDiagnosticMs + 10000)
         {
@@ -12067,30 +12088,164 @@ namespace
         }
 
         if (inVehicle)
-            return;
-
-        if (nearbyCriminal >= 0 && speed >= 0.75f &&
-            now - g_lapd1LastChaseVoiceMs >= 10000)
         {
-            if (SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
+            g_lapd1ChaseCandidateHandle = -1;
+            g_lapd1ChaseLastSampleMs = 0;
+            g_lapd1ChaseStartedMs = 0;
+            g_lapd1ChaseClosingSamples = 0;
+            g_lapd1ChaseActive = false;
+            g_lapd1ChaseLastActiveMs = 0;
+            return;
+        }
+
+        // A nearby criminal or gang member is not automatically a pursuit target.
+        // Confirm a chase from a sustained closing sprint, then keep the same
+        // suspect locked while the officer continues running after them. Do not
+        // clear the chase just because the suspect briefly gains distance or
+        // another nearby ped becomes the nearest candidate.
+        bool activelyChasing = false;
+        int chaseSuspectHandle = -1;
+        if (!inVehicle && g_getPed)
+        {
+            int candidateHandle = g_lapd1ChaseCandidateHandle >= 0
+                ? g_lapd1ChaseCandidateHandle : nearbyCriminal;
+            void* suspect = candidateHandle >= 0 ? g_getPed(candidateHandle) : nullptr;
+            bool suspectValid = false;
+            float suspectDistance = 0.0f;
+            if (suspect && suspect != player && !IsSaCoopPlayerCopy(suspect) &&
+                !IsMirroredPoliceOfficerPed(suspect) &&
+                *(float*)((uint8_t*)suspect + kPedHealth) > 0.0f &&
+                !IsInVehicle(suspect) &&
+                *(int8_t*)((uint8_t*)suspect + kPedArea) == *(int8_t*)((uint8_t*)player + kPedArea))
             {
-                g_lapd1LastChaseVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 native EMG_CHASE_FOOT voice context. suspect=%d speed=%.2f.",
-                    nearbyCriminal, speed);
-                return;
+                const int suspectType = *(int32_t*)((uint8_t*)suspect + kPedType);
+                const bool criminalOrGang = suspectType == kCriminalPedType ||
+                    (suspectType >= kFirstGangPedType && suspectType <= kLastGangPedType);
+                suspectDistance = std::sqrt(DistanceSquared(position, PedPosition(suspect)));
+                suspectValid = criminalOrGang && suspectDistance <=
+                    (g_lapd1ChaseActive ? 30.0f : 18.0f);
+            }
+
+            if (suspectValid && speed >= 2.0f)
+            {
+                if (g_lapd1ChaseCandidateHandle != candidateHandle)
+                {
+                    g_lapd1ChaseCandidateHandle = candidateHandle;
+                    g_lapd1ChaseLastDistance = suspectDistance;
+                    g_lapd1ChaseLastSampleMs = now;
+                    g_lapd1ChaseStartedMs = 0;
+                    g_lapd1ChaseClosingSamples = 0;
+                    g_lapd1ChaseActive = false;
+                    g_lapd1ChaseLastActiveMs = 0;
+                }
+                else if (!g_lapd1ChaseActive)
+                {
+                    if (g_lapd1ChaseLastSampleMs && now > g_lapd1ChaseLastSampleMs)
+                    {
+                        const float elapsed = (float)(now - g_lapd1ChaseLastSampleMs) / 1000.0f;
+                        const float closingSpeed = elapsed > 0.0f ?
+                            (g_lapd1ChaseLastDistance - suspectDistance) / elapsed : 0.0f;
+                        if (closingSpeed >= 0.45f)
+                        {
+                            if (g_lapd1ChaseClosingSamples == 0)
+                                g_lapd1ChaseStartedMs = now;
+                            ++g_lapd1ChaseClosingSamples;
+                        }
+                        else
+                        {
+                            g_lapd1ChaseStartedMs = 0;
+                            g_lapd1ChaseClosingSamples = 0;
+                        }
+                    }
+                    if (g_lapd1ChaseClosingSamples >= 3 && g_lapd1ChaseStartedMs &&
+                        now - g_lapd1ChaseStartedMs >= 700)
+                    {
+                        g_lapd1ChaseActive = true;
+                        g_lapd1ChaseLastActiveMs = now;
+                        WriteLog("INFO", "LAPD1 foot pursuit confirmed and target locked. suspect=%d distance=%.1f speed=%.2f.",
+                            candidateHandle, suspectDistance, speed);
+                    }
+                }
+
+                if (g_lapd1ChaseActive)
+                {
+                    // A running officer remains in pursuit even if the suspect
+                    // changes pace or briefly opens the gap. The short grace
+                    // period only applies when the officer stops sprinting.
+                    if (speed >= 1.5f)
+                        g_lapd1ChaseLastActiveMs = now;
+                    activelyChasing = true;
+                    chaseSuspectHandle = candidateHandle;
+                }
+                g_lapd1ChaseLastDistance = suspectDistance;
+                g_lapd1ChaseLastSampleMs = now;
+            }
+            else if (g_lapd1ChaseActive)
+            {
+                const bool stillWithinGrace = g_lapd1ChaseLastActiveMs &&
+                    now >= g_lapd1ChaseLastActiveMs &&
+                    now - g_lapd1ChaseLastActiveMs <= 2500;
+                if (suspectValid && stillWithinGrace && speed >= 1.0f)
+                {
+                    activelyChasing = true;
+                    chaseSuspectHandle = g_lapd1ChaseCandidateHandle;
+                }
+                else if (!stillWithinGrace || !suspectValid)
+                {
+                    g_lapd1ChaseCandidateHandle = -1;
+                    g_lapd1ChaseLastSampleMs = 0;
+                    g_lapd1ChaseStartedMs = 0;
+                    g_lapd1ChaseClosingSamples = 0;
+                    g_lapd1ChaseActive = false;
+                    g_lapd1ChaseLastActiveMs = 0;
+                }
+            }
+            else if (g_lapd1ChaseCandidateHandle >= 0)
+            {
+                // Keep an unconfirmed candidate only while it remains valid.
+                if (!suspectValid)
+                {
+                    g_lapd1ChaseCandidateHandle = -1;
+                    g_lapd1ChaseLastSampleMs = 0;
+                    g_lapd1ChaseStartedMs = 0;
+                    g_lapd1ChaseClosingSamples = 0;
+                }
+                else
+                {
+                    // A walking or stationary interval breaks the initial
+                    // closing-sprint confirmation. It must not accumulate
+                    // samples across separate attempts to start a chase.
+                    g_lapd1ChaseStartedMs = 0;
+                    g_lapd1ChaseClosingSamples = 0;
+                    g_lapd1ChaseLastDistance = suspectDistance;
+                    g_lapd1ChaseLastSampleMs = now;
+                }
             }
         }
 
-        // LAPD1's model-280 EMG_SEARCH table supplies the original patrol
-        // comments. Use a lower movement threshold so normal walking and the
-        // SWAT walk cycle can trigger it. Failed playback attempts do not
-        // consume the patrol cooldown.
-        if (speed >= 0.25f && now - g_lapd1LastWalkVoiceMs >= 25000)
+        if (activelyChasing)
         {
-            if (SayLAPD1PoliceContext(player, kSpeechContextSearch))
+            if (now - g_lapd1LastChaseVoiceMs >= 10000 &&
+                SayLAPD1PoliceContext(player, kSpeechContextChaseFoot))
+            {
+                g_lapd1LastChaseVoiceMs = now;
+                WriteLog("INFO", "Played LAPD1 EMG_CHASE_FOOT voice context during sustained pursuit. suspect=%d speed=%.2f closing_samples=%d.",
+                    chaseSuspectHandle, speed, g_lapd1ChaseClosingSamples);
+            }
+            return;
+        }
+
+        // Native CTaskComplexWander calls CPed::Say(CTX_GLOBAL_CHAT) when its
+        // movement state is walking or slower. For emergency audio entities,
+        // context 45 resolves to EMG_CHAT. Its native repeat interval is 15s.
+        // Do not use SOLO here. It is not the context used by police wander AI.
+        // Running without a confirmed pursuit must not produce patrol chatter.
+        if (speed >= 0.25f && speed < 2.0f && now - g_lapd1LastWalkVoiceMs >= 18000)
+        {
+            if (SayLAPD1PoliceContext(player, kSpeechContextWander))
             {
                 g_lapd1LastWalkVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 native EMG_SEARCH patrol voice context. speed=%.2f.", speed);
+                WriteLog("INFO", "Played LAPD1 native EMG_CHAT walking chatter context. speed=%.2f suspect_nearby=%d.", speed, nearbyCriminal);
             }
         }
     }
@@ -13850,8 +14005,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.143 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.151 native backend ready.");
+    logger->Info("Police AI 0.9.155 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.155 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
