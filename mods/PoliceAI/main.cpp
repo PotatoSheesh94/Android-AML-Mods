@@ -34,6 +34,7 @@
 #include "include/npc_revive_ownership_policy.h"
 #include "include/player_police_identity_policy.h"
 #include "include/tactical_squad_policy.h"
+#include "include/service_siren_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -424,9 +425,6 @@ namespace
     constexpr size_t kVehicleHornCounterOffset = 0x6A4;
     constexpr uint8_t kVehicleSirenFlagMask = 0x80;
     constexpr uint32_t kPoliceAiFastSirenCounter = 1u;
-    constexpr uint64_t kServiceSirenCycleMs = 5200;
-    constexpr uint64_t kServiceSirenFastStartMs = 3000;
-    constexpr uint64_t kServiceSirenFastDurationMs = 1100;
     constexpr int kFiretruckModel = 407;
     constexpr int kAmbulanceModel = 416;
     constexpr int kFbiTruckModel = 528;
@@ -3954,11 +3952,10 @@ namespace
         }
 
         const uint64_t elapsed = now - g_serviceSirenStartedAtMs;
-        const uint64_t cycleIndex = elapsed / kServiceSirenCycleMs;
-        const uint64_t phaseMs = elapsed % kServiceSirenCycleMs;
-        if (cycleIndex != g_serviceSirenCycleIndex)
+        const policeai::ServiceSirenPhase sirenPhase = policeai::GetServiceSirenPhase(elapsed);
+        if (sirenPhase.cycleIndex != g_serviceSirenCycleIndex)
         {
-            g_serviceSirenCycleIndex = cycleIndex;
+            g_serviceSirenCycleIndex = sirenPhase.cycleIndex;
             g_serviceSirenFastPulseStartedThisCycle = false;
         }
 
@@ -3972,10 +3969,7 @@ namespace
             g_serviceSirenFastPulseInjected = false;
         }
 
-        const bool fastToneWindow =
-            phaseMs >= kServiceSirenFastStartMs &&
-            phaseMs < kServiceSirenFastStartMs + kServiceSirenFastDurationMs;
-        if (fastToneWindow && !g_serviceSirenFastPulseStartedThisCycle)
+        if (sirenPhase.fastTone && !g_serviceSirenFastPulseStartedThisCycle)
         {
             g_serviceSirenFastPulseStartedThisCycle = true;
             if (hornCounter == 0)
@@ -3983,10 +3977,10 @@ namespace
                 hornCounter = kPoliceAiFastSirenCounter;
                 g_serviceSirenFastPulseInjected = true;
                 WriteLog("INFO", "Native fast/yelp siren tone enabled for automatic cycle. vehicle=%d phase_ms=%llu.",
-                    vehicleHandle, (unsigned long long)phaseMs);
+                    vehicleHandle, (unsigned long long)sirenPhase.phaseMs);
             }
         }
-        else if (!fastToneWindow && g_serviceSirenFastPulseInjected)
+        else if (!sirenPhase.fastTone && g_serviceSirenFastPulseInjected)
         {
             if (hornCounter == kPoliceAiFastSirenCounter)
                 hornCounter = 0;
