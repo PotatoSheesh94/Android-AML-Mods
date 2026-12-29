@@ -12126,6 +12126,13 @@ namespace
                         g_lapd1ChaseStartedMs && now - g_lapd1ChaseStartedMs >= 700;
                 }
             }
+            else
+            {
+                g_lapd1ChaseCandidateHandle = -1;
+                g_lapd1ChaseLastSampleMs = 0;
+                g_lapd1ChaseStartedMs = 0;
+                g_lapd1ChaseClosingSamples = 0;
+            }
         }
         else
         {
