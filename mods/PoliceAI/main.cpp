@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.149, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.150, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -307,7 +307,6 @@ namespace
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using PedSayContextFn = int16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
     using PedGetTalkingFn = bool (*)(void*);
-    using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
     using PedSetCharCreatedByFn = void (*)(void*, uint8_t);
@@ -345,7 +344,6 @@ namespace
     PedSayScriptFn g_pedSayScript = nullptr;
     PedSayContextFn g_pedSayContext = nullptr;
     PedGetTalkingFn g_pedGetTalking = nullptr;
-    PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
     PedSetCharCreatedByFn g_pedSetCharCreatedBy = nullptr;
@@ -11799,7 +11797,6 @@ namespace
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC maps to EMG_SHOOT_GENERIC
     constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
-    constexpr size_t kPedSpeechSize = 0x100;
     constexpr size_t kPedSpeechInitializedOffset = 0xB8;
     constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA;
     constexpr size_t kPedSpeechPlayingOffset = 0xC0;
@@ -11828,40 +11825,36 @@ namespace
         g_lapd1PendingKillVoice = false;
         g_lapd1ReportedKillHandles.clear();
 
-        if (!g_pedSpeechInitialise || !g_pedSpeechStop)
+        if (!g_pedSpeechStop)
         {
             if (!g_lapd1SpeechInitWarningLogged)
             {
-                WriteLog("WARN", "LAPD1 player voice initialization unavailable. Required native CAEPedSpeechAudioEntity symbols were not resolved.");
+                WriteLog("WARN", "LAPD1 player voice unavailable. Native CAEPedSpeechAudioEntity::StopCurrentSpeech was not resolved.");
                 g_lapd1SpeechInitWarningLogged = true;
             }
             return false;
         }
 
-        // SA:COOP's exact Android 2.11.311 layout places CPed::m_pedSpeech
-        // at 0x340. Preserve the existing entity before stopping it so a failed
-        // model-280 initialization can restore the original speech state.
+        // The speech entity is a live CPed member constructed by the game's
+        // native ped lifecycle. SA:COOP 2.11.311 uses its initialized flag and
+        // fields directly. Do not call CAEPedSpeechAudioEntity::Initialise here:
+        // that symbol is not exported by this Android build, and re-constructing
+        // the live member would risk corrupting its audio-engine state.
         uint8_t* speech = (uint8_t*)player + kPedSpeechOffset;
-        uint8_t previousSpeech[kPedSpeechSize]{};
-        std::memcpy(previousSpeech, speech, sizeof(previousSpeech));
-        g_pedSpeechStop(speech);
-        g_pedSpeechInitialise(speech, player);
-
         const bool initialized = speech[kPedSpeechInitializedOffset] != 0;
         if (!initialized)
         {
-            std::memcpy(speech, previousSpeech, sizeof(previousSpeech));
-            WriteLog("WARN", "LAPD1 model 280 speech entity did not initialize. Previous player speech entity was preserved.");
+            WriteLog("WARN", "LAPD1 player speech entity is not initialized by the game. Refusing to write into an uninitialized audio entity.");
             return false;
         }
 
+        g_pedSpeechStop(speech);
         // CPlayerPed initialization can leave the audio entity with the generic
-        // player voice type. Explicitly select the first native LAPD1 emergency
-        // voice bank entry so CPed::Say resolves model 280's original clips.
+        // player voice type. Select the native LAPD1 emergency voice bank entry.
         *(int16_t*)(speech + kPedSpeechAudioPedTypeOffset) = kLAPD1AudioPedType;
         const int audioPedType = *(int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
         g_lapd1SpeechReady = true;
-        WriteLog("INFO", "Initialized LAPD1 player speech entity. initialized=%u audio_ped_type=%d expected_lapd1=%d.",
+        WriteLog("INFO", "Using the game's initialized LAPD1 player speech entity. initialized=%u audio_ped_type=%d expected_lapd1=%d.",
             (unsigned)speech[kPedSpeechInitializedOffset], audioPedType, (int)kLAPD1AudioPedType);
         return true;
     }
@@ -13505,7 +13498,6 @@ namespace
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
         g_pedSayContext = Resolve<PedSayContextFn>("_ZN4CPed3SayEtjfhhh");
         g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
-        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         g_pedSetCharCreatedBy = Resolve<PedSetCharCreatedByFn>("_ZN4CPed16SetCharCreatedByEh");
@@ -13569,10 +13561,9 @@ namespace
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
         else
             WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
-        WriteLog(g_pedSayContext && g_pedGetTalking && g_pedSpeechInitialise && g_pedSpeechStop ? "INFO" : "WARN",
-            "LAPD1 native speech backend: Say=%d GetPedTalking=%d SpeechInitialise=%d StopCurrentSpeech=%d.",
-            g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
-            g_pedSpeechInitialise ? 1 : 0, g_pedSpeechStop ? 1 : 0);
+        WriteLog(g_pedSayContext && g_pedSpeechStop ? "INFO" : "WARN",
+            "LAPD1 native speech backend: Say=%d GetPedTalking=%d StopCurrentSpeech=%d. Speech entity initialization is owned by the native CPed lifecycle.",
+            g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0, g_pedSpeechStop ? 1 : 0);
         if (g_pedSetDefaultDecisionMaker)
             WriteLog("INFO", "Native CPed::SetPedDefaultDecisionMaker resolved for backup NPC threat awareness.");
         else
@@ -13764,7 +13755,7 @@ ON_MOD_LOAD()
     }
 
     logger->Info("Police AI 0.9.143 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.143 native backend ready.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.150 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
