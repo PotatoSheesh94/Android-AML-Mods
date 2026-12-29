@@ -694,8 +694,7 @@ namespace
             case 0x05CB: // TASK_ENTER_CAR_AS_DRIVER
             case 0x05CD: // TASK_LEAVE_CAR
             case 0x0622: // TASK_LEAVE_CAR_IMMEDIATELY
-            case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD
-            case 0x05D3: // TASK_GOTO_POINT
+            case 0x05D3: // TASK_GO_STRAIGHT_TO_COORD / TASK_GOTO_POINT
             case 0x05D9: // TASK_GOTO_CHAR_ON_FOOT
             case 0x0859: // TASK_WALK_ALONGSIDE_CHAR
             case 0x05DE: // TASK_WANDER_STANDARD
@@ -721,7 +720,6 @@ namespace
             case 0x05CB: return 10000;
             case 0x05CD: return 3000;
             case 0x0622: return 3000;
-            case 0x05D3: return 2200;
             case 0x05D3: return 2200;
             case 0x05D9: return 2500;
             case 0x0859: return 5000;
