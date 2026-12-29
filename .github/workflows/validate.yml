@@ -162,7 +162,7 @@ jobs:
           assert "Automatic nearby police reinforcement queued" in source
           assert "Scheduling one replacement air-support helicopter" in source
           assert "ScriptCommand(0x05D3)" in source, "Tactical positioning must use GTA coordinate movement"
-           assert "ScriptCommand(0x05F5)" not in source, "Crash-prone opcode 05F5 must not be issued by Police AI"
+          assert "ScriptCommand(0x05F5)" not in source, "Crash-prone opcode 05F5 must not be issued by Police AI"
           assert "PruneOfficers(now)" in source
           assert "g_backupReplacementQueued" in source
           assert "Ground response vehicle appears destroyed near the active scene" in source
