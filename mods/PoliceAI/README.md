@@ -1,3 +1,23 @@
+## Police AI 0.9.162: automatic emergency siren tones and SA:COOP multiplayer synchronization
+
+### Native emergency siren tone alternation
+- When the local player drives a GTA service vehicle that supports a siren and turns the siren on, Police AI now alternates the game's own long/wail and short/yelp siren sounds.
+- The native long tone plays first. The native short/yelp tone is selected for 1.1 seconds in each 5.2-second cycle, then the long tone resumes.
+- This uses GTA's native `CVehicle::UsesSiren`, siren flag, vehicle horn counter, and `CAEVehicleAudioEntity` sound selection. It does not inject a replacement siren recording.
+- Mr. Whoop is excluded from the fast/yelp tone because GTA's native audio logic excludes that model.
+- The temporary horn-counter marker is cleared when the siren is switched off, the driver leaves, the vehicle changes, or Police AI unloads. A real horn input that replaces the marker is preserved.
+
+### SA:COOP synchronization contract
+- Target integration reference: [Karimov-Akbar/sa-coop-android](https://github.com/Karimov-Akbar/sa-coop-android) at pinned source revision [`4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8`](https://github.com/Karimov-Akbar/sa-coop-android/commit/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8).
+- **Player voice quotes:** Police AI uses native `CPed::Say` and `CPed::SayScript`. SA:COOP hooks `CAEPedSpeechAudioEntity::AddSayEvent` and `LoadAndPlaySpeech`, then sends the actual speech bank, sound ID, context, volume, and playback data through `G_PED_SPEECH`. This covers LAPD1 patrol, search, chase, and kill quotes, plus the backup request line.
+- The old mission-audio fallback for the backup request has been removed. It could play only on the local client and bypass `G_PED_SPEECH`. If the native `CPed::SayScript` entry point is unavailable, the mod logs a warning and skips that line instead of playing unsynchronized audio.
+- **Emergency siren tones:** SA:COOP's `G_PLAYER_DRIVER` packet includes vehicle state. Its `F_SIREN` flag carries the siren state and `F_HORN` carries the nonzero horn-counter state. The native game interprets that counter as the short/yelp siren tone while the siren flag is active, so the tone alternation is sent to other players through the existing protocol without changing SA:COOP's packet format.
+- **Backup officers and vehicles:** SA:COOP's native pool scan announces locally created peds with `G_PED_CREATE` and mirrors their position, movement, animation, weapon, and aim state with `G_PED_SYNC`. Player-owned vehicles are mirrored through the vehicle state packets and `G_PLAYER_DRIVER`. Police AI keeps its game-thread update inside the original application tick so newly spawned backup entities are available to SA:COOP's scan in the same frame.
+- AI decisions and task execution remain on the owning player's game. SA:COOP synchronizes the visible results and state of those NPCs rather than sending the internal GTA task objects as network tasks.
+- The new CI contract test downloads the pinned SA:COOP source and checks the speech, ped, vehicle, siren, and driver packet paths. A separate native siren-cycle unit test checks the exact tone boundaries.
+
+Live confirmation still requires two players in SA:COOP on GTA SA Android 2.11.311. Test that both clients hear each LAPD1 quote, see and hear backup officers and vehicles, hear the long siren tone, hear the short/yelp switch, and hear it return to the long tone.
+
 ## Police AI 0.9.161: remove LAPD1 AFK idles and use native driving pose
 
 - Completely removes the LAPD1 AFK idle animation controller. No random on-foot police idle tasks, stationary timers, AFK animation state, or AFK update calls remain.
