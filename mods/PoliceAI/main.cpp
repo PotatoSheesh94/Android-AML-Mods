@@ -11553,7 +11553,7 @@ namespace
 
     void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
     {
-        EnsureLAPD1WalkStyle(player);
+        EnsureLAPD1WalkStyle(player, now);
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
             return;
 
