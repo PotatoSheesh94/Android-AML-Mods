@@ -199,7 +199,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.156" in source
+          assert "0.9.157" in source
           assert "IsCoastGuardCrewInBoat(handle)" in source, "Coast Guard boat crew must not receive on-foot follow tasks while aboard"
           assert "ScriptCommand(0x04A7).I(officerHandle).Run()" in source, "Use GTA boat occupancy state to protect Predator crew from premature dismount"
           assert "bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 1200" in source, "Motorcycle backup should dismount promptly after stopping near the player"
@@ -551,7 +551,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.156" in source
+          assert "0.9.157" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -875,10 +875,11 @@ jobs:
           assert 'constexpr size_t kPedSpeechInitializedOffset = 0xB8' in source, 'Use verified speech initialized field offset'
           assert 'constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA' in source, 'Use verified speech audio ped type offset'
           assert 'constexpr int16_t kLAPD1AudioPedType = 1' in source, 'Use PED_TYPE_EMG for the audio entity category'
-          assert '0.9.156' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
+          assert '0.9.157' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
           assert 'constexpr size_t kPedSpeechVoiceIdOffset = 0xBC' in source, 'Read the category-relative speech voice ID'
           assert 'constexpr int16_t kLAPD1VoiceId = 13' in source, 'Model 280 uses VOICE_EMG_LAPD1 index 13 inside PED_TYPE_EMG'
-          assert 'Leaving game-owned voice data untouched' in source, 'Never overwrite the native speech category or voice index'
+          assert 'g_pedSpeechInitialise(speech, player)' in source, 'Rebuild the player speech entity from the active model using the native initializer'
+          assert 'std::memcpy(speech, previousSpeech, sizeof(previousSpeech))' in source, 'Restore the prior speech entity if native initialization fails'
           assert 'LAPD1 speech request accepted' in source and 'LAPD1 speech request rejected' in source, 'Log native speech entity playback result'
           assert 'constexpr uint16_t kSpeechContextWander = 45' in source, 'Use native CTX_GLOBAL_CHAT and EMG_CHAT for police walking'
           assert 'constexpr uint16_t kSpeechContextChaseFoot = 43' in source, 'Keep chase callouts in the dedicated chase context'
@@ -1411,7 +1412,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.156" in source, "Police AI version must be 0.9.156"
+          assert "0.9.157" in source, "Police AI version must be 0.9.157"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
