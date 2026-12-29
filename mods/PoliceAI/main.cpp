@@ -399,6 +399,7 @@ namespace
     uint64_t g_lapd1SpeechLastSampleMs = 0;
     uint64_t g_lapd1LastWalkVoiceMs = 0;
     bool g_lapd1NextPatrolVoiceUsesSolo = false;
+    uint64_t g_lapd1LastSearchVoiceMs = 0;
     uint64_t g_lapd1LastChaseVoiceMs = 0;
     int g_lapd1ChaseCandidateHandle = -1;
     float g_lapd1ChaseLastDistance = 0.0f;
@@ -1817,7 +1818,7 @@ namespace
                 continue;
 
             const float distance = DistanceSquared(origin, PedPosition(ped));
-            if (distance >= bestDistance)
+            if (distance >= maxDistanceSquared)
                 continue;
 
             const bool criminalOrGang = type == kCriminalPedType ||
@@ -11907,6 +11908,7 @@ namespace
             g_lapd1SpeechLastSampleMs = 0;
             g_lapd1LastWalkVoiceMs = 0;
             g_lapd1NextPatrolVoiceUsesSolo = false;
+            g_lapd1LastSearchVoiceMs = 0;
             g_lapd1LastChaseVoiceMs = 0;
             g_lapd1ChaseCandidateHandle = -1;
             g_lapd1ChaseLastDistance = 0.0f;
@@ -12331,6 +12333,29 @@ namespace
                     chaseSuspectHandle, speed, g_lapd1ChaseClosingSamples);
             }
             return;
+        }
+
+        // A nearby criminal who is not yet being chased can trigger the
+        // original LAPD1 SEARCH line. Keep this separate from the normal patrol
+        // loop so the tactical phrase is only used when a suspect is nearby.
+        if (nearbyCriminal >= 0 && speed >= 0.15f &&
+            now - g_lapd1LastSearchVoiceMs >= 24000)
+        {
+            void* nearbyPed = g_getPed ? g_getPed(nearbyCriminal) : nullptr;
+            if (nearbyPed)
+            {
+                const int nearbyType = *(int32_t*)((uint8_t*)nearbyPed + kPedType);
+                const bool criminalOrGang = nearbyType == kCriminalPedType ||
+                    (nearbyType >= kFirstGangPedType && nearbyType <= kLastGangPedType);
+                if (criminalOrGang && SayLAPD1PoliceContext(player, kSpeechContextSearch))
+                {
+                    g_lapd1LastSearchVoiceMs = now;
+                    g_lapd1LastWalkVoiceMs = now;
+                    WriteLog("INFO", "Played LAPD1 native EMG_SEARCH callout near a criminal or gang suspect. suspect=%d speed=%.2f.",
+                        nearbyCriminal, speed);
+                    return;
+                }
+            }
         }
 
         // The original LAPD1 voice bank has more patrol dialogue than the
