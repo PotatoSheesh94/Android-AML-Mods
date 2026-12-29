@@ -753,7 +753,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.156' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.157' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -1458,6 +1458,11 @@ jobs:
           voice = source[voice_start:voice_end]
           assert "g_lapd1NextVoiceAttemptMs" in voice, "Failed speech attempts must be retried without consuming event cooldowns"
           assert "soundId < 0" in voice, "Native voice playback failures must be diagnosed"
+          assert "PedSpeechInitialiseFn" in source, "LAPD1 player speech must use the native speech entity initializer"
+          assert '"_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity"' in source, "The exact Android 2.11.311 speech initializer must be resolved"
+          assert "g_pedSpeechInitialise(speech, player)" in source, "The local player's speech entity must be rebuilt from the selected model"
+          assert "uint8_t previousSpeech[0x130]" in source and "std::memcpy(speech, previousSpeech, sizeof(previousSpeech))" in source, "Failed speech initialization must restore the previous entity safely"
+          assert "audioPedType != kLAPD1AudioPedType || voiceId != kLAPD1VoiceId" in source, "The native LAPD1 voice mapping must be validated after initialization"
           assert "g_lapd1LastDiagnosticMs" in source, "LAPD1 voice runtime diagnostics must be rate-limited"
           assert "LAPD1 voice diagnostic:" in source, "LAPD1 voice diagnostics must expose runtime gate state"
           lapd1_voice_start = source.index("void UpdateLAPD1Voice")
