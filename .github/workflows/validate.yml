@@ -1462,7 +1462,7 @@ jobs:
           lapd1_voice = source[lapd1_voice_start:lapd1_voice_end]
           assert "kSpeechContextShootGeneric" in lapd1_voice, "LAPD1 kill response must use the EMG shoot-generic context"
           assert "speed >= 0.25f" in lapd1_voice, "Normal walking must be eligible for patrol speech"
-          assert "speed >= 0.75f" in lapd1_voice, "Foot pursuit speech must work at normal running speeds"
+          assert "speed >= 2.0f" in lapd1_voice and "closingSpeed >= 0.45f" in lapd1_voice, "Foot pursuit speech must require sprinting toward the same suspect"
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
           loadout_start = source.index("void GrantBackupAgencyLoadout")
