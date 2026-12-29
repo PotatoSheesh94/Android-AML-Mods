@@ -53,7 +53,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.163, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.164, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -10653,10 +10653,28 @@ namespace
     }
 
 
+    bool InitialiseLAPD1PlayerSpeech(void* player);
+    bool SayLAPD1PoliceContext(void* player, uint16_t context);
+
     void RequestBackupVoiceLine(void* player)
     {
         if (!player)
             return;
+
+        // Alternate the dedicated Bank_171 backup recording with a second
+        // original LAPD1 voice-context response. Both use native speech APIs,
+        // so SA:COOP can replicate the resulting G_PED_SPEECH event.
+        static bool nextUsesSoloCallout = false;
+        const bool isLAPD1 = IsLAPD1Player(player);
+        if (isLAPD1 && nextUsesSoloCallout &&
+            InitialiseLAPD1PlayerSpeech(player) &&
+            SayLAPD1PoliceContext(player, 199)) // CTX_GLOBAL_SOLO
+        {
+            nextUsesSoloCallout = false;
+            WriteLog("INFO", "Backup request used the alternate original LAPD1 solo voice response.");
+            return;
+        }
+
         if (!g_pedSayScript)
         {
             // Do not fall back to mission-audio opcodes here. Those play only
@@ -10669,6 +10687,7 @@ namespace
         // CPed::SayScript enters CAEPedSpeechAudioEntity::LoadAndPlaySpeech,
         // which SA:COOP hooks to broadcast the exact bank and sound to peers.
         g_pedSayScript(player, 36000, true, true, false);
+        nextUsesSoloCallout = isLAPD1;
         WriteLog("INFO", "Issued native CPed::SayScript for AE_SCRIPT_SLOT_SOLO_AA (Bank_171, sound 0) through the SA:COOP-compatible speech path.");
     }
 
@@ -11615,22 +11634,9 @@ namespace
             return;
         const int playerHandle = g_getPedRef(player);
         if (playerHandle < 0) return;
-        if (!IsLAPD1Player(player))
-        {
-            // If the local player changes away from LAPD1 while driving,
-            // restore the saved weapon instead of leaving the new skin unarmed.
-            if (g_lapd1DrivingWeaponSuppressed &&
-                g_lapd1DrivingWeaponPedHandle == playerHandle &&
-                g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46)
-            {
-                ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();
-            }
-            g_lapd1DrivingWeaponSuppressed = false;
-            g_lapd1DrivingWeaponPedHandle = -1;
-            g_lapd1DrivingWeaponVehicleHandle = -1;
-            g_lapd1SavedDrivingWeapon = -1;
-            return;
-        }
+        // Weapon hiding applies to every local player skin. The previous
+        // implementation only covered LAPD1, leaving SMGs visible for other
+        // player models even though the driver animation freeze was skin-gated.
         const int currentVehicleHandle = GetPedVehicleHandle(playerHandle);
         const int currentDriverHandle = currentVehicleHandle >= 0
             ? GetVehicleDriverHandle(currentVehicleHandle) : -1;
@@ -11644,7 +11650,7 @@ namespace
                 g_lapd1DrivingWeaponPedHandle = playerHandle;
                 g_lapd1DrivingWeaponVehicleHandle = currentVehicleHandle;
                 g_lapd1DrivingWeaponSuppressed = true;
-                WriteLog("INFO", "LAPD1 driving weapon state saved. vehicle=%d weapon=%d.",
+                WriteLog("INFO", "Player driving weapon state saved. vehicle=%d weapon=%d.",
                     currentVehicleHandle, g_lapd1SavedDrivingWeapon);
             }
             else if (g_lapd1DrivingWeaponVehicleHandle != currentVehicleHandle)
@@ -11656,13 +11662,13 @@ namespace
             if (GetPedCurrentWeaponType(playerHandle) != 0)
             {
                 ScriptCommand(0x01B9).I(playerHandle).I(0).Run();
-                WriteLog("INFO", "LAPD1 driver weapon temporarily set to unarmed for native steering pose. vehicle=%d.",
+                WriteLog("INFO", "Player driver weapon temporarily set to unarmed. vehicle=%d.",
                     currentVehicleHandle);
             }
             if (g_lapd1LastDrivenVehicleHandle != currentVehicleHandle)
             {
                 g_lapd1LastDrivenVehicleHandle = currentVehicleHandle;
-                WriteLog("INFO", "LAPD1 entered driver seat. Preserving GTA's native vehicle animations. vehicle=%d.",
+                WriteLog("INFO", "Player entered driver seat. Keeping the selected weapon hidden while driving. vehicle=%d.",
                     currentVehicleHandle);
             }
             return;
@@ -11674,7 +11680,7 @@ namespace
                 GetPedCurrentWeaponType(playerHandle) != g_lapd1SavedDrivingWeapon)
             {
                 ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();
-                WriteLog("INFO", "LAPD1 restored the previously selected weapon after leaving the driver seat. weapon=%d.",
+                WriteLog("INFO", "Player restored the previously selected weapon after leaving the driver seat. weapon=%d.",
                     g_lapd1SavedDrivingWeapon);
             }
             g_lapd1DrivingWeaponSuppressed = false;
