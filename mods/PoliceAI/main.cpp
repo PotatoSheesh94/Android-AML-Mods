@@ -12088,7 +12088,15 @@ namespace
         }
 
         if (inVehicle)
+        {
+            g_lapd1ChaseCandidateHandle = -1;
+            g_lapd1ChaseLastSampleMs = 0;
+            g_lapd1ChaseStartedMs = 0;
+            g_lapd1ChaseClosingSamples = 0;
+            g_lapd1ChaseActive = false;
+            g_lapd1ChaseLastActiveMs = 0;
             return;
+        }
 
         // A nearby criminal or gang member is not automatically a pursuit target.
         // Confirm a chase from a sustained closing sprint, then keep the same
@@ -12099,7 +12107,7 @@ namespace
         int chaseSuspectHandle = -1;
         if (!inVehicle && g_getPed)
         {
-            int candidateHandle = g_lapd1ChaseActive && g_lapd1ChaseCandidateHandle >= 0
+            int candidateHandle = g_lapd1ChaseCandidateHandle >= 0
                 ? g_lapd1ChaseCandidateHandle : nearbyCriminal;
             void* suspect = candidateHandle >= 0 ? g_getPed(candidateHandle) : nullptr;
             bool suspectValid = false;
@@ -12116,29 +12124,6 @@ namespace
                 suspectDistance = std::sqrt(DistanceSquared(position, PedPosition(suspect)));
                 suspectValid = criminalOrGang && suspectDistance <=
                     (g_lapd1ChaseActive ? 30.0f : 18.0f);
-            }
-
-            // Before confirmation, retain the same candidate while it remains
-            // nearby. Once confirmed, pin that handle until it is lost, dies,
-            // enters a vehicle, changes area, or escapes the retention radius.
-            if (!suspectValid && g_lapd1ChaseActive && nearbyCriminal >= 0 &&
-                nearbyCriminal != candidateHandle)
-            {
-                candidateHandle = nearbyCriminal;
-                suspect = g_getPed(candidateHandle);
-                suspectValid = false;
-                if (suspect && suspect != player && !IsSaCoopPlayerCopy(suspect) &&
-                    !IsMirroredPoliceOfficerPed(suspect) &&
-                    *(float*)((uint8_t*)suspect + kPedHealth) > 0.0f &&
-                    !IsInVehicle(suspect) &&
-                    *(int8_t*)((uint8_t*)suspect + kPedArea) == *(int8_t*)((uint8_t*)player + kPedArea))
-                {
-                    const int suspectType = *(int32_t*)((uint8_t*)suspect + kPedType);
-                    const bool criminalOrGang = suspectType == kCriminalPedType ||
-                        (suspectType >= kFirstGangPedType && suspectType <= kLastGangPedType);
-                    suspectDistance = std::sqrt(DistanceSquared(position, PedPosition(suspect)));
-                    suspectValid = criminalOrGang && suspectDistance <= 18.0f;
-                }
             }
 
             if (suspectValid && speed >= 2.0f)
@@ -12200,7 +12185,7 @@ namespace
                 const bool stillWithinGrace = g_lapd1ChaseLastActiveMs &&
                     now >= g_lapd1ChaseLastActiveMs &&
                     now - g_lapd1ChaseLastActiveMs <= 2500;
-                if (stillWithinGrace && speed >= 1.0f)
+                if (suspectValid && stillWithinGrace && speed >= 1.0f)
                 {
                     activelyChasing = true;
                     chaseSuspectHandle = g_lapd1ChaseCandidateHandle;
