@@ -11838,6 +11838,7 @@ namespace
     constexpr int16_t kLAPD1AudioPedType = 1; // PED_TYPE_EMG, not the voice enum.
     constexpr int16_t kLAPD1VoiceId = 13; // VOICE_EMG_LAPD1 within PED_TYPE_EMG.
 
+#if defined(__aarch64__)
     bool IsLAPD1SpeechContextSupported(uint16_t context)
     {
         // Verified in the native EMG speech lookup table for VOICE_EMG_LAPD1.
@@ -11848,6 +11849,7 @@ namespace
             context == kSpeechContextChaseFoot ||
             context == kSpeechContextTarget;
     }
+#endif
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
