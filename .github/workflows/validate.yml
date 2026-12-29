@@ -982,7 +982,7 @@ jobs:
           assert "g_lapd1VehicleIdle" not in source and "EnsureLAPD1VehicleAnimationLoaded" not in source, "Remove all vehicle idle animation state and loaders"
 
           assert "LAPD1IdleAnimation" not in source and "UpdateLAPD1IdleAnimations" not in source, "Remove the entire LAPD1 AFK idle animation controller and all of its state"
-          assert "Coplook_loop" not in source and "Coplook_nod" not in source and "Coplook_shake" not in source, "Do not retain any LAPD1 AFK animation choices"
+          assert "kLAPD1IdleAnimations" not in source and "PlayLAPD1PlayerIdleAnimation" not in source, "Remove the LAPD1 player AFK animation pool and helper without affecting unrelated NPC ambient animations"
           assert "g_lapd1IdleStationarySinceMs" not in source and "g_lapd1NextIdleAnimationMs" not in source, "Remove AFK timers and scheduling state"
           assert "UpdateLAPD1IdleAnimations(player, now);" not in source, "Do not call an AFK idle update from the game thread"
           assert "bool g_lapd1DrivingWeaponSuppressed" in source, "Track temporary driver weapon suppression"
