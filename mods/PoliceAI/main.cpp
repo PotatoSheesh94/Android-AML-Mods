@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.143, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.144, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -7557,7 +7557,7 @@ namespace
             SlowForArrival(g_policeBikeVehicleHandle, std::sqrt(distanceSquared), 8.0f);
         if (policeai::ShouldDismountMotorcycleOfficer(distanceSquared,
             g_policeBikeDismounted) ||
-            (bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 5000))
+            (bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 1200))
         {
             if (!g_policeBikeLastOrderMs ||
                 policeai::HasTimedOut(now, g_policeBikeLastOrderMs, 3000))
