@@ -10653,6 +10653,7 @@ namespace
     }
 
 
+    bool IsLAPD1Player(void* player);
     bool InitialiseLAPD1PlayerSpeech(void* player);
     bool SayLAPD1PoliceContext(void* player, uint16_t context);
 
