@@ -12212,6 +12212,11 @@ namespace
                 }
                 else
                 {
+                    // A walking or stationary interval breaks the initial
+                    // closing-sprint confirmation. It must not accumulate
+                    // samples across separate attempts to start a chase.
+                    g_lapd1ChaseStartedMs = 0;
+                    g_lapd1ChaseClosingSamples = 0;
                     g_lapd1ChaseLastDistance = suspectDistance;
                     g_lapd1ChaseLastSampleMs = now;
                 }
