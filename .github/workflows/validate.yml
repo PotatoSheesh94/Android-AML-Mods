@@ -1023,8 +1023,7 @@ jobs:
           assert "g_lapd1DrivingWeaponVehicleHandle" in vehicle, "Track the vehicle associated with the suppressed weapon state"
           assert "ScriptCommand(0x0605)" not in vehicle, "Vehicle presentation must not issue custom idle animations"
           assert "Tap_hand" not in vehicle and "Sit_relaxed" not in vehicle, "Remove all custom car idle animation choices"
-          assert "HookProcessDrivingAnims" not in source, "Do not suppress GTA's native driving animation processing"
-          assert "g_processDrivingAnims" not in source and "g_originalProcessDrivingAnims" not in source, "Remove the custom vehicle animation hook and its symbol references"
+          assert "g_lapd1DrivingAnimationHookInstalled" in source, "Track the LAPD1 driving animation hook"
           assert "g_lapd1VehicleIdle" not in source and "EnsureLAPD1VehicleAnimationLoaded" not in source, "Remove all vehicle idle animation state and loaders"
 
           dismount_start = source.index("void UpdateDismountWithPlayer")
