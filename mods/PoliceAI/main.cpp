@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.146, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.147, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11867,12 +11867,12 @@ namespace
         const uint64_t now = NowMs();
         if (now < g_lapd1NextVoiceAttemptMs)
             return false;
-        if (g_pedGetTalking && g_pedGetTalking(player))
-        {
-            g_lapd1NextVoiceAttemptMs = now + 900;
-            WriteLog("DEBUG", "LAPD1 speech context %u deferred because the native speech entity reports that the player is already talking.", (unsigned)context);
-            return false;
-        }
+        // Do not gate requests on GetPedTalking(). The player speech entity can
+        // retain a stale "playing" flag after a model/audio-entity transition,
+        // which would suppress every later LAPD1 line indefinitely. CPed::Say
+        // and CAEPedSpeechAudioEntity::AddSayEvent already arbitrate occupied
+        // speech slots and return -1 when the native audio system cannot play.
+        // Let that native result decide whether this request succeeded.
 
         // The working backup-request phrase uses both flags. Apply the same
         // native override-silence and force-audible behavior to LAPD1 contexts.
