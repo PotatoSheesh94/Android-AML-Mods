@@ -51,7 +51,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.145, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.146, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -13296,15 +13296,20 @@ namespace
                 DistanceSquared(playerPosition, PedPosition(ped)) > kInteriorPoliceCeasefireRadiusSquared)
                 continue;
 
-#if defined(__aarch64__)
+            // Only clear an officer when the verified task reader confirms
+            // an active hostile target. On ARMv7 this reader intentionally
+            // returns false because the task layout is not verified there.
+            // Keeping this guard unconditional prevents every nearby patrol
+            // officer from having its tasks erased every 500 ms on ARMv7.
             if (!IsPedTaskTargetingPed(ped, player, true))
                 continue;
-#endif
+
             // This runs after the original game tick, so it cancels the garage
             // script's latest hostile order before it can keep aiming/firing.
             ScriptCommand(0x0687).I(handle).Run(); // CLEAR_CHAR_TASKS
             RestoreNativeDefaultDecisionMakerForHandle(handle);
             ScriptCommand(0x077A).I(handle).I(1).I(0).Run(); // Respect PLAYER1
+            ScriptCommand(0x05DE).I(handle).Run(); // TASK_WANDER_STANDARD: restore movement
             ++cleared;
         }
         if (cleared > 0)
