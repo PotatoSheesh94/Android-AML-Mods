@@ -75,3 +75,20 @@ The LAPD1 player ped uses the native `CTX_GLOBAL_CHAT` context (45), which resol
 ## Native player speech entity rebuild (0.9.157)
 
 The silence root cause was that changing the local player's model did not reliably rebuild the embedded CAEPedSpeechAudioEntity. The old code only inspected the existing entity and returned early if it was uninitialized or still contained CJ's previous voice mapping. It never initialized the entity from LAPD1 model 280. Police AI now resolves the exact Android 2.11.311 symbol `CAEPedSpeechAudioEntity::Initialise(CEntity*)` and calls it with the speech entity at CPed+0x340 and the local player ped. This follows SA:COOP's verified player-skin implementation. The mod stops an active line first, backs up 0x130 bytes, runs the native initializer, and verifies initialized=1, audio type PED_TYPE_EMG (1), and voice ID VOICE_EMG_LAPD1 (13). If validation fails, the complete previous speech entity is restored. No guessed constructor, manual voice ID write, or unverified structure mutation is used.
+
+
+## Native speech eligibility and context validation (0.9.158)
+
+The 0.9.157 runtime log confirmed that model 280 was initialized as emergency audio type 1 with LAPD1 voice 13, but `CPed::Say` still returned -1. The native Android speech implementation has a second independent gate: `CAEPedSpeechAudioEntity::I_AddSayEvent` rejects requests whenever `m_IsSpeechForScriptsDisabled` is set. The existing `overrideSilence=true` argument only bypasses `m_IsSpeechDisabled`. It does not bypass the script-speech-disabled flag.
+
+Police AI 0.9.158 resolves and calls the native `EnablePedSpeechForScriptSpeech` method on the local player's speech entity before each LAPD1 request. It also resolves `CanPedSayGlobalContext` and checks whether the active LAPD1 voice has a recording for the requested global context before submitting it. Rejection diagnostics now report the script-speech-disabled flag, normal speech-disabled flag, global all-speech-disabled state, widescreen state, voice mapping, and context availability.
+
+The previous post-kill request used global context 184 (`CTX_GLOBAL_SHOOT_GENERIC`). The reference emergency voice table has no LAPD1 recording for `CTX_EMG_SHOOT_GENERIC`, so this request could never succeed. It now uses global context 220 (`CTX_GLOBAL_TARGET`), whose `CTX_EMG_TARGET` lookup contains LAPD1 recordings. Walking chatter remains global context 45 and foot pursuit remains global context 43.
+
+Reference behavior and structure:
+- `I_AddSayEvent` checks `m_IsSpeechForScriptsDisabled` independently of `overrideSilence`.
+- `EnablePedSpeechForScriptSpeech` clears that specific gate when the entity is initialized.
+- `CanPedSayGlobalContext` verifies that the selected audio type and voice have a usable phrase for a context.
+- SA:COOP's Android speech bridge continues to own the AddSayEvent and LoadAndPlaySpeech hooks. Police AI does not install competing hooks.
+
+These changes are source-verified against the Android 2.11.311 speech bridge and the reference speech lookup tables. CI can verify compilation and source contracts, but audible playback still requires an in-game test on the target device.
