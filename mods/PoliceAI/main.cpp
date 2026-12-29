@@ -53,7 +53,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.162, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.163, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -304,6 +304,7 @@ namespace
     using GetVehicleFn = void* (*)(int);
     using VehicleUsesSirenFn = bool (*)(void*);
     using ProcessSirenAndHornFn = void (*)(void*, bool);
+    using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
     using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
@@ -343,6 +344,8 @@ namespace
     GetVehicleFn g_getVehicle = nullptr;
     VehicleUsesSirenFn g_vehicleUsesSiren = nullptr;
     ProcessSirenAndHornFn g_originalProcessSirenAndHorn = nullptr;
+    ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
+    bool g_lapd1DrivingAnimationHookInstalled = false;
     bool g_serviceSirenHookInstalled = false;
     ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
@@ -965,7 +968,7 @@ namespace
         WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.162", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.162 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.163 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -11707,6 +11710,25 @@ namespace
         }
     }
 
+    // GTA updates the driver's arm/hand steering associations from this
+    // per-vehicle routine. Skip those updates only for the local LAPD1 player
+    // while they are actually driving, leaving the current seated pose fixed.
+    // Passenger peds and every other skin continue through the native routine.
+    void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
+    {
+        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+        if (!g_unloading && player && driver == player && IsLAPD1Player(player))
+        {
+            const int playerHandle = g_getPedRef ? g_getPedRef(player) : -1;
+            const int vehicleHandle = playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
+            if (vehicleHandle >= 0 && GetVehicleDriverHandle(vehicleHandle) == playerHandle)
+                return;
+        }
+
+        if (g_originalProcessDrivingAnims)
+            g_originalProcessDrivingAnims(vehicle, driver, blend);
+    }
+
     void HookObjectRender(void* object)
     {
         if (!object)
@@ -13972,6 +13994,15 @@ namespace
             "Native CVehicle::ProcessSirenAndHorn post-input hook: %s. Automatic short/yelp siren alternation %s.",
             g_serviceSirenHookInstalled ? "installed" : "unavailable",
             g_serviceSirenHookInstalled ? "enabled" : "disabled");
+        const uintptr_t processDrivingAnimsAddress = (uintptr_t)Resolve<ProcessDrivingAnimsFn>(
+            "_ZN8CVehicle19ProcessDrivingAnimsEP4CPedh");
+        g_lapd1DrivingAnimationHookInstalled = processDrivingAnimsAddress &&
+            aml->Hook((void*)processDrivingAnimsAddress, (void*)HookProcessDrivingAnims,
+                (void**)&g_originalProcessDrivingAnims);
+        WriteLog(g_lapd1DrivingAnimationHookInstalled ? "INFO" : "WARN",
+            "Native CVehicle::ProcessDrivingAnims freeze hook: %s. LAPD1 driver steering-arm animation updates %s.",
+            g_lapd1DrivingAnimationHookInstalled ? "installed" : "unavailable",
+            g_lapd1DrivingAnimationHookInstalled ? "suppressed" : "unchanged");
         g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
@@ -14129,8 +14160,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.162 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.162 native backend ready.");
+    logger->Info("Police AI 0.9.163 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.163 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
