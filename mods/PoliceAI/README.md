@@ -4,6 +4,7 @@
 - When the local player drives a GTA service vehicle that supports a siren and turns the siren on, Police AI now alternates the game's own long/wail and short/yelp siren sounds.
 - The native long tone plays first. The native short/yelp tone is selected for 1.1 seconds in each 5.2-second cycle, then the long tone resumes.
 - This uses GTA's native `CVehicle::UsesSiren`, siren flag, vehicle horn counter, and `CAEVehicleAudioEntity` sound selection. It does not inject a replacement siren recording.
+- Police AI hooks `CVehicle::ProcessSirenAndHorn` after GTA's per-frame input handling. GTA normally clears the horn counter each frame when the player is not pressing the horn, so the hook reasserts the counter only during the scheduled short-tone window. It preserves an actual horn input and lets the native audio entity switch back to the long tone automatically.
 - Mr. Whoop is excluded from the fast/yelp tone because GTA's native audio logic excludes that model.
 - The temporary horn-counter marker is cleared when the siren is switched off, the driver leaves, the vehicle changes, or Police AI unloads. A real horn input that replaces the marker is preserved.
 
@@ -14,7 +15,7 @@
 - **Emergency siren tones:** SA:COOP's `G_PLAYER_DRIVER` packet includes vehicle state. Its `F_SIREN` flag carries the siren state and `F_HORN` carries the nonzero horn-counter state. The native game interprets that counter as the short/yelp siren tone while the siren flag is active, so the tone alternation is sent to other players through the existing protocol without changing SA:COOP's packet format.
 - **Backup officers and vehicles:** SA:COOP's native pool scan announces locally created peds with `G_PED_CREATE` and mirrors their position, movement, animation, weapon, and aim state with `G_PED_SYNC`. Player-owned vehicles are mirrored through the vehicle state packets and `G_PLAYER_DRIVER`. Police AI keeps its game-thread update inside the original application tick so newly spawned backup entities are available to SA:COOP's scan in the same frame.
 - AI decisions and task execution remain on the owning player's game. SA:COOP synchronizes the visible results and state of those NPCs rather than sending the internal GTA task objects as network tasks.
-- The new CI contract test downloads the pinned SA:COOP source and checks the speech, ped, vehicle, siren, and driver packet paths. A separate native siren-cycle unit test checks the exact tone boundaries.
+- The native siren reference is pinned to [gta-reversed](https://github.com/gta-reversed/gta-reversed/tree/7beed6d04dc4a113dcce06e096c1d432882896de), which documents the long and short siren samples and the horn-counter selection rule. The new CI contract test downloads the pinned SA:COOP and GTA reference sources and checks the speech, ped, vehicle, siren, and driver packet paths. A separate native siren-cycle unit test checks the exact tone boundaries.
 
 Live confirmation still requires two players in SA:COOP on GTA SA Android 2.11.311. Test that both clients hear each LAPD1 quote, see and hear backup officers and vehicles, hear the long siren tone, hear the short/yelp switch, and hear it return to the long tone.
 
