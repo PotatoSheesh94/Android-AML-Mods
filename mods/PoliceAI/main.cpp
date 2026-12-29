@@ -11608,6 +11608,31 @@ namespace
         }
     }
 
+    bool PlayLAPD1PlayerIdleAnimation(void* player, int playerHandle,
+        const char* animation, int duration)
+    {
+        if (!player || playerHandle < 0 || !g_findPlayerPed ||
+            g_findPlayerPed(-1) != player || !IsLAPD1Player(player) ||
+            IsInVehicle(player) || !EnsureAnimationLoaded("COP_AMBIENT"))
+            return false;
+
+        // Use the same native TASK_PLAY_ANIM command as GTA's original
+        // police ambient tasks. The task is finite and all movement locks
+        // remain disabled so player controls and higher-priority tasks win.
+        ScriptCommand(0x0605)
+            .I(playerHandle)
+            .S(animation)
+            .S("COP_AMBIENT")
+            .F(4.0f)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(0)
+            .I(duration)
+            .Run();
+        return true;
+    }
+
     void ResetLAPD1IdleAnimationState()
     {
         g_lapd1IdleAnimationPed = nullptr;
@@ -11718,7 +11743,7 @@ namespace
         const char* animation = kLAPD1IdleAnimations[choice];
         const int duration = kLAPD1IdleAnimationDurations[choice];
 
-        if (PlayAnimation(playerHandle, animation, "COP_AMBIENT", false, duration))
+        if (PlayLAPD1PlayerIdleAnimation(player, playerHandle, animation, duration))
         {
             const uint32_t pauseMs = 2500 + (g_lapd1IdleAnimationRandom % 3500);
             g_lapd1NextIdleAnimationMs = now + (uint64_t)duration + pauseMs;
