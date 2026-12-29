@@ -1412,7 +1412,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.157" in source, "Police AI version must be 0.9.157"
+          assert "0.9.158" in source, "Police AI version must be 0.9.158"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
@@ -1469,7 +1469,11 @@ jobs:
           lapd1_voice_start = source.index("void UpdateLAPD1Voice")
           lapd1_voice_end = source.index("void UpdateWantedLevelSwatDispatch", lapd1_voice_start)
           lapd1_voice = source[lapd1_voice_start:lapd1_voice_end]
-          assert "kSpeechContextShootGeneric" in lapd1_voice, "LAPD1 kill response must use the EMG shoot-generic context"
+          assert "kSpeechContextTarget" in lapd1_voice, "LAPD1 kill response must use a supported EMG target context"
+          assert "g_pedSpeechEnableScriptSpeech" in source and "EnablePedSpeechForScriptSpeech" in source, "LAPD1 must clear the native script-speech disabled gate before CPed::Say"
+          assert "g_pedSpeechCanSayContext" in source and "CanPedSayGlobalContext" in source, "LAPD1 must validate native context availability before requesting speech"
+          assert "kPedSpeechScriptsDisabledOffset = 0xC2" in source, "LAPD1 diagnostics must inspect the script-speech disabled flag"
+          assert "scripts_disabled=%d" in source and "all_disabled=%d" in source, "LAPD1 rejection logs must expose native speech-disable gates"
           assert "speed >= 0.15f && speed < 7.0f" in lapd1_voice, "Calm movement chatter must remain available while walking and running"
           assert "speed >= 2.0f" in lapd1_voice and "closingSpeed >= 0.10f" in lapd1_voice, "Foot pursuit must start from a sustained closing sprint"
           assert "g_lapd1ChaseActive" in lapd1_voice and "chaseSuspectHandle" in lapd1_voice, "Confirmed foot pursuit must keep producing repeat callouts for its locked suspect"
