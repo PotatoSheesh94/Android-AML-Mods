@@ -1,3 +1,13 @@
+## Police AI 0.9.160: remove vehicle idle poses and add LAPD1 AFK police idles
+
+- Completely removes the custom `CAR/Sit_relaxed` and `CAR/Tap_hand` vehicle idle animation controller, its animation state, and the `CVehicle::ProcessDrivingAnims` suppression hook. GTA's original vehicle and steering animations now run without Police AI replacing or suppressing them.
+- Keeps the existing LAPD1 vehicle engine tracking and engine shutdown behavior when the player exits as the driver.
+- Adds a separate on-foot AFK controller for LAPD1 model 280. After 3.5 seconds without meaningful movement, it randomly plays one of five original `COP_AMBIENT` animations: `Coplook_loop`, `Coplook_nod`, `Coplook_shake`, `Coplook_think`, or `Coplook_watch`.
+- Each idle animation is a finite native GTA animation task. The controller waits a randomized interval before choosing another, and resets its stationary timer as soon as the player moves.
+- The controller does not play while the player is in a vehicle, dead, fighting, or using a gun task. It does not clear the player's task queue to stop an idle animation. GTA's movement and higher-priority tasks can take over naturally.
+- The task-layout safety check is enabled only on the verified Android 2.11.311 ARM64 target. The ARMv7 build remains compatible but does not issue these player idle tasks.
+- CI checks removal of the vehicle animation hook and poses, the native police animation pool, stationary detection, combat-task protection, and both Android builds. Live animation transitions still require in-game verification with SA:COOP.
+
 ## Police AI 0.9.143: remove crash-prone 05F5 movement opcode
 
 **0.9.143:** the user's native crash log recorded `signal=11`, a null fault address, and `script_opcode=0x5F5` inside `libGame.so`. Removed every Police AI invocation and task-record dependency on opcode 05F5. Adaptive follow and tactical repositioning now use opcode 05D3, which is already used by the mod's established GoTo helper. This is a targeted crash mitigation based on the captured opcode, not proof that every possible crash cause is eliminated. Validate on GTA SA Android 2.11.311 with SA:COOP before treating it as confirmed fixed.
