@@ -1472,6 +1472,7 @@ jobs:
           assert "kSpeechContextTarget" in lapd1_voice, "LAPD1 kill response must use a supported EMG target context"
           assert "g_pedSpeechEnableScriptSpeech" in source and "EnablePedSpeechForScriptSpeech" in source, "LAPD1 must clear the native script-speech disabled gate before CPed::Say"
           assert "IsLAPD1SpeechContextSupported" in source, "LAPD1 must only request contexts present in the verified EMG voice lookup table"
+          assert "context == kSpeechContextWander ? 80 : 1800" in voice, "CHAT context must retry quickly enough to reach its native 64-frame speech gate"
           assert "kPedSpeechScriptsDisabledOffset = 0xC2" in source, "LAPD1 diagnostics must inspect the script-speech disabled flag"
           assert "scripts_disabled=%d" in source and "all_disabled=%d" in source, "LAPD1 rejection logs must expose native speech-disable gates"
           assert "speed >= 0.15f && speed < 7.0f" in lapd1_voice, "Calm movement chatter must remain available while walking and running"
