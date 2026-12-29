@@ -1,3 +1,11 @@
+## Police AI 0.9.165: professional police NPC driving and vehicle handling
+
+- Keeps GTA's native `DRIVINGSTYLE_AVOID_CARS` style (2) so police drivers use the game's traffic-avoidance steering instead of being told to plough through traffic.
+- Raises the normal emergency response cruise target to 42 while reducing the recovery speed to 20 when a cruiser is stalled. Escort vehicles retain their existing 55 maximum speed cap.
+- Adds progressive corner-speed control for police response and escort drivers. Sharp turns are slowed earlier, and close parking or escort approaches are capped at 6 or 10 to prevent overshooting.
+- Preserves existing pedestrian and vehicle detection, road-node routing, alternate-route recovery, and stop-if-blocked behavior. This is intended to make officers drive more like trained police drivers without making them recklessly aggressive.
+- CI checks the native driving style, speed profile, cornering thresholds, and approach braking. Actual traffic behavior, steering, and collision avoidance still require in-game testing on GTA SA Android 2.11.311 with SA:COOP.
+
 ## Police AI 0.9.162: automatic emergency siren tones and SA:COOP multiplayer synchronization
 
 ### Native emergency siren tone alternation
