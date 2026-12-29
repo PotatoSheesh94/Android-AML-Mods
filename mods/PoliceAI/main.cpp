@@ -11962,8 +11962,8 @@ namespace
         // normal speech eligibility before asking the native context lookup.
         if (g_pedSpeechEnableScriptSpeech)
             g_pedSpeechEnableScriptSpeech(speechEntity);
-        const bool contextUsable = IsLAPD1SpeechContextSupported(context);
-        if (!contextUsable)
+        const bool supportedContext = IsLAPD1SpeechContextSupported(context);
+        if (!supportedContext)
         {
             WriteLog("WARN", "LAPD1 context is not present in the verified EMG/LAPD1 lookup table. context=%u audio_ped_type=%d voice_id=%d.",
                 (unsigned)context, *(int16_t*)(speechEntity + kPedSpeechAudioPedTypeOffset),
