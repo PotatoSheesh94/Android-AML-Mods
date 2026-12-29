@@ -11950,9 +11950,9 @@ namespace
         // normal speech eligibility before asking the native context lookup.
         if (g_pedSpeechEnableScriptSpeech)
             g_pedSpeechEnableScriptSpeech(speechEntity);
-        const bool contextUsable = g_pedSpeechCanSayContext
+        const bool nativeContextUsable = g_pedSpeechCanSayContext
             ? g_pedSpeechCanSayContext(speechEntity, (int16_t)context) : true;
-        if (!contextUsable)
+        if (!nativeContextUsable)
         {
             WriteLog("WARN", "LAPD1 native context is unavailable for this voice. context=%u audio_ped_type=%d voice_id=%d.",
                 (unsigned)context, *(int16_t*)(speechEntity + kPedSpeechAudioPedTypeOffset),
