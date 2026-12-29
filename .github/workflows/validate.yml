@@ -67,6 +67,8 @@ jobs:
           test -f mods/PoliceAI/include/backup_disembark_policy.h
           test -f mods/PoliceAI/include/backup_dispatch_lifecycle_policy.h
           test -f mods/PoliceAI/tests/backup_dispatch_lifecycle_policy_test.cpp
+          test -f mods/PoliceAI/include/tactical_squad_policy.h
+          test -f mods/PoliceAI/tests/tactical_squad_policy_test.cpp
           test -f mods/PoliceAI/tests/backup_disembark_policy_test.cpp
           test -f mods/PoliceAI/include/backup_request_policy.h
           test -f mods/PoliceAI/include/backup_wanted_policy.h
@@ -125,6 +127,10 @@ jobs:
             mods/PoliceAI/tests/backup_dispatch_lifecycle_policy_test.cpp \
             -o build/tests/policeai-backup-dispatch-lifecycle-test
           ./build/tests/policeai-backup-dispatch-lifecycle-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/tactical_squad_policy_test.cpp \
+            -o build/tests/policeai-tactical-squad-policy-test
+          ./build/tests/policeai-tactical-squad-policy-test
           python3 - <<'PY'
           from pathlib import Path
           source = Path("mods/PoliceAI/main.cpp").read_text()
@@ -137,6 +143,31 @@ jobs:
           assert "g_backupPendingBackup" not in dispatch, "Do not introduce duplicate pending state"
           assert "kPendingBackupDispatchTimeoutMs = 45000" in dispatch_policy
           assert "g_backupDispatchStartedAtMs = 0;" in dispatch, "Clear the dispatch timer when a pending request times out"
+          tactical = Path("mods/PoliceAI/include/tactical_squad_policy.h").read_text()
+          assert "SelectTacticalOfficerRole" in tactical
+          assert "ShouldRunDistantSquadRecoveryScan" in tactical
+          assert "ShouldRetainTemporarilyMissingOfficer" in tactical
+          assert "ShouldMarkAreaSecured" in tactical
+          assert "ShouldRequestNearbySquadReinforcement" in tactical
+          assert "ShouldReplaceMissingGroundVehicle" in tactical
+          assert "ShouldReplaceMissingAirSupport" in tactical
+          assert "SelectMilitaryFormationOffset" not in source and "SelectMilitaryFormationOffset" not in tactical, "Military soldiers must not use tactical player formations"
+          assert "Military backup officers use the same ordinary adaptive" in source, "Military backup must use ordinary adaptive follow behavior"
+          assert "IssueTacticalPositionOrder" in source
+          assert "float headingDegrees = 0.0f;" in source, "GET_CHAR_HEADING must use float storage"
+          assert "reinterpret_cast<int32_t*>(&headingDegrees)" in source, "Pass float storage through the SCM int32 output adapter"
+          assert "int32_t headingDegrees" not in source, "Do not reinterpret the float heading value as an integer"
+          assert "PlayPlayerPhoneCallAnimation(void* player)" in source, "Keep the original backup-call animation"
+          assert source.count("PlayPlayerPhoneCallAnimation(player);") == 3, "Preserve the backup-call animation for backup, air support, and Motor Division"
+          assert "Automatic nearby police reinforcement queued" in source
+          assert "Scheduling one replacement air-support helicopter" in source
+          assert "ScriptCommand(0x05D3)" in source, "Tactical positioning must use GTA coordinate movement"
+          assert "ScriptCommand(0x05F5)" not in source, "Crash-prone opcode 05F5 must not be issued by Police AI"
+          assert "PruneOfficers(now)" in source
+          assert "g_backupReplacementQueued" in source
+          assert "Ground response vehicle appears destroyed near the active scene" in source
+          assert "A matching police response is already active or queued." in source
+          assert "an injured officer needs assistance" in source
           start = source.index("bool IssueGuardedOfficerExit")
           end = source.index("void IssueBackupArrivalExitTasks", start)
           guard = source[start:end]
@@ -168,7 +199,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.138" in source
+          assert "0.9.143" in source
           arrival_start = source.index("Vec3 playerArrivalPosition = PedPosition(player)")
           arrival_end = source.index("// Dispatch only after every officer has completed native seat entry.", arrival_start)
           arrival = source[arrival_start:arrival_end]
@@ -327,7 +358,7 @@ jobs:
           grep -Fq 'a mission or cutscene uses a non-LAPD1 player ped' mods/PoliceAI/main.cpp
           grep -Fq 'Existing backup officers and vehicles are being preserved.' mods/PoliceAI/main.cpp
           grep -Fq 'if (playerContextSuspended)' mods/PoliceAI/main.cpp
-          grep -Fq 'PruneOfficers();' mods/PoliceAI/main.cpp
+          grep -Fq 'PruneOfficers(now);' mods/PoliceAI/main.cpp
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
           start = source.index("void UpdatePoliceAI(uint64_t now)")
@@ -335,7 +366,7 @@ jobs:
           update = source[start:end]
           missing = update.index("if (!player)")
           wrong_model = update.index("if (!IsLAPD1Player(player))")
-          prune = update.index("PruneOfficers();")
+          prune = update.index("PruneOfficers(now);")
           assert missing < prune, "Do not prune managed officers while the player ped is missing"
           assert wrong_model < prune, "Do not prune managed officers during a non-LAPD1 mission cutscene"
           assert "DisablePoliceAI(true)" not in update[missing:prune], "Do not delete the team during temporary player-ped transitions"
@@ -515,7 +546,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.138" in source
+          assert "0.9.143" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -580,12 +611,12 @@ jobs:
           assert "ScriptCommand(0x06AC).I(actorHandle).Out(&speedBits)" in speed_reader, "Follow gait must read the assigned player's live movement speed"
           assert "GetActorMovementSpeed(targetHandle, targetSpeed)" in follow and "SelectFollowMoveMode(targetSpeed, distance)" in follow, "Follow gait must adapt to both player speed and catch-up distance"
           assert "ScriptCommand(0x0859).I(officerHandle).I(targetHandle)" in follow, "Walking must use GTA's native walk-alongside task"
-          assert "ScriptCommand(0x05F5)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's pedestrian path network"
+          assert "ScriptCommand(0x05D3)" in follow and ".I(moveMode)" in follow, "Run and sprint catch-up must use GTA's coordinate movement task"
           assert "IsInVehicle(officer)" in follow and "IsInVehicle(target)" in follow, "Adaptive on-foot follow must not override vehicle behavior"
           assert "kPedArea" in follow, "Adaptive follow must respect interior/area boundaries"
           assert "kFollowTargetRefreshDistance" in follow and "kFollowTaskRefreshMs" in follow, "Run/sprint tasks must refresh only after meaningful target movement or task expiry"
           assert "case 0x0859" in source and "case 0x0859: return 5000" in source, "Walk-alongside tasks must be protected by the task-record guard"
-          assert "case 0x05F5: return 2200" in source, "Pedestrian path tasks must respect the task-record guard"
+          assert "case 0x05D3: return 2200" in source, "Pedestrian path tasks must respect the task-record guard"
           follow_policy = open("mods/PoliceAI/include/backup_follow_policy.h", encoding="utf-8").read()
           assert "IsFollowPathStalled" in follow_policy and "kFollowPathStallRecoveryMs" in follow_policy, "Blocked on-foot routes must trigger bounded path-task recovery"
           apply_start = source.index("void ApplyMode")
@@ -593,7 +624,7 @@ jobs:
           follow_controller = source[apply_start:apply_end]
           assert "IssueAdaptiveFollowOrder(handle, targetHandle, now)" in follow_controller, "The same adaptive gait controller must serve assigned local and remote squads"
           assert "ScriptCommand(0x05D9)" not in source, "No backup escort path should use the repeated run-to-actor task"
-          assert "ScriptCommand(0x05F5)" in follow, "Run and sprint must use GTA's path-based pedestrian movement task"
+          assert "ScriptCommand(0x05D3)" in follow, "Run and sprint must use GTA's path-based pedestrian movement task"
           assert defense_block.index("ShouldClearCollisionRetaliationTasks") < defense_block.index("ScriptCommand(0x0687).I(officerHandle).Run()")
           crash_logger = open("mods/PoliceAI/police_crash_logger.cpp", encoding="utf-8").read()
           assert "HookObjectRender" in source and "+ 0x20" in source
@@ -717,7 +748,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.138' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.143' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -1329,8 +1360,12 @@ jobs:
           prune_start = source.index("void PruneOfficers")
           prune_end = source.index("void UpdatePoliceAI", prune_start)
           prune = source[prune_start:prune_end]
-          assert "if (!ped)" in prune and "return false" in prune, "Streamed-out officers must remain registered"
-          assert "kPedHealth" in prune, "Only confirmed dead officers should be pruned"
+          assert "if (!current)" in prune and "ShouldRetainTemporarilyMissingOfficer" in prune, "Streamed-out officers must remain registered during the bounded grace period"
+          assert "kPedHealth" in prune, "Only confirmed dead officers or long-unavailable handles should be pruned"
+          assert "g_sharedPlayerRideAlongStates" in prune and "eraseAlignedPending" in prune, "Nested ride-along handles and parallel seat/timer arrays must be cleaned together"
+          assert "g_rideAlongExitIssuedHandles" in prune and "eraseAlignedTimes" in prune, "Global ride-along exit timers must stay aligned with handles"
+          assert "g_convoyRetiredVehicleHandles" in prune and "CleanupRetiredConvoyVehicles()" in prune, "Owned convoy vehicles must be retired safely when their driver disappears"
+          assert "g_taskCommandStamps" in prune and "g_tacticalPositionStates" in prune, "Delayed task and tactical references must be cleaned with removed officers"
           convoy_start = source.index("void UpdateBackupConvoy(void* player")
           convoy_end = source.index("void UpdateDismountWithPlayer", convoy_start)
           convoy = source[convoy_start:convoy_end]
@@ -1340,7 +1375,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.138" in source, "Police AI version must be 0.9.138"
+          assert "0.9.143" in source, "Police AI version must be 0.9.143"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
@@ -1449,6 +1484,9 @@ jobs:
           assert "_ZN22CPedScriptedTaskRecord16ms_scriptedTasksE" in source
           assert "ShouldSuppressDuplicateTaskCommand" in source
           assert "ShouldDeferNewTaskCommand" in source
+          assert "Final safety boundary: no Police AI scripted task may ever use" in source, "Central task dispatch must reject player peds as task subjects"
+          assert "subject == localPlayer || IsSaCoopPlayerCopy(subject)" in source, "Reject both local and mirrored SA:COOP player peds at the SCM task boundary"
+          assert "Blocked scripted task from targeting a player ped" in source, "Player-task suppression must be logged for diagnosis"
           assert "UpdateTaskRecordDiagnostics(updateNow)" in source
           assert "TrackNativeSwatRappellers(const Vec3& helicopterPosition, const Vec3& playerPosition, uint64_t now)" in source
           assert "DistanceSquared(pedPosition, helicopterPosition) > 150.0f * 150.0f" in source

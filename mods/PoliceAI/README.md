@@ -1,4 +1,14 @@
-## Police AI 0.9.138: backups pull up closer and brake gradually
+## Police AI 0.9.143: remove crash-prone 05F5 movement opcode
+
+**0.9.143:** the user's native crash log recorded `signal=11`, a null fault address, and `script_opcode=0x5F5` inside `libGame.so`. Removed every Police AI invocation and task-record dependency on opcode 05F5. Adaptive follow and tactical repositioning now use opcode 05D3, which is already used by the mod's established GoTo helper. This is a targeted crash mitigation based on the captured opcode, not proof that every possible crash cause is eliminated. Validate on GTA SA Android 2.11.311 with SA:COOP before treating it as confirmed fixed.
+
+## Police AI 0.9.143: backup officers resume movement after combat
+
+**0.9.143:** when the hostile scan finds no active attacker, eligible on-foot backup officers immediately resume their normal adaptive follow behavior during the existing 10-second threat-free security window. The quiet period remains intact, so newly appearing attackers are still detected and can retake the squad with defensive tasks. This prevents officers from standing idle after their shooting task ends while the security scan is still running. Added regression coverage for the quiet-period follow decision. In-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.143: task retries respect actual task timeouts
+
+**0.9.143:** corrected the scripted-task duplicate guard so it uses the configured opcode retry interval exactly instead of doubling it for identical commands. Passenger-entry commands can now retry at their 12-second task interval rather than being blocked for 24 seconds. Driver-entry retries use their 10-second interval, and vehicle-exit retries are no longer extended from 3 seconds to 6 seconds by the guard. Added regression tests for the exact retry boundaries. This is a source-level scheduling fix. Live in-game verification is still required on GTA SA Android 2.11.311 with SA:COOP.
 
 **0.9.138:** ground backup now arrives within about 9 m of a player on foot (14 m in a vehicle), slows down on the approach instead of stopping dead, and the exit rule no longer acts on a vehicle that is still driving. The motorcycle aims closer and dismounts within 10 m, or after being stopped nearby for 5 seconds. Not yet tested in game.
 
@@ -232,7 +242,7 @@ CI source contracts cover patrol restoration and the cruiser exit task path. Liv
 
 ## Police AI 0.9.94: intelligent on-foot squad following
 
-- Running and sprinting follow orders now use GTA's native 05F5 pedestrian path task, which routes officers through the game's pedestrian path network instead of sending them directly toward player coordinates through buildings or walls.
+- Running and sprinting follow orders use the established 05D3 coordinate movement task. The 05F5 task was removed after a user crash log captured a native SIGSEGV while executing opcode 0x05F5.
 - Officers continue to adapt their gait to the assigned player's live movement speed and catch-up distance. The path destination is refreshed when the player moves far enough or the task reaches its refresh interval, so officers can follow when the player changes direction or moves onto another street.
 - Walking retains GTA's native walk-alongside task. Both local and SA:COOP remote-player squads use the same adaptive follow controller, with the existing live-ped, health, vehicle, and interior-area checks preserved.
 - Added progress monitoring. If an officer remains more than 8 metres from the player and makes less than 1.25 metres of progress across repeated samples, the native path task is refreshed after 4.5 seconds rather than allowing the officer to remain stuck indefinitely.
