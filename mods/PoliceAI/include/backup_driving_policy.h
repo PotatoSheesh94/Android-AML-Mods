@@ -6,10 +6,18 @@
 namespace policeai
 {
     // GTA SA eCarDrivingStyle: DRIVINGSTYLE_AVOID_CARS.
-    // Lets the native driver swerve around traffic instead of ploughing through it.
+    // Lets the native driver steer around traffic instead of ploughing through it.
+    // The professional police-driver profile pairs native road routing with
+    // adaptive speed control, earlier corner braking, and obstacle checks.
     constexpr int kEmergencyDrivingStyle = 2;
-    constexpr float kEmergencyResponseCruiseSpeed = 38.0f;
-    constexpr float kEmergencyResponseRecoverySpeed = 24.0f;
+    constexpr float kEmergencyResponseCruiseSpeed = 42.0f;
+    constexpr float kEmergencyResponseRecoverySpeed = 20.0f;
+    constexpr float kPoliceDriverTightTurnSpeed = 10.0f;
+    constexpr float kPoliceDriverSharpTurnSpeed = 14.0f;
+    constexpr float kPoliceDriverMediumTurnSpeed = 20.0f;
+    constexpr float kPoliceDriverGentleTurnSpeed = 28.0f;
+    constexpr float kPoliceDriverCloseApproachSpeed = 6.0f;
+    constexpr float kPoliceDriverSlowApproachSpeed = 10.0f;
     constexpr float kEscortMaximumSpeed = 55.0f;
     constexpr uint64_t kResponseProgressSampleMs = 1500;
     constexpr uint64_t kResponseStallTimeoutMs = 7000;
@@ -106,12 +114,25 @@ namespace policeai
         return blockedMs >= kBlockedCreepAfterMs ? std::max(speed, kBlockedCreepSpeed) : speed;
     }
 
-    // Brake before a sharp turn toward a close waypoint.
+    // Professional police drivers brake before reaching a waypoint and
+    // reduce speed progressively for tighter turns. The short-distance caps
+    // prevent a fast final approach from overshooting a parking/escort target.
     inline float CornerSpeed(float speed, float angleDegrees, float distance) noexcept
     {
-        if (distance > 40.0f || distance < 6.0f) return speed;
-        if (angleDegrees > 90.0f) return std::min(speed, 12.0f);
-        if (angleDegrees > 45.0f) return std::min(speed, 20.0f);
+        if (distance <= 4.0f)
+            return std::min(speed, kPoliceDriverCloseApproachSpeed);
+        if (distance <= 8.0f)
+            return std::min(speed, kPoliceDriverSlowApproachSpeed);
+        if (distance > 40.0f)
+            return speed;
+        if (angleDegrees > 120.0f)
+            return std::min(speed, kPoliceDriverTightTurnSpeed);
+        if (angleDegrees > 90.0f)
+            return std::min(speed, kPoliceDriverSharpTurnSpeed);
+        if (angleDegrees > 60.0f)
+            return std::min(speed, kPoliceDriverMediumTurnSpeed);
+        if (angleDegrees > 35.0f)
+            return std::min(speed, kPoliceDriverGentleTurnSpeed);
         return speed;
     }
 
