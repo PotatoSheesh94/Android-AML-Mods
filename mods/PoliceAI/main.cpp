@@ -52,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.151, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.152, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -11816,12 +11816,14 @@ namespace
     constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
     constexpr size_t kPedSpeechInitializedOffset = 0xB8;
     constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA;
+    constexpr size_t kPedSpeechVoiceIdOffset = 0xBC;
     constexpr size_t kPedSpeechPlayingOffset = 0xC0;
     constexpr size_t kPedSpeechSoundIdOffset = 0xD0;
     constexpr size_t kPedSpeechBankIdOffset = 0xD2;
     constexpr size_t kPedSpeechSlotOffset = 0xD4;
     constexpr size_t kPedSpeechContextOffset = 0xDC;
-    constexpr int16_t kLAPD1AudioPedType = 223; // VOICE_EMG_LAPD1
+    constexpr int16_t kLAPD1AudioPedType = 1; // PED_TYPE_EMG, not the voice enum.
+    constexpr int16_t kLAPD1VoiceId = 13; // VOICE_EMG_LAPD1 within PED_TYPE_EMG.
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
@@ -11882,17 +11884,29 @@ namespace
             return false;
         }
 
+        // The audio entity stores a category in m_PedAudioType and a
+        // category-relative index in m_VoiceID. For model 280 these are
+        // PED_TYPE_EMG (1) and VOICE_EMG_LAPD1 (13). 223 is the global voice
+        // enum value used in peds.ide, not the audio entity's type field.
+        const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
+        const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
+        if (audioPedType != kLAPD1AudioPedType || voiceId != kLAPD1VoiceId)
+        {
+            if (!g_lapd1SpeechInitWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 native speech entity has unexpected model voice mapping. audio_ped_type=%d expected_type=%d voice_id=%d expected_voice=%d. Leaving game-owned voice data untouched.",
+                    audioPedType, (int)kLAPD1AudioPedType, voiceId, (int)kLAPD1VoiceId);
+                g_lapd1SpeechInitWarningLogged = true;
+            }
+            return false;
+        }
         if (speech[kPedSpeechPlayingOffset] && g_pedSpeechStop)
             g_pedSpeechStop(speech);
-        // Model 280's peds.ide voice is VOICE_EMG_LAPD1 (223). The SA:COOP
-        // PedSpeech hooks observe the resulting native LoadAndPlaySpeech call
-        // and send its actual bank/sound in G_PED_SPEECH to nearby players.
-        *(int16_t*)(speech + kPedSpeechAudioPedTypeOffset) = kLAPD1AudioPedType;
-        const int audioPedType = *(int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
         g_lapd1SpeechReady = true;
         g_lapd1SpeechInitWarningLogged = false;
-        WriteLog("INFO", "Native LAPD1 speech entity ready. initialized=%u audio_ped_type=%d expected_lapd1=%d coop_add_say_event=%d coop_load_play=%d.",
-            (unsigned)speech[kPedSpeechInitializedOffset], audioPedType, (int)kLAPD1AudioPedType,
+        WriteLog("INFO", "Native LAPD1 speech entity ready. initialized=%u audio_ped_type=%d voice_id=%d expected_type=%d expected_voice=%d coop_add_say_event=%d coop_load_play=%d.",
+            (unsigned)speech[kPedSpeechInitializedOffset], audioPedType, voiceId,
+            (int)kLAPD1AudioPedType, (int)kLAPD1VoiceId,
             g_pedSpeechAddSayEventSymbol ? 1 : 0, g_pedSpeechLoadAndPlaySymbol ? 1 : 0);
         return true;
 #endif
@@ -12038,10 +12052,12 @@ namespace
 #if defined(__aarch64__)
             const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
             const int audioType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
-            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_ped_type=%d expected_lapd1=%d initialized=%u playing=%u say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
+            const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
+            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_ped_type=%d voice_id=%d expected_type=%d expected_voice=%d initialized=%u playing=%u say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
                 (int)*(int16_t*)((uint8_t*)player + kPedModel), g_lapd1SpeechReady ? 1 : 0,
-                audioType, (int)kLAPD1AudioPedType, speech[kPedSpeechInitializedOffset],
-                speech[kPedSpeechPlayingOffset], g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
+                audioType, voiceId, (int)kLAPD1AudioPedType, (int)kLAPD1VoiceId,
+                speech[kPedSpeechInitializedOffset], speech[kPedSpeechPlayingOffset],
+                g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
                 talking ? 1 : 0, inVehicle ? 1 : 0, speed, nearbyCriminal,
                 g_lapd1PendingKillVoice ? 1 : 0);
 #else
