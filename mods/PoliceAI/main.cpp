@@ -52,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.161, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.162, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -301,6 +301,7 @@ namespace
     using FindPlayerVehicleFn = void* (*)(int, bool);
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
+    using VehicleUsesSirenFn = bool (*)(void*);
     using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
@@ -338,6 +339,7 @@ namespace
     FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
+    VehicleUsesSirenFn g_vehicleUsesSiren = nullptr;
     ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
@@ -415,6 +417,26 @@ namespace
     int g_lapd1DrivingWeaponPedHandle = -1;
     int g_lapd1DrivingWeaponVehicleHandle = -1;
     int g_lapd1SavedDrivingWeapon = -1;
+    // GTA's native fast/yelp siren tone is selected when CVehicle::m_HornCounter
+    // is nonzero while bSirenOrAlarm is set. SA:COOP carries that bit as F_HORN
+    // inside G_PLAYER_DRIVER, so the alternating tone is replicated automatically.
+    constexpr size_t kVehicleSirenFlagByteOffset = 0x56D;
+    constexpr size_t kVehicleHornCounterOffset = 0x6A4;
+    constexpr uint8_t kVehicleSirenFlagMask = 0x80;
+    constexpr uint32_t kPoliceAiFastSirenCounter = 1u;
+    constexpr uint64_t kServiceSirenCycleMs = 5200;
+    constexpr uint64_t kServiceSirenFastStartMs = 3000;
+    constexpr uint64_t kServiceSirenFastDurationMs = 1100;
+    constexpr int kFiretruckModel = 407;
+    constexpr int kAmbulanceModel = 416;
+    constexpr int kFbiTruckModel = 528;
+    constexpr int kLosSantosFiretruckModel = 544;
+    constexpr int kMrWhoopModel = 583;
+    int g_serviceSirenVehicleHandle = -1;
+    uint64_t g_serviceSirenStartedAtMs = 0;
+    uint64_t g_serviceSirenCycleIndex = 0;
+    bool g_serviceSirenFastPulseStartedThisCycle = false;
+    bool g_serviceSirenFastPulseInjected = false;
     void* g_lapd1WalkStylePed = nullptr;
     int g_lapd1WalkStyleHandle = -1;
     bool g_lapd1WalkStyleApplied = false;
@@ -945,10 +967,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.161", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.162", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.161 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.162 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -11497,6 +11519,125 @@ namespace
         g_lastOrderMs = now;
     }
 
+    bool IsKnownSirenVehicleModel(int model)
+    {
+        return model == kFiretruckModel || model == kAmbulanceModel ||
+            model == kFbiTruckModel || model == kLosSantosFiretruckModel ||
+            model == kPredatorModel || model == kFBIRancherModel ||
+            model == kSWATEnforcerModel || model == kPoliceMaverickModel ||
+            model == kPoliceBikeModel || model == kLAPDCruiserModel ||
+            model == kSFPDCruiserModel || model == kLVPDCruiserModel ||
+            model == kRangerVehicleModel || model == kMrWhoopModel;
+    }
+
+    void RestoreInjectedServiceSirenFastTone()
+    {
+        if (g_serviceSirenFastPulseInjected && g_serviceSirenVehicleHandle >= 0 && g_getVehicle)
+        {
+            void* vehicle = g_getVehicle(g_serviceSirenVehicleHandle);
+            if (vehicle)
+            {
+                uint32_t& hornCounter = *reinterpret_cast<uint32_t*>(
+                    (uint8_t*)vehicle + kVehicleHornCounterOffset);
+                // Never erase a real horn input that replaced our temporary marker.
+                if (hornCounter == kPoliceAiFastSirenCounter)
+                    hornCounter = 0;
+            }
+        }
+        g_serviceSirenVehicleHandle = -1;
+        g_serviceSirenStartedAtMs = 0;
+        g_serviceSirenCycleIndex = 0;
+        g_serviceSirenFastPulseStartedThisCycle = false;
+        g_serviceSirenFastPulseInjected = false;
+    }
+
+    void UpdatePlayerServiceVehicleSiren(void* player, uint64_t now)
+    {
+        if (!player || !g_getPedRef || !g_getVehicle)
+        {
+            RestoreInjectedServiceSirenFastTone();
+            return;
+        }
+        const int playerHandle = g_getPedRef(player);
+        const int vehicleHandle = playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
+        if (vehicleHandle < 0 || GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+        {
+            RestoreInjectedServiceSirenFastTone();
+            return;
+        }
+        void* vehicle = g_getVehicle(vehicleHandle);
+        if (!vehicle)
+        {
+            RestoreInjectedServiceSirenFastTone();
+            return;
+        }
+
+        const int model = *(int16_t*)((uint8_t*)vehicle + kPedModel);
+        const bool usesSiren = g_vehicleUsesSiren
+            ? g_vehicleUsesSiren(vehicle)
+            : IsKnownSirenVehicleModel(model);
+        const bool sirenOn = (((uint8_t*)vehicle)[kVehicleSirenFlagByteOffset] &
+            kVehicleSirenFlagMask) != 0;
+        // Mr. Whoop has a special native siren sound and GTA intentionally
+        // disables the short/yelp tone for this model.
+        if (!usesSiren || !sirenOn || model == kMrWhoopModel)
+        {
+            RestoreInjectedServiceSirenFastTone();
+            return;
+        }
+
+        if (g_serviceSirenVehicleHandle != vehicleHandle)
+        {
+            RestoreInjectedServiceSirenFastTone();
+            g_serviceSirenVehicleHandle = vehicleHandle;
+            g_serviceSirenStartedAtMs = now;
+            WriteLog("INFO", "Automatic native siren tone cycling started. vehicle=%d model=%d UsesSiren=%d.",
+                vehicleHandle, model, usesSiren ? 1 : 0);
+        }
+
+        const uint64_t elapsed = now - g_serviceSirenStartedAtMs;
+        const uint64_t cycleIndex = elapsed / kServiceSirenCycleMs;
+        const uint64_t phaseMs = elapsed % kServiceSirenCycleMs;
+        if (cycleIndex != g_serviceSirenCycleIndex)
+        {
+            g_serviceSirenCycleIndex = cycleIndex;
+            g_serviceSirenFastPulseStartedThisCycle = false;
+        }
+
+        uint32_t& hornCounter = *reinterpret_cast<uint32_t*>(
+            (uint8_t*)vehicle + kVehicleHornCounterOffset);
+        if (g_serviceSirenFastPulseInjected &&
+            hornCounter != kPoliceAiFastSirenCounter)
+        {
+            // The player or native game changed the counter after our pulse.
+            // Preserve that value rather than overwriting an actual horn event.
+            g_serviceSirenFastPulseInjected = false;
+        }
+
+        const bool fastToneWindow =
+            phaseMs >= kServiceSirenFastStartMs &&
+            phaseMs < kServiceSirenFastStartMs + kServiceSirenFastDurationMs;
+        if (fastToneWindow && !g_serviceSirenFastPulseStartedThisCycle)
+        {
+            g_serviceSirenFastPulseStartedThisCycle = true;
+            if (hornCounter == 0)
+            {
+                hornCounter = kPoliceAiFastSirenCounter;
+                g_serviceSirenFastPulseInjected = true;
+                WriteLog("INFO", "Native fast/yelp siren tone enabled for automatic cycle. vehicle=%d phase_ms=%llu.",
+                    vehicleHandle, (unsigned long long)phaseMs);
+            }
+        }
+        else if (!fastToneWindow && g_serviceSirenFastPulseInjected)
+        {
+            if (hornCounter == kPoliceAiFastSirenCounter)
+                hornCounter = 0;
+            g_serviceSirenFastPulseInjected = false;
+            WriteLog("INFO", "Native long/wail siren tone restored after automatic fast-tone pulse. vehicle=%d.",
+                vehicleHandle);
+        }
+    }
+
     bool IsLAPD1Player(void* player)
     {
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
@@ -11990,7 +12131,8 @@ namespace
         }
 
         g_lapd1NextVoiceAttemptMs = now + 1200;
-        WriteLog("INFO", "LAPD1 speech request accepted. context=%u returned_sound=%d audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+        WriteLog("INFO", "LAPD1 speech request accepted through native CPed::Say. SA:COOP G_PED_SPEECH bridge symbols=%d context=%u returned_sound=%d audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+            g_pedSpeechAddSayEventSymbol && g_pedSpeechLoadAndPlaySymbol ? 1 : 0,
             (unsigned)context, (int)soundId, audioPedType, playing, actualSound, actualBank, actualSlot, actualContext);
         return true;
     }
@@ -13617,6 +13759,7 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdatePlayerPoliceIdentity(player, now);
         UpdateInteriorPoliceCeasefire(player, now);
+        UpdatePlayerServiceVehicleSiren(player, now);
         UpdateLAPD1VehiclePresentation(player, now);
 
         // Wanted suppression runs every application tick before SA:COOP's
@@ -13824,6 +13967,8 @@ namespace
             g_treatAccidentTaskConstructor =
                 Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC2EP9CAccident");
 #endif
+        WriteLog(g_vehicleUsesSiren ? "INFO" : "WARN", "CVehicle::UsesSiren=%s. Emergency vehicle fallback model detection %s.",
+            g_vehicleUsesSiren ? "resolved" : "unavailable", g_vehicleUsesSiren ? "standby" : "enabled");
         WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
             g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
             g_getPed ? (size_t)((uintptr_t)g_getPed - g_gameBase) : 0,
@@ -13871,13 +14016,13 @@ namespace
         const bool coopSpeechSymbolsReady = g_pedSpeechAddSayEventSymbol && g_pedSpeechLoadAndPlaySymbol &&
             g_pedSpeechSetNextPlayTimeSymbol && g_pedSpeechSlotsSymbol && g_pedSpeechNextSlotSymbol &&
             g_pedSpeechCameraSymbol && g_pedSpeechAudioEngineSymbol && g_pedSpeechFindPlayerVehicleSymbol &&
-            g_findPlayerPed && g_getPed && g_pedSpeechStop;
+            g_pedSpeechAllDisabledSymbol && g_findPlayerPed && g_getPed && g_pedSpeechStop;
         WriteLog(coopSpeechSymbolsReady ? "INFO" : "WARN",
-            "SA:COOP Android speech bridge symbols: AddSayEvent=%d LoadAndPlaySpeech=%d SetNextPlayTime=%d slots=%d next_slot=%d camera=%d audio_engine=%d FindPlayerPed=%d FindPlayerVehicle=%d CPools_GetPed=%d StopCurrentSpeech=%d. Police AI leaves SA:COOP speech hooks and G_PED_SPEECH replication untouched.",
+            "SA:COOP Android speech bridge symbols: AddSayEvent=%d LoadAndPlaySpeech=%d SetNextPlayTime=%d slots=%d next_slot=%d all_disabled=%d camera=%d audio_engine=%d FindPlayerPed=%d FindPlayerVehicle=%d CPools_GetPed=%d StopCurrentSpeech=%d. Police AI leaves SA:COOP speech hooks and G_PED_SPEECH replication untouched.",
             g_pedSpeechAddSayEventSymbol ? 1 : 0, g_pedSpeechLoadAndPlaySymbol ? 1 : 0,
             g_pedSpeechSetNextPlayTimeSymbol ? 1 : 0, g_pedSpeechSlotsSymbol ? 1 : 0,
-            g_pedSpeechNextSlotSymbol ? 1 : 0, g_pedSpeechCameraSymbol ? 1 : 0,
-            g_pedSpeechAudioEngineSymbol ? 1 : 0, g_findPlayerPed ? 1 : 0,
+            g_pedSpeechNextSlotSymbol ? 1 : 0, g_pedSpeechAllDisabledSymbol ? 1 : 0,
+            g_pedSpeechCameraSymbol ? 1 : 0, g_pedSpeechAudioEngineSymbol ? 1 : 0, g_findPlayerPed ? 1 : 0,
             g_pedSpeechFindPlayerVehicleSymbol ? 1 : 0, g_getPed ? 1 : 0,
             g_pedSpeechStop ? 1 : 0);
         if (g_pedSetDefaultDecisionMaker)
@@ -13902,6 +14047,7 @@ namespace
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
+        g_vehicleUsesSiren = Resolve<VehicleUsesSirenFn>("_ZN8CVehicle10UsesSirenEv");
         g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
@@ -14059,8 +14205,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.161 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.161 native backend ready.");
+    logger->Info("Police AI 0.9.162 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.162 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
@@ -14076,6 +14222,7 @@ ON_MOD_UNLOAD()
         WriteLog("INFO", "Restored LAPD1 selected weapon during Police AI unload. weapon=%d.",
             g_lapd1SavedDrivingWeapon);
     }
+    RestoreInjectedServiceSirenFastTone();
     g_lapd1DrivingWeaponSuppressed = false;
     g_lapd1DrivingWeaponPedHandle = -1;
     g_lapd1DrivingWeaponVehicleHandle = -1;
