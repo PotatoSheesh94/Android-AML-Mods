@@ -52,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.160, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.161, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -411,13 +411,10 @@ namespace
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
-    void* g_lapd1IdleAnimationPed = nullptr;
-    int g_lapd1IdleAnimationHandle = -1;
-    Vec3 g_lapd1IdleLastPosition{};
-    uint64_t g_lapd1IdleLastSampleMs = 0;
-    uint64_t g_lapd1IdleStationarySinceMs = 0;
-    uint64_t g_lapd1NextIdleAnimationMs = 0;
-    uint32_t g_lapd1IdleAnimationRandom = 0x4C415044u;
+    bool g_lapd1DrivingWeaponSuppressed = false;
+    int g_lapd1DrivingWeaponPedHandle = -1;
+    int g_lapd1DrivingWeaponVehicleHandle = -1;
+    int g_lapd1SavedDrivingWeapon = -1;
     void* g_lapd1WalkStylePed = nullptr;
     int g_lapd1WalkStyleHandle = -1;
     bool g_lapd1WalkStyleApplied = false;
@@ -948,10 +945,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.160", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.161", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.160 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.161 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -11556,17 +11553,31 @@ namespace
         EnsureLAPD1WalkStyle(player, now);
         if (!player || !IsLAPD1Player(player) || !g_getPedRef)
             return;
-
         const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0)
-            return;
-
+        if (playerHandle < 0) return;
         const int currentVehicleHandle = GetPedVehicleHandle(playerHandle);
         const int currentDriverHandle = currentVehicleHandle >= 0
             ? GetVehicleDriverHandle(currentVehicleHandle) : -1;
-
-        if (currentVehicleHandle >= 0 && currentDriverHandle == playerHandle)
+        const bool isDriving = currentVehicleHandle >= 0 && currentDriverHandle == playerHandle;
+        if (isDriving)
         {
+            if (!g_lapd1DrivingWeaponSuppressed ||
+                g_lapd1DrivingWeaponPedHandle != playerHandle ||
+                g_lapd1DrivingWeaponVehicleHandle != currentVehicleHandle)
+            {
+                g_lapd1SavedDrivingWeapon = GetPedCurrentWeaponType(playerHandle);
+                g_lapd1DrivingWeaponPedHandle = playerHandle;
+                g_lapd1DrivingWeaponVehicleHandle = currentVehicleHandle;
+                g_lapd1DrivingWeaponSuppressed = true;
+                WriteLog("INFO", "LAPD1 driving weapon state saved. vehicle=%d weapon=%d.",
+                    currentVehicleHandle, g_lapd1SavedDrivingWeapon);
+            }
+            if (GetPedCurrentWeaponType(playerHandle) != 0)
+            {
+                ScriptCommand(0x01B9).I(playerHandle).I(0).Run();
+                WriteLog("INFO", "LAPD1 driver weapon temporarily set to unarmed for native steering pose. vehicle=%d.",
+                    currentVehicleHandle);
+            }
             if (g_lapd1LastDrivenVehicleHandle != currentVehicleHandle)
             {
                 g_lapd1LastDrivenVehicleHandle = currentVehicleHandle;
@@ -11575,11 +11586,22 @@ namespace
             }
             return;
         }
-
-        // If the player changed into a passenger seat in the same car, keep
-        // that car running. Only shut down the vehicle after the driver exits.
-        if (currentVehicleHandle >= 0 &&
-            currentVehicleHandle == g_lapd1LastDrivenVehicleHandle)
+        if (g_lapd1DrivingWeaponSuppressed)
+        {
+            if (g_lapd1DrivingWeaponPedHandle == playerHandle &&
+                g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46 &&
+                GetPedCurrentWeaponType(playerHandle) != g_lapd1SavedDrivingWeapon)
+            {
+                ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();
+                WriteLog("INFO", "LAPD1 restored the previously selected weapon after leaving the driver seat. weapon=%d.",
+                    g_lapd1SavedDrivingWeapon);
+            }
+            g_lapd1DrivingWeaponSuppressed = false;
+            g_lapd1DrivingWeaponPedHandle = -1;
+            g_lapd1DrivingWeaponVehicleHandle = -1;
+            g_lapd1SavedDrivingWeapon = -1;
+        }
+        if (currentVehicleHandle >= 0 && currentVehicleHandle == g_lapd1LastDrivenVehicleHandle)
         {
             g_lapd1LastDrivenVehicleHandle = -1;
         }
@@ -11590,8 +11612,7 @@ namespace
             if (vehicle)
             {
                 const int driverAfterExit = GetVehicleDriverHandle(previousVehicle);
-                if (driverAfterExit == playerHandle)
-                    return;
+                if (driverAfterExit == playerHandle) return;
                 if (driverAfterExit < 0)
                 {
                     ScriptCommand(0x0918).I(previousVehicle).I(0).Run();
@@ -11605,156 +11626,6 @@ namespace
                 }
             }
             g_lapd1LastDrivenVehicleHandle = -1;
-        }
-    }
-
-    bool PlayLAPD1PlayerIdleAnimation(void* player, int playerHandle,
-        const char* animation, int duration)
-    {
-        if (!player || playerHandle < 0 || !g_findPlayerPed ||
-            g_findPlayerPed(-1) != player || !IsLAPD1Player(player) ||
-            IsInVehicle(player) || !EnsureAnimationLoaded("COP_AMBIENT"))
-            return false;
-
-        // Use the same native TASK_PLAY_ANIM command as GTA's original
-        // police ambient tasks. The task is finite and all movement locks
-        // remain disabled so player controls and higher-priority tasks win.
-        ScriptCommand(0x0605)
-            .I(playerHandle)
-            .S(animation)
-            .S("COP_AMBIENT")
-            .F(4.0f)
-            .I(0)
-            .I(0)
-            .I(0)
-            .I(0)
-            .I(duration)
-            .Run();
-        return true;
-    }
-
-    void ResetLAPD1IdleAnimationState()
-    {
-        g_lapd1IdleAnimationPed = nullptr;
-        g_lapd1IdleAnimationHandle = -1;
-        g_lapd1IdleLastPosition = {};
-        g_lapd1IdleLastSampleMs = 0;
-        g_lapd1IdleStationarySinceMs = 0;
-        g_lapd1NextIdleAnimationMs = 0;
-    }
-
-    void UpdateLAPD1IdleAnimations(void* player, uint64_t now)
-    {
-        if (!player || !IsLAPD1Player(player) || !g_getPedRef || IsInVehicle(player))
-        {
-            ResetLAPD1IdleAnimationState();
-            return;
-        }
-
-        const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0 || *(float*)((uint8_t*)player + kPedHealth) <= 0.0f)
-        {
-            ResetLAPD1IdleAnimationState();
-            return;
-        }
-
-        const Vec3 position = PedPosition(player);
-        if (g_lapd1IdleAnimationPed != player ||
-            g_lapd1IdleAnimationHandle != playerHandle)
-        {
-            g_lapd1IdleAnimationPed = player;
-            g_lapd1IdleAnimationHandle = playerHandle;
-            g_lapd1IdleLastPosition = position;
-            g_lapd1IdleLastSampleMs = now;
-            g_lapd1IdleStationarySinceMs = now;
-            g_lapd1NextIdleAnimationMs = now + 3500;
-            return;
-        }
-
-        // Sample world position at a low rate to avoid reacting to tiny
-        // animation and physics offsets. A deliberate movement resets AFK time.
-        if (now < g_lapd1IdleLastSampleMs ||
-            now - g_lapd1IdleLastSampleMs < 450)
-            return;
-
-        const float movedDistanceSquared =
-            DistanceSquared(position, g_lapd1IdleLastPosition);
-        g_lapd1IdleLastPosition = position;
-        g_lapd1IdleLastSampleMs = now;
-
-        if (movedDistanceSquared > 0.09f)
-        {
-            g_lapd1IdleStationarySinceMs = 0;
-            g_lapd1NextIdleAnimationMs = 0;
-            return;
-        }
-
-        if (g_lapd1IdleStationarySinceMs == 0)
-        {
-            g_lapd1IdleStationarySinceMs = now;
-            g_lapd1NextIdleAnimationMs = now + 3500;
-            return;
-        }
-
-        if (now - g_lapd1IdleStationarySinceMs < 3500 ||
-            now < g_lapd1NextIdleAnimationMs)
-            return;
-
-#if defined(__aarch64__)
-        // Never replace an active fight or weapon task with an idle pose.
-        // The CPedIntelligence layout and both task accessors are verified for
-        // the exact Android 2.11.311 ARM64 target.
-        constexpr int kPedIntelligenceOffset = 0x538;
-        void* intelligence = *reinterpret_cast<void**>(
-            (uint8_t*)player + kPedIntelligenceOffset);
-        if (!intelligence || !g_pedGetTaskFighting || !g_pedGetTaskUseGun)
-        {
-            g_lapd1NextIdleAnimationMs = now + 1000;
-            return;
-        }
-        if (g_pedGetTaskFighting(intelligence) ||
-            g_pedGetTaskUseGun(intelligence))
-        {
-            g_lapd1IdleStationarySinceMs = 0;
-            g_lapd1NextIdleAnimationMs = 0;
-            return;
-        }
-#else
-        // Do not read the ARM64-only CPedIntelligence offsets on ARMv7.
-        return;
-#endif
-
-        static constexpr const char* kLAPD1IdleAnimations[] = {
-            "Coplook_loop",
-            "Coplook_nod",
-            "Coplook_shake",
-            "Coplook_think",
-            "Coplook_watch"
-        };
-        static constexpr int kLAPD1IdleAnimationDurations[] = {
-            2700, 5300, 4000, 3300, 2000
-        };
-
-        g_lapd1IdleAnimationRandom ^= g_lapd1IdleAnimationRandom << 13;
-        g_lapd1IdleAnimationRandom ^= g_lapd1IdleAnimationRandom >> 17;
-        g_lapd1IdleAnimationRandom ^= g_lapd1IdleAnimationRandom << 5;
-        const size_t choice = g_lapd1IdleAnimationRandom %
-            (sizeof(kLAPD1IdleAnimations) / sizeof(kLAPD1IdleAnimations[0]));
-        const char* animation = kLAPD1IdleAnimations[choice];
-        const int duration = kLAPD1IdleAnimationDurations[choice];
-
-        if (PlayLAPD1PlayerIdleAnimation(player, playerHandle, animation, duration))
-        {
-            const uint32_t pauseMs = 2500 + (g_lapd1IdleAnimationRandom % 3500);
-            g_lapd1NextIdleAnimationMs = now + (uint64_t)duration + pauseMs;
-            WriteLog("INFO", "LAPD1 AFK idle animation played. animation=%s duration_ms=%d stationary_ms=%llu next_delay_ms=%u.",
-                animation, duration,
-                (unsigned long long)(now - g_lapd1IdleStationarySinceMs),
-                (unsigned)pauseMs);
-        }
-        else
-        {
-            g_lapd1NextIdleAnimationMs = now + 1500;
         }
     }
 
@@ -13726,7 +13597,6 @@ namespace
         UpdatePlayerPoliceIdentity(player, now);
         UpdateInteriorPoliceCeasefire(player, now);
         UpdateLAPD1VehiclePresentation(player, now);
-        UpdateLAPD1IdleAnimations(player, now);
 
         // Wanted suppression runs every application tick before SA:COOP's
         // on-foot and in-vehicle player-state packets are serialized.
@@ -14168,8 +14038,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.160 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.160 native backend ready.");
+    logger->Info("Police AI 0.9.161 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.161 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
