@@ -1,4 +1,13 @@
-## Police AI 0.9.160: remove vehicle idle poses and add LAPD1 AFK police idles
+## Police AI 0.9.161: remove LAPD1 AFK idles and use native driving pose
+
+- Completely removes the LAPD1 AFK idle animation controller. No random on-foot police idle tasks, stationary timers, AFK animation state, or AFK update calls remain.
+- While LAPD1 is the vehicle driver, the selected weapon is temporarily switched to unarmed so GTA can use its normal driving and steering pose without the player holding a Micro SMG or another weapon.
+- The previously selected weapon is restored after the player leaves the driver seat. The weapon is never removed from inventory.
+- The weapon suppression is limited to the LAPD1 player while driving. Passenger behavior and other player models are unchanged.
+- Preserves native vehicle animation processing and the existing engine shutdown behavior after the LAPD1 driver exits.
+- CI checks that all AFK animation code is absent, driving weapon suppression and restoration are present, and both Android ABIs build successfully. In-game steering and weapon transitions still require testing on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.160: remove vehicle idle poses and add LAPD1 AFK police idles (superseded by 0.9.161)
 
 - Completely removes the custom `CAR/Sit_relaxed` and `CAR/Tap_hand` vehicle idle animation controller, its animation state, and the `CVehicle::ProcessDrivingAnims` suppression hook. GTA's original vehicle and steering animations now run without Police AI replacing or suppressing them.
 - Keeps the existing LAPD1 vehicle engine tracking and engine shutdown behavior when the player exits as the driver.
