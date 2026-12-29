@@ -875,6 +875,7 @@ jobs:
           assert 'constexpr size_t kPedSpeechInitializedOffset = 0xB8' in source, 'Use verified speech initialized field offset'
           assert 'constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA' in source, 'Use verified speech audio ped type offset'
           assert 'constexpr int16_t kLAPD1AudioPedType = 223' in source, 'Select VOICE_EMG_LAPD1 from the native emergency voice table'
+          assert '0.9.149' in source, 'Police AI version must match the LAPD1 voice-bank update'
           assert '*(int16_t*)(speech + kPedSpeechAudioPedTypeOffset) = kLAPD1AudioPedType' in source, 'Explicitly assign LAPD1 voice type to the player speech entity'
           assert 'LAPD1 speech request accepted' in source and 'LAPD1 speech request rejected' in source, 'Log native speech entity playback result'
           assert source.index('std::memcpy(previousSpeech, speech, sizeof(previousSpeech));') < source.index('g_pedSpeechStop(speech);', source.index('bool InitialiseLAPD1PlayerSpeech')), 'Preserve speech entity before stopping it'
