@@ -11562,8 +11562,7 @@ namespace
         if (isDriving)
         {
             if (!g_lapd1DrivingWeaponSuppressed ||
-                g_lapd1DrivingWeaponPedHandle != playerHandle ||
-                g_lapd1DrivingWeaponVehicleHandle != currentVehicleHandle)
+                g_lapd1DrivingWeaponPedHandle != playerHandle)
             {
                 g_lapd1SavedDrivingWeapon = GetPedCurrentWeaponType(playerHandle);
                 g_lapd1DrivingWeaponPedHandle = playerHandle;
@@ -11571,6 +11570,12 @@ namespace
                 g_lapd1DrivingWeaponSuppressed = true;
                 WriteLog("INFO", "LAPD1 driving weapon state saved. vehicle=%d weapon=%d.",
                     currentVehicleHandle, g_lapd1SavedDrivingWeapon);
+            }
+            else if (g_lapd1DrivingWeaponVehicleHandle != currentVehicleHandle)
+            {
+                // Keep the original saved weapon if a seat/vehicle transition
+                // occurs without an intervening game-thread update.
+                g_lapd1DrivingWeaponVehicleHandle = currentVehicleHandle;
             }
             if (GetPedCurrentWeaponType(playerHandle) != 0)
             {
