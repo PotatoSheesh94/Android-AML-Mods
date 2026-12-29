@@ -303,6 +303,7 @@ namespace
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
     using VehicleUsesSirenFn = bool (*)(void*);
+    using ProcessSirenAndHornFn = void (*)(void*, bool);
     using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
@@ -341,6 +342,8 @@ namespace
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
     VehicleUsesSirenFn g_vehicleUsesSiren = nullptr;
+    ProcessSirenAndHornFn g_originalProcessSirenAndHorn = nullptr;
+    bool g_serviceSirenHookInstalled = false;
     ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
@@ -434,7 +437,6 @@ namespace
     uint64_t g_serviceSirenStartedAtMs = 0;
     uint64_t g_serviceSirenCycleIndex = 0;
     bool g_serviceSirenFastPulseStartedThisCycle = false;
-    bool g_serviceSirenFastPulseInjected = false;
     void* g_lapd1WalkStylePed = nullptr;
     int g_lapd1WalkStyleHandle = -1;
     bool g_lapd1WalkStyleApplied = false;
@@ -11453,45 +11455,32 @@ namespace
             model == kRangerVehicleModel || model == kMrWhoopModel;
     }
 
-    void RestoreInjectedServiceSirenFastTone()
+    void ResetPlayerServiceSirenCycle()
     {
-        if (g_serviceSirenFastPulseInjected && g_serviceSirenVehicleHandle >= 0 && g_getVehicle)
-        {
-            void* vehicle = g_getVehicle(g_serviceSirenVehicleHandle);
-            if (vehicle)
-            {
-                uint32_t& hornCounter = *reinterpret_cast<uint32_t*>(
-                    (uint8_t*)vehicle + kVehicleHornCounterOffset);
-                // Never erase a real horn input that replaced our temporary marker.
-                if (hornCounter == kPoliceAiFastSirenCounter)
-                    hornCounter = 0;
-            }
-        }
         g_serviceSirenVehicleHandle = -1;
         g_serviceSirenStartedAtMs = 0;
         g_serviceSirenCycleIndex = 0;
         g_serviceSirenFastPulseStartedThisCycle = false;
-        g_serviceSirenFastPulseInjected = false;
     }
 
-    void UpdatePlayerServiceVehicleSiren(void* player, uint64_t now)
+    void UpdatePlayerServiceVehicleSiren(void* player, uint64_t now, bool applyFastTone)
     {
         if (!player || !g_getPedRef || !g_getVehicle)
         {
-            RestoreInjectedServiceSirenFastTone();
+            ResetPlayerServiceSirenCycle();
             return;
         }
         const int playerHandle = g_getPedRef(player);
         const int vehicleHandle = playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
         if (vehicleHandle < 0 || GetVehicleDriverHandle(vehicleHandle) != playerHandle)
         {
-            RestoreInjectedServiceSirenFastTone();
+            ResetPlayerServiceSirenCycle();
             return;
         }
         void* vehicle = g_getVehicle(vehicleHandle);
         if (!vehicle)
         {
-            RestoreInjectedServiceSirenFastTone();
+            ResetPlayerServiceSirenCycle();
             return;
         }
 
@@ -11505,17 +11494,17 @@ namespace
         // disables the short/yelp tone for this model.
         if (!usesSiren || !sirenOn || model == kMrWhoopModel)
         {
-            RestoreInjectedServiceSirenFastTone();
+            ResetPlayerServiceSirenCycle();
             return;
         }
 
         if (g_serviceSirenVehicleHandle != vehicleHandle)
         {
-            RestoreInjectedServiceSirenFastTone();
+            ResetPlayerServiceSirenCycle();
             g_serviceSirenVehicleHandle = vehicleHandle;
             g_serviceSirenStartedAtMs = now;
-            WriteLog("INFO", "Automatic native siren tone cycling started. vehicle=%d model=%d UsesSiren=%d.",
-                vehicleHandle, model, usesSiren ? 1 : 0);
+            WriteLog("INFO", "Automatic native siren tone cycling started. vehicle=%d model=%d UsesSiren=%d hook=%d.",
+                vehicleHandle, model, usesSiren ? 1 : 0, g_serviceSirenHookInstalled ? 1 : 0);
         }
 
         const uint64_t elapsed = now - g_serviceSirenStartedAtMs;
@@ -11526,35 +11515,43 @@ namespace
             g_serviceSirenFastPulseStartedThisCycle = false;
         }
 
-        uint32_t& hornCounter = *reinterpret_cast<uint32_t*>(
-            (uint8_t*)vehicle + kVehicleHornCounterOffset);
-        if (g_serviceSirenFastPulseInjected &&
-            hornCounter != kPoliceAiFastSirenCounter)
+        if (applyFastTone && sirenPhase.fastTone)
         {
-            // The player or native game changed the counter after our pulse.
-            // Preserve that value rather than overwriting an actual horn event.
-            g_serviceSirenFastPulseInjected = false;
-        }
-
-        if (sirenPhase.fastTone && !g_serviceSirenFastPulseStartedThisCycle)
-        {
-            g_serviceSirenFastPulseStartedThisCycle = true;
+            uint32_t& hornCounter = *reinterpret_cast<uint32_t*>(
+                (uint8_t*)vehicle + kVehicleHornCounterOffset);
+            // CVehicle::ProcessSirenAndHorn clears this counter every frame
+            // unless the player presses the horn. Reassert it after the native
+            // input handler so CAEVehicleAudioEntity selects its short/yelp tone.
+            // A real horn input already leaves it nonzero and is preserved.
             if (hornCounter == 0)
-            {
                 hornCounter = kPoliceAiFastSirenCounter;
-                g_serviceSirenFastPulseInjected = true;
+            if (!g_serviceSirenFastPulseStartedThisCycle)
+            {
+                g_serviceSirenFastPulseStartedThisCycle = true;
                 WriteLog("INFO", "Native fast/yelp siren tone enabled for automatic cycle. vehicle=%d phase_ms=%llu.",
                     vehicleHandle, (unsigned long long)sirenPhase.phaseMs);
             }
         }
-        else if (!sirenPhase.fastTone && g_serviceSirenFastPulseInjected)
-        {
-            if (hornCounter == kPoliceAiFastSirenCounter)
-                hornCounter = 0;
-            g_serviceSirenFastPulseInjected = false;
-            WriteLog("INFO", "Native long/wail siren tone restored after automatic fast-tone pulse. vehicle=%d.",
-                vehicleHandle);
-        }
+    }
+
+    void HookProcessSirenAndHorn(void* vehicle, bool updateHornCounter)
+    {
+        if (g_originalProcessSirenAndHorn)
+            g_originalProcessSirenAndHorn(vehicle, updateHornCounter);
+        if (g_unloading || !vehicle || !g_findPlayerPed || !g_getPedRef || !g_getVehicleRef)
+            return;
+
+        void* player = g_findPlayerPed(-1);
+        if (!player)
+            return;
+        const int playerHandle = g_getPedRef(player);
+        const int vehicleHandle = g_getVehicleRef(vehicle);
+        if (playerHandle < 0 || vehicleHandle < 0 ||
+            GetPedVehicleHandle(playerHandle) != vehicleHandle ||
+            GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+            return;
+
+        UpdatePlayerServiceVehicleSiren(player, NowMs(), true);
     }
 
     bool IsLAPD1Player(void* player)
@@ -13678,7 +13675,7 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdatePlayerPoliceIdentity(player, now);
         UpdateInteriorPoliceCeasefire(player, now);
-        UpdatePlayerServiceVehicleSiren(player, now);
+        UpdatePlayerServiceVehicleSiren(player, now, false);
         UpdateLAPD1VehiclePresentation(player, now);
 
         // Wanted suppression runs every application tick before SA:COOP's
@@ -13966,6 +13963,15 @@ namespace
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
         g_vehicleUsesSiren = Resolve<VehicleUsesSirenFn>("_ZN8CVehicle10UsesSirenEv");
+        const uintptr_t processSirenAndHornAddress = (uintptr_t)Resolve<ProcessSirenAndHornFn>(
+            "_ZN8CVehicle19ProcessSirenAndHornEb");
+        g_serviceSirenHookInstalled = processSirenAndHornAddress &&
+            aml->Hook((void*)processSirenAndHornAddress, (void*)HookProcessSirenAndHorn,
+                (void**)&g_originalProcessSirenAndHorn);
+        WriteLog(g_serviceSirenHookInstalled ? "INFO" : "WARN",
+            "Native CVehicle::ProcessSirenAndHorn post-input hook: %s. Automatic short/yelp siren alternation %s.",
+            g_serviceSirenHookInstalled ? "installed" : "unavailable",
+            g_serviceSirenHookInstalled ? "enabled" : "disabled");
         g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
@@ -14140,7 +14146,7 @@ ON_MOD_UNLOAD()
         WriteLog("INFO", "Restored LAPD1 selected weapon during Police AI unload. weapon=%d.",
             g_lapd1SavedDrivingWeapon);
     }
-    RestoreInjectedServiceSirenFastTone();
+    ResetPlayerServiceSirenCycle();
     g_lapd1DrivingWeaponSuppressed = false;
     g_lapd1DrivingWeaponPedHandle = -1;
     g_lapd1DrivingWeaponVehicleHandle = -1;
