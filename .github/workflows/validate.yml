@@ -986,7 +986,12 @@ jobs:
           idle = source[idle_start:idle_end]
           for animation in ("Coplook_loop", "Coplook_nod", "Coplook_shake", "Coplook_think", "Coplook_watch"):
               assert animation in idle, f"Random LAPD1 AFK idle pool must include native COP_AMBIENT animation {animation}"
-          assert 'PlayAnimation(playerHandle, animation, "COP_AMBIENT", false, duration)' in idle, "Play original COP_AMBIENT animations as finite native animation tasks"
+          assert "PlayLAPD1PlayerIdleAnimation(player, playerHandle, animation, duration)" in idle, "Use a player-safe native helper for LAPD1 idle tasks"
+          player_idle_start = source.index("bool PlayLAPD1PlayerIdleAnimation")
+          player_idle_end = source.index("void ResetLAPD1IdleAnimationState", player_idle_start)
+          player_idle = source[player_idle_start:player_idle_end]
+          assert 'ScriptCommand(0x0605)' in player_idle and '.S("COP_AMBIENT")' in player_idle, "Issue the original COP_AMBIENT task directly for the local player"
+          assert "g_findPlayerPed(-1) != player" in player_idle, "Only animate the actual local player ped"
           assert "movedDistanceSquared > 0.09f" in idle, "Reset AFK state when the player moves"
           assert "now - g_lapd1IdleStationarySinceMs < 3500" in idle, "Require a sustained stationary period before playing an idle"
           assert "g_pedGetTaskFighting(intelligence)" in idle and "g_pedGetTaskUseGun(intelligence)" in idle, "Never replace active combat or weapon tasks with an idle animation"
