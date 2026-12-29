@@ -52,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.155, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.156, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -943,10 +943,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.155", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.156", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.155 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.156 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -11941,10 +11941,10 @@ namespace
         // speech slots and return -1 when the native audio system cannot play.
         // Let that native result decide whether this request succeeded.
 
-        // Match ordinary native pedestrian speech. CTaskComplexWander calls
-        // CPed::Say(CTX_GLOBAL_CHAT) with the default false flags. Do not force
-        // ambient chatter through silence or make it globally audible.
-        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, false, false, false);
+        // This is the locally controlled player ped, not an ambient NPC.
+        // Explicitly bypass the ambient-silence gate so LAPD1 player lines
+        // remain audible while retaining the calm native speech contexts.
+        const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, true, true, false);
 #if defined(__aarch64__)
         const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
         const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
@@ -12145,7 +12145,7 @@ namespace
                         const float elapsed = (float)(now - g_lapd1ChaseLastSampleMs) / 1000.0f;
                         const float closingSpeed = elapsed > 0.0f ?
                             (g_lapd1ChaseLastDistance - suspectDistance) / elapsed : 0.0f;
-                        if (closingSpeed >= 0.45f)
+                        if (closingSpeed >= 0.10f)
                         {
                             if (g_lapd1ChaseClosingSamples == 0)
                                 g_lapd1ChaseStartedMs = now;
@@ -12157,8 +12157,8 @@ namespace
                             g_lapd1ChaseClosingSamples = 0;
                         }
                     }
-                    if (g_lapd1ChaseClosingSamples >= 3 && g_lapd1ChaseStartedMs &&
-                        now - g_lapd1ChaseStartedMs >= 700)
+                    if (g_lapd1ChaseClosingSamples >= 2 && g_lapd1ChaseStartedMs &&
+                        now - g_lapd1ChaseStartedMs >= 400)
                     {
                         g_lapd1ChaseActive = true;
                         g_lapd1ChaseLastActiveMs = now;
@@ -12235,17 +12235,16 @@ namespace
             return;
         }
 
-        // Native CTaskComplexWander calls CPed::Say(CTX_GLOBAL_CHAT) when its
-        // movement state is walking or slower. For emergency audio entities,
-        // context 45 resolves to EMG_CHAT. Its native repeat interval is 15s.
-        // Do not use SOLO here. It is not the context used by police wander AI.
-        // Running without a confirmed pursuit must not produce patrol chatter.
-        if (speed >= 0.25f && speed < 2.0f && now - g_lapd1LastWalkVoiceMs >= 18000)
+        // CTX_GLOBAL_CHAT maps to EMG_CHAT for model 280. Use it for normal
+        // on-foot movement, including wandering, walking and running when no
+        // confirmed suspect pursuit is active. This keeps movement chatter
+        // calm instead of incorrectly using chase or solo callouts.
+        if (speed >= 0.15f && speed < 7.0f && now - g_lapd1LastWalkVoiceMs >= 18000)
         {
             if (SayLAPD1PoliceContext(player, kSpeechContextWander))
             {
                 g_lapd1LastWalkVoiceMs = now;
-                WriteLog("INFO", "Played LAPD1 native EMG_CHAT walking chatter context. speed=%.2f suspect_nearby=%d.", speed, nearbyCriminal);
+                WriteLog("INFO", "Played LAPD1 native EMG_CHAT on-foot movement chatter. speed=%.2f suspect_nearby=%d.", speed, nearbyCriminal);
             }
         }
     }
@@ -14005,8 +14004,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.155 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.155 native backend ready.");
+    logger->Info("Police AI 0.9.156 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.156 native backend ready.");
 }
 
 ON_MOD_UNLOAD()

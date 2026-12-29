@@ -62,6 +62,11 @@ These values are semantic references for context selection, not permission to re
 - The event-to-bank mapping resolves 36000 to script bank 171, sound 0: https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Audio/AEAudioUtility.cpp
 
 
-## Persistent chase callouts (0.9.155)
+## Persistent chase callouts (0.9.156)
 
 The previous chase detector required the officer to gain distance on the same suspect on every sample. That was too strict. A suspect can slow down, turn, or briefly create distance during a continuous pursuit. Police AI now confirms the chase using the original closing-sprint samples, locks that suspect handle, and keeps the chase context active while the officer continues running after that live target. It allows a short 2.5-second pace-change grace period, but clears the chase if the target is no longer valid or the officer stops pursuing. The native lookup table gives `CTX_GLOBAL_CHASE_FOOT` a 7-second repeat interval. The mod keeps a 10-second minimum spacing and retries rejected native requests without consuming the successful-callout cooldown.
+
+
+## Player movement audibility (0.9.156)
+
+The LAPD1 player ped uses the native `CTX_GLOBAL_CHAT` context (45), which resolves to `CTX_EMG_CHAT`. The player-controlled ped now calls the native speech function with `overrideSilence=true` and `forceAudible=true`. These flags bypass ambient/player silence suppression while keeping the selected voice context calm. The same CHAT context is eligible during ordinary on-foot movement from 0.15 m/s up to 7.0 m/s, so walking, wandering, and running no longer go silent simply because the player is moving faster than a walk. Confirmed pursuits continue to use the separate `CTX_GLOBAL_CHASE_FOOT` context (43). Chase confirmation now requires two closing samples over at least 400 ms with a modest closing-speed threshold, reducing missed pursuits caused by noisy position samples. The native CHAT context repeat is 15 seconds, and the mod retries after 18 seconds.
