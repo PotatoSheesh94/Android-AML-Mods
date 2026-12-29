@@ -11941,6 +11941,9 @@ namespace
     {
         if (!player || !g_lapd1SpeechReady || !g_pedSayContext)
             return false;
+        const uint64_t now = NowMs();
+        if (now < g_lapd1NextVoiceAttemptMs)
+            return false;
 #if defined(__aarch64__)
         uint8_t* speechEntity = (uint8_t*)player + kPedSpeechOffset;
         // CPed::Say routes through AddSayEvent, whose native guard rejects all
@@ -11960,10 +11963,6 @@ namespace
             return false;
         }
 #endif
-
-        const uint64_t now = NowMs();
-        if (now < g_lapd1NextVoiceAttemptMs)
-            return false;
         // Do not gate requests on GetPedTalking(). The player speech entity can
         // retain a stale "playing" flag after a model/audio-entity transition,
         // which would suppress every later LAPD1 line indefinitely. CPed::Say
@@ -11978,6 +11977,7 @@ namespace
 #if defined(__aarch64__)
         const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
         const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
+        const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
         const int playing = speech[kPedSpeechPlayingOffset];
         const int speechDisabled = speech[kPedSpeechDisabledOffset];
         const int scriptsDisabled = speech[kPedSpeechScriptsDisabledOffset];
@@ -11989,7 +11989,7 @@ namespace
         const int actualSlot = *(const int16_t*)(speech + kPedSpeechSlotOffset);
         const int actualContext = *(const int16_t*)(speech + kPedSpeechContextOffset);
 #else
-        const int audioPedType = -1, playing = -1, speechDisabled = -1, scriptsDisabled = -1, allSpeechDisabled = -1, contextUsable = -1, wideScreen = -1, actualSound = -1, actualBank = -1, actualSlot = -1, actualContext = -1;
+        const int audioPedType = -1, voiceId = -1, playing = -1, speechDisabled = -1, scriptsDisabled = -1, allSpeechDisabled = -1, contextUsable = -1, wideScreen = -1, actualSound = -1, actualBank = -1, actualSlot = -1, actualContext = -1;
 #endif
         if (soundId < 0)
         {
@@ -11998,7 +11998,7 @@ namespace
             g_lapd1NextVoiceAttemptMs = now + 1800;
             WriteLog("WARN", "LAPD1 speech request rejected. context=%u usable=%d audio_ped_type=%d voice_id=%d playing=%d speech_disabled=%d scripts_disabled=%d all_disabled=%d widescreen=%d sound=%d bank=%d slot=%d entity_context=%d.",
                 (unsigned)context, contextUsable, audioPedType,
-                *(const int16_t*)((const uint8_t*)player + kPedSpeechOffset + kPedSpeechVoiceIdOffset),
+                voiceId,
                 playing, speechDisabled, scriptsDisabled, allSpeechDisabled, wideScreen,
                 actualSound, actualBank, actualSlot, actualContext);
             return false;
