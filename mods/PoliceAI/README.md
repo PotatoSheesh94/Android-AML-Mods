@@ -1,3 +1,12 @@
+## Police AI 0.9.166: maximum local player driving skill
+
+- The local player receives GTA San Andreas' native `STAT_DRIVING_SKILL` value of 1000 (maximum).
+- This is CJ's own land-vehicle driving skill, which improves the handling of cars and trucks through the game's existing player-driving logic.
+- Only the local player's driving skill is changed. Bike, cycling, and flying skills remain untouched.
+- The feature does not take control of the vehicle. Steering, acceleration, braking, and all driving inputs remain fully manual.
+- The value is set through native `CStats::SetStatValue` after the local player becomes available. It is a normal player stat and can be retained by the game's save system.
+- CI checks the exact stat index, maximum value, native symbol, and player-only application path.
+
 ## Police AI 0.9.165: professional police NPC driving and vehicle handling
 
 - Keeps GTA's native `DRIVINGSTYLE_AVOID_CARS` style (2) so police drivers use the game's traffic-avoidance steering instead of being told to plough through traffic.

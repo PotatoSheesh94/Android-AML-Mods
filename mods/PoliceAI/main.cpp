@@ -53,7 +53,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.165, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.166, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -307,6 +307,7 @@ namespace
     using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
     using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
+    using SetStatValueFn = void (*)(uint16_t, float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using PedSayContextFn = int16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
@@ -349,6 +350,8 @@ namespace
     bool g_serviceSirenHookInstalled = false;
     ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
+    SetStatValueFn g_setStatValue = nullptr;
+    bool g_playerDrivingSkillApplied = false;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
     PedSayScriptFn g_pedSayScript = nullptr;
@@ -13730,6 +13733,31 @@ namespace
         ClearPlayersFromLineOfFire(player);
     }
  
+    void ApplyMaxPlayerDrivingSkill(void* player)
+    {
+        constexpr uint16_t kStatDrivingSkill = 160; // STAT_DRIVING_SKILL
+        constexpr float kMaxDrivingSkill = 1000.0f;
+        if (g_playerDrivingSkillApplied || !player)
+            return;
+        if (!g_setStatValue)
+        {
+            static bool warningLogged = false;
+            if (!warningLogged)
+            {
+                WriteLog("WARN", "CStats::SetStatValue is unavailable. The local player's driving skill was not modified.");
+                warningLogged = true;
+            }
+            return;
+        }
+        // This is CJ's native land-vehicle Driving Skill stat. Maxing only this
+        // stat gives the player the game's highest normal car/truck handling
+        // skill without assigning AI driving tasks or touching other players.
+        g_setStatValue(kStatDrivingSkill, kMaxDrivingSkill);
+        g_playerDrivingSkillApplied = true;
+        WriteLog("INFO", "Local player Driving Skill set to maximum (STAT_DRIVING_SKILL=%u, value=%.0f). Manual steering, throttle, and braking remain player-controlled. Bike, cycling, and flying skills are unchanged.",
+            (unsigned)kStatDrivingSkill, kMaxDrivingSkill);
+    }
+
     bool HookApplicationTick(float deltaTime)
     {
         const bool keepRunning = g_originalApplicationTick
@@ -13744,6 +13772,8 @@ namespace
         // never execute player wanted opcodes until the native player lookup
         // confirms that slot 0 is live.
         void* wantedPlayer = g_findPlayerPed ? g_findPlayerPed(0) : nullptr;
+        if (!g_unloading && wantedPlayer)
+            ApplyMaxPlayerDrivingSkill(wantedPlayer);
         if (!g_unloading && g_processOneCommand && wantedPlayer)
         {
             // Enforce a true never-wanted state, not merely a zero minimum.
@@ -13984,6 +14014,10 @@ namespace
         {
             WriteLog("WARN", "Could not hook CPed::GetWeaponSkill. LAPD1 Colt .45 will retain the game's default animation skill.");
         }
+        g_setStatValue = Resolve<SetStatValueFn>("_ZN6CStats12SetStatValueEtf");
+        WriteLog(g_setStatValue ? "INFO" : "WARN",
+            "Native CStats::SetStatValue for local player Driving Skill: %s.",
+            g_setStatValue ? "resolved" : "unavailable");
         g_processOneCommand = Resolve<ProcessOneCommandFn>("_ZN14CRunningScript17ProcessOneCommandEv");
         g_findPlayerPed = Resolve<FindPlayerPedFn>("_Z13FindPlayerPedi");
         g_getPed = Resolve<GetPedFn>("_ZN6CPools6GetPedEi");
