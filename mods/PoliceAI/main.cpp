@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <dlfcn.h>
 #include <deque>
 #include <mutex>
 #include <limits>
@@ -51,7 +52,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.146, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.152, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -307,7 +308,6 @@ namespace
     using PedSayScriptFn = void (*)(void*, int, bool, bool, bool);
     using PedSayContextFn = int16_t (*)(void*, uint16_t, uint32_t, float, bool, bool, bool);
     using PedGetTalkingFn = bool (*)(void*);
-    using PedSpeechInitialiseFn = void (*)(void*, void*);
     using PedSpeechStopFn = void (*)(void*);
     using PedSetDefaultDecisionMakerFn = void (*)(void*);
     using PedSetCharCreatedByFn = void (*)(void*, uint8_t);
@@ -325,6 +325,7 @@ namespace
     using CreateUpgradeAtomicFn = void* (*)(void*, void*, const void*, void*, bool);
 
     uintptr_t g_gameBase = 0;
+    void* g_gameLibraryHandle = nullptr;
     uintptr_t g_pedPoolSlotAddress = 0;
     uintptr_t g_vehiclePoolSlotAddress = 0;
     uintptr_t g_scriptedTaskRecordsAddress = 0;
@@ -345,8 +346,16 @@ namespace
     PedSayScriptFn g_pedSayScript = nullptr;
     PedSayContextFn g_pedSayContext = nullptr;
     PedGetTalkingFn g_pedGetTalking = nullptr;
-    PedSpeechInitialiseFn g_pedSpeechInitialise = nullptr;
     PedSpeechStopFn g_pedSpeechStop = nullptr;
+    void* g_pedSpeechAddSayEventSymbol = nullptr;
+    void* g_pedSpeechLoadAndPlaySymbol = nullptr;
+    void* g_pedSpeechSetNextPlayTimeSymbol = nullptr;
+    void* g_pedSpeechSlotsSymbol = nullptr;
+    void* g_pedSpeechNextSlotSymbol = nullptr;
+    void* g_pedSpeechAllDisabledSymbol = nullptr;
+    void* g_pedSpeechCameraSymbol = nullptr;
+    void* g_pedSpeechAudioEngineSymbol = nullptr;
+    void* g_pedSpeechFindPlayerVehicleSymbol = nullptr;
     PedSetDefaultDecisionMakerFn g_pedSetDefaultDecisionMaker = nullptr;
     PedSetCharCreatedByFn g_pedSetCharCreatedBy = nullptr;
     PedGetTaskUseGunFn g_pedGetTaskUseGun = nullptr;
@@ -380,6 +389,7 @@ namespace
     void* g_lapd1SpeechPed = nullptr;
     bool g_lapd1SpeechReady = false;
     bool g_lapd1SpeechInitWarningLogged = false;
+    uint64_t g_lapd1SpeechInitRetryAtMs = 0;
     bool g_lapd1SpeechSampleValid = false;
     Vec3 g_lapd1SpeechLastPosition{};
     uint64_t g_lapd1SpeechLastSampleMs = 0;
@@ -926,10 +936,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.143", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.151", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.143 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.151 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -946,7 +956,12 @@ namespace
     template <typename T>
     T Resolve(const char* symbol)
     {
-        return reinterpret_cast<T>(aml->GetSym(g_gameBase, symbol));
+        uintptr_t address = aml && g_gameBase ? aml->GetSym(g_gameBase, symbol) : 0;
+        // AML's resolver remains primary. Use Android's own dynamic linker as
+        // a fallback for exported libGame.so symbols that AML did not return.
+        if (!address && g_gameLibraryHandle)
+            address = reinterpret_cast<uintptr_t>(dlsym(g_gameLibraryHandle, symbol));
+        return reinterpret_cast<T>(address);
     }
 
     class PoliceCrashContextScope
@@ -11798,65 +11813,103 @@ namespace
     constexpr uint16_t kSpeechContextSearch = 180;
     constexpr uint16_t kSpeechContextChaseFoot = 43;
     constexpr uint16_t kSpeechContextShootGeneric = 184; // CTX_GLOBAL_SHOOT_GENERIC maps to EMG_SHOOT_GENERIC
-    constexpr size_t kPedSpeechOffset = 0x294;
-    constexpr size_t kPedSpeechSize = 0x100;
-    constexpr size_t kPedSpeechInitializedOffset = 0x90;
-    constexpr size_t kPedSpeechVoiceTypeOffset = 0x92;
-    constexpr size_t kPedSpeechVoiceIdOffset = 0x94;
+    constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
+    constexpr size_t kPedSpeechInitializedOffset = 0xB8;
+    constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA;
+    constexpr size_t kPedSpeechVoiceIdOffset = 0xBC;
+    constexpr size_t kPedSpeechPlayingOffset = 0xC0;
+    constexpr size_t kPedSpeechSoundIdOffset = 0xD0;
+    constexpr size_t kPedSpeechBankIdOffset = 0xD2;
+    constexpr size_t kPedSpeechSlotOffset = 0xD4;
+    constexpr size_t kPedSpeechContextOffset = 0xDC;
+    constexpr int16_t kLAPD1AudioPedType = 1; // PED_TYPE_EMG, not the voice enum.
+    constexpr int16_t kLAPD1VoiceId = 13; // VOICE_EMG_LAPD1 within PED_TYPE_EMG.
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
         if (!player || !IsLAPD1Player(player))
             return false;
-        if (g_lapd1SpeechPed == player && g_lapd1SpeechReady)
+#if !defined(__aarch64__)
+        // The 0x340 speech-member offset is verified for the 2.11.311 ARM64
+        // build only. Do not apply that layout to ARMv7.
+        return false;
+#else
+        if (g_lapd1SpeechPed != player)
+        {
+            g_lapd1SpeechPed = player;
+            g_lapd1SpeechReady = false;
+            g_lapd1SpeechInitWarningLogged = false;
+            g_lapd1SpeechInitRetryAtMs = 0;
+            g_lapd1SpeechSampleValid = false;
+            g_lapd1SpeechLastSampleMs = 0;
+            g_lapd1LastWalkVoiceMs = 0;
+            g_lapd1LastChaseVoiceMs = 0;
+            g_lapd1LastKillVoiceMs = 0;
+            g_lapd1NextVoiceAttemptMs = 0;
+            g_lapd1LastDiagnosticMs = 0;
+            g_lapd1PendingKillVoice = false;
+            g_lapd1ReportedKillHandles.clear();
+        }
+        if (g_lapd1SpeechReady)
             return true;
 
-        g_lapd1SpeechPed = player;
-        g_lapd1SpeechReady = false;
-        g_lapd1SpeechSampleValid = false;
-        g_lapd1SpeechLastSampleMs = 0;
-        g_lapd1LastWalkVoiceMs = 0;
-        g_lapd1LastChaseVoiceMs = 0;
-        g_lapd1LastKillVoiceMs = 0;
-        g_lapd1NextVoiceAttemptMs = 0;
-        g_lapd1LastDiagnosticMs = 0;
-        g_lapd1PendingKillVoice = false;
-        g_lapd1ReportedKillHandles.clear();
+        const uint64_t now = NowMs();
+        if (now < g_lapd1SpeechInitRetryAtMs)
+            return false;
+        g_lapd1SpeechInitRetryAtMs = now + 2000;
 
-        if (!g_pedSpeechInitialise || !g_pedSpeechStop)
+        if (!g_pedSpeechStop || !g_pedSayContext)
         {
             if (!g_lapd1SpeechInitWarningLogged)
             {
-                WriteLog("WARN", "LAPD1 player voice initialization unavailable. Required native CAEPedSpeechAudioEntity symbols were not resolved.");
+                WriteLog("WARN", "LAPD1 voice setup waiting for Android CPed::Say and CAEPedSpeechAudioEntity::StopCurrentSpeech symbols.");
                 g_lapd1SpeechInitWarningLogged = true;
             }
             return false;
         }
 
-        // SA:COOP's player-model implementation uses this exact CPed layout:
-        // m_pedSpeech begins at 0x294 and occupies 0x100 bytes. Stop the old
-        // speech slot, rebuild from model 280, and restore the previous entity
-        // if the model has no initialized voice.
+        // This member is constructed by the native CPed lifecycle. The Android
+        // 2.11.311 speech initializer is not exported, so never call a guessed
+        // constructor or write into the entity until its native initialized
+        // byte confirms that the game owns a live audio entity.
         uint8_t* speech = (uint8_t*)player + kPedSpeechOffset;
-        g_pedSpeechStop(speech);
-        uint8_t previousSpeech[kPedSpeechSize]{};
-        std::memcpy(previousSpeech, speech, sizeof(previousSpeech));
-        g_pedSpeechInitialise(speech, player);
-
         const bool initialized = speech[kPedSpeechInitializedOffset] != 0;
         if (!initialized)
         {
-            std::memcpy(speech, previousSpeech, sizeof(previousSpeech));
-            WriteLog("WARN", "LAPD1 model 280 speech entity did not initialize. Previous player speech entity was preserved.");
+            if (!g_lapd1SpeechInitWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 player speech entity is not initialized by native CPed lifecycle. Android speech symbols were resolved, but no unsafe manual construction will be attempted.");
+                g_lapd1SpeechInitWarningLogged = true;
+            }
             return false;
         }
 
-        const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
-        const int voiceId = *(int16_t*)(speech + kPedSpeechVoiceIdOffset);
+        // The audio entity stores a category in m_PedAudioType and a
+        // category-relative index in m_VoiceID. For model 280 these are
+        // PED_TYPE_EMG (1) and VOICE_EMG_LAPD1 (13). 223 is the global voice
+        // enum value used in peds.ide, not the audio entity's type field.
+        const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
+        const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
+        if (audioPedType != kLAPD1AudioPedType || voiceId != kLAPD1VoiceId)
+        {
+            if (!g_lapd1SpeechInitWarningLogged)
+            {
+                WriteLog("WARN", "LAPD1 native speech entity has unexpected model voice mapping. audio_ped_type=%d expected_type=%d voice_id=%d expected_voice=%d. Leaving game-owned voice data untouched.",
+                    audioPedType, (int)kLAPD1AudioPedType, voiceId, (int)kLAPD1VoiceId);
+                g_lapd1SpeechInitWarningLogged = true;
+            }
+            return false;
+        }
+        if (speech[kPedSpeechPlayingOffset] && g_pedSpeechStop)
+            g_pedSpeechStop(speech);
         g_lapd1SpeechReady = true;
-        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_voice_type=%d speech_voice_id=%d.",
-            voiceType, voiceId);
+        g_lapd1SpeechInitWarningLogged = false;
+        WriteLog("INFO", "Native LAPD1 speech entity ready. initialized=%u audio_ped_type=%d voice_id=%d expected_type=%d expected_voice=%d coop_add_say_event=%d coop_load_play=%d.",
+            (unsigned)speech[kPedSpeechInitializedOffset], audioPedType, voiceId,
+            (int)kLAPD1AudioPedType, (int)kLAPD1VoiceId,
+            g_pedSpeechAddSayEventSymbol ? 1 : 0, g_pedSpeechLoadAndPlaySymbol ? 1 : 0);
         return true;
+#endif
     }
 
     bool SayLAPD1PoliceContext(void* player, uint16_t context)
@@ -11867,27 +11920,40 @@ namespace
         const uint64_t now = NowMs();
         if (now < g_lapd1NextVoiceAttemptMs)
             return false;
-        if (g_pedGetTalking && g_pedGetTalking(player))
-        {
-            g_lapd1NextVoiceAttemptMs = now + 900;
-            WriteLog("DEBUG", "LAPD1 speech context %u deferred because the native speech entity reports that the player is already talking.", (unsigned)context);
-            return false;
-        }
+        // Do not gate requests on GetPedTalking(). The player speech entity can
+        // retain a stale "playing" flag after a model/audio-entity transition,
+        // which would suppress every later LAPD1 line indefinitely. CPed::Say
+        // and CAEPedSpeechAudioEntity::AddSayEvent already arbitrate occupied
+        // speech slots and return -1 when the native audio system cannot play.
+        // Let that native result decide whether this request succeeded.
 
         // The working backup-request phrase uses both flags. Apply the same
         // native override-silence and force-audible behavior to LAPD1 contexts.
         const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, true, true, false);
+#if defined(__aarch64__)
+        const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
+        const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
+        const int playing = speech[kPedSpeechPlayingOffset];
+        const int actualSound = *(const int16_t*)(speech + kPedSpeechSoundIdOffset);
+        const int actualBank = *(const int16_t*)(speech + kPedSpeechBankIdOffset);
+        const int actualSlot = *(const int16_t*)(speech + kPedSpeechSlotOffset);
+        const int actualContext = *(const int16_t*)(speech + kPedSpeechContextOffset);
+#else
+        const int audioPedType = -1, playing = -1, actualSound = -1, actualBank = -1, actualSlot = -1, actualContext = -1;
+#endif
         if (soundId < 0)
         {
             // A missing/temporarily unavailable phrase must not consume the
             // 25-second patrol or 10-second pursuit cooldown.
             g_lapd1NextVoiceAttemptMs = now + 1800;
-            WriteLog("DEBUG", "LAPD1 native speech context %u did not resolve to a playable sound.", (unsigned)context);
+            WriteLog("WARN", "LAPD1 speech request rejected. context=%u audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+                (unsigned)context, audioPedType, playing, actualSound, actualBank, actualSlot, actualContext);
             return false;
         }
 
         g_lapd1NextVoiceAttemptMs = now + 1200;
-        WriteLog("DEBUG", "LAPD1 native speech context %u started with sound ID %d. override_silence=1 force_audible=1.", (unsigned)context, (int)soundId);
+        WriteLog("INFO", "LAPD1 speech request accepted. context=%u returned_sound=%d audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+            (unsigned)context, (int)soundId, audioPedType, playing, actualSound, actualBank, actualSlot, actualContext);
         return true;
     }
 
@@ -11983,14 +12049,20 @@ namespace
         const bool talking = g_pedGetTalking ? g_pedGetTalking(player) : false;
         if (now >= g_lapd1LastDiagnosticMs + 10000)
         {
+#if defined(__aarch64__)
             const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
-            const int audioType = *(const int16_t*)(speech + kPedSpeechVoiceTypeOffset);
+            const int audioType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
             const int voiceId = *(const int16_t*)(speech + kPedSpeechVoiceIdOffset);
-            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_type=%d voice_id=%d say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
+            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_ped_type=%d voice_id=%d expected_type=%d expected_voice=%d initialized=%u playing=%u say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
                 (int)*(int16_t*)((uint8_t*)player + kPedModel), g_lapd1SpeechReady ? 1 : 0,
-                audioType, voiceId, g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
+                audioType, voiceId, (int)kLAPD1AudioPedType, (int)kLAPD1VoiceId,
+                speech[kPedSpeechInitializedOffset], speech[kPedSpeechPlayingOffset],
+                g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
                 talking ? 1 : 0, inVehicle ? 1 : 0, speed, nearbyCriminal,
                 g_lapd1PendingKillVoice ? 1 : 0);
+#else
+            WriteLog("WARN", "LAPD1 native speech is disabled on ARMv7 because the speech entity layout is not verified for that ABI.");
+#endif
             g_lapd1LastDiagnosticMs = now;
         }
 
@@ -13479,6 +13551,14 @@ namespace
             return false;
         }
 
+        // Open the already-loaded Android game library so dlsym can serve as
+        // a second resolver for its exported C++ symbols. Never load a second
+        // game library instance or use addresses from another GTA version.
+        g_gameLibraryHandle = dlopen("libGame.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!g_gameLibraryHandle)
+            g_gameLibraryHandle = dlopen("libGame.so", RTLD_NOW);
+        WriteLog("INFO", "Android ELF symbol fallback: %s.",
+            g_gameLibraryHandle ? "libGame.so handle ready" : "unavailable, AML resolver only");
         return VerifyExactGameBuild();
     }
 
@@ -13489,8 +13569,20 @@ namespace
         g_pedSayScript = Resolve<PedSayScriptFn>("_ZN4CPed9SayScriptEihhh");
         g_pedSayContext = Resolve<PedSayContextFn>("_ZN4CPed3SayEtjfhhh");
         g_pedGetTalking = Resolve<PedGetTalkingFn>("_ZN4CPed13GetPedTalkingEv");
-        g_pedSpeechInitialise = Resolve<PedSpeechInitialiseFn>("_ZN23CAEPedSpeechAudioEntity10InitialiseEP8CEntity");
         g_pedSpeechStop = Resolve<PedSpeechStopFn>("_ZN23CAEPedSpeechAudioEntity17StopCurrentSpeechEv");
+        // These are the exact Android 2.11.311 symbols used by SA:COOP's
+        // PedSpeech.cpp. Do not install competing hooks. SA:COOP owns the
+        // AddSayEvent and LoadAndPlaySpeech interposition and G_PED_SPEECH
+        // network message when CPed::Say starts a real native voice line.
+        g_pedSpeechAddSayEventSymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity11AddSayEventEisjfhhh");
+        g_pedSpeechLoadAndPlaySymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity17LoadAndPlaySpeechEj");
+        g_pedSpeechSetNextPlayTimeSymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity15SetNextPlayTimeEs");
+        g_pedSpeechSlotsSymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity16s_PedSpeechSlotsE");
+        g_pedSpeechNextSlotSymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity16s_NextSpeechSlotE");
+        g_pedSpeechAllDisabledSymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity20s_bAllSpeechDisabledE");
+        g_pedSpeechCameraSymbol = Resolve<void*>("TheCamera");
+        g_pedSpeechAudioEngineSymbol = Resolve<void*>("AudioEngine");
+        g_pedSpeechFindPlayerVehicleSymbol = Resolve<void*>("_Z17FindPlayerVehicleib");
         g_pedSetDefaultDecisionMaker = Resolve<PedSetDefaultDecisionMakerFn>("_ZN4CPed26SetPedDefaultDecisionMakerEv");
         g_pedSetCharCreatedBy = Resolve<PedSetCharCreatedByFn>("_ZN4CPed16SetCharCreatedByEh");
 #if defined(__aarch64__)
@@ -13553,10 +13645,21 @@ namespace
             WriteLog("INFO", "Native CPed::SayScript resolved for original scripted ped voice playback.");
         else
             WriteLog("WARN", "Native CPed::SayScript was not found. Mission-audio fallback will be used.");
-        WriteLog(g_pedSayContext && g_pedGetTalking && g_pedSpeechInitialise && g_pedSpeechStop ? "INFO" : "WARN",
-            "LAPD1 native speech backend: Say=%d GetPedTalking=%d SpeechInitialise=%d StopCurrentSpeech=%d.",
-            g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
-            g_pedSpeechInitialise ? 1 : 0, g_pedSpeechStop ? 1 : 0);
+        WriteLog(g_pedSayContext && g_pedSpeechStop ? "INFO" : "WARN",
+            "LAPD1 native speech backend: CPed::Say=%d GetPedTalking=%d StopCurrentSpeech=%d.",
+            g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0, g_pedSpeechStop ? 1 : 0);
+        const bool coopSpeechSymbolsReady = g_pedSpeechAddSayEventSymbol && g_pedSpeechLoadAndPlaySymbol &&
+            g_pedSpeechSetNextPlayTimeSymbol && g_pedSpeechSlotsSymbol && g_pedSpeechNextSlotSymbol &&
+            g_pedSpeechCameraSymbol && g_pedSpeechAudioEngineSymbol && g_pedSpeechFindPlayerVehicleSymbol &&
+            g_findPlayerPed && g_getPed && g_pedSpeechStop;
+        WriteLog(coopSpeechSymbolsReady ? "INFO" : "WARN",
+            "SA:COOP Android speech bridge symbols: AddSayEvent=%d LoadAndPlaySpeech=%d SetNextPlayTime=%d slots=%d next_slot=%d camera=%d audio_engine=%d FindPlayerPed=%d FindPlayerVehicle=%d CPools_GetPed=%d StopCurrentSpeech=%d. Police AI leaves SA:COOP speech hooks and G_PED_SPEECH replication untouched.",
+            g_pedSpeechAddSayEventSymbol ? 1 : 0, g_pedSpeechLoadAndPlaySymbol ? 1 : 0,
+            g_pedSpeechSetNextPlayTimeSymbol ? 1 : 0, g_pedSpeechSlotsSymbol ? 1 : 0,
+            g_pedSpeechNextSlotSymbol ? 1 : 0, g_pedSpeechCameraSymbol ? 1 : 0,
+            g_pedSpeechAudioEngineSymbol ? 1 : 0, g_findPlayerPed ? 1 : 0,
+            g_pedSpeechFindPlayerVehicleSymbol ? 1 : 0, g_getPed ? 1 : 0,
+            g_pedSpeechStop ? 1 : 0);
         if (g_pedSetDefaultDecisionMaker)
             WriteLog("INFO", "Native CPed::SetPedDefaultDecisionMaker resolved for backup NPC threat awareness.");
         else
@@ -13748,7 +13851,7 @@ ON_MOD_LOAD()
     }
 
     logger->Info("Police AI 0.9.143 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.143 native backend ready.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.151 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
