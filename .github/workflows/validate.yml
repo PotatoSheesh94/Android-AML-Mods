@@ -1464,8 +1464,8 @@ jobs:
           lapd1_voice_end = source.index("void UpdateWantedLevelSwatDispatch", lapd1_voice_start)
           lapd1_voice = source[lapd1_voice_start:lapd1_voice_end]
           assert "kSpeechContextShootGeneric" in lapd1_voice, "LAPD1 kill response must use the EMG shoot-generic context"
-          assert "speed >= 0.25f" in lapd1_voice and "speed < 2.0f" in lapd1_voice, "Walking chatter must stop while running unless a genuine pursuit is confirmed"
-          assert "speed >= 2.0f" in lapd1_voice and "closingSpeed >= 0.45f" in lapd1_voice, "Foot pursuit must start from a sustained closing sprint"
+          assert "speed >= 0.15f && speed < 7.0f" in lapd1_voice, "Calm movement chatter must remain available while walking and running"
+          assert "speed >= 2.0f" in lapd1_voice and "closingSpeed >= 0.10f" in lapd1_voice, "Foot pursuit must start from a sustained closing sprint"
           assert "g_lapd1ChaseActive" in lapd1_voice and "chaseSuspectHandle" in lapd1_voice, "Confirmed foot pursuit must keep producing repeat callouts for its locked suspect"
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
