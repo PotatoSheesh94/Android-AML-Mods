@@ -11551,10 +11551,26 @@ namespace
     void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
     {
         EnsureLAPD1WalkStyle(player, now);
-        if (!player || !IsLAPD1Player(player) || !g_getPedRef)
+        if (!player || !g_getPedRef)
             return;
         const int playerHandle = g_getPedRef(player);
         if (playerHandle < 0) return;
+        if (!IsLAPD1Player(player))
+        {
+            // If the local player changes away from LAPD1 while driving,
+            // restore the saved weapon instead of leaving the new skin unarmed.
+            if (g_lapd1DrivingWeaponSuppressed &&
+                g_lapd1DrivingWeaponPedHandle == playerHandle &&
+                g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46)
+            {
+                ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();
+            }
+            g_lapd1DrivingWeaponSuppressed = false;
+            g_lapd1DrivingWeaponPedHandle = -1;
+            g_lapd1DrivingWeaponVehicleHandle = -1;
+            g_lapd1SavedDrivingWeapon = -1;
+            return;
+        }
         const int currentVehicleHandle = GetPedVehicleHandle(playerHandle);
         const int currentDriverHandle = currentVehicleHandle >= 0
             ? GetVehicleDriverHandle(currentVehicleHandle) : -1;
@@ -14051,6 +14067,19 @@ ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+    if (player && g_getPedRef && g_lapd1DrivingWeaponSuppressed &&
+        g_getPedRef(player) == g_lapd1DrivingWeaponPedHandle &&
+        g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46)
+    {
+        ScriptCommand(0x01B9).I(g_lapd1DrivingWeaponPedHandle)
+            .I(g_lapd1SavedDrivingWeapon).Run();
+        WriteLog("INFO", "Restored LAPD1 selected weapon during Police AI unload. weapon=%d.",
+            g_lapd1SavedDrivingWeapon);
+    }
+    g_lapd1DrivingWeaponSuppressed = false;
+    g_lapd1DrivingWeaponPedHandle = -1;
+    g_lapd1DrivingWeaponVehicleHandle = -1;
+    g_lapd1SavedDrivingWeapon = -1;
     g_unloading = true;
     ClearBackupOfficerBlips();
     g_enabled = false;
