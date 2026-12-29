@@ -199,7 +199,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.155" in source
+          assert "0.9.158" in source
           assert "IsCoastGuardCrewInBoat(handle)" in source, "Coast Guard boat crew must not receive on-foot follow tasks while aboard"
           assert "ScriptCommand(0x04A7).I(officerHandle).Run()" in source, "Use GTA boat occupancy state to protect Predator crew from premature dismount"
           assert "bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 1200" in source, "Motorcycle backup should dismount promptly after stopping near the player"
@@ -551,7 +551,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.155" in source
+          assert "0.9.158" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -753,16 +753,16 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.155' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.158' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
           grep -Fq 'coordinated hostile' mods/PoliceAI/main.cpp
-          grep -Fq 'kSpeechContextShootGeneric = 184' mods/PoliceAI/main.cpp
+          grep -Fq 'kSpeechContextTarget = 220' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1NextVoiceAttemptMs' mods/PoliceAI/main.cpp
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1LastDiagnosticMs' mods/PoliceAI/main.cpp
-          grep -Fq 'speed >= 0.25f' mods/PoliceAI/main.cpp
+          grep -Fq 'speed >= 0.15f && speed < 7.0f' mods/PoliceAI/main.cpp
           grep -Fq 'now - g_lapd1LastWalkVoiceMs >= 18000' mods/PoliceAI/main.cpp
           grep -Fq 'now - g_lapd1LastChaseVoiceMs >= 10000' mods/PoliceAI/main.cpp
           grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
@@ -870,24 +870,26 @@ jobs:
           assert 'IsPedTaskTargetingPed(ped, victim)' in attacker_scan, 'Active hostile targeting must be considered before damage lands'
           assert 'IsCurrentPedHandle(handle, g_getPedRef(ped))' in attacker_scan, 'Threat scans must reject stale recycled ped handles'
           voice = source[source.index('bool SayLAPD1PoliceContext'):source.index('void UpdateLAPD1Voice')]
-          assert 'g_pedSayContext(player, context, 0, 1.0f, false, false, false)' in voice, 'Ambient chatter must use native CPed::Say default flags'
+          assert 'g_pedSayContext(player, context, 0, 1.0f, true, true, false)' in voice, 'Player LAPD1 speech must bypass ambient silence and be audible'
           assert 'constexpr size_t kPedSpeechOffset = 0x340' in source, 'Use verified SA:COOP Android 2.11.311 CPed speech offset'
           assert 'constexpr size_t kPedSpeechInitializedOffset = 0xB8' in source, 'Use verified speech initialized field offset'
           assert 'constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA' in source, 'Use verified speech audio ped type offset'
           assert 'constexpr int16_t kLAPD1AudioPedType = 1' in source, 'Use PED_TYPE_EMG for the audio entity category'
-          assert '0.9.155' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
+          assert '0.9.158' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
           assert 'constexpr size_t kPedSpeechVoiceIdOffset = 0xBC' in source, 'Read the category-relative speech voice ID'
           assert 'constexpr int16_t kLAPD1VoiceId = 13' in source, 'Model 280 uses VOICE_EMG_LAPD1 index 13 inside PED_TYPE_EMG'
-          assert 'Leaving game-owned voice data untouched' in source, 'Never overwrite the native speech category or voice index'
+          assert 'g_pedSpeechInitialise(speech, player)' in source, 'Rebuild the player speech entity from the active model using the native initializer'
+          assert 'std::memcpy(speech, previousSpeech, sizeof(previousSpeech))' in source, 'Restore the prior speech entity if native initialization fails'
           assert 'LAPD1 speech request accepted' in source and 'LAPD1 speech request rejected' in source, 'Log native speech entity playback result'
           assert 'constexpr uint16_t kSpeechContextWander = 45' in source, 'Use native CTX_GLOBAL_CHAT and EMG_CHAT for police walking'
           assert 'constexpr uint16_t kSpeechContextChaseFoot = 43' in source, 'Keep chase callouts in the dedicated chase context'
           assert 'FindNearestPoliceVoiceSuspect(player, 18.0f)' in source, 'Only consider close suspects for chase voice classification'
-          assert 'speed >= 2.0f' in source and 'closingSpeed >= 0.45f' in source, 'Require sprinting and closing distance before chase voice lines'
-          assert 'g_lapd1ChaseClosingSamples >= 3' in source and 'now - g_lapd1ChaseStartedMs >= 700' in source, 'Require sustained pursuit before chase callouts'
+          assert 'speed >= 2.0f' in source and 'closingSpeed >= 0.10f' in source, 'Require a running approach toward the same suspect before chase voice lines'
+          assert 'g_lapd1ChaseClosingSamples >= 2' in source and 'now - g_lapd1ChaseStartedMs >= 400' in source, 'Confirm pursuit without requiring noisy repeated distance samples'
           assert 'g_lapd1ChaseActive = true' in source and 'g_lapd1ChaseLastActiveMs' in source, 'Latch confirmed pursuit so callouts continue while the officer tracks the same suspect'
           assert 'now - g_lapd1ChaseLastActiveMs <= 2500' in source and 'suspectValid && stillWithinGrace' in source, 'Keep chase state briefly through pace changes but clear it when the target is lost'
-          assert 'SayLAPD1PoliceContext(player, kSpeechContextWander)' in source, 'Ordinary walking must use native EMG_CHAT voice context'
+          assert 'SayLAPD1PoliceContext(player, kSpeechContextWander)' in source, 'On-foot movement must use native EMG_CHAT voice context'
+          assert 'speed >= 0.15f && speed < 7.0f' in source, 'Allow calm EMG_CHAT lines while walking and running'
           assert 'kSpeechContextSearch' not in source, 'Do not use tactical search lines for ordinary walking'
           assert 'g_pedSpeechAddSayEventSymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity11AddSayEventEisjfhhh")' in source, 'Resolve SA:COOP Android AddSayEvent symbol'
           assert 'g_pedSpeechLoadAndPlaySymbol = Resolve<void*>("_ZN23CAEPedSpeechAudioEntity17LoadAndPlaySpeechEj")' in source, 'Resolve SA:COOP Android LoadAndPlaySpeech symbol'
@@ -1410,7 +1412,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.155" in source, "Police AI version must be 0.9.155"
+          assert "0.9.158" in source, "Police AI version must be 0.9.158"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
@@ -1457,14 +1459,24 @@ jobs:
           voice = source[voice_start:voice_end]
           assert "g_lapd1NextVoiceAttemptMs" in voice, "Failed speech attempts must be retried without consuming event cooldowns"
           assert "soundId < 0" in voice, "Native voice playback failures must be diagnosed"
+          assert "PedSpeechInitialiseFn" in source, "LAPD1 player speech must use the native speech entity initializer"
+          assert '"_ZN23CAEPedSpeechAudioEntity10InitialiseEP7CEntity"' in source, "The exact Android 2.11.311 speech initializer must be resolved"
+          assert "g_pedSpeechInitialise(speech, player)" in source, "The local player's speech entity must be rebuilt from the selected model"
+          assert "uint8_t previousSpeech[0x130]" in source and "std::memcpy(speech, previousSpeech, sizeof(previousSpeech))" in source, "Failed speech initialization must restore the previous entity safely"
+          assert "audioPedType != kLAPD1AudioPedType || voiceId != kLAPD1VoiceId" in source, "The native LAPD1 voice mapping must be validated after initialization"
           assert "g_lapd1LastDiagnosticMs" in source, "LAPD1 voice runtime diagnostics must be rate-limited"
           assert "LAPD1 voice diagnostic:" in source, "LAPD1 voice diagnostics must expose runtime gate state"
           lapd1_voice_start = source.index("void UpdateLAPD1Voice")
           lapd1_voice_end = source.index("void UpdateWantedLevelSwatDispatch", lapd1_voice_start)
           lapd1_voice = source[lapd1_voice_start:lapd1_voice_end]
-          assert "kSpeechContextShootGeneric" in lapd1_voice, "LAPD1 kill response must use the EMG shoot-generic context"
-          assert "speed >= 0.25f" in lapd1_voice and "speed < 2.0f" in lapd1_voice, "Walking chatter must stop while running unless a genuine pursuit is confirmed"
-          assert "speed >= 2.0f" in lapd1_voice and "closingSpeed >= 0.45f" in lapd1_voice, "Foot pursuit must start from a sustained closing sprint"
+          assert "kSpeechContextTarget" in lapd1_voice, "LAPD1 kill response must use a supported EMG target context"
+          assert "g_pedSpeechEnableScriptSpeech" in source and "EnablePedSpeechForScriptSpeech" in source, "LAPD1 must clear the native script-speech disabled gate before CPed::Say"
+          assert "IsLAPD1SpeechContextSupported" in source, "LAPD1 must only request contexts present in the verified EMG voice lookup table"
+          assert "context == kSpeechContextWander ? 80 : 1800" in voice, "CHAT context must retry quickly enough to reach its native 64-frame speech gate"
+          assert "kPedSpeechScriptsDisabledOffset = 0xC2" in source, "LAPD1 diagnostics must inspect the script-speech disabled flag"
+          assert "scripts_disabled=%d" in source and "all_disabled=%d" in source, "LAPD1 rejection logs must expose native speech-disable gates"
+          assert "speed >= 0.15f && speed < 7.0f" in lapd1_voice, "Calm movement chatter must remain available while walking and running"
+          assert "speed >= 2.0f" in lapd1_voice and "closingSpeed >= 0.10f" in lapd1_voice, "Foot pursuit must start from a sustained closing sprint"
           assert "g_lapd1ChaseActive" in lapd1_voice and "chaseSuspectHandle" in lapd1_voice, "Confirmed foot pursuit must keep producing repeat callouts for its locked suspect"
           assert "kMp5WeaponType = 29" in source, "FBI must use GTA's MP5 weapon type"
           assert "kMp5WeaponModel = 353" in source, "FBI MP5 model ID must be declared"
