@@ -763,7 +763,7 @@ jobs:
           grep -Fq 'LAPD1 voice diagnostic:' mods/PoliceAI/main.cpp
           grep -Fq 'g_lapd1LastDiagnosticMs' mods/PoliceAI/main.cpp
           grep -Fq 'speed >= 0.25f' mods/PoliceAI/main.cpp
-          grep -Fq 'now - g_lapd1LastWalkVoiceMs >= 25000' mods/PoliceAI/main.cpp
+          grep -Fq 'now - g_lapd1LastWalkVoiceMs >= 30000' mods/PoliceAI/main.cpp
           grep -Fq 'now - g_lapd1LastChaseVoiceMs >= 10000' mods/PoliceAI/main.cpp
           grep -Fq 'IsUsableAlternateResponseNode' mods/PoliceAI/include/backup_driving_policy.h
           grep -Fq 'IsUsableAlternateResponseNode(30.0f * 30.0f, 10.0f * 10.0f)' mods/PoliceAI/tests/ride_along_timing_test.cpp
