@@ -971,7 +971,7 @@ jobs:
           assert "now + 500" in walk_style, "PED animation block load check must be throttled"
 
           vehicle_start = source.index("void UpdateLAPD1VehiclePresentation")
-          vehicle_end = source.index("bool PlayLAPD1PlayerIdleAnimation", vehicle_start)
+          vehicle_end = source.index("void HookObjectRender", vehicle_start)
           vehicle = source[vehicle_start:vehicle_end]
           assert "g_lapd1LastDrivenVehicleHandle" in vehicle, "Preserve LAPD1 vehicle engine state tracking"
           assert "ScriptCommand(0x0918).I(previousVehicle).I(0).Run();" in vehicle, "Keep engine shutdown after the LAPD1 driver exits"
