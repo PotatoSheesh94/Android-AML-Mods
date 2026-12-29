@@ -1,3 +1,43 @@
+## Police AI 0.9.162: automatic emergency siren tones and SA:COOP multiplayer synchronization
+
+### Native emergency siren tone alternation
+- When the local player drives a GTA service vehicle that supports a siren and turns the siren on, Police AI now alternates the game's own long/wail and short/yelp siren sounds.
+- The native long tone plays first. The native short/yelp tone is selected for 1.1 seconds in each 5.2-second cycle, then the long tone resumes.
+- This uses GTA's native `CVehicle::UsesSiren`, siren flag, vehicle horn counter, and `CAEVehicleAudioEntity` sound selection. It does not inject a replacement siren recording.
+- Police AI hooks `CVehicle::ProcessSirenAndHorn` after GTA's per-frame input handling. GTA normally clears the horn counter each frame when the player is not pressing the horn, so the hook reasserts the counter only during the scheduled short-tone window. It preserves an actual horn input and lets the native audio entity switch back to the long tone automatically.
+- Mr. Whoop is excluded from the fast/yelp tone because GTA's native audio logic excludes that model.
+- The temporary horn-counter marker is cleared when the siren is switched off, the driver leaves, the vehicle changes, or Police AI unloads. A real horn input that replaces the marker is preserved.
+
+### SA:COOP synchronization contract
+- Target integration reference: [Karimov-Akbar/sa-coop-android](https://github.com/Karimov-Akbar/sa-coop-android) at pinned source revision [`4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8`](https://github.com/Karimov-Akbar/sa-coop-android/commit/4e87dc95b931b6565596f6d3d9c540f29d1f83a419d8f04d9672cd93acf51cd8).
+- **Player voice quotes:** Police AI uses native `CPed::Say` and `CPed::SayScript`. SA:COOP hooks `CAEPedSpeechAudioEntity::AddSayEvent` and `LoadAndPlaySpeech`, then sends the actual speech bank, sound ID, context, volume, and playback data through `G_PED_SPEECH`. This covers LAPD1 patrol, search, chase, and kill quotes, plus the backup request line.
+- The old mission-audio fallback for the backup request has been removed. It could play only on the local client and bypass `G_PED_SPEECH`. If the native `CPed::SayScript` entry point is unavailable, the mod logs a warning and skips that line instead of playing unsynchronized audio.
+- **Emergency siren tones:** SA:COOP's `G_PLAYER_DRIVER` packet includes vehicle state. Its `F_SIREN` flag carries the siren state and `F_HORN` carries the nonzero horn-counter state. The native game interprets that counter as the short/yelp siren tone while the siren flag is active, so the tone alternation is sent to other players through the existing protocol without changing SA:COOP's packet format.
+- **Backup officers and vehicles:** SA:COOP's native pool scan announces locally created peds with `G_PED_CREATE` and mirrors their position, movement, animation, weapon, and aim state with `G_PED_SYNC`. Player-owned vehicles are mirrored through the vehicle state packets and `G_PLAYER_DRIVER`. Police AI keeps its game-thread update inside the original application tick so newly spawned backup entities are available to SA:COOP's scan in the same frame.
+- AI decisions and task execution remain on the owning player's game. SA:COOP synchronizes the visible results and state of those NPCs rather than sending the internal GTA task objects as network tasks.
+- The native siren reference is pinned to [gta-reversed](https://github.com/gta-reversed/gta-reversed/tree/7beed6d04dc4a113dcce06e096c1d432882896de), which documents the long and short siren samples and the horn-counter selection rule. The new CI contract test downloads the pinned SA:COOP and GTA reference sources and checks the speech, ped, vehicle, siren, and driver packet paths. A separate native siren-cycle unit test checks the exact tone boundaries.
+
+Live confirmation still requires two players in SA:COOP on GTA SA Android 2.11.311. Test that both clients hear each LAPD1 quote, see and hear backup officers and vehicles, hear the long siren tone, hear the short/yelp switch, and hear it return to the long tone.
+
+## Police AI 0.9.161: remove LAPD1 AFK idles and use native driving pose
+
+- Completely removes the LAPD1 AFK idle animation controller. No random on-foot police idle tasks, stationary timers, AFK animation state, or AFK update calls remain.
+- While LAPD1 is the vehicle driver, the selected weapon is temporarily switched to unarmed so GTA can use its normal driving and steering pose without the player holding a Micro SMG or another weapon.
+- The previously selected weapon is restored after the player leaves the driver seat. The weapon is never removed from inventory.
+- The weapon suppression is limited to the LAPD1 player while driving. Passenger behavior and other player models are unchanged.
+- Preserves native vehicle animation processing and the existing engine shutdown behavior after the LAPD1 driver exits.
+- CI checks that all AFK animation code is absent, driving weapon suppression and restoration are present, and both Android ABIs build successfully. In-game steering and weapon transitions still require testing on GTA SA Android 2.11.311 with SA:COOP.
+
+## Police AI 0.9.160: remove vehicle idle poses and add LAPD1 AFK police idles (superseded by 0.9.161)
+
+- Completely removes the custom `CAR/Sit_relaxed` and `CAR/Tap_hand` vehicle idle animation controller, its animation state, and the `CVehicle::ProcessDrivingAnims` suppression hook. GTA's original vehicle and steering animations now run without Police AI replacing or suppressing them.
+- Keeps the existing LAPD1 vehicle engine tracking and engine shutdown behavior when the player exits as the driver.
+- Adds a separate on-foot AFK controller for LAPD1 model 280. After 3.5 seconds without meaningful movement, it randomly plays one of five original `COP_AMBIENT` animations: `Coplook_loop`, `Coplook_nod`, `Coplook_shake`, `Coplook_think`, or `Coplook_watch`.
+- Each idle animation is a finite native GTA animation task. The controller waits a randomized interval before choosing another, and resets its stationary timer as soon as the player moves.
+- The controller does not play while the player is in a vehicle, dead, fighting, or using a gun task. It does not clear the player's task queue to stop an idle animation. GTA's movement and higher-priority tasks can take over naturally.
+- The task-layout safety check is enabled only on the verified Android 2.11.311 ARM64 target. The ARMv7 build remains compatible but does not issue these player idle tasks.
+- CI checks removal of the vehicle animation hook and poses, the native police animation pool, stationary detection, combat-task protection, and both Android builds. Live animation transitions still require in-game verification with SA:COOP.
+
 ## Police AI 0.9.143: remove crash-prone 05F5 movement opcode
 
 **0.9.143:** the user's native crash log recorded `signal=11`, a null fault address, and `script_opcode=0x5F5` inside `libGame.so`. Removed every Police AI invocation and task-record dependency on opcode 05F5. Adaptive follow and tactical repositioning now use opcode 05D3, which is already used by the mod's established GoTo helper. This is a targeted crash mitigation based on the captured opcode, not proof that every possible crash cause is eliminated. Validate on GTA SA Android 2.11.311 with SA:COOP before treating it as confirmed fixed.

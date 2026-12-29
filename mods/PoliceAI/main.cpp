@@ -34,6 +34,7 @@
 #include "include/npc_revive_ownership_policy.h"
 #include "include/player_police_identity_policy.h"
 #include "include/tactical_squad_policy.h"
+#include "include/service_siren_policy.h"
 
 #include <jni.h>
 #include <mod/amlmod.h>
@@ -52,7 +53,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.159, PotatoSheesh)
+MYMOD(net.potatosheesh.policeai, Police AI, 0.9.162, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -301,7 +302,8 @@ namespace
     using FindPlayerVehicleFn = void* (*)(int, bool);
     using GetVehicleRefFn = int (*)(void*);
     using GetVehicleFn = void* (*)(int);
-    using ProcessDrivingAnimsFn = void (*)(void*, void*, uint8_t);
+    using VehicleUsesSirenFn = bool (*)(void*);
+    using ProcessSirenAndHornFn = void (*)(void*, bool);
     using ReApplyMoveAnimsFn = void (*)(void*);
     using ApplicationTickFn = bool (*)(float);
     using GetPedWeaponSkillFn = int8_t (*)(void*, int);
@@ -339,9 +341,10 @@ namespace
     FindPlayerVehicleFn g_findPlayerVehicle = nullptr;
     GetVehicleRefFn g_getVehicleRef = nullptr;
     GetVehicleFn g_getVehicle = nullptr;
-    ProcessDrivingAnimsFn g_processDrivingAnims = nullptr;
+    VehicleUsesSirenFn g_vehicleUsesSiren = nullptr;
+    ProcessSirenAndHornFn g_originalProcessSirenAndHorn = nullptr;
+    bool g_serviceSirenHookInstalled = false;
     ReApplyMoveAnimsFn g_reApplyMoveAnims = nullptr;
-    ProcessDrivingAnimsFn g_originalProcessDrivingAnims = nullptr;
     ApplicationTickFn g_originalApplicationTick = nullptr;
     GetPedWeaponSkillFn g_getPedWeaponSkill = nullptr;
     GetPedWeaponSkillFn g_originalGetPedWeaponSkill = nullptr;
@@ -414,11 +417,26 @@ namespace
     bool g_lapd1PendingKillVoice = false;
     std::vector<int> g_lapd1ReportedKillHandles;
     int g_lapd1LastDrivenVehicleHandle = -1;
-    uint64_t g_lapd1NextVehicleIdleAnimationMs = 0;
-    uint64_t g_lapd1NextVehicleAnimationLoadCheckMs = 0;
-    bool g_lapd1VehicleIdlePoseActive = false;
-    bool g_lapd1VehicleIdleTaskIssued = false;
-    uint32_t g_lapd1VehicleIdleRandom = 0x4C415044u;
+    bool g_lapd1DrivingWeaponSuppressed = false;
+    int g_lapd1DrivingWeaponPedHandle = -1;
+    int g_lapd1DrivingWeaponVehicleHandle = -1;
+    int g_lapd1SavedDrivingWeapon = -1;
+    // GTA's native fast/yelp siren tone is selected when CVehicle::m_HornCounter
+    // is nonzero while bSirenOrAlarm is set. SA:COOP carries that bit as F_HORN
+    // inside G_PLAYER_DRIVER, so the alternating tone is replicated automatically.
+    constexpr size_t kVehicleSirenFlagByteOffset = 0x56D;
+    constexpr size_t kVehicleHornCounterOffset = 0x6A4;
+    constexpr uint8_t kVehicleSirenFlagMask = 0x80;
+    constexpr uint32_t kPoliceAiFastSirenCounter = 1u;
+    constexpr int kFiretruckModel = 407;
+    constexpr int kAmbulanceModel = 416;
+    constexpr int kFbiTruckModel = 528;
+    constexpr int kLosSantosFiretruckModel = 544;
+    constexpr int kMrWhoopModel = 583;
+    int g_serviceSirenVehicleHandle = -1;
+    uint64_t g_serviceSirenStartedAtMs = 0;
+    uint64_t g_serviceSirenCycleIndex = 0;
+    bool g_serviceSirenFastPulseStartedThisCycle = false;
     void* g_lapd1WalkStylePed = nullptr;
     int g_lapd1WalkStyleHandle = -1;
     bool g_lapd1WalkStyleApplied = false;
@@ -557,11 +575,6 @@ namespace
     bool g_lapd1LoadoutWarningLogged = false;
     int g_pendingBackup = 0;
     uint64_t g_backupDispatchStartedAtMs = 0;
-    int g_backupVoiceSlot = -1;
-    int g_backupVoicePhase = 0; // 0 idle, 1 waiting for load, 2 playing
-    uint64_t g_backupVoiceRequestedAtMs = 0;
-    uint64_t g_backupVoiceLoadAtMs = 0;
-    uint64_t g_backupVoicePlayAtMs = 0;
     int g_backupVehicleHandle = -1;
     uint64_t g_backupVehicleMissingSinceMs = 0;
     Vec3 g_backupLastKnownVehiclePosition{};
@@ -949,10 +962,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.159", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.162", kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.159 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI 0.9.162 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
     }
 
     void CloseLogFile()
@@ -10639,91 +10652,21 @@ namespace
 
     void RequestBackupVoiceLine(void* player)
     {
-        if (player && g_pedSayScript)
-        {
-            // AE_SCRIPT_SLOT_SOLO_AA (36000) maps to SCRIPT Bank_171, sound 0:
-            // the original "Officer in need of backup" line.
-            g_pedSayScript(player, 36000, true, true, false);
-            WriteLog("INFO", "Issued native CPed::SayScript for AE_SCRIPT_SLOT_SOLO_AA (Bank_171, sound 0).");
+        if (!player)
             return;
-        }
-
         if (!g_pedSayScript)
-            WriteLog("WARN", "Native CPed::SayScript symbol unavailable. Falling back to mission-audio slot playback.");
-
-        if (g_backupVoicePhase != 0)
-            return;
-
-        g_backupVoicePhase = 1;
-        g_backupVoiceSlot = -1;
-        g_backupVoiceRequestedAtMs = NowMs();
-        g_backupVoiceLoadAtMs = 0;
-        g_backupVoicePlayAtMs = 0;
-        WriteLog("INFO", "Queued original GTA SA 'Officer in need of backup' mission audio (ID 36000).");
-    }
-
-    void UpdateBackupVoiceLine(uint64_t now)
-    {
-        if (g_backupVoicePhase == 0)
-            return;
-
-        // Mission-audio slots 1 through 4 are used by the original game's scripts.
-        // Never clear or replace a slot that already contains another script's audio.
-        if (g_backupVoiceSlot < 0)
         {
-            if (now - g_backupVoiceRequestedAtMs > 12000)
-            {
-                WriteLog("WARN", "Backup voice line skipped because all native mission-audio slots remained occupied.");
-                g_backupVoicePhase = 0;
-                return;
-            }
-
-            for (int slot = 1; slot <= 4; ++slot)
-            {
-                if (ScriptCommand(0x03D0).I(slot).Run())
-                    continue;
-
-                g_backupVoiceSlot = slot;
-                // LOAD_MISSION_AUDIO takes slot first, then the global audio ID.
-                ScriptCommand(0x03CF).I(slot).I(36000).Run();
-                g_backupVoiceLoadAtMs = now;
-                WriteLog("INFO", "Requested native backup voice audio ID 36000 in available mission-audio slot %d.", slot);
-                return;
-            }
+            // Do not fall back to mission-audio opcodes here. Those play only
+            // on this client and bypass SA:COOP's G_PED_SPEECH event.
+            WriteLog("WARN", "Skipped the backup request voice line because native CPed::SayScript is unavailable. Local-only mission-audio fallback is disabled to preserve multiplayer voice synchronization.");
             return;
         }
 
-        if (g_backupVoicePhase == 1)
-        {
-            if (ScriptCommand(0x03D0).I(g_backupVoiceSlot).Run())
-            {
-                ScriptCommand(0x03D1).I(g_backupVoiceSlot).Run();
-                g_backupVoicePhase = 2;
-                g_backupVoicePlayAtMs = now;
-                WriteLog("INFO", "Playing original GTA SA 'Officer in need of backup' voice line.");
-                return;
-            }
-
-            if (now - g_backupVoiceLoadAtMs > 8000)
-            {
-                // We only unload the slot reserved by this request.
-                ScriptCommand(0x040D).I(g_backupVoiceSlot).Run();
-                WriteLog("WARN", "Native backup voice audio did not finish loading. Released reserved slot %d.", g_backupVoiceSlot);
-                g_backupVoiceSlot = -1;
-                g_backupVoicePhase = 0;
-            }
-            return;
-        }
-
-        if (g_backupVoicePhase == 2 &&
-            (ScriptCommand(0x03D2).I(g_backupVoiceSlot).Run() ||
-             now - g_backupVoicePlayAtMs > 10000))
-        {
-            ScriptCommand(0x040D).I(g_backupVoiceSlot).Run();
-            WriteLog("INFO", "Finished and released native backup voice audio slot %d.", g_backupVoiceSlot);
-            g_backupVoiceSlot = -1;
-            g_backupVoicePhase = 0;
-        }
+        // AE_SCRIPT_SLOT_SOLO_AA (36000) maps to SCRIPT Bank_171, sound 0.
+        // CPed::SayScript enters CAEPedSpeechAudioEntity::LoadAndPlaySpeech,
+        // which SA:COOP hooks to broadcast the exact bank and sound to peers.
+        g_pedSayScript(player, 36000, true, true, false);
+        WriteLog("INFO", "Issued native CPed::SayScript for AE_SCRIPT_SLOT_SOLO_AA (Bank_171, sound 0) through the SA:COOP-compatible speech path.");
     }
 
     bool PlayAnimation(int handle, const char* animation, const char* block, bool loop, int duration)
@@ -11501,6 +11444,116 @@ namespace
         g_lastOrderMs = now;
     }
 
+    bool IsKnownSirenVehicleModel(int model)
+    {
+        return model == kFiretruckModel || model == kAmbulanceModel ||
+            model == kFbiTruckModel || model == kLosSantosFiretruckModel ||
+            model == kPredatorModel || model == kFBIRancherModel ||
+            model == kSWATEnforcerModel || model == kPoliceMaverickModel ||
+            model == kPoliceBikeModel || model == kLAPDCruiserModel ||
+            model == kSFPDCruiserModel || model == kLVPDCruiserModel ||
+            model == kRangerVehicleModel || model == kMrWhoopModel;
+    }
+
+    void ResetPlayerServiceSirenCycle()
+    {
+        g_serviceSirenVehicleHandle = -1;
+        g_serviceSirenStartedAtMs = 0;
+        g_serviceSirenCycleIndex = 0;
+        g_serviceSirenFastPulseStartedThisCycle = false;
+    }
+
+    void UpdatePlayerServiceVehicleSiren(void* player, uint64_t now, bool applyFastTone)
+    {
+        if (!player || !g_getPedRef || !g_getVehicle)
+        {
+            ResetPlayerServiceSirenCycle();
+            return;
+        }
+        const int playerHandle = g_getPedRef(player);
+        const int vehicleHandle = playerHandle >= 0 ? GetPedVehicleHandle(playerHandle) : -1;
+        if (vehicleHandle < 0 || GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+        {
+            ResetPlayerServiceSirenCycle();
+            return;
+        }
+        void* vehicle = g_getVehicle(vehicleHandle);
+        if (!vehicle)
+        {
+            ResetPlayerServiceSirenCycle();
+            return;
+        }
+
+        const int model = *(int16_t*)((uint8_t*)vehicle + kPedModel);
+        const bool usesSiren = g_vehicleUsesSiren
+            ? g_vehicleUsesSiren(vehicle)
+            : IsKnownSirenVehicleModel(model);
+        const bool sirenOn = (((uint8_t*)vehicle)[kVehicleSirenFlagByteOffset] &
+            kVehicleSirenFlagMask) != 0;
+        // Mr. Whoop has a special native siren sound and GTA intentionally
+        // disables the short/yelp tone for this model.
+        if (!usesSiren || !sirenOn || model == kMrWhoopModel)
+        {
+            ResetPlayerServiceSirenCycle();
+            return;
+        }
+
+        if (g_serviceSirenVehicleHandle != vehicleHandle)
+        {
+            ResetPlayerServiceSirenCycle();
+            g_serviceSirenVehicleHandle = vehicleHandle;
+            g_serviceSirenStartedAtMs = now;
+            WriteLog("INFO", "Automatic native siren tone cycling started. vehicle=%d model=%d UsesSiren=%d hook=%d.",
+                vehicleHandle, model, usesSiren ? 1 : 0, g_serviceSirenHookInstalled ? 1 : 0);
+        }
+
+        const uint64_t elapsed = now - g_serviceSirenStartedAtMs;
+        const policeai::ServiceSirenPhase sirenPhase = policeai::GetServiceSirenPhase(elapsed);
+        if (sirenPhase.cycleIndex != g_serviceSirenCycleIndex)
+        {
+            g_serviceSirenCycleIndex = sirenPhase.cycleIndex;
+            g_serviceSirenFastPulseStartedThisCycle = false;
+        }
+
+        if (applyFastTone && sirenPhase.fastTone)
+        {
+            uint32_t& hornCounter = *reinterpret_cast<uint32_t*>(
+                (uint8_t*)vehicle + kVehicleHornCounterOffset);
+            // CVehicle::ProcessSirenAndHorn clears this counter every frame
+            // unless the player presses the horn. Reassert it after the native
+            // input handler so CAEVehicleAudioEntity selects its short/yelp tone.
+            // A real horn input already leaves it nonzero and is preserved.
+            if (hornCounter == 0)
+                hornCounter = kPoliceAiFastSirenCounter;
+            if (!g_serviceSirenFastPulseStartedThisCycle)
+            {
+                g_serviceSirenFastPulseStartedThisCycle = true;
+                WriteLog("INFO", "Native fast/yelp siren tone enabled for automatic cycle. vehicle=%d phase_ms=%llu.",
+                    vehicleHandle, (unsigned long long)sirenPhase.phaseMs);
+            }
+        }
+    }
+
+    void HookProcessSirenAndHorn(void* vehicle, bool updateHornCounter)
+    {
+        if (g_originalProcessSirenAndHorn)
+            g_originalProcessSirenAndHorn(vehicle, updateHornCounter);
+        if (g_unloading || !vehicle || !g_findPlayerPed || !g_getPedRef || !g_getVehicleRef)
+            return;
+
+        void* player = g_findPlayerPed(-1);
+        if (!player)
+            return;
+        const int playerHandle = g_getPedRef(player);
+        const int vehicleHandle = g_getVehicleRef(vehicle);
+        if (playerHandle < 0 || vehicleHandle < 0 ||
+            GetPedVehicleHandle(playerHandle) != vehicleHandle ||
+            GetVehicleDriverHandle(vehicleHandle) != playerHandle)
+            return;
+
+        UpdatePlayerServiceVehicleSiren(player, NowMs(), true);
+    }
+
     bool IsLAPD1Player(void* player)
     {
         return player && *(int16_t*)((uint8_t*)player + kPedModel) == kLAPD1Model;
@@ -11552,118 +11605,81 @@ namespace
         g_lapd1NextWalkStyleCheckMs = 0;
     }
 
-    bool EnsureLAPD1VehicleAnimationLoaded(const char* block, uint64_t now)
-    {
-        if (now < g_lapd1NextVehicleAnimationLoadCheckMs)
-            return false;
-        if (EnsureAnimationLoaded(block))
-        {
-            g_lapd1NextVehicleAnimationLoadCheckMs = 0;
-            return true;
-        }
-        g_lapd1NextVehicleAnimationLoadCheckMs = now + 1000;
-        return false;
-    }
-
     void UpdateLAPD1VehiclePresentation(void* player, uint64_t now)
     {
         EnsureLAPD1WalkStyle(player, now);
-        if (!player || !IsLAPD1Player(player) || !g_getPedRef)
+        if (!player || !g_getPedRef)
             return;
-
         const int playerHandle = g_getPedRef(player);
-        if (playerHandle < 0)
+        if (playerHandle < 0) return;
+        if (!IsLAPD1Player(player))
+        {
+            // If the local player changes away from LAPD1 while driving,
+            // restore the saved weapon instead of leaving the new skin unarmed.
+            if (g_lapd1DrivingWeaponSuppressed &&
+                g_lapd1DrivingWeaponPedHandle == playerHandle &&
+                g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46)
+            {
+                ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();
+            }
+            g_lapd1DrivingWeaponSuppressed = false;
+            g_lapd1DrivingWeaponPedHandle = -1;
+            g_lapd1DrivingWeaponVehicleHandle = -1;
+            g_lapd1SavedDrivingWeapon = -1;
             return;
-
+        }
         const int currentVehicleHandle = GetPedVehicleHandle(playerHandle);
         const int currentDriverHandle = currentVehicleHandle >= 0
             ? GetVehicleDriverHandle(currentVehicleHandle) : -1;
-
-        if (currentVehicleHandle >= 0 && currentDriverHandle == playerHandle)
+        const bool isDriving = currentVehicleHandle >= 0 && currentDriverHandle == playerHandle;
+        if (isDriving)
         {
+            if (!g_lapd1DrivingWeaponSuppressed ||
+                g_lapd1DrivingWeaponPedHandle != playerHandle)
+            {
+                g_lapd1SavedDrivingWeapon = GetPedCurrentWeaponType(playerHandle);
+                g_lapd1DrivingWeaponPedHandle = playerHandle;
+                g_lapd1DrivingWeaponVehicleHandle = currentVehicleHandle;
+                g_lapd1DrivingWeaponSuppressed = true;
+                WriteLog("INFO", "LAPD1 driving weapon state saved. vehicle=%d weapon=%d.",
+                    currentVehicleHandle, g_lapd1SavedDrivingWeapon);
+            }
+            else if (g_lapd1DrivingWeaponVehicleHandle != currentVehicleHandle)
+            {
+                // Keep the original saved weapon if a seat/vehicle transition
+                // occurs without an intervening game-thread update.
+                g_lapd1DrivingWeaponVehicleHandle = currentVehicleHandle;
+            }
+            if (GetPedCurrentWeaponType(playerHandle) != 0)
+            {
+                ScriptCommand(0x01B9).I(playerHandle).I(0).Run();
+                WriteLog("INFO", "LAPD1 driver weapon temporarily set to unarmed for native steering pose. vehicle=%d.",
+                    currentVehicleHandle);
+            }
             if (g_lapd1LastDrivenVehicleHandle != currentVehicleHandle)
             {
                 g_lapd1LastDrivenVehicleHandle = currentVehicleHandle;
-                g_lapd1NextVehicleIdleAnimationMs = now + 3500;
-                WriteLog("INFO", "LAPD1 entered driver seat. Vehicle idle presentation started. vehicle=%d.",
+                WriteLog("INFO", "LAPD1 entered driver seat. Preserving GTA's native vehicle animations. vehicle=%d.",
                     currentVehicleHandle);
-            }
-
-            // Do not apply car sitting animations to motorcycles. Also release
-            // any car-idle suppression state so the normal motorcycle driver
-            // animation path is restored immediately.
-            if (ScriptCommand(0x047A).I(playerHandle).Run())
-            {
-                if (g_lapd1VehicleIdlePoseActive)
-                    WriteLog("INFO", "LAPD1 vehicle idle pose released for motorcycle driving.");
-                g_lapd1VehicleIdlePoseActive = false;
-                g_lapd1NextVehicleIdleAnimationMs = now + 1000;
-                return;
-            }
-
-            int32_t speedBits = 0;
-            ScriptCommand(0x02E3).I(currentVehicleHandle).Out(&speedBits).Run();
-            float speed = 0.0f;
-            std::memcpy(&speed, &speedBits, sizeof(speed));
-            if (!std::isfinite(speed) || speed < 0.0f || speed > 200.0f)
-                speed = 0.0f;
-
-            // Keep a randomly selected native idle pose looping while the
-            // car is stopped or crawling. Once speed rises above the threshold,
-            // release the driving-animation hook so GTA resumes its normal driver
-            // animation instead of leaving the idle pose active.
-            if (speed > 8.0f)
-            {
-                if (g_lapd1VehicleIdlePoseActive)
-                    WriteLog("INFO", "LAPD1 vehicle idle pose released for normal driving. speed=%.2f.", speed);
-                g_lapd1VehicleIdlePoseActive = false;
-                g_lapd1NextVehicleIdleAnimationMs = now + 1000;
-            }
-            else if (now >= g_lapd1NextVehicleIdleAnimationMs)
-            {
-                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 13;
-                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom >> 17;
-                g_lapd1VehicleIdleRandom ^= g_lapd1VehicleIdleRandom << 5;
-                const bool tapHand = (g_lapd1VehicleIdleRandom & 1u) != 0;
-                const char* animation = tapHand ? "Tap_hand" : "Sit_relaxed";
-
-                if (EnsureLAPD1VehicleAnimationLoaded("CAR", now))
-                {
-                    // Play each car-idle pose only once. A looping task can
-                    // keep the seated animation active after the vehicle starts
-                    // moving, even after the driving-animation hook is released.
-                    // The finite task lets GTA's normal driving or exit tasks
-                    // replace the idle pose instead of pinning it indefinitely.
-                    ScriptCommand(0x0605)
-                        .I(playerHandle)
-                        .S(animation)
-                        .S("CAR")
-                        .F(4.0f)
-                        .I(0)
-                        .I(0)
-                        .I(0)
-                        .I(0)
-                        .I(2500)
-                        .Run();
-                    g_lapd1VehicleIdlePoseActive = true;
-                    g_lapd1VehicleIdleTaskIssued = true;
-                    g_lapd1NextVehicleIdleAnimationMs = now + 9000 +
-                        (g_lapd1VehicleIdleRandom % 9000);
-                    WriteLog("INFO", "LAPD1 looping vehicle idle selected. animation=%s speed=%.2f.",
-                        animation, speed);
-                }
-                else
-                {
-                    g_lapd1NextVehicleIdleAnimationMs = now + 1000;
-                }
             }
             return;
         }
-
-        // If the player changed into a passenger seat in the same car, keep
-        // that car running. Only shut down the vehicle after the driver exits.
-        if (currentVehicleHandle >= 0 &&
-            currentVehicleHandle == g_lapd1LastDrivenVehicleHandle)
+        if (g_lapd1DrivingWeaponSuppressed)
+        {
+            if (g_lapd1DrivingWeaponPedHandle == playerHandle &&
+                g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46 &&
+                GetPedCurrentWeaponType(playerHandle) != g_lapd1SavedDrivingWeapon)
+            {
+                ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();
+                WriteLog("INFO", "LAPD1 restored the previously selected weapon after leaving the driver seat. weapon=%d.",
+                    g_lapd1SavedDrivingWeapon);
+            }
+            g_lapd1DrivingWeaponSuppressed = false;
+            g_lapd1DrivingWeaponPedHandle = -1;
+            g_lapd1DrivingWeaponVehicleHandle = -1;
+            g_lapd1SavedDrivingWeapon = -1;
+        }
+        if (currentVehicleHandle >= 0 && currentVehicleHandle == g_lapd1LastDrivenVehicleHandle)
         {
             g_lapd1LastDrivenVehicleHandle = -1;
         }
@@ -11674,8 +11690,7 @@ namespace
             if (vehicle)
             {
                 const int driverAfterExit = GetVehicleDriverHandle(previousVehicle);
-                if (driverAfterExit == playerHandle)
-                    return;
+                if (driverAfterExit == playerHandle) return;
                 if (driverAfterExit < 0)
                 {
                     ScriptCommand(0x0918).I(previousVehicle).I(0).Run();
@@ -11690,18 +11705,6 @@ namespace
             }
             g_lapd1LastDrivenVehicleHandle = -1;
         }
-
-        // The player is confirmed on foot here, so it is safe to remove the
-        // looping idle animation task. Do not clear tasks while the player is
-        // still seated because that can interfere with normal vehicle control.
-        if (currentVehicleHandle < 0 && g_lapd1VehicleIdleTaskIssued)
-        {
-            ScriptCommand(0x0687).I(playerHandle).Run();
-            WriteLog("INFO", "Cleared LAPD1 vehicle idle animation task after exiting the vehicle.");
-            g_lapd1VehicleIdleTaskIssued = false;
-        }
-        g_lapd1NextVehicleIdleAnimationMs = 0;
-        g_lapd1VehicleIdlePoseActive = false;
     }
 
     void HookObjectRender(void* object)
@@ -11769,17 +11772,6 @@ namespace
         return g_originalCreateUpgradeAtomic
             ? g_originalCreateUpgradeAtomic(vehicle, modelInfo, upgradePosn, parentComponent, isDamaged)
             : nullptr;
-    }
-
-    void HookProcessDrivingAnims(void* vehicle, void* driver, uint8_t blend)
-    {
-        void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
-        if (!g_unloading && player && driver == player &&
-            IsLAPD1Player(player) && g_lapd1VehicleIdlePoseActive)
-            return;
-
-        if (g_originalProcessDrivingAnims)
-            g_originalProcessDrivingAnims(vehicle, driver, blend);
     }
 
     void EnsureLAPD1PlayerLoadout(void* player)
@@ -12055,7 +12047,8 @@ namespace
         }
 
         g_lapd1NextVoiceAttemptMs = now + 1200;
-        WriteLog("INFO", "LAPD1 speech request accepted. context=%u returned_sound=%d audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+        WriteLog("INFO", "LAPD1 speech request accepted through native CPed::Say. SA:COOP G_PED_SPEECH bridge symbols=%d context=%u returned_sound=%d audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+            g_pedSpeechAddSayEventSymbol && g_pedSpeechLoadAndPlaySymbol ? 1 : 0,
             (unsigned)context, (int)soundId, audioPedType, playing, actualSound, actualBank, actualSlot, actualContext);
         return true;
     }
@@ -13682,6 +13675,7 @@ namespace
         void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
         UpdatePlayerPoliceIdentity(player, now);
         UpdateInteriorPoliceCeasefire(player, now);
+        UpdatePlayerServiceVehicleSiren(player, now, false);
         UpdateLAPD1VehiclePresentation(player, now);
 
         // Wanted suppression runs every application tick before SA:COOP's
@@ -13694,7 +13688,6 @@ namespace
         // after processing them so every scheduler sees a timestamp that is
         // not older than the work just queued in this same frame.
         const uint64_t updateNow = NowMs();
-        UpdateBackupVoiceLine(updateNow);
         UpdateProtectedPlayerVehicleHistory(player, updateNow);
         UpdatePoliceAI(updateNow);
         UpdateTaskRecordDiagnostics(updateNow);
@@ -13889,6 +13882,8 @@ namespace
             g_treatAccidentTaskConstructor =
                 Resolve<TreatAccidentTaskConstructorFn>("_ZN25CTaskComplexTreatAccidentC2EP9CAccident");
 #endif
+        WriteLog(g_vehicleUsesSiren ? "INFO" : "WARN", "CVehicle::UsesSiren=%s. Emergency vehicle fallback model detection %s.",
+            g_vehicleUsesSiren ? "resolved" : "unavailable", g_vehicleUsesSiren ? "standby" : "enabled");
         WriteLog("INFO", "Resolved native offsets: CPed::SetPedDefaultDecisionMaker=0x%zx CPools::GetPed=0x%zx CPools::GetPedRef=0x%zx CRunningScript::ProcessOneCommand=0x%zx.",
             g_pedSetDefaultDecisionMaker ? (size_t)((uintptr_t)g_pedSetDefaultDecisionMaker - g_gameBase) : 0,
             g_getPed ? (size_t)((uintptr_t)g_getPed - g_gameBase) : 0,
@@ -13936,13 +13931,13 @@ namespace
         const bool coopSpeechSymbolsReady = g_pedSpeechAddSayEventSymbol && g_pedSpeechLoadAndPlaySymbol &&
             g_pedSpeechSetNextPlayTimeSymbol && g_pedSpeechSlotsSymbol && g_pedSpeechNextSlotSymbol &&
             g_pedSpeechCameraSymbol && g_pedSpeechAudioEngineSymbol && g_pedSpeechFindPlayerVehicleSymbol &&
-            g_findPlayerPed && g_getPed && g_pedSpeechStop;
+            g_pedSpeechAllDisabledSymbol && g_findPlayerPed && g_getPed && g_pedSpeechStop;
         WriteLog(coopSpeechSymbolsReady ? "INFO" : "WARN",
-            "SA:COOP Android speech bridge symbols: AddSayEvent=%d LoadAndPlaySpeech=%d SetNextPlayTime=%d slots=%d next_slot=%d camera=%d audio_engine=%d FindPlayerPed=%d FindPlayerVehicle=%d CPools_GetPed=%d StopCurrentSpeech=%d. Police AI leaves SA:COOP speech hooks and G_PED_SPEECH replication untouched.",
+            "SA:COOP Android speech bridge symbols: AddSayEvent=%d LoadAndPlaySpeech=%d SetNextPlayTime=%d slots=%d next_slot=%d all_disabled=%d camera=%d audio_engine=%d FindPlayerPed=%d FindPlayerVehicle=%d CPools_GetPed=%d StopCurrentSpeech=%d. Police AI leaves SA:COOP speech hooks and G_PED_SPEECH replication untouched.",
             g_pedSpeechAddSayEventSymbol ? 1 : 0, g_pedSpeechLoadAndPlaySymbol ? 1 : 0,
             g_pedSpeechSetNextPlayTimeSymbol ? 1 : 0, g_pedSpeechSlotsSymbol ? 1 : 0,
-            g_pedSpeechNextSlotSymbol ? 1 : 0, g_pedSpeechCameraSymbol ? 1 : 0,
-            g_pedSpeechAudioEngineSymbol ? 1 : 0, g_findPlayerPed ? 1 : 0,
+            g_pedSpeechNextSlotSymbol ? 1 : 0, g_pedSpeechAllDisabledSymbol ? 1 : 0,
+            g_pedSpeechCameraSymbol ? 1 : 0, g_pedSpeechAudioEngineSymbol ? 1 : 0, g_findPlayerPed ? 1 : 0,
             g_pedSpeechFindPlayerVehicleSymbol ? 1 : 0, g_getPed ? 1 : 0,
             g_pedSpeechStop ? 1 : 0);
         if (g_pedSetDefaultDecisionMaker)
@@ -13967,7 +13962,16 @@ namespace
         g_findPlayerVehicle = Resolve<FindPlayerVehicleFn>("_Z17FindPlayerVehicleib");
         g_getVehicleRef = Resolve<GetVehicleRefFn>("_ZN6CPools13GetVehicleRefEP8CVehicle");
         g_getVehicle = Resolve<GetVehicleFn>("_ZN6CPools10GetVehicleEi");
-        g_processDrivingAnims = Resolve<ProcessDrivingAnimsFn>("_ZN8CVehicle19ProcessDrivingAnimsEP4CPedh");
+        g_vehicleUsesSiren = Resolve<VehicleUsesSirenFn>("_ZN8CVehicle10UsesSirenEv");
+        const uintptr_t processSirenAndHornAddress = (uintptr_t)Resolve<ProcessSirenAndHornFn>(
+            "_ZN8CVehicle19ProcessSirenAndHornEb");
+        g_serviceSirenHookInstalled = processSirenAndHornAddress &&
+            aml->Hook((void*)processSirenAndHornAddress, (void*)HookProcessSirenAndHorn,
+                (void**)&g_originalProcessSirenAndHorn);
+        WriteLog(g_serviceSirenHookInstalled ? "INFO" : "WARN",
+            "Native CVehicle::ProcessSirenAndHorn post-input hook: %s. Automatic short/yelp siren alternation %s.",
+            g_serviceSirenHookInstalled ? "installed" : "unavailable",
+            g_serviceSirenHookInstalled ? "enabled" : "disabled");
         g_reApplyMoveAnims = Resolve<ReApplyMoveAnimsFn>("_ZN10CPlayerPed16ReApplyMoveAnimsEv");
         g_pedPoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools11ms_pPedPoolE");
         g_vehiclePoolSlotAddress = (uintptr_t)aml->GetSym(g_gameBase, "_ZN6CPools15ms_pVehiclePoolE");
@@ -14002,16 +14006,6 @@ namespace
             return false;
         }
 
-        if (g_processDrivingAnims &&
-            aml->Hook((void*)g_processDrivingAnims, (void*)HookProcessDrivingAnims,
-                      (void**)&g_originalProcessDrivingAnims))
-        {
-            WriteLog("INFO", "CVehicle::ProcessDrivingAnims hook installed. LAPD1 steering-arm animation is held steady while local player is driving.");
-        }
-        else
-        {
-            WriteLog("WARN", "CVehicle::ProcessDrivingAnims hook unavailable. LAPD1 keeps the game's normal driving animation.");
-        }
 #if defined(__aarch64__)
         if (objectRenderAddress &&
             aml->Hook((void*)objectRenderAddress, (void*)HookObjectRender,
@@ -14135,14 +14129,28 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.159 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.159 native backend ready.");
+    logger->Info("Police AI 0.9.162 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.162 native backend ready.");
 }
 
 ON_MOD_UNLOAD()
 {
     WriteLog("INFO", "Mod unload callback started.");
     void* player = g_findPlayerPed ? g_findPlayerPed(-1) : nullptr;
+    if (player && g_getPedRef && g_lapd1DrivingWeaponSuppressed &&
+        g_getPedRef(player) == g_lapd1DrivingWeaponPedHandle &&
+        g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46)
+    {
+        ScriptCommand(0x01B9).I(g_lapd1DrivingWeaponPedHandle)
+            .I(g_lapd1SavedDrivingWeapon).Run();
+        WriteLog("INFO", "Restored LAPD1 selected weapon during Police AI unload. weapon=%d.",
+            g_lapd1SavedDrivingWeapon);
+    }
+    ResetPlayerServiceSirenCycle();
+    g_lapd1DrivingWeaponSuppressed = false;
+    g_lapd1DrivingWeaponPedHandle = -1;
+    g_lapd1DrivingWeaponVehicleHandle = -1;
+    g_lapd1SavedDrivingWeapon = -1;
     g_unloading = true;
     ClearBackupOfficerBlips();
     g_enabled = false;

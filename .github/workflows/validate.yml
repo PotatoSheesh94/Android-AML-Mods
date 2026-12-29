@@ -17,6 +17,22 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Verify Police AI SA:COOP multiplayer compatibility contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 mods/PoliceAI/tests/sa_coop_compatibility_test.py
+
+      - name: Run native service siren cycle policy test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tests
+          c++ -std=c++17 -Wall -Wextra -Werror -Imods/PoliceAI/include \
+            mods/PoliceAI/tests/service_siren_policy_test.cpp \
+            -o build/tests/policeai-service-siren-policy-test
+          ./build/tests/policeai-service-siren-policy-test
+
       - name: Verify required project files
         shell: bash
         run: |
@@ -49,6 +65,7 @@ jobs:
           test -f mods/PoliceAI/Android.mk
           test -f mods/PoliceAI/Application.mk
           test -f mods/PoliceAI/include/ride_along_timing.h
+          test -f mods/PoliceAI/include/service_siren_policy.h
           test -f mods/PoliceAI/include/officer_combat_policy.h
           test -f mods/PoliceAI/include/shared_protection_policy.h
           test -f mods/PoliceAI/include/backup_blip_policy.h
@@ -74,6 +91,8 @@ jobs:
           test -f mods/PoliceAI/include/backup_wanted_policy.h
           test -f mods/PoliceAI/include/backup_follow_policy.h
           test -f mods/PoliceAI/tests/ride_along_timing_test.cpp
+          test -f mods/PoliceAI/tests/service_siren_policy_test.cpp
+          test -f mods/PoliceAI/tests/sa_coop_compatibility_test.py
           test -f mods/PoliceAI/java/net/potatosheesh/policeai/PoliceAIOverlay.java
           test -f shared/aml/mod/amlmod.h
           test -f shared/aml/mod/iaml.h
@@ -199,7 +218,7 @@ jobs:
           assert "g_backupArrivalImmediateExitHandles" in arrival and "g_backupArrivalLeaveAnyCarHandles" in arrival
           assert "NextBackupExitTaskStage" in arrival and "TASK_LEAVE_ANY_CAR" in arrival
           assert "ScriptCommand(0x0362).I(handle)" not in source, "Seated backup officers must not be teleported instead of exiting"
-          assert "0.9.159" in source
+          assert "0.9.162" in source
           assert "IsCoastGuardCrewInBoat(handle)" in source, "Coast Guard boat crew must not receive on-foot follow tasks while aboard"
           assert "ScriptCommand(0x04A7).I(officerHandle).Run()" in source, "Use GTA boat occupancy state to protect Predator crew from premature dismount"
           assert "bikeStoppedSinceMs && now - bikeStoppedSinceMs >= 1200" in source, "Motorcycle backup should dismount promptly after stopping near the player"
@@ -551,7 +570,7 @@ jobs:
           assert "g_enabled" not in identity, "Player police identity must remain active when Police AI is disabled"
           assert "UpdatePlayerPoliceIdentity(player, now);" in tick
           assert tick.index("UpdatePlayerPoliceIdentity(player, now);") < tick.index("UpdatePoliceAI(updateNow);")
-          assert "0.9.159" in source
+          assert "0.9.162" in source
           print("Always-on player police identity source contract passed.")
           PY
 
@@ -753,7 +772,7 @@ jobs:
           grep -Fq 'if (g_backupRouteBlocked)' mods/PoliceAI/main.cpp
           grep -Fq 'g_backupRouteBlocked = true' mods/PoliceAI/main.cpp
           grep -Fq 'Holding position instead of ramming the obstruction' mods/PoliceAI/main.cpp
-          grep -Fq '0.9.159' mods/PoliceAI/main.cpp
+          grep -Fq '0.9.162' mods/PoliceAI/main.cpp
           grep -Fq 'kMaxCoordinatedCombatTargets = 4' mods/PoliceAI/include/officer_combat_policy.h
           grep -Fq 'SelectCoordinatedCombatTargetIndex' mods/PoliceAI/main.cpp
           grep -Fq 'assignment.suspectHandles' mods/PoliceAI/main.cpp
@@ -875,7 +894,7 @@ jobs:
           assert 'constexpr size_t kPedSpeechInitializedOffset = 0xB8' in source, 'Use verified speech initialized field offset'
           assert 'constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA' in source, 'Use verified speech audio ped type offset'
           assert 'constexpr int16_t kLAPD1AudioPedType = 1' in source, 'Use PED_TYPE_EMG for the audio entity category'
-          assert '0.9.159' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
+          assert '0.9.162' in source, 'Police AI version must match the Android symbol and SA:COOP speech bridge update'
           assert 'constexpr size_t kPedSpeechVoiceIdOffset = 0xBC' in source, 'Read the category-relative speech voice ID'
           assert 'constexpr int16_t kLAPD1VoiceId = 13' in source, 'Model 280 uses VOICE_EMG_LAPD1 index 13 inside PED_TYPE_EMG'
           assert 'g_pedSpeechInitialise(speech, player)' in source, 'Rebuild the player speech entity from the active model using the native initializer'
@@ -962,7 +981,7 @@ jobs:
           python3 - <<'PY'
           source = open("mods/PoliceAI/main.cpp", encoding="utf-8").read()
           start = source.index("void EnsureLAPD1WalkStyle")
-          end = source.index("bool EnsureLAPD1VehicleAnimationLoaded", start)
+          end = source.index("void UpdateLAPD1VehiclePresentation", start)
           walk_style = source[start:end]
           assert 'ScriptCommand(0x0245).I(playerHandle).S("player").Run();' in walk_style, "LAPD1 player must keep GTA's player walk-cycle group"
           assert "g_reApplyMoveAnims(player);" in walk_style, "LAPD1 must refresh active movement associations after changing walk group"
@@ -971,22 +990,34 @@ jobs:
           assert "now + 500" in walk_style, "PED animation block load check must be throttled"
 
           vehicle_start = source.index("void UpdateLAPD1VehiclePresentation")
-          vehicle_end = source.index("void HookProcessDrivingAnims", vehicle_start)
+          vehicle_end = source.index("void HookObjectRender", vehicle_start)
           vehicle = source[vehicle_start:vehicle_end]
-          assert "ScriptCommand(0x0605)" in vehicle, "Vehicle idle pose must use TASK_PLAY_ANIM"
-          idle_start = vehicle.index("ScriptCommand(0x0605)")
-          idle_end = vehicle.index(".Run();", idle_start)
-          idle_task = vehicle[idle_start:idle_end]
-          assert ".I(0)\n                        .I(0)\n                        .I(0)\n                        .I(0)\n                        .I(2500)" in idle_task, "Vehicle idle animation must be non-looping with a finite 2.5-second duration"
-          assert "ScriptCommand(0x0812)" not in vehicle, "Vehicle idle animation must not use opcode 0812"
-          assert "ScriptCommand(0x0687).I(playerHandle).Run();" in vehicle, "Clear the idle task after the player exits"
-          assert "g_lapd1VehicleIdleTaskIssued = true;" in vehicle, "Track the idle task even after the moving-state hook is released"
-          assert "if (currentVehicleHandle < 0 && g_lapd1VehicleIdleTaskIssued)" in vehicle, "Clear the issued idle task only after the player is confirmed on foot"
-          assert vehicle.index("ScriptCommand(0x0687).I(playerHandle).Run();") > vehicle.index("// The player is confirmed on foot here"), "Do not clear player tasks while still in the vehicle"
-          motorcycle_start = vehicle.index("// Do not apply car sitting animations to motorcycles")
-          motorcycle_end = vehicle.index("int32_t speedBits", motorcycle_start)
-          motorcycle = vehicle[motorcycle_start:motorcycle_end]
-          assert "g_lapd1VehicleIdlePoseActive = false;" in motorcycle, "Motorcycle path must release car idle animation suppression"
+          assert "g_lapd1LastDrivenVehicleHandle" in vehicle, "Preserve LAPD1 vehicle engine state tracking"
+          assert "ScriptCommand(0x0918).I(previousVehicle).I(0).Run();" in vehicle, "Keep engine shutdown after the LAPD1 driver exits"
+          assert "ScriptCommand(0x0605)" not in vehicle, "Vehicle presentation must not issue custom idle animations"
+          assert "Tap_hand" not in vehicle and "Sit_relaxed" not in vehicle, "Remove all custom car idle animation choices"
+          assert "HookProcessDrivingAnims" not in source, "Do not suppress GTA's native driving animation processing"
+          assert "g_processDrivingAnims" not in source and "g_originalProcessDrivingAnims" not in source, "Remove the custom vehicle animation hook and its symbol references"
+          assert "g_lapd1VehicleIdle" not in source and "EnsureLAPD1VehicleAnimationLoaded" not in source, "Remove all vehicle idle animation state and loaders"
+
+          assert "LAPD1IdleAnimation" not in source and "UpdateLAPD1IdleAnimations" not in source, "Remove the entire LAPD1 AFK idle animation controller and all of its state"
+          assert "kLAPD1IdleAnimations" not in source and "PlayLAPD1PlayerIdleAnimation" not in source, "Remove the LAPD1 player AFK animation pool and helper without affecting unrelated NPC ambient animations"
+          assert "g_lapd1IdleStationarySinceMs" not in source and "g_lapd1NextIdleAnimationMs" not in source, "Remove AFK timers and scheduling state"
+          assert "UpdateLAPD1IdleAnimations(player, now);" not in source, "Do not call an AFK idle update from the game thread"
+          assert "bool g_lapd1DrivingWeaponSuppressed" in source, "Track temporary driver weapon suppression"
+          assert "g_lapd1SavedDrivingWeapon = GetPedCurrentWeaponType(playerHandle)" in vehicle, "Save the selected weapon before suppressing it"
+          assert "ScriptCommand(0x01B9).I(playerHandle).I(0).Run();" in vehicle, "Switch the LAPD1 driver to unarmed for the native steering pose"
+          assert "GetPedCurrentWeaponType(playerHandle) != 0" in vehicle, "Prevent weapon selection from remaining active while driving"
+          assert "ScriptCommand(0x01B9).I(playerHandle).I(g_lapd1SavedDrivingWeapon).Run();" in vehicle, "Restore the player's selected weapon after driving"
+          assert "g_lapd1SavedDrivingWeapon >= 0 && g_lapd1SavedDrivingWeapon <= 46" in vehicle, "Validate the saved weapon before restoring it"
+          assert "ScriptCommand(0x0555)" not in vehicle, "Do not remove the player's weapon from inventory"
+          assert "g_lapd1DrivingWeaponVehicleHandle" in vehicle, "Track the vehicle associated with the suppressed weapon state"
+          assert "ScriptCommand(0x0605)" not in vehicle, "Vehicle presentation must not issue custom idle animations"
+          assert "Tap_hand" not in vehicle and "Sit_relaxed" not in vehicle, "Remove all custom car idle animation choices"
+          assert "HookProcessDrivingAnims" not in source, "Do not suppress GTA's native driving animation processing"
+          assert "g_processDrivingAnims" not in source and "g_originalProcessDrivingAnims" not in source, "Remove the custom vehicle animation hook and its symbol references"
+          assert "g_lapd1VehicleIdle" not in source and "EnsureLAPD1VehicleAnimationLoaded" not in source, "Remove all vehicle idle animation state and loaders"
+
           dismount_start = source.index("void UpdateDismountWithPlayer")
           dismount_end = source.index("void EscortWithDispatchCar", dismount_start)
           dismount = source[dismount_start:dismount_end]
@@ -1030,7 +1061,7 @@ jobs:
           assert 'g_backupRequestQueue.empty())' in dispatch, "Backup requests must be processed without an outdoor-area gate"
           assert "Police vehicle backup is available outdoors only." not in dispatch, "Interior dispatch must not be cancelled"
           print("Police AI location-independent backup dispatch contracts passed.")
-          print("LAPD1 native SWAT, vehicle idle animation, and backup contracts passed.")
+          print("LAPD1 native SWAT, AFK police idle animation, and backup contracts passed.")
           PY
 
       - name: Check for accidental empty project files
@@ -1416,7 +1447,7 @@ jobs:
           assert "Cruiser boarding timed out. Releasing the single-driver reservation" in convoy, "Failed driver boarding must release cleanly instead of requeueing endlessly"
           assert "unit.lastOrderMs >= 16000" not in convoy, "Do not repeatedly issue competing driver-entry tasks"
           assert "IsManagedConvoyVehicle(vehicleHandle)" in source, "A cruiser must be reserved to only one assigned driver"
-          assert "0.9.159" in source, "Police AI version must be 0.9.159"
+          assert "0.9.162" in source, "Police AI version must be 0.9.162"
           assert "GetLAPDBackupDispatchProfile(dispatchType, cityId).officerCount" in source, "LAPD backup must select its officer count from the regional response profile"
           assert "CanAdoptLAPDPatrolCrew" in source, "LAPD must not adopt an undersized patrol crew"
           assert "ScriptCommand(0x07EF)" in source, "LAPD backup must use GTA's native city lookup"
