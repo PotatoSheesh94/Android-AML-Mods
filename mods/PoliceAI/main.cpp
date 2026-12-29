@@ -11801,7 +11801,13 @@ namespace
     constexpr size_t kPedSpeechOffset = 0x340; // Verified CPed::m_pedSpeech in SA:COOP Android 2.11.311.
     constexpr size_t kPedSpeechSize = 0x100;
     constexpr size_t kPedSpeechInitializedOffset = 0xB8;
-    constexpr size_t kPedSpeechVoiceTypeOffset = 0xBA;
+    constexpr size_t kPedSpeechAudioPedTypeOffset = 0xBA;
+    constexpr size_t kPedSpeechPlayingOffset = 0xC0;
+    constexpr size_t kPedSpeechSoundIdOffset = 0xD0;
+    constexpr size_t kPedSpeechBankIdOffset = 0xD2;
+    constexpr size_t kPedSpeechSlotOffset = 0xD4;
+    constexpr size_t kPedSpeechContextOffset = 0xDC;
+    constexpr int16_t kLAPD1AudioPedType = 223; // VOICE_EMG_LAPD1
 
     bool InitialiseLAPD1PlayerSpeech(void* player)
     {
@@ -11849,10 +11855,14 @@ namespace
             return false;
         }
 
-        const int voiceType = *(int16_t*)(speech + kPedSpeechVoiceTypeOffset);
+        // CPlayerPed initialization can leave the audio entity with the generic
+        // player voice type. Explicitly select the first native LAPD1 emergency
+        // voice bank entry so CPed::Say resolves model 280's original clips.
+        *(int16_t*)(speech + kPedSpeechAudioPedTypeOffset) = kLAPD1AudioPedType;
+        const int audioPedType = *(int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
         g_lapd1SpeechReady = true;
-        WriteLog("INFO", "Initialized native player speech from LAPD1 model 280. speech_audio_ped_type=%d.",
-            voiceType);
+        WriteLog("INFO", "Initialized LAPD1 player speech entity. initialized=%u audio_ped_type=%d expected_lapd1=%d.",
+            (unsigned)speech[kPedSpeechInitializedOffset], audioPedType, (int)kLAPD1AudioPedType);
         return true;
     }
 
@@ -11874,17 +11884,26 @@ namespace
         // The working backup-request phrase uses both flags. Apply the same
         // native override-silence and force-audible behavior to LAPD1 contexts.
         const int16_t soundId = g_pedSayContext(player, context, 0, 1.0f, true, true, false);
+        const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
+        const int audioPedType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
+        const int playing = speech[kPedSpeechPlayingOffset];
+        const int actualSound = *(const int16_t*)(speech + kPedSpeechSoundIdOffset);
+        const int actualBank = *(const int16_t*)(speech + kPedSpeechBankIdOffset);
+        const int actualSlot = *(const int16_t*)(speech + kPedSpeechSlotOffset);
+        const int actualContext = *(const int16_t*)(speech + kPedSpeechContextOffset);
         if (soundId < 0)
         {
             // A missing/temporarily unavailable phrase must not consume the
             // 25-second patrol or 10-second pursuit cooldown.
             g_lapd1NextVoiceAttemptMs = now + 1800;
-            WriteLog("DEBUG", "LAPD1 native speech context %u did not resolve to a playable sound.", (unsigned)context);
+            WriteLog("WARN", "LAPD1 speech request rejected. context=%u audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+                (unsigned)context, audioPedType, playing, actualSound, actualBank, actualSlot, actualContext);
             return false;
         }
 
         g_lapd1NextVoiceAttemptMs = now + 1200;
-        WriteLog("DEBUG", "LAPD1 native speech context %u started with sound ID %d. override_silence=1 force_audible=1.", (unsigned)context, (int)soundId);
+        WriteLog("INFO", "LAPD1 speech request accepted. context=%u returned_sound=%d audio_ped_type=%d playing=%d sound=%d bank=%d slot=%d entity_context=%d.",
+            (unsigned)context, (int)soundId, audioPedType, playing, actualSound, actualBank, actualSlot, actualContext);
         return true;
     }
 
@@ -11981,10 +12000,11 @@ namespace
         if (now >= g_lapd1LastDiagnosticMs + 10000)
         {
             const uint8_t* speech = (const uint8_t*)player + kPedSpeechOffset;
-            const int audioType = *(const int16_t*)(speech + kPedSpeechVoiceTypeOffset);
-            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_ped_type=%d say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
+            const int audioType = *(const int16_t*)(speech + kPedSpeechAudioPedTypeOffset);
+            WriteLog("INFO", "LAPD1 voice diagnostic: model=%d ready=%d audio_ped_type=%d expected_lapd1=%d initialized=%u playing=%u say_context=%d get_talking=%d talking=%d in_vehicle=%d speed=%.2f suspect=%d pending_kill=%d.",
                 (int)*(int16_t*)((uint8_t*)player + kPedModel), g_lapd1SpeechReady ? 1 : 0,
-                audioType, g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
+                audioType, (int)kLAPD1AudioPedType, speech[kPedSpeechInitializedOffset],
+                speech[kPedSpeechPlayingOffset], g_pedSayContext ? 1 : 0, g_pedGetTalking ? 1 : 0,
                 talking ? 1 : 0, inVehicle ? 1 : 0, speed, nearbyCriminal,
                 g_lapd1PendingKillVoice ? 1 : 0);
             g_lapd1LastDiagnosticMs = now;
