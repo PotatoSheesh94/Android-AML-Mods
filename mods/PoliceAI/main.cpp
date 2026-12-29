@@ -956,11 +956,11 @@ namespace
     template <typename T>
     T Resolve(const char* symbol)
     {
-        void* address = aml && g_gameBase ? aml->GetSym(g_gameBase, symbol) : nullptr;
+        uintptr_t address = aml && g_gameBase ? aml->GetSym(g_gameBase, symbol) : 0;
         // AML's resolver remains primary. Use Android's own dynamic linker as
         // a fallback for exported libGame.so symbols that AML did not return.
         if (!address && g_gameLibraryHandle)
-            address = dlsym(g_gameLibraryHandle, symbol);
+            address = reinterpret_cast<uintptr_t>(dlsym(g_gameLibraryHandle, symbol));
         return reinterpret_cast<T>(address);
     }
 
