@@ -64,6 +64,7 @@ namespace
 {
     constexpr const char* kGamePackage = "com.rockstargames.gtasa";
     constexpr const char* kGameVersion = "2.11.311";
+    constexpr const char* kPoliceAIVersion = "0.9.166";
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
@@ -968,10 +969,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.162", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", kPoliceAIVersion, kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.163 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI %s could not open Download/policeai.log. File logging is unavailable. Check Android storage access.", kPoliceAIVersion);
     }
 
     void CloseLogFile()
@@ -14201,8 +14202,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.163 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.163 native backend ready.");
+    logger->Info("Police AI %s initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.", kPoliceAIVersion);
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI %s native backend ready.", kPoliceAIVersion);
 }
 
 ON_MOD_UNLOAD()
