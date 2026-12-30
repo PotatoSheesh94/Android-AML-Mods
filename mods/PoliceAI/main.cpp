@@ -38,6 +38,7 @@
 
 #include <jni.h>
 #include <mod/amlmod.h>
+#include <mod/config.h>
 #include <mod/logger.h>
 
 #include "police_crash_logger.h"
@@ -53,7 +54,7 @@
 #error "Police AI requires AML headers with IAML_VER 1.5.0 or newer."
 #endif
 
-MYMOD(net.potatosheesh.policeai, Police AI, 0.9.166, PotatoSheesh)
+MYMODCFG(net.potatosheesh.policeai, Police AI, 0.9.166, PotatoSheesh)
 NEEDGAME(com.rockstargames.gtasa)
 
 BEGIN_DEPLIST()
@@ -64,6 +65,7 @@ namespace
 {
     constexpr const char* kGamePackage = "com.rockstargames.gtasa";
     constexpr const char* kGameVersion = "2.11.311";
+    constexpr const char* kPoliceAIVersion = "0.9.166";
     constexpr const char* kOverlayClass = "net.potatosheesh.policeai.PoliceAIOverlay";
 
     constexpr int kLAPD1Model = 280;
@@ -99,7 +101,44 @@ namespace
     constexpr int kMicroSmgWeaponModel = 352; // weapon model for WEAPONTYPE_MICRO_UZI
     constexpr int kMp5WeaponType = 29; // WEAPONTYPE_MP5
     constexpr int kMp5WeaponModel = 353; // weapon model for WEAPONTYPE_MP5
-    constexpr float kBackupResponseCruiseSpeed = policeai::kEmergencyResponseCruiseSpeed;
+    // Runtime settings (patch 002). Defaults are exactly the current
+    // policeai:: policy values, so behaviour is unchanged when no config
+    // file exists. No wanted-suppression or SA:COOP-owner settings.
+    struct PoliceAISettings
+    {
+        float emergencyCruiseSpeed = policeai::kEmergencyResponseCruiseSpeed; // 42
+        float stallRecoverySpeed = policeai::kEmergencyResponseRecoverySpeed; // 20
+        float escortMaximumSpeed = policeai::kEscortMaximumSpeed; // 55
+        uint64_t backupRequestCooldownMs = policeai::kBackupRequestCooldownMs; // 5000
+        uint64_t backupBlipScanIntervalMs = policeai::kBackupOfficerBlipScanIntervalMs; // 500
+    };
+    PoliceAISettings g_settings;
+
+    void LoadPoliceAISettings()
+    {
+        if (!cfg)
+            return;
+        // cfg is the MYMODCFG global Config* (shared/aml/mod/config.h).
+        // GetFloat/GetInt fall back to the defaults above when no key exists.
+        g_settings.emergencyCruiseSpeed = std::clamp(
+            cfg->GetFloat("EmergencyCruiseSpeed", g_settings.emergencyCruiseSpeed, "PoliceAI"), 5.0f, 80.0f);
+        g_settings.stallRecoverySpeed = std::clamp(
+            cfg->GetFloat("StallRecoverySpeed", g_settings.stallRecoverySpeed, "PoliceAI"), 5.0f, 60.0f);
+        g_settings.escortMaximumSpeed = std::clamp(
+            cfg->GetFloat("EscortMaximumSpeed", g_settings.escortMaximumSpeed, "PoliceAI"), 10.0f, 55.0f);
+        g_settings.backupRequestCooldownMs = static_cast<uint64_t>(std::clamp(
+            cfg->GetInt("BackupRequestCooldownMs", static_cast<int>(g_settings.backupRequestCooldownMs), "PoliceAI"), 1000, 60000));
+        g_settings.backupBlipScanIntervalMs = static_cast<uint64_t>(std::clamp(
+            cfg->GetInt("BackupBlipScanIntervalMs", static_cast<int>(g_settings.backupBlipScanIntervalMs), "PoliceAI"), 100, 5000));
+        if (cfg->IsValueChanged())
+            cfg->Save();
+        WriteLog("INFO", "Police AI settings loaded. cruise=%.1f recovery=%.1f escortMax=%.1f backupCooldown=%llu blipScan=%llu.",
+            static_cast<double>(g_settings.emergencyCruiseSpeed),
+            static_cast<double>(g_settings.stallRecoverySpeed),
+            static_cast<double>(g_settings.escortMaximumSpeed),
+            static_cast<unsigned long long>(g_settings.backupRequestCooldownMs),
+            static_cast<unsigned long long>(g_settings.backupBlipScanIntervalMs));
+    }
     // Ground emergency response vehicles use GTA's AVOID_CARS style 2.
     constexpr int kPedModel = 0x32;
     constexpr int kPedArea = 0x4B;
@@ -968,10 +1007,10 @@ namespace
             }
         }
         WriteLog("INFO", "============================================================");
-        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", "0.9.162", kGameVersion);
+        WriteLog("INFO", "Police AI %s session started. Target=GTA SA Android %s. Log file reset for this session.", kPoliceAIVersion, kGameVersion);
         WriteLog("INFO", "============================================================");
         if (!g_logFile && logger)
-            logger->Print(LogP_Warn, "Police AI 0.9.163 could not open Download/policeai.log. File logging is unavailable. Check Android storage access.");
+            logger->Print(LogP_Warn, "Police AI %s could not open Download/policeai.log. File logging is unavailable. Check Android storage access.", kPoliceAIVersion);
     }
 
     void CloseLogFile()
@@ -3099,7 +3138,7 @@ namespace
         if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
         {
             const uint64_t elapsed = now >= g_lastBackupRequestAtMs ? now - g_lastBackupRequestAtMs : 0;
-            const uint64_t remainingSeconds = (policeai::kBackupRequestCooldownMs - elapsed + 999) / 1000;
+            const uint64_t remainingSeconds = (g_settings.backupRequestCooldownMs - elapsed + 999) / 1000;
             char message[96] = {};
             std::snprintf(message, sizeof(message), "Backup request cooldown: wait %llu seconds.",
                 (unsigned long long)remainingSeconds);
@@ -3167,7 +3206,7 @@ namespace
             Toast("LAPD backup request accepted.");
         WriteLog("INFO", "Backup request accepted. agency=%d dispatch_type=%d requested_officers=%d queued=%d cooldown_ms=%llu.",
             (int)agency, (int)dispatchType, requested, queuedBehindAnotherUnit ? 1 : 0,
-            (unsigned long long)policeai::kBackupRequestCooldownMs);
+            (unsigned long long)g_settings.backupRequestCooldownMs);
     }
 
     void RequestAirSupport(void* player)
@@ -3185,7 +3224,7 @@ namespace
         if (policeai::IsBackupRequestOnCooldown(now, g_lastBackupRequestAtMs))
         {
             const uint64_t elapsed = now >= g_lastBackupRequestAtMs ? now - g_lastBackupRequestAtMs : 0;
-            const uint64_t remainingSeconds = (policeai::kBackupRequestCooldownMs - elapsed + 999) / 1000;
+            const uint64_t remainingSeconds = (g_settings.backupRequestCooldownMs - elapsed + 999) / 1000;
             char message[96] = {};
             std::snprintf(message, sizeof(message), "Backup request cooldown: wait %llu seconds.",
                 (unsigned long long)remainingSeconds);
@@ -3207,7 +3246,7 @@ namespace
         RequestBackupVoiceLine(player);
         Toast("Police Maverick air support requested. The helicopter is approaching.");
         WriteLog("INFO", "Maverick air support request accepted. vehicle_model=%d cooldown_ms=%llu.",
-            kPoliceMaverickModel, (unsigned long long)policeai::kBackupRequestCooldownMs);
+            kPoliceMaverickModel, (unsigned long long)g_settings.backupRequestCooldownMs);
     }
 
     bool IsInVehicle(void* ped)
@@ -6939,7 +6978,7 @@ namespace
             const float nearestVehicleAhead = GetNearestVehicleInResponsePath(
                 unit.vehicleHandle, unit.officerHandle, &leaderSpeed);
             const float obstacleSpeed = policeai::EscortObstacleSpeed(pedestrianAhead, nearestVehicleAhead);
-            const float escortSpeed = std::min(policeai::kEscortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
+            const float escortSpeed = std::min(g_settings.escortMaximumSpeed, policeai::EscortCruiseSpeed(g_playerSpeed,
                 std::sqrt(DistanceSquared(carPosition, routeTarget)),
                 std::sqrt(DistanceSquared(carPosition, playerPosition)),
                 backDistance, carAhead));
@@ -9516,7 +9555,7 @@ namespace
         if (routeChanged && driveRetryDue)
         {
             const float taskSpeed = g_backupStallRecoveryCount > 0
-                ? policeai::kEmergencyResponseRecoverySpeed : kBackupResponseCruiseSpeed;
+                ? g_settings.stallRecoverySpeed : g_settings.emergencyCruiseSpeed;
             ScriptCommand driveCommand(0x05D1);
             driveCommand.I(g_backupDriverHandle)
                 .I(g_backupVehicleHandle)
@@ -13396,7 +13435,7 @@ namespace
     {
         if (now < g_nextBackupBlipScanMs)
             return;
-        g_nextBackupBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
+        g_nextBackupBlipScanMs = now + g_settings.backupBlipScanIntervalMs;
 
         if (!g_getPed || !g_getPedRef)
             return;
@@ -13465,7 +13504,7 @@ namespace
     {
         if (now < g_nextBackupVehicleBlipScanMs)
             return;
-        g_nextBackupVehicleBlipScanMs = now + policeai::kBackupOfficerBlipScanIntervalMs;
+        g_nextBackupVehicleBlipScanMs = now + g_settings.backupBlipScanIntervalMs;
 
         std::vector<int> candidates;
         if (g_backupVehicleHandle >= 0 && policeai::IsBackupVehicleBlipModel(g_backupVehicleModel) &&
@@ -14121,6 +14160,7 @@ ON_MOD_LOAD()
         return;
     }
     WriteLog("INFO", "Target package, version, library, and ARM64 build identity validated.");
+    LoadPoliceAISettings();
     const size_t mappedModules = RefreshPoliceCrashLoggerModuleRanges();
     WriteLog("INFO", "Crash logger refreshed ELF module ranges after libGame.so validation. modules=%zu game_base=0x%zx.", mappedModules, (size_t)g_gameBase);
 
@@ -14201,8 +14241,8 @@ ON_MOD_LOAD()
         return;
     }
 
-    logger->Info("Police AI 0.9.163 initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.");
-    WriteLog("INFO", "Overlay attachment scheduled. Police AI 0.9.163 native backend ready.");
+    logger->Info("Police AI %s initialized. Backup officer entities use SA:COOP replication. Radar blips remain local outside host story missions.", kPoliceAIVersion);
+    WriteLog("INFO", "Overlay attachment scheduled. Police AI %s native backend ready.", kPoliceAIVersion);
 }
 
 ON_MOD_UNLOAD()
